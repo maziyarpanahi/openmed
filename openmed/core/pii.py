@@ -1078,6 +1078,8 @@ def _pii_merge_metadata(entity: Mapping[str, Any]) -> dict[str, Any] | None:
     if entity.get("calendar"):
         # Value-free calendar code from a non-Gregorian month-name date rule.
         metadata["calendar"] = str(entity["calendar"])
+    if entity.get("adjacent_span_merge"):
+        metadata["adjacent_span_merge"] = dict(entity["adjacent_span_merge"])
     return metadata or None
 
 
