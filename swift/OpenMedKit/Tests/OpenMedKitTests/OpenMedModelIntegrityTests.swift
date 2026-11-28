@@ -49,7 +49,7 @@ private final class PinnedHubURLProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
-final class OpenMedModelIntegrityTests: XCTestCase {
+final class OpenMedModelIntegrityTests: ContractGateTestCase {
     private struct Vectors: Decodable {
         struct Case: Decodable {
             let id: String
@@ -340,6 +340,6 @@ final class OpenMedModelIntegrityTests: XCTestCase {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         var url = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { url.deleteLastPathComponent() }
-        return try decoder.decode(Vectors.self, from: Data(contentsOf: url.appending(path: vectorsPath)))
+        return try decoder.decode(Vectors.self, from: ContractGateReporter.read(url.appending(path: vectorsPath)))
     }
 }

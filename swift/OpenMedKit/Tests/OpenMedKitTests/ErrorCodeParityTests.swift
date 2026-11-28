@@ -7,7 +7,7 @@ import XCTest
 /// Swift cell is `required` runs with the fixture's synthetic inputs and must
 /// fail with an ``OpenMedCodedError`` carrying the scenario's portable code.
 /// Only the code is part of the contract; each error keeps its own reason code.
-final class ErrorCodeParityTests: XCTestCase {
+final class ErrorCodeParityTests: ContractGateTestCase {
     private typealias Trigger = (_ inputs: [String: Any]) throws -> Void
 
     /// One trigger per scenario id, with the native reason code it still raises.
@@ -220,7 +220,7 @@ final class ErrorCodeParityTests: XCTestCase {
     private func loadFixture() throws -> [String: Any] {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        let data = try Data(contentsOf: root.appending(path: "tests/fixtures/parity/error_codes_v1.json"))
+        let data = try ContractGateReporter.read(root.appending(path: "tests/fixtures/parity/error_codes_v1.json"))
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 }
