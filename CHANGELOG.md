@@ -148,6 +148,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `AsAPIError` that run against an in-process test server with synthetic
   responses and are checked by `go test` (#5428).
 - Add the cross-runtime contract gate: one manifest that pins every shared parity fixture's digest, version and case groups and declares which of Python, Swift, Kotlin and web must pass it (with reasons for `not_applicable` cells), a value-free per-runtime result schema, and `scripts/release/contract_gate.py` with `verify` and `run-python` (#5326).
+- Add one blocking `Contract gate` CI check: `contract_gate.py aggregate` applies the manifest's required-runtime matrix to every runtime's result file and fails on a missing, failed or digest-mismatched cell of an active reporter, and the new `contract-gate.yml` workflow publishes a value-free summary table (fixture, runtime, state and counts, with `not_applicable` reasons and pending reporters) as the job summary and an artifact (#5330).
 
 ### Changed
 
