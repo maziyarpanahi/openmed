@@ -113,6 +113,8 @@ _FIXTURE_KEYS = frozenset(
 _CELL_KEYS = frozenset({"status", "consumers", "reason"})
 _FILE_KEYS = frozenset({"path", "sha256"})
 _GROUP_KEYS = frozenset({"key", "id_field"})
+# Documentation files under a root that the manifest does not list.
+README_NAME = "README.md"
 
 
 class ContractGateError(ValueError):
@@ -1575,6 +1577,9 @@ def _files_under_roots(root: Path, roots: Sequence[str]) -> set[str]:
             if any(part.startswith(".") for part in relative.parts):
                 continue
             if "__pycache__" in relative.parts or not candidate.is_file():
+                continue
+            # A directory README documents the fixtures; it is not one.
+            if candidate.name == README_NAME:
                 continue
             files.add(relative.as_posix())
     return files

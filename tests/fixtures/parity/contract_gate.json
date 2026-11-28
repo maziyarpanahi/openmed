@@ -32,6 +32,214 @@
   },
   "fixtures": [
     {
+      "id": "catalog_filters_v1",
+      "path": "tests/fixtures/parity/catalog_filters_v1.json",
+      "sha256": "f1d8cf5681189aac698e0af10f5b53a4d772030315f3bbb32b61a8f4d8dfd2b5",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "cases",
+          "id_field": "id"
+        },
+        {
+          "key": "lookups"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/parity/test_catalog_filter_vectors.py"
+          ]
+        },
+        "swift": {
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/OpenMedModelCatalogTests.swift"
+          ]
+        },
+        "kotlin": {
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/parity/CatalogFilterParityTest.kt"
+          ]
+        },
+        "web": {
+          "status": "required",
+          "consumers": [
+            "tests/web/test_contract_gate.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "id": "clinical_assertion_v1",
+      "path": "tests/fixtures/parity/clinical_assertion_v1.json",
+      "sha256": "078607e4cdf1744c3f4d2533b61a937f2082bb3a6d3351e992d04f351f654fe5",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "cases",
+          "id_field": "id"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/clinical/test_clinical_assertion_vectors.py"
+          ]
+        },
+        "swift": {
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/ClinicalAssertionParityTests.swift"
+          ]
+        },
+        "kotlin": {
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/parity/ClinicalAssertionParityTest.kt"
+          ]
+        },
+        "web": {
+          "status": "not_applicable",
+          "reason": "The web package has no clinical assertion (ConText) implementation."
+        }
+      }
+    },
+    {
+      "id": "clinical_entity_pack_v1",
+      "path": "tests/fixtures/parity/clinical_entity_pack_v1.json",
+      "sha256": "4db364f909dd894e2bda43fc6b38aa0b556b1e6853b8b3584b03a7b6cfaf41be",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "cases",
+          "id_field": "id"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/parity/test_clinical_entity_pack_vectors.py"
+          ]
+        },
+        "swift": {
+          "status": "not_applicable",
+          "reason": "The Swift clinical entity pack runs only on MLX models and has no fake-backend parity harness in v4.1."
+        },
+        "kotlin": {
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/packs/ClinicalEntityPackTest.kt"
+          ]
+        },
+        "web": {
+          "status": "not_applicable",
+          "reason": "The web package has no clinical entity pack."
+        }
+      }
+    },
+    {
+      "id": "context_cues_en_v1",
+      "path": "tests/fixtures/parity/context_cues_en_v1.json",
+      "sha256": "d89fba60716e6e57f28d04ed410401535fee1745193c5b68727a520fc43d0642",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "lexicon",
+          "id_field": "id"
+        },
+        {
+          "key": "experiencer",
+          "id_field": "id"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/clinical/test_clinical_assertion_vectors.py",
+            "tests/unit/clinical/test_swift_context_cue_resource.py"
+          ]
+        },
+        "swift": {
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/ClinicalAssertionParityTests.swift"
+          ]
+        },
+        "kotlin": {
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/parity/ClinicalAssertionParityTest.kt"
+          ]
+        },
+        "web": {
+          "status": "not_applicable",
+          "reason": "The web package has no clinical assertion (ConText) implementation."
+        }
+      }
+    },
+    {
+      "id": "date_shift_v1",
+      "path": "tests/fixtures/parity/date_shift_v1.json",
+      "sha256": "10cba3879707ebd05bafe32120f6184fb67dee5dc4d93360986f2c8f3feeae1a",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "secrets",
+          "id_field": "id"
+        },
+        {
+          "key": "patient_key_offsets",
+          "id_field": "id"
+        },
+        {
+          "key": "seed_offsets",
+          "id_field": "id"
+        },
+        {
+          "key": "date_shifts",
+          "id_field": "id"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/core/test_date_shift_vectors.py"
+          ]
+        },
+        "swift": {
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/DateShiftParityTests.swift"
+          ]
+        },
+        "kotlin": {
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/parity/DateShiftParityTest.kt"
+          ]
+        },
+        "web": {
+          "status": "required",
+          "consumers": [
+            "tests/web/test_date_shift.spec.ts",
+            "tests/web/test_contract_gate.spec.ts"
+          ]
+        }
+      }
+    },
+    {
       "id": "decision_encoder_v1",
       "path": "tests/fixtures/parity/decision_encoder_v1.json",
       "sha256": "b3963cbd239f00b1af5644db88733cdace7b38f8bc5350932e9df114e8821365",
@@ -115,6 +323,50 @@
       }
     },
     {
+      "id": "error_codes_v1",
+      "path": "tests/fixtures/parity/error_codes_v1.json",
+      "sha256": "6792c8078e9a080644dbb96db3fcf5799b5c59bfade317c20b79fcdadb44a737",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "codes",
+          "id_field": "code"
+        },
+        {
+          "key": "scenarios",
+          "id_field": "id"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/core/test_error_code_vectors.py"
+          ]
+        },
+        "swift": {
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/ErrorCodeParityTests.swift"
+          ]
+        },
+        "kotlin": {
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/parity/ErrorCodeParityTest.kt"
+          ]
+        },
+        "web": {
+          "status": "required",
+          "consumers": [
+            "tests/web/test_error_codes.spec.ts",
+            "tests/web/test_contract_gate.spec.ts"
+          ]
+        }
+      }
+    },
+    {
       "id": "expected_spans",
       "path": "fixtures/parity/expected_spans.json",
       "sha256": "d261ac3f428b43b069a13f11392fad043a118b0ccef90816bf2bfb60889ed43c",
@@ -157,6 +409,45 @@
         "web": {
           "status": "not_applicable",
           "reason": "Native Swift and Kotlin span-equivalence fixture; web span parity is gated by kit_parity_vectors."
+        }
+      }
+    },
+    {
+      "id": "identifier_validators_v1",
+      "path": "tests/fixtures/parity/identifier_validators_v1.json",
+      "sha256": "1a237cb51afb24ec5148aac5ab7eeec9fede4c775fd49ec1274970c0ded0d073",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "cases"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/core/test_identifier_vectors.py"
+          ]
+        },
+        "swift": {
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/IdentifierValidatorParityTests.swift"
+          ]
+        },
+        "kotlin": {
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/parity/IdentifierValidatorParityTest.kt"
+          ]
+        },
+        "web": {
+          "status": "required",
+          "consumers": [
+            "tests/web/test_identifier_validators.spec.ts",
+            "tests/web/test_contract_gate.spec.ts"
+          ]
         }
       }
     },
@@ -213,6 +504,78 @@
             "tests/web/test_kit_parity.spec.ts",
             "tests/web/test_contract_gate.spec.ts"
           ]
+        }
+      }
+    },
+    {
+      "id": "model_lifecycle_v1",
+      "path": "tests/fixtures/parity/model_lifecycle_v1.json",
+      "sha256": "3bfc1a2d0ccab83c033eedb01301a9686194337a650adae62da55479c0384fb0",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "sequences",
+          "id_field": "id"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/core/test_model_lifecycle_events.py"
+          ]
+        },
+        "swift": {
+          "status": "not_applicable",
+          "reason": "OpenMedKit Swift does not emit model lifecycle events."
+        },
+        "kotlin": {
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/download/ModelDownloaderTest.kt"
+          ]
+        },
+        "web": {
+          "status": "not_applicable",
+          "reason": "The web package does not emit model lifecycle events."
+        }
+      }
+    },
+    {
+      "id": "model_repro_hash_v1",
+      "path": "tests/fixtures/parity/model_repro_hash_v1.json",
+      "sha256": "4466eb16f6176aebf092907b92e89231bcd339241460286969a74d666ac7cb13",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "cases",
+          "id_field": "id"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/core/test_model_integrity.py"
+          ]
+        },
+        "swift": {
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/OpenMedModelIntegrityTests.swift"
+          ]
+        },
+        "kotlin": {
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/download/ModelDownloaderTest.kt"
+          ]
+        },
+        "web": {
+          "status": "not_applicable",
+          "reason": "The web package does not compute model reproducibility hashes."
         }
       }
     },
@@ -374,6 +737,129 @@
             "tests/web/test_portable_policy.spec.ts",
             "tests/web/test_contract_gate.spec.ts"
           ]
+        }
+      }
+    },
+    {
+      "id": "receipt_verification_v1",
+      "path": "tests/fixtures/parity/receipt_verification_v1.json",
+      "sha256": "0be32899d4513d5c60ddc457915d9d08862f4ed75a9fbacc127b2eb83b1f4301",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "cases",
+          "id_field": "id"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/core/test_receipt_vectors.py"
+          ]
+        },
+        "swift": {
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/ReceiptVerificationParityTests.swift"
+          ]
+        },
+        "kotlin": {
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/parity/ReceiptVerificationParityTest.kt"
+          ]
+        },
+        "web": {
+          "status": "required",
+          "consumers": [
+            "tests/web/test_receipt_verification.spec.ts",
+            "tests/web/test_contract_gate.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "id": "sdk_config_v1",
+      "path": "tests/fixtures/parity/sdk_config_v1.json",
+      "sha256": "d7fd74863c3bec2521c0b8e2fc1b75725116db9008a48dec1dd924bc315c48bf",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "valid",
+          "id_field": "id"
+        },
+        {
+          "key": "invalid",
+          "id_field": "id"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/core/test_sdk_config.py"
+          ]
+        },
+        "swift": {
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/SDKConfigParityTests.swift"
+          ]
+        },
+        "kotlin": {
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/parity/SdkConfigParityTest.kt"
+          ]
+        },
+        "web": {
+          "status": "required",
+          "consumers": [
+            "tests/web/test_sdk_config.spec.ts",
+            "tests/web/test_contract_gate.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "id": "session_lifecycle_v1",
+      "path": "tests/fixtures/parity/session_lifecycle_v1.json",
+      "sha256": "8ffdd929975cedfc7b69a9f47345022f838f54b2a3d93c1ae346fa02f1cedaf6",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "allowed_sequences",
+          "id_field": "id"
+        },
+        {
+          "key": "rejected_transitions",
+          "id_field": "id"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/multimodal/test_runtime_session.py"
+          ]
+        },
+        "swift": {
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/SessionLifecycleParityTests.swift"
+          ]
+        },
+        "kotlin": {
+          "status": "not_applicable",
+          "reason": "Android has no streaming session runtime."
+        },
+        "web": {
+          "status": "not_applicable",
+          "reason": "The web package has no streaming session runtime."
         }
       }
     },

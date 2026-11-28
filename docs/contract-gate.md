@@ -156,7 +156,7 @@ python scripts/release/contract_gate.py refresh
 example `digest_mismatch fixture=offset_contract
 path=tests/fixtures/parity/offset_contract.json` or `unlisted_file
 path=tests/fixtures/parity/new_vectors.json`. Hidden files such as `.DS_Store`
-are ignored.
+and directory `README.md` files, which document the fixtures, are ignored.
 
 `run-python` runs every declared Python consumer once in a pytest subprocess
 and maps the outcomes onto case ids. A test whose parameter id equals a case's

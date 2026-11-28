@@ -238,6 +238,7 @@ def test_manifest_lists_every_file_under_both_parity_roots() -> None:
         for path in base.rglob("*")
         if path.is_file()
         and not path.name.startswith(".")
+        and path.name != gate.README_NAME
         and "__pycache__" not in path.parts
     }
 
@@ -309,11 +310,15 @@ def test_synthetic_manifest_verifies(mini_repo: Path) -> None:
 def test_unlisted_file_fails_verify(mini_repo: Path) -> None:
     _write_json(mini_repo / "fx" / "nested" / "gamma.json", {"version": 1})
     (mini_repo / "fx" / ".DS_Store").write_bytes(b"\0")
+    (mini_repo / "fx" / "README.md").write_text("# Fixtures\n", "utf-8")
+    (mini_repo / "fx" / "nested" / "README.txt").write_text("notes\n", "utf-8")
 
     findings = gate.verify(mini_repo, MINI_MANIFEST)
 
+    # Only a file named exactly README.md is documentation the gate skips.
     assert [(f.code, f.path) for f in findings] == [
-        ("unlisted_file", "fx/nested/gamma.json")
+        ("unlisted_file", "fx/nested/README.txt"),
+        ("unlisted_file", "fx/nested/gamma.json"),
     ]
 
 
@@ -1238,8 +1243,12 @@ def test_committed_web_results_are_shown_but_do_not_block_while_pending(
     # The web package fails offset_contract cases until the web offset fix in
     # #5825, so its reporter stays pending: the gate evaluates and shows the
     # uploaded web result, but neither its failures nor its absence block.
-    python = tmp_path / "python.json"
-    _write_json(python, _passing_result(ROOT, "python", gate.DEFAULT_MANIFEST))
+    active = []
+    for runtime, declaration in gate.load_manifest().runtimes.items():
+        if declaration.reporter == gate.REPORTER_ACTIVE:
+            path = tmp_path / f"{runtime}.json"
+            _write_json(path, _passing_result(ROOT, runtime, gate.DEFAULT_MANIFEST))
+            active.append(path)
     web_result = _passing_result(ROOT, "web", gate.DEFAULT_MANIFEST)
     offsets = next(
         item
@@ -1256,7 +1265,7 @@ def test_committed_web_results_are_shown_but_do_not_block_while_pending(
     web = tmp_path / "web.json"
     _write_json(web, web_result)
 
-    report = gate.aggregate(results=[python, web])
+    report = gate.aggregate(results=[*active, web])
     cell = _cell(report, "offset_contract", "web")
 
     assert report.passed
@@ -1268,9 +1277,9 @@ def test_committed_web_results_are_shown_but_do_not_block_while_pending(
     )
     assert _cell(report, "kit_parity_vectors", "web").state == "passed"
     assert "| `offset_contract` | web | failed | no |" in report.to_markdown()
-    python_only = gate.aggregate(results=[python])
-    assert python_only.passed
-    assert {cell.state for cell in python_only.cells if cell.runtime == "web"} == {
+    active_only = gate.aggregate(results=active)
+    assert active_only.passed
+    assert {cell.state for cell in active_only.cells if cell.runtime == "web"} == {
         "pending",
         "not_applicable",
     }
