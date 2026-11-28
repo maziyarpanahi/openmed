@@ -10,6 +10,7 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Rule
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -21,11 +22,10 @@ import kotlin.test.assertTrue
  * carry the validator and vector index only, never the value.
  */
 class IdentifierValidatorParityTest {
-    private val fixture: JsonObject = Json.parseToJsonElement(
-        requireNotNull(javaClass.classLoader?.getResourceAsStream(FIXTURE)) {
-            "shared $FIXTURE was not synced into Android test resources"
-        }.use { String(it.readBytes(), Charsets.UTF_8) },
-    ).jsonObject
+    @get:Rule
+    val contractGate = ContractGateRule("identifier_validators_v1")
+
+    private val fixture: JsonObject = Json.parseToJsonElement(contractGate.fixtureText()).jsonObject
 
     @Test
     fun fixtureIsTheSupportedSyntheticVersion() {
@@ -38,7 +38,7 @@ class IdentifierValidatorParityTest {
         val cases = fixture.getValue("cases").jsonArray.map { it.jsonObject }
         assertEquals(VALIDATORS.keys, cases.map { it.getValue("reference").jsonPrimitive.content }.toSet())
         var checked = 0
-        for (case in cases) {
+        contractGate.cases(cases.withIndex(), { "cases/${it.index}" }) { (_, case) ->
             val name = case.getValue("validator").jsonPrimitive.content
             val validate = VALIDATORS.getValue(case.getValue("reference").jsonPrimitive.content)
             for ((expected, key) in listOf(true to "valid", false to "invalid")) {
@@ -92,7 +92,6 @@ class IdentifierValidatorParityTest {
     }
 
     private companion object {
-        const val FIXTURE = "identifier_validators_v1.json"
         const val CLINICAL = "openmed.core.anonymizer.providers.clinical_ids."
         const val I18N = "openmed.core.pii_i18n."
 

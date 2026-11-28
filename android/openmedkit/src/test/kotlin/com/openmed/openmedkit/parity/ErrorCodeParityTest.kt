@@ -52,11 +52,10 @@ class ErrorCodeParityTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
-    private val fixture: JsonObject = Json.parseToJsonElement(
-        requireNotNull(javaClass.classLoader?.getResourceAsStream(FIXTURE)) {
-            "shared $FIXTURE was not synced into Android test resources"
-        }.use { String(it.readBytes(), Charsets.UTF_8) },
-    ).jsonObject
+    @get:Rule
+    val contractGate = ContractGateRule("error_codes_v1")
+
+    private val fixture: JsonObject = Json.parseToJsonElement(contractGate.fixtureText()).jsonObject
     private val scenarios = fixture.getValue("scenarios").jsonArray.map { it.jsonObject }
 
     @Test
@@ -76,7 +75,7 @@ class ErrorCodeParityTest {
     fun everyRequiredKotlinScenarioRaisesItsCode() {
         val required = scenarios.filter { kotlinCell(it).getValue("status").jsonPrimitive.content == "required" }
         assertEquals(TRIGGERS.keys, required.map { it.getValue("id").jsonPrimitive.content }.toSet())
-        for (scenario in required) {
+        contractGate.cases(required, { "scenarios/${it.id()}" }) { scenario ->
             val id = scenario.getValue("id").jsonPrimitive.content
             val inputs = scenario.getValue("inputs").jsonObject
             val outcomes = TRIGGERS.getValue(id).invoke(this, inputs)
@@ -202,7 +201,6 @@ class ErrorCodeParityTest {
     }
 
     private companion object {
-        const val FIXTURE = "error_codes_v1.json"
         const val SENTINEL = "SYNTH Jane Roe"
 
         val TRIGGERS: Map<String, ErrorCodeParityTest.(JsonObject) -> List<Pair<String, OpenMedErrorCode?>>> = mapOf(

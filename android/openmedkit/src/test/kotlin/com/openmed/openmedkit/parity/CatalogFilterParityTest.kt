@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import org.junit.Rule
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -21,9 +22,10 @@ import kotlin.test.assertTrue
  * no asset, network or device.
  */
 class CatalogFilterParityTest {
-    private val fixture: JsonObject = javaClass.classLoader!!.getResourceAsStream(
-        "catalog_filters_v1.json",
-    )!!.bufferedReader(Charsets.UTF_8).use { Json.parseToJsonElement(it.readText()).jsonObject }
+    @get:Rule
+    val contractGate = ContractGateRule("catalog_filters_v1")
+
+    private val fixture: JsonObject = Json.parseToJsonElement(contractGate.fixtureText()).jsonObject
     private val rows = fixture.getValue("rows").jsonArray.map { it.jsonObject }
     private val catalog = ModelCatalog.fromJsonLines(rows.joinToString("\n") { it.toString() })
     private val queryKeys = setOf("format", "tier", "max_param_count", "language", "license")
@@ -52,7 +54,7 @@ class CatalogFilterParityTest {
     fun everyQueryReturnsTheExpectedRepoIdsInCatalogOrder() {
         val cases = fixture.getValue("cases").jsonArray.map { it.jsonObject }
         assertTrue(cases.size >= 15)
-        for (case in cases) {
+        contractGate.cases(cases, { "cases/${it.text("id")}" }) { case ->
             val id = case.text("id")!!
             val query = case.getValue("query").jsonObject
             assertTrue(queryKeys.containsAll(query.keys), id)
@@ -72,7 +74,7 @@ class CatalogFilterParityTest {
     fun lookupsMatchRepoIdsExactly() {
         val lookups = fixture.getValue("lookups").jsonArray.map { it.jsonObject }
         assertTrue(lookups.any { !it.getValue("found").jsonPrimitive.boolean })
-        for (lookup in lookups) {
+        contractGate.cases(lookups.withIndex(), { "lookups/${it.index}" }) { (_, lookup) ->
             val repoId = lookup.text("repo_id")!!
             val entry = catalog.byRepoId(repoId)
             if (lookup.getValue("found").jsonPrimitive.boolean) {

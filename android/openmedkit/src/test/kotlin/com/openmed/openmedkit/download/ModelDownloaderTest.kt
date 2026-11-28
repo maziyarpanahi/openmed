@@ -2,6 +2,7 @@ package com.openmed.openmedkit.download
 
 import com.openmed.openmedkit.cache.ModelCache
 import com.openmed.openmedkit.catalog.ModelCatalogEntry
+import com.openmed.openmedkit.parity.ContractGateRule
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -23,6 +24,12 @@ import kotlin.test.assertTrue
 class ModelDownloaderTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
+
+    @get:Rule
+    val reproHashGate = ContractGateRule("model_repro_hash_v1")
+
+    @get:Rule
+    val lifecycleGate = ContractGateRule("model_lifecycle_v1")
 
     @Test
     fun downloadsFilesAndMarksModelReadyAfterIntegrityChecks() {
@@ -130,7 +137,7 @@ class ModelDownloaderTest {
     fun reproducibilityHashMatchesEverySharedPythonAndSwiftVector() {
         val cases = reproHashCases()
         assertTrue(cases.size >= 11)
-        for (case in cases) {
+        reproHashGate.cases(cases, { "cases/${it.text("id")}" }) { case ->
             val id = case.text("id")!!
             val stamp = case.text("last_modified") ?: case.text("created_at")
             val expected = case.text("expected_hash")
@@ -214,9 +221,7 @@ class ModelDownloaderTest {
     }
 
     private fun reproHashCases(): List<JsonObject> {
-        val document = javaClass.classLoader!!.getResourceAsStream("model_repro_hash_v1.json")!!
-            .bufferedReader(Charsets.UTF_8)
-            .use { Json.parseToJsonElement(it.readText()).jsonObject }
+        val document = Json.parseToJsonElement(reproHashGate.fixtureText()).jsonObject
         assertEquals("openmed.model_repro_hash_vectors", document.text("schema"))
         assertEquals("1", document.getValue("version").jsonPrimitive.content)
         return document.getValue("cases").jsonArray.map { it.jsonObject }
@@ -239,16 +244,14 @@ class ModelDownloaderTest {
 
     @Test
     fun replaysTheSharedLifecycleSequences() {
-        val fixture = Json.parseToJsonElement(resource("model_lifecycle_v1.json")).jsonObject
+        val fixture = Json.parseToJsonElement(lifecycleGate.fixtureText()).jsonObject
         assertEquals(ModelLifecycleEvent.SCHEMA_VERSION, fixture.getValue("event_schema_version").jsonPrimitive.content)
         val fields = fixture.getValue("event_fields").jsonArray.map { it.jsonPrimitive.content }
         val sequences = fixture.getValue("sequences").jsonArray.map { it.jsonObject }
         val replayed = mutableSetOf<String>()
-        for (sequence in sequences) {
+        val replayable = sequences.filter { it.getValue("id").jsonPrimitive.content !in NOT_DOWNLOADER_SEQUENCES }
+        lifecycleGate.cases(replayable, { "sequences/${it.getValue("id").jsonPrimitive.content}" }) { sequence ->
             val id = sequence.getValue("id").jsonPrimitive.content
-            if (id in NOT_DOWNLOADER_SEQUENCES) {
-                continue
-            }
             val scenario = sequence.getValue("scenario").jsonObject
             val events = mutableListOf<ModelLifecycleEvent>()
             val outcome = runScenario(id, scenario, ModelLifecycleSink { events += it })
@@ -455,10 +458,6 @@ class ModelDownloaderTest {
             assertTrue(event.byteCount != null && event.digest != null, event.event)
         }
     }
-
-    private fun resource(name: String): String =
-        requireNotNull(javaClass.classLoader?.getResourceAsStream(name)) { "missing test resource $name" }
-            .use { String(it.readBytes(), Charsets.UTF_8) }
 
     /** Fake Hub that serves fixed files, corrupting the first downloads of some. */
     private class ScenarioClient(

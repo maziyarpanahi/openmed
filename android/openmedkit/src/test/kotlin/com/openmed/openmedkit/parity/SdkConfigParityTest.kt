@@ -40,11 +40,10 @@ class SdkConfigParityTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
-    private val fixture: JsonObject = Json.parseToJsonElement(
-        requireNotNull(javaClass.classLoader?.getResourceAsStream(FIXTURE)) {
-            "shared $FIXTURE was not synced into Android test resources"
-        }.use { String(it.readBytes(), Charsets.UTF_8) },
-    ).jsonObject
+    @get:Rule
+    val contractGate = ContractGateRule("sdk_config_v1")
+
+    private val fixture: JsonObject = Json.parseToJsonElement(contractGate.fixtureText()).jsonObject
 
     @Test
     fun fixtureDeclaresTheKotlinVersionAndDefaults() {
@@ -58,7 +57,7 @@ class SdkConfigParityTest {
     fun validVectorsResolveToTheSharedForm() {
         val cases = fixture.getValue("valid").jsonArray.map { it.jsonObject }
         assertTrue(cases.size >= 10)
-        for (case in cases) {
+        contractGate.cases(cases, { "valid/${it.getValue("id").jsonPrimitive.content}" }) { case ->
             val id = case.getValue("id").jsonPrimitive.content
             val text = case.getValue("config").toString()
 
@@ -71,7 +70,8 @@ class SdkConfigParityTest {
     fun invalidVectorsFailWithTheSharedOrderedIssues() {
         val codes = fixture.getValue("issue_codes").jsonArray.map { it.jsonPrimitive.content }.toSet()
         val seen = mutableSetOf<String>()
-        for (case in fixture.getValue("invalid").jsonArray.map { it.jsonObject }) {
+        val cases = fixture.getValue("invalid").jsonArray.map { it.jsonObject }
+        contractGate.cases(cases, { "invalid/${it.getValue("id").jsonPrimitive.content}" }) { case ->
             val id = case.getValue("id").jsonPrimitive.content
             val text = case.getValue("config").toString()
             val expected = case.getValue("errors").jsonArray.map {
@@ -262,7 +262,6 @@ class SdkConfigParityTest {
     }
 
     private companion object {
-        const val FIXTURE = "sdk_config_v1.json"
         const val SENTINEL = "SYNTH_PHI_SENTINEL Jane Roe"
         const val REPO_ID = "synthetic-org/synthetic-pii-model-onnx"
         const val REVISION = "0123456789abcdef0123456789abcdef01234567"

@@ -16,6 +16,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Rule
 import org.junit.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -29,14 +30,10 @@ import kotlin.test.assertTrue
  * HMAC material in the fixture is published test-only material.
  */
 class ReceiptVerificationParityTest {
-    private val fixture: JsonObject = Json.parseToJsonElement(
-        String(
-            requireNotNull(javaClass.classLoader?.getResourceAsStream(FIXTURE)) {
-                "shared $FIXTURE was not synced into Android test resources"
-            }.use { it.readBytes() },
-            Charsets.UTF_8,
-        ),
-    ).jsonObject
+    @get:Rule
+    val contractGate = ContractGateRule("receipt_verification_v1")
+
+    private val fixture: JsonObject = Json.parseToJsonElement(contractGate.fixtureText()).jsonObject
     private val cases = fixture.getValue("cases").jsonArray.map { it.jsonObject }
     private val keys = fixture.getValue("test_keys").jsonArray.map { it.jsonObject }.associate {
         it.text("key_id") to it.text("material").toByteArray(Charsets.UTF_8)
@@ -54,7 +51,7 @@ class ReceiptVerificationParityTest {
 
     @Test
     fun everyVectorReproducesTheCanonicalBytesHashesAndHmacs() {
-        for (case in cases) {
+        contractGate.cases(cases, { "cases/${it.text("id")}" }) { case ->
             val id = case.text("id")
             val report = case.getValue("report").jsonObject
             val candidates = ReceiptVerifier.candidates(Json.parseToJsonElement(report.toString()).jsonObject)
@@ -75,7 +72,7 @@ class ReceiptVerificationParityTest {
     @Test
     fun everyVectorProducesTheExpectedVerdict() {
         val codes = mutableSetOf<String>()
-        for (case in cases) {
+        contractGate.cases(cases, { "cases/${it.text("id")}" }) { case ->
             val id = case.text("id")
             val report = case.getValue("report").jsonObject
             val expected = case.getValue("expected").jsonObject
@@ -278,7 +275,6 @@ class ReceiptVerificationParityTest {
         kotlinx.serialization.json.JsonArray(items.toList())
 
     private companion object {
-        const val FIXTURE = "receipt_verification_v1.json"
         const val SENTINEL = "SYNTH_PHI_SENTINEL Jane Roe"
     }
 }

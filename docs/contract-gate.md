@@ -359,10 +359,13 @@ method that records per-case outcomes with
 `contractGate.cases(items, { "cases/${it.id}" }) { ... }` covers only the cases
 it records: every item runs even after a failure, and the first failure is
 rethrown at the end so the test still fails with its own assertion. A failure
-outside those records fails every case. Case outcomes use the Python reason
-codes: `consumer_failed` for an assertion failure, `consumer_error` for any
-other exception, `consumer_skipped` for a failed assumption,
-`case_not_exercised` for a case no covering test recorded, and
+outside those records fails every case. A class that reads two fixtures, such
+as `ClinicalAssertionParityTest` or `ModelDownloaderTest`, declares one rule
+per fixture; each rule reports its own fixture, and a method that records the
+cases of one rule still covers every case of the other. Case outcomes use the
+Python reason codes: `consumer_failed` for an assertion failure,
+`consumer_error` for any other exception, `consumer_skipped` for a failed
+assumption, `case_not_exercised` for a case no covering test recorded, and
 `consumer_not_collected` when no consumer of the fixture ran.
 
 Reporting is off unless a results directory is set, so ordinary test runs write
