@@ -19,105 +19,26 @@ import {
   alignTokenOffsets,
   assertOfflineAssetPath,
   decidePortablePolicy,
-  deidentify,
   extractPii,
   hmacTextHash,
-  loadOnnxModel,
   loadPortablePolicy,
-  loadTokenClassificationPipeline,
   openMedErrorCode,
   selectOrtWebBackend,
-  setOfflineOnly,
   type OpenMedErrorCode,
-  type RawTransformersRuntime,
 } from "../../js/openmedkit-web/src/index";
 import { portablePolicyErrorCode } from "../../js/openmedkit-web/src/portable-policy";
 import { assertOfflineExternalData } from "../../js/openmedkit-web/src/runtime/ort-web-loader";
+import { WEB_TRIGGERS, inputValues, type Vectors } from "./error_codes_support";
 
 const rootDir = fileURLToPath(new URL("../..", import.meta.url));
 const VECTORS_PATH = join(rootDir, "tests", "fixtures", "parity", "error_codes_v1.json");
 const ERRORS_SOURCE = join(rootDir, "js", "openmedkit-web", "src", "errors.ts");
-
-interface Cell {
-  status: "required" | "pending" | "not_applicable";
-  entry?: string[];
-  today?: string;
-  reason?: string;
-}
-
-interface Scenario {
-  id: string;
-  summary: string;
-  code: OpenMedErrorCode;
-  inputs: Record<string, unknown>;
-  runtimes: Record<string, Cell>;
-}
-
-interface Vectors {
-  schema: string;
-  schema_version: number;
-  synthetic: boolean;
-  codes: { code: string; retryable: boolean; scenarios: string[] }[];
-  scenarios: Scenario[];
-}
 
 let cached: Promise<Vectors> | undefined;
 function vectors(): Promise<Vectors> {
   cached ??= readFile(VECTORS_PATH, "utf8").then((text) => JSON.parse(text) as Vectors);
   return cached;
 }
-
-/** A Transformers.js runtime whose local model files are all missing. */
-function emptyCacheRuntime(): RawTransformersRuntime {
-  return {
-    env: { allowLocalModels: false, allowRemoteModels: true },
-    pipeline: async () => {
-      throw new Error("synthetic: no local model files");
-    },
-  };
-}
-
-type Trigger = (inputs: Record<string, any>) => unknown;
-
-/** Web triggers, one list per scenario id; each must throw the scenario code. */
-const WEB_TRIGGERS: Readonly<Record<string, readonly Trigger[]>> = {
-  empty_hash_secret: [
-    (inputs) =>
-      extractPii("Synthetic text", { pipeline: () => [], hashSecret: inputs.secret }),
-    (inputs) =>
-      deidentify("Synthetic text", { pipeline: () => [], hashSecret: inputs.secret }),
-    (inputs) => hmacTextHash("Synthetic text", inputs.secret),
-  ],
-  invalid_offsets: [
-    (inputs) =>
-      decidePortablePolicy(loadPortablePolicy("hipaa_safe_harbor"), "x".repeat(inputs.text_length), [
-        { label: "PERSON", start: inputs.start, end: inputs.end, confidence: 0.9 },
-      ]),
-  ],
-  unknown_policy_profile: [(inputs) => loadPortablePolicy(inputs.profile)],
-  model_missing_offline: [
-    // A local path whose files are missing, as the vector describes.
-    async (inputs) => {
-      setOfflineOnly(inputs.offline);
-      try {
-        await loadTokenClassificationPipeline(`/models/${inputs.model_id}`, {
-          runtime: emptyCacheRuntime(),
-        });
-      } finally {
-        setOfflineOnly(false);
-      }
-    },
-    // The Hub id itself: offline-only mode refuses it before any lookup.
-    async (inputs) => {
-      setOfflineOnly(inputs.offline);
-      try {
-        await loadOnnxModel(inputs.model_id, { runtime: emptyCacheRuntime() });
-      } finally {
-        setOfflineOnly(false);
-      }
-    },
-  ],
-};
 
 async function thrown(trigger: () => unknown): Promise<unknown> {
   try {
@@ -126,11 +47,6 @@ async function thrown(trigger: () => unknown): Promise<unknown> {
     return error;
   }
   assert.fail("expected the trigger to throw");
-}
-
-function inputValues(inputs: Record<string, unknown>): string[] {
-  return Object.values(inputs)
-    .filter((value): value is string => typeof value === "string" && value.length >= 3);
 }
 
 test("the vectors carry the registry's portable codes and retryable flags", async () => {
