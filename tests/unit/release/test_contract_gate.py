@@ -1199,7 +1199,7 @@ def test_committed_manifest_aggregates_active_and_lists_pending_reporters(
         for runtime, declaration in manifest.runtimes.items()
         if declaration.reporter == gate.REPORTER_ACTIVE
     )
-    assert {"python", "kotlin"} <= set(active)
+    assert {"python", "swift", "kotlin"} <= set(active)
     paths = []
     for runtime in active:
         path = tmp_path / f"{runtime}.json"
