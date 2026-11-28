@@ -268,6 +268,16 @@ Besides the shared codes above (`consumer_error` for an unexpected exception,
 | `portable_policy_vectors` | `canonical_bytes_mismatch`, `result_digest_mismatch`, `redaction_mismatch`, `decision_mismatch`, `policy_digest_mismatch`, `policy_name_mismatch`, `capabilities_mismatch`, `decision_rejected`, `unexpected_rejection`, plus the rejection codes above |
 | `decision_encoder_v1` | `result_mismatch`, `review_contract_mismatch`, `encoder_call_count_mismatch`, `encoder_input_mismatch`, `encoder_logits_mismatch`, `runtime_settings_missing`, plus the rejection codes above |
 | `tokenizer_conformance_v1` | the tokenizer harness codes in lower case, such as `tokenizer_field_value_mismatch`; a stale declared divergence or tokenizer digest is a fixture-level error |
+| `catalog_filters_v1` | `repo_ids_mismatch`, `lookup_mismatch`, `filter_rejected`, `query_key_unknown`; rows that `openmed/catalog` refuses or reorders fail every case with `catalog_rows_rejected` or `catalog_order_mismatch` |
+| `date_shift_v1` | `digest_mismatch`, `offset_mismatch` (any secret, patient-key or seed input form), `large_max_days_mismatch`, `shifted_date_mismatch`, `reverse_shift_mismatch`, `secret_form_mismatch`, `secret_encoding_mismatch`, `secret_not_test_only`, `secret_unavailable`, `offset_rejected`, `date_rejected` |
+| `error_codes_v1` | `code_unknown`, `retryable_mismatch`, `error_code_mismatch`, `trigger_missing`, `runtime_cell_missing`, `message_leaks_value`, plus the rejection codes above; a scenario whose own `web` cell is not `required` passes when it gives a reason and has no web trigger, else `cell_reason_missing` or `trigger_not_required`; a web code the vectors do not list is the fixture-level error `code_not_in_fixture` |
+| `identifier_validators_v1` | `valid_value_rejected`, `invalid_value_accepted`, `validator_missing`; a web validator with no vector is the fixture-level error `validator_not_in_fixture` |
+| `receipt_verification_v1` | `repro_payload_mismatch`, `signing_payload_mismatch`, `repro_hash_mismatch`, `hmac_mismatch`, `repro_hash_match_mismatch`, `span_order_mismatch`, `verdict_mismatch`, `wrong_key_verdict_mismatch`, `payloads_rejected`, `canonical_json_rejected`, `verifier_rejected`, `report_text_mismatch`, `expected_reason_missing`, `test_key_missing` |
+| `sdk_config_v1` | `issues_mismatch`, `resolved_mismatch`, `field_order_mismatch`, `config_not_frozen`, `issues_not_frozen`, `round_trip_mismatch`, `policy_profile_mismatch`, `policy_profile_rejected`, `unexpected_rejection`, `message_leaks_value`, plus the rejection codes above |
+
+The receipt checker reads each report from the fixture text as the generator
+wrote it, because Python's float literals (`1.0`, `1e-07`) are part of the
+signed bytes and do not survive a JSON re-encoding.
 
 The `offset_contract` checker passes a synthetic prediction over each case's
 input span through `deidentify()` with an injected pipeline. The web package

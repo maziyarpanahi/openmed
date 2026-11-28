@@ -60,6 +60,23 @@ function patchedReader(
   };
 }
 
+function editedReader(
+  target: string,
+  edit: (text: string) => string,
+  base: FixtureReader = diskReader,
+): FixtureReader {
+  return async (path) => {
+    const bytes = await base(path);
+    if (path !== target) {
+      return bytes;
+    }
+    const text = new TextDecoder().decode(bytes);
+    const edited = edit(text);
+    assert.notEqual(edited, text, "the edit changes the fixture text");
+    return new TextEncoder().encode(edited);
+  };
+}
+
 async function manifest() {
   return loadContractGateManifest(diskReader);
 }
@@ -244,11 +261,17 @@ test("the result file carries ids, digests and codes but no fixture text", async
 });
 
 test("altered fixture bytes fail their case with a specific code and a new digest", async () => {
-  const run = async (id: string, patch: (document: any) => void) => {
+  // `patch` edits the parsed fixture, which is then re-encoded as compact JSON;
+  // `edit`, when given, edits the fixture text in place instead.
+  const run = async (
+    id: string,
+    patch: (document: any) => void,
+    edit?: (text: string) => string,
+  ) => {
     const entry = await fixtureEntry(id);
     const document = JSON.parse(await readFile(join(rootDir, entry.path), "utf8"));
     const result = await runWebContractGate({
-      read: patchedReader(entry.path, patch),
+      read: edit === undefined ? patchedReader(entry.path, patch) : editedReader(entry.path, edit),
       fixtureIds: [id],
     });
     const item = only(result, id);
@@ -303,6 +326,104 @@ test("altered fixture bytes fail their case with a specific code and a new diges
   assert.deepEqual(Object.fromEntries(tokenizer.changed), {
     [`cases/${tokenizer.document.cases[0].id}`]: "tokenizer_field_value_mismatch",
   });
+
+  const catalog = await run("catalog_filters_v1", (document) => {
+    document.cases[0].expected_repo_ids.reverse();
+    document.lookups[0].found = !document.lookups[0].found;
+  });
+  assert.deepEqual(Object.fromEntries(catalog.changed), {
+    [`cases/${catalog.document.cases[0].id}`]: "repo_ids_mismatch",
+    "lookups/0": "lookup_mismatch",
+  });
+
+  const dates = await run("date_shift_v1", (document) => {
+    document.patient_key_offsets[0].digest_sha256_hex = "0".repeat(64);
+    document.seed_offsets[0].offset_days = -document.seed_offsets[0].offset_days;
+    document.date_shifts[0].shifted_date = document.date_shifts[0].source_date;
+  });
+  assert.deepEqual(Object.fromEntries(dates.changed), {
+    [`patient_key_offsets/${dates.document.patient_key_offsets[0].id}`]: "digest_mismatch",
+    [`seed_offsets/${dates.document.seed_offsets[0].id}`]: "offset_mismatch",
+    [`date_shifts/${dates.document.date_shifts[0].id}`]: "shifted_date_mismatch",
+  });
+
+  const errors = await run("error_codes_v1", (document) => {
+    document.codes[0].retryable = !document.codes[0].retryable;
+    const required = document.scenarios.find((item: any) => item.runtimes.web.status === "required");
+    required.code = required.code === "policy_error" ? "input_error" : "policy_error";
+    const pending = document.scenarios.find((item: any) => item.runtimes.web.status !== "required");
+    pending.runtimes.web.reason = "";
+  });
+  const scenarioIds = (status: (value: string) => boolean) =>
+    errors.document.scenarios.find((item: any) => status(item.runtimes.web.status)).id;
+  assert.deepEqual(Object.fromEntries(errors.changed), {
+    [`codes/${errors.document.codes[0].code}`]: "retryable_mismatch",
+    [`scenarios/${scenarioIds((value) => value === "required")}`]: "error_code_mismatch",
+    [`scenarios/${scenarioIds((value) => value !== "required")}`]: "cell_reason_missing",
+  });
+
+  const identifiers = await run("identifier_validators_v1", (document) => {
+    document.cases[0].valid.push(document.cases[0].invalid[0]);
+    document.cases[1].invalid.push(document.cases[1].valid[0]);
+  });
+  assert.deepEqual(Object.fromEntries(identifiers.changed), {
+    "cases/0": "valid_value_rejected",
+    "cases/1": "invalid_value_accepted",
+  });
+
+  const sdk = await run("sdk_config_v1", (document) => {
+    document.valid[0].resolved.local_only = !document.valid[0].resolved.local_only;
+    document.invalid[0].errors.reverse().push({ code: "wrong_type", field: "local_only" });
+  });
+  assert.deepEqual(Object.fromEntries(sdk.changed), {
+    [`valid/${sdk.document.valid[0].id}`]: "resolved_mismatch",
+    [`invalid/${sdk.document.invalid[0].id}`]: "issues_mismatch",
+  });
+
+  // Receipts are checked against the fixture text, so edit it in place: one
+  // recorded HMAC digit of the first case.
+  const receipts = await run(
+    "receipt_verification_v1",
+    () => {},
+    (text) =>
+      text.replace(/("expected_hmac": ")([0-9a-f])/, (_, prefix: string, digit: string) =>
+        `${prefix}${digit === "0" ? "1" : "0"}`,
+      ),
+  );
+  assert.deepEqual(Object.fromEntries(receipts.changed), {
+    [`cases/${receipts.document.cases[0].id}`]: "hmac_mismatch",
+  });
+  // Re-encoding the fixture rewrites Python's float literals (1.0 becomes 1,
+  // 1e-07 becomes 1e-7), which every report carries, so every signed payload
+  // differs: the checker must read the reports as the generator wrote them.
+  const reencoded = await run("receipt_verification_v1", () => {});
+  assert.deepEqual(
+    Object.fromEntries(reencoded.changed),
+    Object.fromEntries(
+      reencoded.document.cases.map((item: { id: string }) => [
+        `cases/${item.id}`,
+        "repro_payload_mismatch",
+      ]),
+    ),
+  );
+
+  // A web code or validator that the vectors leave out is a fixture-level error.
+  for (const [id, patch, code] of [
+    ["error_codes_v1", (document: any) => void document.codes.pop(), "code_not_in_fixture"],
+    [
+      "identifier_validators_v1",
+      (document: any) => void document.cases.pop(),
+      "validator_not_in_fixture",
+    ],
+  ] as const) {
+    const entry = await fixtureEntry(id);
+    const item = only(
+      await runWebContractGate({ read: patchedReader(entry.path, patch), fixtureIds: [id] }),
+      id,
+    );
+    assert.deepEqual(item.errors, [code], id);
+    assert.deepEqual(item.failed, [], id);
+  }
 });
 
 test("unreadable fixtures, missing checkers and broken checks are failures, not skips", async () => {
