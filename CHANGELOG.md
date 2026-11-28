@@ -147,6 +147,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add runnable Go client examples for `New`, `Deidentify`, `DeidentifyStream`
   and `AsAPIError` that run against an in-process test server with synthetic
   responses and are checked by `go test` (#5428).
+- Add the cross-runtime contract gate: one manifest that pins every shared parity fixture's digest, version and case groups and declares which of Python, Swift, Kotlin and web must pass it (with reasons for `not_applicable` cells), a value-free per-runtime result schema, and `scripts/release/contract_gate.py` with `verify` and `run-python` (#5326).
 
 ### Changed
 
