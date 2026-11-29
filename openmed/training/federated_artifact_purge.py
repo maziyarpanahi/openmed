@@ -31,6 +31,7 @@ from types import MappingProxyType
 from typing import Any, Final
 
 from openmed.core.audit import hash_text, stable_hash
+from openmed.core.errors import LegacyRootedError
 from openmed.risk.deletion_plan import (
     DeletionArtifact,
     DeletionExecutionError,
@@ -171,7 +172,7 @@ _ERROR_CODES: Final = frozenset(
 )
 
 
-class FederatedPurgeError(ValueError):
+class FederatedPurgeError(ValueError, LegacyRootedError):
     """Fixed-code refusal; references, paths and values are never attached.
 
     Attributes:
