@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add experimental signed private-training environment locks in
+  `openmed.compliance.assurance.training_environment`.
+  `TrainingEnvironmentLock` records interpreter, platform, hardware class,
+  package, backend and kernel-determinism declarations plus model, adapter,
+  tokenizer and dependency-lock digests under one `lock_digest`;
+  `capture_training_environment` reads installed versions without importing
+  packages, and `verify_training_environment` classifies a candidate as
+  equivalent, tolerated or disallowed with value-free reason codes (#2878).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
