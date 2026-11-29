@@ -2,6 +2,7 @@
 
 import importlib
 import pkgutil
+import sys
 
 import pytest
 
@@ -64,10 +65,15 @@ def test_new_module_without_schema_is_detected(tmp_path, monkeypatch):
         openmed.training, "__path__", [*openmed.training.__path__, str(tmp_path)]
     )
     importlib.invalidate_caches()
-    with pytest.raises(
-        AssertionError, match="federated_synthetic.SYNTHETIC_SCHEMA_VERSION"
-    ):
-        _check_schema_coverage()
+    try:
+        with pytest.raises(
+            AssertionError, match="federated_synthetic.SYNTHETIC_SCHEMA_VERSION"
+        ):
+            _check_schema_coverage()
+    finally:
+        # Drop the synthetic module so later tests never see it.
+        sys.modules.pop("openmed.training.federated_synthetic", None)
+        vars(openmed.training).pop("federated_synthetic", None)
 
 
 def test_stale_exemption_fails(monkeypatch):
