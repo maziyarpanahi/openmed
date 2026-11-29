@@ -29,6 +29,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Final, NoReturn
 
+from openmed.core.errors import LegacyRootedError
 from openmed.training.federated.capabilities import (
     MAX_FEDERATED_DELTA,
     MAX_FEDERATED_EPSILON,
@@ -138,8 +139,10 @@ _COHORT_FIELDS: Final = frozenset(
 )
 
 
-class FederatedRoundManifestError(ValueError):
+class FederatedRoundManifestError(ValueError, LegacyRootedError):
     """Raised for an invalid manifest without echoing submitted values.
+
+    It is a :class:`ValueError` rooted under ``OpenMedError``.
 
     Attributes:
         code: Stable code from :data:`FEDERATED_ROUND_MANIFEST_ERROR_CODES`.
@@ -148,6 +151,9 @@ class FederatedRoundManifestError(ValueError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (type(self), (self.code, str(self)))
 
 
 class FederatedOptimizer(str, Enum):
