@@ -134,6 +134,9 @@ availability:
   value-free accept, review or quarantine decisions for each update from
   declared metadata, screened tensors and aggregate-level signals, never
   examples.
+- [Federated adapter materialization](federated-adapter-materialization.md):
+  transactional installation of an accepted adapter as a local model
+  generation.
 
 ## Roster consistency before share release
 

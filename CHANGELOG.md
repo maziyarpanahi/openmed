@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Apply accepted federated adapters transactionally to local model
+  generations (`openmed.training.federated.adapter_materializer`).
+  `FederatedAdapterMaterializer.apply()` installs an adapter only when the
+  promotion decision's outcome is `promote` and its candidate digest matches
+  the exact adapter bytes, the round's base model matches the local one, and
+  the round's parameter allowlist accepts every decoded tensor. It writes an
+  inactive generation through a staging directory and atomic rename, runs
+  the site's local checks with network egress blocked, and then switches the
+  `ACTIVE` pointer atomically, keeping the previous generation for
+  `rollback()`. Wrong bases, tensor mismatches, partial writes, failed checks
+  and interrupted activations leave the previous generation active,
+  re-applying the same adapter is idempotent, and receipts are value-free and
+  record that nothing was uploaded or clinically qualified (#3690).
 - Score federated contributions without inspecting examples
   (`openmed.training.federated.contribution_verifier`):
   `FederatedContributionVerifier.score()` screens each received update
