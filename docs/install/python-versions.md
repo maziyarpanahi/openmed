@@ -58,6 +58,7 @@ source builds.
 | `dev` | install | install |  |
 | `cli` | install | install |  |
 | `integrity` | install | install |  |
+| `federated` | install | install | Same single requirement as `integrity` (`cryptography`); wheel-only resolution checked 2026-11-29. |
 | `mcp` | install | install |  |
 | `lid` | install | install | Builds `pycld2` from source: needs a C++ compiler. |
 | `openmrs` | install | install |  |
