@@ -953,6 +953,7 @@ classification:
     - compliance/assurance/private-learning-receipts.md
     - demo/browser-egress.md
     - evaluation/private-candidate-quant-gate.md
+    - evaluation/private-learning-readiness.md
     - integrations-llamaindex.md
     - i18n/glossary.md
     - leaderboard/index.md

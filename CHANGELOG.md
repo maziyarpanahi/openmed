@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the v4.2 private-learning release-readiness gate in
+  `openmed.eval.suites.private_learning_readiness`: a v4.2 catalog without
+  the items that shipped in v3.2, GA-only items with a `ga_target` for sealed
+  site evaluation, the protocol profile and the DP utility study, separate
+  `tag_decision` and `ga_decision` with an `experimental` stability label
+  while any GA item is open, exit gates that block the tag and can never be
+  moved, and stable reason codes for omitted or moved GA items (#5306).
 - Project private-learning receipts onto the canonical `PolicyReceipt`
   envelope in `openmed.compliance.assurance.private_learning_receipts`:
   `FederatedRoundStatus` and `FederatedMetricEnvelope` map to value-free
