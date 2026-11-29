@@ -18,8 +18,8 @@ feature reaches GA.
 
 Each JSON record is walked against an allowlisted catalog of closed Draft
 2020-12 schemas. The default catalog reuses every stable schema from
-[private-training schemas](private-training-schemas.md) and adds two
-guard-owned envelopes:
+[private-training schemas](private-training-schemas.md), the experimental
+v4.2 schemas that describe artifacts, and two guard-owned envelopes:
 
 | Kind | Schema version | Purpose |
 |---|---|---|
@@ -30,11 +30,32 @@ guard-owned envelopes:
 | `federated_aggregate_metric` | `openmed.training.federated_metric.v1` | Aggregate metric envelope |
 | `federated_update_compatibility` | `openmed.training.federated_update_compatibility.v1` | Two update-schema fingerprints and whether they match |
 | `private_training_evidence_bundle` | `openmed.training.private_evidence_bundle.v1` | Up to 256 members, each a kind, a digest and optionally the embedded artifact |
+| `federated_round_schedule_v2` | `openmed.training.federated_schedule.v2` | Round phase boundaries with a clock-skew bound (experimental) |
+| `federated_contribution_declaration` | `openmed.training.federated_contribution.v1` | Band-only contribution declaration (experimental) |
+| `federated_round_manifest` | `openmed.training.federated.round_manifest.v1` | Round manifest (experimental) |
+| `federated_client_capabilities` | `openmed.training.federated.client_capabilities.v1` | Content-free client capability envelope (experimental) |
+| `federated_protocol_profile` | `openmed.training.federated.protocol_profile.v1` | Protocol profile (experimental) |
+| `federated_secure_aggregation_parameters` | `openmed.training.federated.secure_aggregation_parameters.v1` | Secure-aggregation round parameters (experimental) |
+| `federated_aggregate_commitment` | `openmed.training.federated.aggregate_commitment.v1` | Commitment to an aggregate and its accepted updates (experimental) |
+| `federated_fixed_point_codec` | `openmed.training.federated.fixed_point_codec.v1` | Fixed-point codec declaration (experimental) |
+| `federated_holdout_evidence` | `openmed.training.federated_holdout_split.evidence.v1` | Holdout commitment digest and patient-count bands (experimental) |
+
+The other experimental catalog schemas are not artifacts and stay out of the
+default catalog. Protocol messages carry round pseudonyms, keys, signatures,
+seeds, ciphertexts or masked values by design, and
+`federated_contribution_floor_policy`, the label coverage declaration and the
+aggregate receipts declare fields that the forbidden vocabulary names
+(`min_local_examples`, `labels`, `path`). A record of one of those kinds is
+reported as `unknown_artifact_kind` and scanned for forbidden fields, and an
+evidence bundle cannot embed it. A new experimental schema is not accepted as
+an artifact until the guard lists it.
 
 The record's `schema_version` selects its kind unless you pass `kind=`. A
-known schema family with a different version is reported as
-`schema_version_drift` and still checked against the current schema, so a
-drifted artifact cannot hide forbidden fields.
+family can hold several versions, such as the v1 and v2 round schedules, and
+each version selects its own kind. A known schema family with a version that
+is not cataloged is reported as `schema_version_drift` and still checked
+against the family's latest schema, so a drifted artifact cannot hide
+forbidden fields.
 
 Findings use these codes:
 
@@ -166,10 +187,15 @@ report = audit_private_artifact(sidecar, catalog=catalog)
 A registered schema must be a Draft 2020-12 object schema with an exact,
 versioned `schema_version` constant in `required`, `additionalProperties: false`
 on every object it describes, no `patternProperties` or
-`unevaluatedProperties`, and only fragment-local `$ref` values. Kinds and
-schema-version families must be unique. The catalog digest changes with every
-registered schema, so a report records exactly which rules it was produced
-under.
+`unevaluatedProperties`, and only fragment-local `$ref` values. `then`,
+`else`, `allOf`, `anyOf` and `oneOf` branches may list properties without
+closing only when the object that holds them is closed, because they then
+narrow an instance that cannot gain a field; elsewhere each branch must be
+closed itself. Kinds and schema versions must be unique. A second version of a
+cataloged family is accepted only when both schemas have an `$id` made of the
+same contract id followed by their own version. The catalog digest changes
+with every registered schema, so a report records exactly which rules it was
+produced under.
 
 ## Limits
 

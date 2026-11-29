@@ -6,6 +6,7 @@ import copy
 import json
 import subprocess
 import sys
+import warnings
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -14,6 +15,29 @@ from typing import Any
 import pytest
 
 from openmed.core.errors import OpenMedError
+from openmed.training.federated.aggregate_commitment import AggregateCommitment
+from openmed.training.federated.capabilities import (
+    FederatedAdapterFormat,
+    FederatedClientCapabilities,
+    FederatedExampleCountBand,
+    FederatedPrivacyLimits,
+    FederatedResourceClass,
+    FederatedTrainingBackend,
+)
+from openmed.training.federated.fixed_point import FixedPointCodec
+from openmed.training.federated.protocol import (
+    DEFAULT_FEDERATED_PROTOCOL_PROFILE,
+    FederatedMechanism,
+)
+from openmed.training.federated.secure_shares import SecureAggregationParameters
+from openmed.training.federated_contribution_floors import (
+    FederatedContributionFloorPolicy,
+    seal_federated_contribution,
+)
+from openmed.training.federated_holdout_split import (
+    HoldoutPatientCountBand,
+    SiteHoldoutEvidence,
+)
 from openmed.training.federated_metrics import (
     FederatedMetricKind,
     FederatedPrivacyMechanism,
@@ -23,7 +47,10 @@ from openmed.training.federated_round import (
     FederatedRoundLifecycle,
     FederatedRoundState,
 )
-from openmed.training.federated_schedule import FederatedRoundSchedule
+from openmed.training.federated_schedule import (
+    FEDERATED_SCHEDULE_V2_SCHEMA_VERSION,
+    FederatedRoundSchedule,
+)
 from openmed.training.federated_status import build_federated_round_status
 from openmed.training.federated_update_metadata import (
     FEDERATED_UPDATE_METADATA_SCHEMA_VERSION,
@@ -32,6 +59,7 @@ from openmed.training.federated_update_metadata import (
     FederatedUpdatePolicy,
 )
 from openmed.training.private_artifact_guard import (
+    _ARTIFACT_EXPERIMENTAL_KINDS,
     FEDERATED_UPDATE_COMPATIBILITY_SCHEMA_VERSION,
     PRIVATE_ARTIFACT_FINDING_CODES,
     PRIVATE_ARTIFACT_GUARD_SCHEMA_VERSION,
@@ -49,10 +77,13 @@ from openmed.training.private_artifact_guard import (
     require_clean_private_artifact,
 )
 from openmed.training.private_training_schemas import (
+    EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS,
     PRIVATE_TRAINING_SCHEMA_BUILDERS,
     PRIVATE_TRAINING_SCHEMA_REGISTRATIONS,
     build_schema,
 )
+from openmed.utils.stability import OpenMedExperimentalWarning
+from tests.fixtures.federated_round_manifests import synthetic_round_manifest
 from tests.fixtures.private_learning_forbidden import (
     FORBIDDEN_FIELD_CASES,
     ForbiddenFieldCase,
@@ -125,6 +156,94 @@ def _metric() -> dict[str, Any]:
     ).to_dict()
 
 
+def _schedule_v2() -> dict[str, Any]:
+    return FederatedRoundSchedule(
+        enrollment_starts_at=_START,
+        update_submission_starts_at=_START + timedelta(hours=1),
+        aggregation_starts_at=_START + timedelta(hours=2),
+        evaluation_starts_at=_START + timedelta(hours=3),
+        finishes_at=_START + timedelta(hours=4),
+        schema_version=FEDERATED_SCHEDULE_V2_SCHEMA_VERSION,
+        max_clock_skew_seconds=60,
+    ).to_dict()
+
+
+def _contribution() -> dict[str, Any]:
+    return seal_federated_contribution(
+        FederatedContributionFloorPolicy(),
+        update_digest=_UPDATE,
+        local_examples=300,
+        local_steps=10,
+        effective_batch_size=40,
+    ).to_dict()
+
+
+def _manifest() -> dict[str, Any]:
+    return synthetic_round_manifest().to_dict()
+
+
+def _capabilities() -> dict[str, Any]:
+    return FederatedClientCapabilities(
+        protocol_versions=("v1",),
+        mechanisms=tuple(FederatedMechanism),
+        training_backends=(FederatedTrainingBackend.TORCH,),
+        adapter_formats=(FederatedAdapterFormat.DENSE,),
+        resource_class=FederatedResourceClass.MEDIUM,
+        deterministic_kernels=True,
+        example_count_band=FederatedExampleCountBand.FROM_1000_TO_9999,
+        privacy_limits=FederatedPrivacyLimits(
+            minimum_group_size=10, requires_clipping=True, requires_dp_noise=False
+        ),
+    ).to_dict()
+
+
+def _profile() -> dict[str, Any]:
+    return DEFAULT_FEDERATED_PROTOCOL_PROFILE.to_dict()
+
+
+_PARAMETERS = SecureAggregationParameters(
+    round_id=_MODEL, modulus_bits=32, vector_length=6, threshold=2, max_participants=8
+)
+
+
+def _parameters() -> dict[str, Any]:
+    return _PARAMETERS.to_dict()
+
+
+def _commitment() -> dict[str, Any]:
+    return AggregateCommitment(
+        parameters_digest=_PARAMETERS.digest,
+        roster_digest=_UPDATE,
+        aggregate_digest=_MODEL,
+        roster_size=8,
+        accepted_count=6,
+        merkle_root=_UPDATE,
+    ).to_dict()
+
+
+def _codec() -> dict[str, Any]:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", OpenMedExperimentalWarning)
+        codec = FixedPointCodec.for_parameters(
+            _PARAMETERS,
+            layout=(
+                FederatedParameterMetadata("adapter.lora_A.weight", (2, 3), "float32"),
+            ),
+            fractional_bits=8,
+            coordinate_bound=1.0,
+            clipping_norm=1.0,
+        )
+    return codec.to_dict()
+
+
+def _holdout() -> dict[str, Any]:
+    return SiteHoldoutEvidence(
+        commitment_digest=_MODEL,
+        holdout_patient_count_band=HoldoutPatientCountBand.HUNDREDS,
+        train_patient_count_band=HoldoutPatientCountBand.THOUSANDS,
+    ).to_dict()
+
+
 def _compatibility() -> dict[str, Any]:
     metadata = FederatedUpdateMetadata.from_dict(_update(), policy=_POLICY)
     return build_federated_update_compatibility(metadata, metadata)
@@ -151,6 +270,16 @@ CLEAN: dict[str, Callable[[], dict[str, Any]]] = {
     "federated_aggregate_metric": _metric,
     "federated_update_compatibility": _compatibility,
     "private_training_evidence_bundle": _evidence,
+    # Experimental kinds that describe artifacts rather than protocol messages.
+    "federated_round_schedule_v2": _schedule_v2,
+    "federated_contribution_declaration": _contribution,
+    "federated_round_manifest": _manifest,
+    "federated_client_capabilities": _capabilities,
+    "federated_protocol_profile": _profile,
+    "federated_secure_aggregation_parameters": _parameters,
+    "federated_aggregate_commitment": _commitment,
+    "federated_fixed_point_codec": _codec,
+    "federated_holdout_evidence": _holdout,
 }
 
 # (artifact kind, path to the object that receives an injected field)
@@ -169,6 +298,18 @@ INJECTION_SITES: dict[str, tuple[str, tuple[str | int, ...]]] = {
         "private_training_evidence_bundle",
         ("members", 3, "artifact", "parameters", 0),
     ),
+    "schedule-v2": ("federated_round_schedule_v2", ()),
+    "contribution": ("federated_contribution_declaration", ()),
+    "manifest": ("federated_round_manifest", ()),
+    "manifest-privacy": ("federated_round_manifest", ("privacy",)),
+    "capabilities": ("federated_client_capabilities", ()),
+    "capabilities-limits": ("federated_client_capabilities", ("privacy_limits",)),
+    "profile": ("federated_protocol_profile", ()),
+    "parameters": ("federated_secure_aggregation_parameters", ()),
+    "commitment": ("federated_aggregate_commitment", ()),
+    "codec": ("federated_fixed_point_codec", ()),
+    "codec-layout": ("federated_fixed_point_codec", ("layout", 0)),
+    "holdout": ("federated_holdout_evidence", ()),
 }
 
 
@@ -199,16 +340,36 @@ def _surfaces(report: PrivateArtifactAuditReport) -> tuple[str, ...]:
 def test_default_catalog_reuses_the_private_training_schema_catalog() -> None:
     catalog = PrivateArtifactCatalog.default()
     assert catalog.kinds == tuple(sorted(CLEAN))
-    stable = [
-        kind
-        for kind in PRIVATE_TRAINING_SCHEMA_BUILDERS
-        if PRIVATE_TRAINING_SCHEMA_REGISTRATIONS[kind].stability == "stable"
-    ]
-    assert len(stable) == 5
-    for kind in stable:
+    assert len(PRIVATE_TRAINING_SCHEMA_BUILDERS) == 5
+    assert _ARTIFACT_EXPERIMENTAL_KINDS <= set(
+        EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS
+    )
+    for kind in (*PRIVATE_TRAINING_SCHEMA_BUILDERS, *_ARTIFACT_EXPERIMENTAL_KINDS):
         assert catalog.schema(kind) == build_schema(kind)
+        assert (PRIVATE_TRAINING_SCHEMA_REGISTRATIONS[kind].stability == "stable") is (
+            kind in PRIVATE_TRAINING_SCHEMA_BUILDERS
+        )
     assert catalog.digest == PrivateArtifactCatalog.default().digest
     assert catalog.digest.startswith("sha256:")
+
+
+@pytest.mark.parametrize(
+    "kind",
+    sorted(
+        set(EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS)
+        - _ARTIFACT_EXPERIMENTAL_KINDS
+    ),
+)
+def test_protocol_message_kinds_stay_out_of_the_default_catalog(kind: str) -> None:
+    version = PRIVATE_TRAINING_SCHEMA_REGISTRATIONS[kind].declared_version
+    record = {"schema_version": version, "participant_id": "placeholder-client"}
+
+    assert kind not in PrivateArtifactCatalog.default().kinds
+    report = audit_private_artifact(record)
+    assert not report.passed
+    assert {"unknown_artifact_kind", "forbidden_client_id"} <= set(report.codes)
+    with pytest.raises(PrivateArtifactGuardError):
+        build_private_evidence_bundle([(kind, record)])
 
 
 @pytest.mark.parametrize("kind", sorted(CLEAN))
@@ -471,6 +632,98 @@ def test_schema_version_drift_is_detected_automatically_and_explicitly() -> None
     assert ("/members/0/artifact/schema_version", "schema_version_drift") in {
         (finding.pointer, finding.code) for finding in report.findings
     }
+
+
+def test_several_versions_of_one_family_are_detected_exactly() -> None:
+    catalog = PrivateArtifactCatalog.default()
+    assert audit_private_artifact(_schedule()).artifact_kinds == (
+        "federated_round_schedule",
+    )
+    assert audit_private_artifact(_schedule_v2()).artifact_kinds == (
+        "federated_round_schedule_v2",
+    )
+    v1_with_skew = {**_schedule(), "max_clock_skew_seconds": 60}
+    assert "unknown_field" in audit_private_artifact(v1_with_skew).codes
+
+    drifted = _schedule_v2()
+    drifted["schema_version"] = "openmed.training.federated_schedule.v3"
+    report = audit_private_artifact(drifted, catalog=catalog)
+    assert report.artifact_kinds == ("federated_round_schedule_v2",)
+    assert report.codes == ("schema_version_drift",)
+
+
+def _lifecycle_v2_schema(identifier: str) -> dict[str, Any]:
+    schema = build_schema("federated_round_lifecycle")
+    schema["$id"] = identifier
+    schema["properties"]["schema_version"]["const"] = (
+        "openmed.training.federated_round.v2"
+    )
+    return schema
+
+
+def test_a_later_version_needs_the_same_contract_id() -> None:
+    catalog = PrivateArtifactCatalog.default().with_schema(
+        "federated_round_lifecycle_v2",
+        _lifecycle_v2_schema(
+            "urn:openmed:training:federated_round_lifecycle:"
+            "openmed.training.federated_round.v2"
+        ),
+    )
+    later = {**_lifecycle(), "schema_version": "openmed.training.federated_round.v2"}
+    assert audit_private_artifact(later, catalog=catalog).artifact_kinds == (
+        "federated_round_lifecycle_v2",
+    )
+    assert audit_private_artifact(_lifecycle(), catalog=catalog).passed
+
+    for identifier in (
+        "urn:openmed:training:placeholder:openmed.training.federated_round.v2",
+        "urn:openmed:training:federated_round_lifecycle:v2",
+        None,
+    ):
+        schema = _lifecycle_v2_schema(identifier or "")
+        if identifier is None:
+            del schema["$id"]
+        with pytest.raises(PrivateArtifactGuardError) as error:
+            PrivateArtifactCatalog.default().with_schema("lifecycle_v2", schema)
+        assert "placeholder" not in str(error.value)
+
+
+def test_refinement_branches_are_open_only_under_a_closed_object() -> None:
+    floor_policy = build_schema("federated_contribution_floor_policy")
+    catalog = PrivateArtifactCatalog.default().with_schema(
+        "federated_contribution_floor_policy", floor_policy
+    )
+    policy = FederatedContributionFloorPolicy().to_dict()
+    assert audit_private_artifact(policy, catalog=catalog).passed
+    assert (
+        "forbidden_site_id"
+        in audit_private_artifact(
+            {**policy, "site_id": "placeholder-site"}, catalog=catalog
+        ).codes
+    )
+    # Without the guard's opt-in, the record stays uncataloged.
+    assert "unknown_artifact_kind" in audit_private_artifact(policy).codes
+
+    open_object = {"type": "object", "properties": {"parent_digest": {}}}
+    for lineage in (
+        {"anyOf": [open_object, {"type": "null"}]},
+        {"oneOf": [open_object]},
+        {"allOf": [open_object]},
+        {"if": {"type": "object"}, "then": open_object},
+    ):
+        schema = _sidecar_schema()
+        schema["properties"]["lineage"] = lineage
+        with pytest.raises(PrivateArtifactGuardError):
+            PrivateArtifactCatalog.default().with_schema("checkpoint_sidecar", schema)
+
+    closed = _sidecar_schema()
+    closed["properties"]["lineage"]["anyOf"] = [
+        {"properties": {"parent_digest": {"pattern": "^sha256:"}}},
+        {"required": ["parent_digest"]},
+    ]
+    assert "checkpoint_sidecar" in (
+        PrivateArtifactCatalog.default().with_schema("checkpoint_sidecar", closed).kinds
+    )
 
 
 def test_evidence_members_with_unknown_kinds_fail_closed() -> None:

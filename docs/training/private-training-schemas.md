@@ -237,6 +237,11 @@ schema is due before GA because they have no strict parser yet or still
 change in this release. A stale entry fails that test, so the list shrinks as
 schemas land.
 
+The [private artifact guard](private-artifact-guard.md) accepts only the
+records among these that describe artifacts. Protocol messages, which carry
+round pseudonyms, keys, signatures, seeds, ciphertexts or masked values, stay
+out of its default catalog.
+
 ## Offline structural validation
 
 Reject non-finite JSON literals and overflowing floats at the parsing boundary.

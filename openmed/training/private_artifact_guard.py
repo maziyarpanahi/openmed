@@ -55,9 +55,9 @@ from openmed.training.federated_schema_fingerprint import (
 from openmed.training.federated_update_metadata import FederatedUpdateMetadata
 from openmed.training.private_training_schemas import (
     _DIGEST_PATTERN,
+    EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS,
     PRIVATE_TRAINING_SCHEMA_BUILDERS,
     PRIVATE_TRAINING_SCHEMA_DIALECT,
-    PRIVATE_TRAINING_SCHEMA_REGISTRATIONS,
 )
 
 __openmed_stability__ = {
@@ -694,18 +694,40 @@ def build_federated_update_compatibility_schema() -> dict[str, Any]:
     }
 
 
-def _released_schema_builders() -> dict[str, Callable[[], dict[str, Any]]]:
-    # The guard catalogs the stable private-training schemas only; schemas
-    # registered as experimental are not part of the built-in catalog.
+# Experimental private-training schemas the built-in catalog accepts as
+# artifacts. Every other experimental schema describes a protocol message
+# between sites and a coordinator, which carries round pseudonyms, keys,
+# signatures, seeds, ciphertexts or masked values, or declares a field name the
+# forbidden vocabulary classifies. Records of those kinds keep failing the
+# audit as ``unknown_artifact_kind``; a new experimental schema is not accepted
+# as an artifact until it is listed here.
+_ARTIFACT_EXPERIMENTAL_KINDS: Final = frozenset(
+    {
+        "federated_aggregate_commitment",
+        "federated_client_capabilities",
+        "federated_contribution_declaration",
+        "federated_fixed_point_codec",
+        "federated_holdout_evidence",
+        "federated_protocol_profile",
+        "federated_round_manifest",
+        "federated_round_schedule_v2",
+        "federated_secure_aggregation_parameters",
+    }
+)
+
+
+def _catalog_schema_builders() -> dict[str, Callable[[], dict[str, Any]]]:
     return {
-        kind: builder
-        for kind, builder in PRIVATE_TRAINING_SCHEMA_BUILDERS.items()
-        if PRIVATE_TRAINING_SCHEMA_REGISTRATIONS[kind].stability == "stable"
+        **PRIVATE_TRAINING_SCHEMA_BUILDERS,
+        **{
+            kind: EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS[kind]
+            for kind in sorted(_ARTIFACT_EXPERIMENTAL_KINDS)
+        },
     }
 
 
 def _evidence_member_kinds() -> tuple[str, ...]:
-    return (*sorted(_released_schema_builders()), "federated_update_compatibility")
+    return (*sorted(_catalog_schema_builders()), "federated_update_compatibility")
 
 
 def build_private_evidence_bundle_schema() -> dict[str, Any]:
@@ -722,7 +744,7 @@ def build_private_evidence_bundle_schema() -> dict[str, Any]:
 
     kinds = list(_evidence_member_kinds())
     definitions: dict[str, Any] = {
-        kind: builder() for kind, builder in _released_schema_builders().items()
+        kind: builder() for kind, builder in _catalog_schema_builders().items()
     }
     definitions["federated_update_compatibility"] = (
         build_federated_update_compatibility_schema()
@@ -1205,7 +1227,11 @@ class PrivateArtifactCatalog:
     Every schema must be a Draft 2020-12 object schema with an exact
     ``schema_version`` constant, ``additionalProperties: false`` on every
     object it describes, no ``patternProperties`` and only fragment-local
-    ``$ref`` values. Kinds and schema-version families are unique.
+    ``$ref`` values. Kinds and schema versions are unique. Several versions
+    of one schema-version family are allowed only when every one of them has
+    an ``$id`` made of the same contract id followed by its own version, as
+    the v1 and v2 round schedules do; a record with another version of a
+    cataloged family is checked against the family's latest version.
 
     Args:
         schemas: Mapping from kind to schema. The schemas are copied.
@@ -1228,7 +1254,7 @@ class PrivateArtifactCatalog:
             raise PrivateArtifactGuardError("private artifact catalog is empty")
         rendered: dict[str, str] = {}
         versions: dict[str, str] = {}
-        families: dict[str, str] = {}
+        families: dict[str, tuple[int, str, str | None]] = {}
         segments = {name for name in _FORBIDDEN_KEY_NAMES if _SAFE_SEGMENT.match(name)}
         for kind in schemas:
             if type(kind) is not str or _KIND.fullmatch(kind) is None:
@@ -1244,17 +1270,25 @@ class PrivateArtifactCatalog:
             version, names = _check_closed_schema(schema)
             family = _VERSION_FAMILY.fullmatch(version)
             assert family is not None
-            if version in versions or family.group(1) in families:
+            contract = _contract_id(schema, version)
+            major = int(version.rsplit(".v", 1)[1])
+            earlier = families.get(family.group(1))
+            if version in versions or (
+                earlier is not None and (contract is None or contract != earlier[2])
+            ):
                 raise PrivateArtifactGuardError(
                     "duplicate private artifact schema version"
                 )
             versions[version] = kind
-            families[family.group(1)] = kind
+            if earlier is None or major > earlier[0]:
+                families[family.group(1)] = (major, kind, contract)
             segments.update(name for name in names if _SAFE_SEGMENT.match(name))
             rendered[kind] = text
         self._schemas: Mapping[str, str] = MappingProxyType(rendered)
         self._versions: Mapping[str, str] = MappingProxyType(versions)
-        self._families: Mapping[str, str] = MappingProxyType(families)
+        self._families: Mapping[str, str] = MappingProxyType(
+            {family: latest[1] for family, latest in families.items()}
+        )
         self._safe_segments = frozenset(segments)
         self._validators: dict[str, Any] = {}
         self._digest = _sha256(
@@ -1277,7 +1311,8 @@ class PrivateArtifactCatalog:
         """Return the shared catalog of every built-in private-training schema.
 
         It holds the five stable :mod:`openmed.training.private_training_schemas`
-        kinds plus ``federated_update_compatibility`` and
+        kinds, the experimental kinds that describe artifacts rather than
+        protocol messages, ``federated_update_compatibility`` and
         ``private_training_evidence_bundle``.
         """
 
@@ -1357,7 +1392,7 @@ class PrivateArtifactCatalog:
 @lru_cache(maxsize=1)
 def _default_catalog() -> PrivateArtifactCatalog:
     schemas: dict[str, Any] = {
-        kind: builder() for kind, builder in _released_schema_builders().items()
+        kind: builder() for kind, builder in _catalog_schema_builders().items()
     }
     for kind, builder in _guard_schema_builders().items():
         schemas[kind] = builder()
@@ -1440,16 +1475,43 @@ def _iter_schema_nodes(
     for keyword in ("items", "contains", "propertyNames", "unevaluatedItems"):
         if keyword in node:
             yield from _iter_schema_nodes(node[keyword], refinement=False)
-    for keyword in ("anyOf", "oneOf", "prefixItems"):
-        for child in node.get(keyword, ()):
-            yield from _iter_schema_nodes(child, refinement=False)
-    # Conjunctive refinements narrow an instance that an enclosing closed
-    # schema already describes, so they may list properties without closing.
-    for keyword in ("if", "then", "else", "not"):
+    for child in node.get("prefixItems", ()):
+        yield from _iter_schema_nodes(child, refinement=False)
+    # A condition only selects and a negation only forbids, so neither can
+    # admit a field and both may list properties without closing.
+    for keyword in ("if", "not"):
         if keyword in node:
             yield from _iter_schema_nodes(node[keyword], refinement=True)
-    for child in node.get("allOf", ()):
-        yield from _iter_schema_nodes(child, refinement=True)
+    # Branches and conjuncts narrow the instance of the node that holds them.
+    # Under a closed object, or under such a narrowing, that instance cannot
+    # gain a field, so they may list properties without closing; anywhere else
+    # each branch describes the instance on its own and must be closed.
+    narrowing = refinement or _closes_object(node)
+    for keyword in ("then", "else"):
+        if keyword in node:
+            yield from _iter_schema_nodes(node[keyword], refinement=narrowing)
+    for keyword in ("allOf", "anyOf", "oneOf"):
+        for child in node.get(keyword, ()):
+            yield from _iter_schema_nodes(child, refinement=narrowing)
+
+
+def _closes_object(node: dict[str, Any]) -> bool:
+    declared = node.get("type")
+    return node.get("additionalProperties") is False and (
+        "properties" in node
+        or declared == "object"
+        or (isinstance(declared, list) and "object" in declared)
+    )
+
+
+def _contract_id(schema: Mapping[str, Any], version: str) -> str | None:
+    # The ``$id`` without its trailing version names the contract a version
+    # belongs to; schemas without one cannot share a version family.
+    identifier = schema.get("$id")
+    if type(identifier) is not str or not identifier.endswith(version):
+        return None
+    contract = identifier[: -len(version)]
+    return contract or None
 
 
 class _ParseFailure(Exception):
