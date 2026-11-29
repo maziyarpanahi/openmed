@@ -37,6 +37,12 @@ from openmed.training.federated_update_metadata import (
     FederatedUpdatePolicy,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 FLOWER_BRIDGE_SCHEMA_VERSION = "openmed.integrations.flower_strategy.v1"
 FLOWER_METADATA_METRIC = "openmed.update_metadata"
 FLOWER_TENSOR_TYPE = "numpy.ndarray"
