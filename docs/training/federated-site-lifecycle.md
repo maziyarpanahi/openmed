@@ -158,8 +158,11 @@ credential.pseudonym  # "rp-...", new every round
 ```
 
 `credential.pseudonym` is the only participant reference to keep with model
-updates and their metadata. It is derived from the round and the ephemeral
-round keys, so it cannot be linked to another round without the credential.
+updates and their metadata. It is derived from the round, the enrolled key
+that signed the credential and the ephemeral round keys, so it cannot be
+linked to another round without the credential, and a participant that copies
+another's public round keys into its own credential gets a different
+pseudonym instead of taking over the other's messages.
 The coordinator learns which opaque enrollment a pseudonym belongs to when it
 admits the credential; that link stays in the coordinator's verifier and the
 authority's ledger, not in update metadata.

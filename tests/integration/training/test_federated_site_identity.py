@@ -497,6 +497,47 @@ def test_unknown_participants_fail_before_update_acceptance() -> None:
 
 
 @requires_cryptography
+def test_copied_round_keys_cannot_block_or_claim_another_site() -> None:
+    federation = _federation()
+    coordinator = federation.coordinator
+    coordinator_credential = _credential(federation, coordinator, ROUND_1)
+    verifier = FederatedEnvelopeVerifier(
+        ledger=coordinator.ledger,
+        round_id=ROUND_1,
+        profile=PROFILE,
+        local_pseudonym=coordinator_credential.pseudonym,
+        clock=federation.clock,
+    )
+    site_a, site_b = federation.sites["site-a"], federation.sites["site-b"]
+    genuine = _credential(federation, site_a, ROUND_1)
+
+    # Site B binds site A's public round keys to its own enrolled key and
+    # reaches the verifier first.
+    fields = {
+        name: getattr(genuine, name)
+        for name in genuine.__dataclass_fields__
+        if name != "signature"
+    }
+    fields.update(
+        enrollment_id=site_b.enrollment_id,
+        site_key_id=site_b.keys.public_keys.key_id,
+    )
+    unsigned = FederatedRoundCredential(signature="0" * 128, **fields)
+    copied = FederatedRoundCredential(
+        signature=site_b.keys.sign(
+            identity_module._CREDENTIAL_DOMAIN, unsigned.signed_body()
+        ),
+        **fields,
+    )
+    assert copied.pseudonym != genuine.pseudonym
+
+    copied_pseudonym = verifier.admit(copied)
+    assert verifier.admit(genuine) == genuine.pseudonym
+    accepted = verifier.accept(_seal(federation, site_a, ROUND_1).to_bytes())
+    assert accepted.sender == genuine.pseudonym != copied_pseudonym
+
+
+@requires_cryptography
 def test_revoked_participant_fails_mid_round_and_in_later_rounds() -> None:
     federation = _federation()
     round_1 = _round(federation)

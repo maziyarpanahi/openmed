@@ -1809,9 +1809,17 @@ class FederatedRoundCredential:
 
     @property
     def pseudonym(self) -> str:
-        """Return the ``rp-`` round pseudonym for update metadata and envelopes."""
+        """Return the ``rp-`` round pseudonym for update metadata and envelopes.
 
-        material = (self.round_id + self.round_keys.key_id).encode("ascii")
+        The pseudonym covers the enrolled key that signed the credential as
+        well as the round keys, so a participant that copies another's public
+        round keys into its own credential gets a different pseudonym and can
+        neither block nor claim the other participant's messages.
+        """
+
+        material = (self.round_id + self.site_key_id + self.round_keys.key_id).encode(
+            "ascii"
+        )
         return "rp-" + hashlib.sha256(_PSEUDONYM_DOMAIN + material).hexdigest()[:32]
 
     def signed_body(self) -> dict[str, Any]:
