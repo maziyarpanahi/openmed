@@ -125,6 +125,8 @@ availability:
   client can run, without describing the data it holds.
 - [Federated round manifests](federated-round-manifests.md): the immutable,
   digest-identified record of what one round runs.
+- [Private-learning compatibility matrix](federated-compatibility-matrix.md):
+  the supported version combinations, migrations and major-version decisions.
 
 ## Roster consistency before share release
 
