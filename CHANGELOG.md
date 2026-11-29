@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Require site approval of a byte-stable, value-free egress report before a
+  federated update is submitted. Reports carry only parameter names, shapes,
+  element counts, clipping and noise codes, privacy-spend bands and digests;
+  approvals bind the report, sealed update and round digests to an expiry,
+  and the guard refuses mismatched, unverified or expired approvals with
+  stable reason codes (#3874).
 - Add per-format quantized-deployment recall-delta evidence for private model
   candidates. Each declared INT8 or INT4 format is judged separately against
   the full-precision merge with the existing quant-delta limits, the base
