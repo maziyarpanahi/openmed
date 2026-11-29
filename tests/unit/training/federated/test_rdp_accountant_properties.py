@@ -545,8 +545,9 @@ def test_negative_control_catches_an_accountant_that_drops_the_last_round() -> N
     reason=(
         "finite inputs never yield NaN or infinity does not hold across the "
         "domain FederatedRenyiRound accepts: tiny noise multipliers make "
-        "round_renyi_epsilon divide by zero or return inf, and tiny sampling "
-        "rates with large exponents raise a math domain error; owner decision"
+        "round_renyi_epsilon divide by zero or return inf, tiny sampling "
+        "rates with large exponents raise a math domain error, and tiny "
+        "sampling rates can give a negative round epsilon; owner decision"
     ),
 )
 @seed(REGRESSION_SEEDS[0])
@@ -571,6 +572,13 @@ def test_negative_control_catches_an_accountant_that_drops_the_last_round() -> N
 @example(
     sampling_rate=1e-17, clipping_norm=1.0, noise_multiplier=1.0, order=64, delta=1e-5
 )
+@example(
+    sampling_rate=4.3e-17,
+    clipping_norm=1.0,
+    noise_multiplier=0.289,
+    order=3,
+    delta=1e-5,
+)
 def test_accepted_inputs_never_yield_nan_infinity_or_untyped_errors(
     sampling_rate: float,
     clipping_norm: float,
@@ -584,13 +592,18 @@ def test_accepted_inputs_never_yield_nan_infinity_or_untyped_errors(
     domain the round constructor accepts, ``round_renyi_epsilon`` raises
     ``ZeroDivisionError`` for a noise multiplier of ``1e-200``, returns
     ``inf`` for ``1e-160``, and raises a ``math domain error`` for a sampling
-    rate of ``1e-17`` at order 64. Fixing that (tighter validation bounds or a
+    rate of ``1e-17`` at order 64. For sampling rates below about ``1e-15``
+    the cancellation in its large-exponent branch can also under-report, down
+    to a negative round epsilon (``4.3e-17`` at order 3 gives about
+    ``-0.066``), so the round value must also stay between zero and the
+    unsampled Gaussian bound. Fixing that (tighter validation bounds or a
     typed ``RdpAccountantError``) belongs to the accountant, in its own PR.
     """
 
     round_ = FederatedRenyiRound(0, sampling_rate, clipping_norm, noise_multiplier)
     epsilon = round_renyi_epsilon(round_, order)
     assert math.isfinite(epsilon)
+    assert 0.0 <= epsilon <= order / (2.0 * noise_multiplier**2)
     orders = tuple(sorted({2, order}))
     try:
         report = account_federated_rounds([round_], orders=orders, delta=delta)

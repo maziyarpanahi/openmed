@@ -151,9 +151,10 @@ the last round and requires them to catch it.
 
 Finite output does not yet hold across the whole domain `FederatedRenyiRound`
 accepts: a noise multiplier of `1e-200` divides by zero, `1e-160` returns
-`inf`, and a sampling rate of `1e-17` at order 64 raises a math domain error.
-That property is recorded as a strict expected failure until the accountant
-validates or handles those extremes.
+`inf`, a sampling rate of `1e-17` at order 64 raises a math domain error, and
+sampling rates below about `1e-15` can under-report a round, down to a negative
+epsilon. That property is recorded as a strict expected failure until the
+accountant validates or handles those extremes.
 
 ## See also
 
