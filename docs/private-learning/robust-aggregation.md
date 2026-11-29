@@ -91,6 +91,41 @@ Learning with Adversaries: Byzantine Tolerant Gradient Descent", NeurIPS 2017)
 are not provided. They require `n > 2f + 2` and pairwise distances that are
 quadratic in the number of updates.
 
+## Contribution scoring
+
+`RobustAggregationFunction` wraps a `RobustAggregationConfig` as a flat-vector
+aggregation function for the
+[contribution verifier](../training/federated-contribution-verification.md).
+Its `rule_id` is the strategy, which is also the strategy's
+`aggregation_rule` token in the
+[mechanism compatibility check](../training/federated-mechanism-compatibility.md),
+and `aggregate(updates)` applies the strategy to flat updates in the
+manifest's parameter order. The verifier then measures alignment, influence
+and challenge deltas against the robust aggregate the round uses.
+
+```python
+from openmed.training.federated.contribution_verifier import (
+    FederatedContributionVerifier,
+)
+from openmed.training.federated.robust_aggregate import (
+    RobustAggregationConfig,
+    RobustAggregationFunction,
+)
+
+verifier = FederatedContributionVerifier(
+    manifest,  # verified round manifest
+    aggregation=RobustAggregationFunction(
+        RobustAggregationConfig("coordinate_trimmed_mean", 1)
+    ),
+)
+```
+
+The function validates the flat batch as a whole with the same reason codes
+and limits as `aggregate_adapter_updates()`, refuses duplicate rows, and
+returns the same values. Leave-one-out scoring aggregates `n - 1` updates, so
+a scored cohort needs at least `2f + 2` members; with fewer, the verifier
+raises `aggregation_failed`.
+
 ## Compatibility
 
 Each `RobustAdapterUpdate` pairs `FederatedUpdateMetadata` (see

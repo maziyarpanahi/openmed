@@ -347,7 +347,9 @@ class FederatedAggregationFunction(Protocol):
     """Aggregation function the verifier scores contributions against.
 
     Robust rules from #2832, such as a trimmed or norm-clipped mean, plug in
-    through this protocol. :class:`FederatedMeanAggregation` is the default.
+    through this protocol with
+    :class:`~openmed.training.federated.robust_aggregate.RobustAggregationFunction`.
+    :class:`FederatedMeanAggregation` is the default.
     ``rule_id`` should be the rule's ``FederatedAggregationRule`` token from
     :mod:`openmed.training.federated.mechanism_compatibility`.
     """

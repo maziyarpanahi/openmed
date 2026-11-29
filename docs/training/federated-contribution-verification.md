@@ -185,8 +185,9 @@ them has to be merged first:
   `clipping_policy_digest` in the policy to require a specific clipping
   policy.
 - `FederatedAggregationFunction`: a `rule_id` and `aggregate(updates)` over
-  flat updates in the manifest's parameter order. Robust rules from #2832,
-  such as a trimmed or norm-clipped mean, plug in here.
+  flat updates in the manifest's parameter order. The robust rules from
+  #2832 plug in through `RobustAggregationFunction` from
+  [robust aggregation](../private-learning/robust-aggregation.md#contribution-scoring).
   `FederatedMeanAggregation` is the default; with it, leave-one-out aggregates
   come from one exact sum. The `rule_id` is recorded in the report; use the
   round's [aggregation rule token](federated-mechanism-compatibility.md), such

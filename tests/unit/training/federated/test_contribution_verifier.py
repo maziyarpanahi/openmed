@@ -38,6 +38,11 @@ from openmed.training.federated.contribution_verifier import (
     FederatedValueTensor,
     contribution_site_pseudonym,
 )
+from openmed.training.federated.robust_aggregate import (
+    ROBUST_AGGREGATION_STRATEGIES,
+    RobustAggregationConfig,
+    RobustAggregationFunction,
+)
 from openmed.training.federated.round_manifest import (
     FederatedRoundManifest,
     FederatedRoundPrivacy,
@@ -714,6 +719,38 @@ def test_robust_rule_plugs_in_through_the_protocol() -> None:
     assert _by_site(report, 10)["decision"] == "quarantine"
     assert isinstance(rule, FederatedAggregationFunction)
     assert isinstance(FederatedMeanAggregation(), FederatedAggregationFunction)
+
+
+@pytest.mark.parametrize("strategy", ROBUST_AGGREGATION_STRATEGIES)
+def test_robust_aggregation_function_plugs_in(strategy: str) -> None:
+    manifest = synthetic_round_manifest()
+    function = RobustAggregationFunction(RobustAggregationConfig(strategy, 1))
+    contributions = _cohort(manifest)
+    contributions.append(_contribution(10, _scaled(_honest(10), -1.0), manifest))
+    report = _score(
+        FederatedContributionVerifier(manifest, aggregation=function), contributions
+    )
+    assert isinstance(function, FederatedAggregationFunction)
+    assert report.aggregation_rule == strategy
+    assert _by_site(report, 10)["decision"] == "quarantine"
+    assert report.count(D.ACCEPT) == 10
+    assert report.aggregate.decision is D.ACCEPT
+
+
+def test_robust_function_needs_two_f_plus_two_sites_for_leave_one_out() -> None:
+    manifest = synthetic_round_manifest()
+    function = RobustAggregationFunction(
+        RobustAggregationConfig("coordinate_trimmed_mean", 5)
+    )
+    verifier = FederatedContributionVerifier(manifest, aggregation=function)
+    # Eleven sites meet 2f + 1, but each leave-one-out aggregate has ten.
+    with pytest.raises(FederatedContributionError) as caught:
+        _score(verifier, _cohort(manifest, 11))
+    assert caught.value.code == "aggregation_failed"
+    assert caught.value.__context__ is None
+    report = _score(verifier, _cohort(manifest, 12))
+    assert report.scored_count == 12
+    assert report.aggregation_rule == "coordinate_trimmed_mean"
 
 
 def test_mean_rule_fast_path_matches_the_generic_leave_one_out() -> None:

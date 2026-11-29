@@ -23,6 +23,11 @@ Krum and multi-Krum (Blanchard, El Mhamdi, Guerraoui and Stainer, "Machine
 Learning with Adversaries: Byzantine Tolerant Gradient Descent", NeurIPS 2017)
 are not provided: they need ``n > 2f + 2`` and quadratic pairwise distances.
 
+:class:`RobustAggregationFunction` applies either strategy to flat update
+vectors, so the contribution verifier
+(:mod:`openmed.training.federated.contribution_verifier`) can score
+contributions against the robust aggregate.
+
 Updates are compatible only when their validated
 :class:`~openmed.training.federated_update_metadata.FederatedUpdateMetadata`
 matches the trusted coordinator policy (base-model digest, adapter format,
@@ -491,16 +496,10 @@ def aggregate_adapter_updates(
     bound = config.max_suspected_adversaries
     norms = [_l2_norm(update._values) for update in updates]
     ordered_norms = sorted(norms)
-    if config.strategy == "coordinate_trimmed_mean":
-        flat = _trimmed_mean([update._values for update in updates], bound)
-        trimmed_per_side = bound
-        clipped = 0
-    else:
-        threshold = ordered_norms[(count - 1) // 2]
-        flat, clipped = _norm_clipped_mean(
-            [update._values for update in updates], norms, threshold
-        )
-        trimmed_per_side = 0
+    flat, clipped = _apply_strategy(
+        [update._values for update in updates], config, norms
+    )
+    trimmed_per_side = bound if config.strategy == "coordinate_trimmed_mean" else 0
     values = tuple(flat)
 
     tensors: dict[str, Any] = {}
@@ -531,6 +530,109 @@ def aggregate_adapter_updates(
         tensors=MappingProxyType(tensors),
         diagnostics=diagnostics,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class RobustAggregationFunction:
+    """A robust strategy over flat update vectors, for contribution scoring.
+
+    It satisfies the contribution verifier's ``FederatedAggregationFunction``
+    protocol (:mod:`openmed.training.federated.contribution_verifier`), so
+    the verifier scores alignment, influence and challenge deltas against the
+    robust aggregate the round actually uses. ``rule_id`` is the strategy,
+    which is also its ``FederatedAggregationRule`` token in
+    :mod:`openmed.training.federated.mechanism_compatibility`.
+
+    The verifier has already screened the updates against the round's
+    allowlist and flattened them in the manifest's parameter order, so this
+    function validates only the flat vectors. Leave-one-out scoring
+    aggregates ``n - 1`` updates, so a scored cohort needs at least
+    ``2f + 2`` members.
+
+    Args:
+        config: Trusted strategy and suspected-adversary bound.
+
+    Raises:
+        RobustAggregationError: ``robust_config_invalid`` when ``config`` is
+            not a :class:`RobustAggregationConfig`.
+
+    Example:
+        >>> function = RobustAggregationFunction(
+        ...     RobustAggregationConfig("coordinate_trimmed_mean", 1)
+        ... )
+        >>> function.rule_id
+        'coordinate_trimmed_mean'
+        >>> function.aggregate([(1.0, -1.0), (2.0, -2.0), (3.0, -3.0), (5e3, 5e3)])
+        (2.5, -1.5)
+    """
+
+    config: RobustAggregationConfig
+
+    def __post_init__(self) -> None:
+        if type(self.config) is not RobustAggregationConfig:
+            raise RobustAggregationError("robust_config_invalid")
+
+    @property
+    def rule_id(self) -> str:
+        """Return the strategy identifier, such as ``coordinate_trimmed_mean``."""
+        return self.config.strategy
+
+    def aggregate(self, updates: Sequence[Sequence[float]]) -> tuple[float, ...]:
+        """Return the robust aggregate of equal-length flat updates.
+
+        The batch is validated as a whole first. The order of the updates
+        does not affect the result, which equals the flattened result of
+        :func:`aggregate_adapter_updates` for the same values.
+
+        Args:
+            updates: List or tuple of flat updates, each a list or tuple of
+                finite numbers of the same, non-zero length.
+
+        Returns:
+            The aggregate as a flat tuple of floats.
+
+        Raises:
+            RobustAggregationError: ``robust_update_invalid``,
+                ``robust_shape_mismatch``, ``robust_non_finite_value``,
+                ``robust_value_out_of_range``, ``robust_limit_exceeded``,
+                ``robust_duplicate_update`` or
+                ``robust_adversary_bound_exceeded``.
+        """
+        if type(updates) not in (list, tuple):
+            raise RobustAggregationError("robust_update_invalid")
+        if len(updates) > MAX_ROBUST_UPDATES:
+            raise RobustAggregationError("robust_limit_exceeded")
+        rows: list[tuple[float, ...]] = []
+        for update in updates:
+            if type(update) not in (list, tuple) or not update:
+                raise RobustAggregationError("robust_update_invalid")
+            if len(update) > MAX_ROBUST_ELEMENTS_PER_UPDATE:
+                raise RobustAggregationError("robust_limit_exceeded")
+            if rows and len(update) != len(rows[0]):
+                raise RobustAggregationError("robust_shape_mismatch")
+            rows.append(tuple(_number(value) for value in update))
+        if len(set(rows)) != len(rows):
+            raise RobustAggregationError("robust_duplicate_update")
+        if len(rows) < self.config.minimum_updates:
+            raise RobustAggregationError("robust_adversary_bound_exceeded")
+        if len(rows) * len(rows[0]) > MAX_ROBUST_TOTAL_VALUES:
+            raise RobustAggregationError("robust_limit_exceeded")
+        flat, _ = _apply_strategy(rows, self.config)
+        return tuple(flat)
+
+
+def _apply_strategy(
+    rows: list[tuple[float, ...]],
+    config: RobustAggregationConfig,
+    norms: list[float] | None = None,
+) -> tuple[list[float], int]:
+    """Return the strategy's flat aggregate and how many rows were clipped."""
+    if config.strategy == "coordinate_trimmed_mean":
+        return _trimmed_mean(rows, config.max_suspected_adversaries), 0
+    if norms is None:
+        norms = [_l2_norm(row) for row in rows]
+    threshold = sorted(norms)[(len(rows) - 1) // 2]
+    return _norm_clipped_mean(rows, norms, threshold)
 
 
 def _require_compatible(
@@ -725,5 +827,6 @@ __all__ = [
     "RobustAggregationConfig",
     "RobustAggregationDiagnostics",
     "RobustAggregationError",
+    "RobustAggregationFunction",
     "aggregate_adapter_updates",
 ]
