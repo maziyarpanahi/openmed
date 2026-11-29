@@ -944,3 +944,15 @@ def test_genesis_identifier_is_validated():
             genesis_id=SENTINEL_SITE,
         )
     assert_code(excinfo, "identifier_invalid")
+
+
+def test_error_is_rooted_in_the_openmed_hierarchy():
+    from openmed.core.errors import LegacyRootedError, OpenMedError
+
+    error = AccountantCheckpointError("stale_checkpoint", "generation")
+
+    assert isinstance(error, ValueError)
+    assert isinstance(error, LegacyRootedError)
+    assert isinstance(error, OpenMedError)
+    assert error.code == "stale_checkpoint"
+    assert error.args == ("stale_checkpoint: generation",)

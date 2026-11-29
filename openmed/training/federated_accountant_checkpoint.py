@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Final, Protocol, runtime_checkable
 
+from openmed.core.errors import LegacyRootedError
 from openmed.risk import budget_migration as _budget_migration
 
 __all__ = [
@@ -172,7 +173,7 @@ _BOUNDARY_KEYS: Final[frozenset[str]] = frozenset(
 )
 
 
-class AccountantCheckpointError(ValueError):
+class AccountantCheckpointError(ValueError, LegacyRootedError):
     """Raised with a fixed reason code when a checkpoint operation is refused.
 
     The message is only ``"<code>: <field>"``. It never echoes input values,
