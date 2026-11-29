@@ -10,7 +10,6 @@ envelope builder. Nothing here loads a model or opens a socket.
 from __future__ import annotations
 
 import ast
-import functools
 import importlib
 import json
 import pkgutil
@@ -814,14 +813,14 @@ _SERVICE_CODES = frozenset(
 )
 
 
-def _mcp_source_codes() -> set[str]:
+def _mcp_source_codes(instance_codes: frozenset[tuple[str, str]]) -> set[str]:
     """Return every code the MCP error envelope can carry."""
     from openmed.agent.security.injection_guard import PromptInjectionDetected
     from openmed.mcp import governed_workflows, server
     from openmed.service.security import MCPGatewaySecurityError
 
     codes = set(taxonomy.ERROR_CODES.values())
-    codes.update(code for _, code in _taxonomy_instance_codes())
+    codes.update(code for _, code in instance_codes)
     codes.update(
         code
         for class_name, code in _input_validation_codes()
@@ -861,9 +860,12 @@ def _mcp_source_codes() -> set[str]:
     return codes
 
 
-@functools.cache
-def _taxonomy_instance_codes() -> frozenset[tuple[str, str]]:
-    """Return the literal instance codes OpenMed passes to taxonomy classes."""
+@pytest.fixture(scope="module")
+def taxonomy_instance_codes() -> frozenset[tuple[str, str]]:
+    """Return the literal instance codes OpenMed passes to taxonomy classes.
+
+    This scans the whole package, so only slow tests request it.
+    """
     found: set[tuple[str, str]] = set()
     for path in sorted((ROOT / "openmed").rglob("*.py")):
         source = path.read_text(encoding="utf-8")
@@ -897,11 +899,12 @@ def _input_validation_codes() -> Iterator[tuple[str, str]]:
                     yield str(name), str(keyword.value.value)
 
 
-def test_mcp_codes_match_the_mcp_mapper(registry) -> None:
+@pytest.mark.slow
+def test_mcp_codes_match_the_mcp_mapper(registry, taxonomy_instance_codes) -> None:
     registered = {
         mapping.code for entry in registry.codes.values() for mapping in entry.mcp
     }
-    assert registered == _mcp_source_codes()
+    assert registered == _mcp_source_codes(taxonomy_instance_codes)
 
 
 def _mcp_cases() -> list[tuple[str, Callable[[], BaseException]]]:
@@ -922,10 +925,6 @@ def _mcp_cases() -> list[tuple[str, Callable[[], BaseException]]]:
     cases: list[tuple[str, Callable[[], BaseException]]] = [
         (code, lambda name=name: getattr(taxonomy, name)(message))
         for name, code in taxonomy.ERROR_CODES.items()
-    ]
-    cases += [
-        (code, lambda name=name, code=code: getattr(taxonomy, name)(message, code=code))
-        for name, code in sorted(_taxonomy_instance_codes())
     ]
     cases += [
         (code, lambda code=code: InputValidationError(message, code=code))
@@ -988,9 +987,26 @@ def _mcp_cases() -> list[tuple[str, Callable[[], BaseException]]]:
     "index,code", [(index, code) for index, (code, _) in enumerate(_mcp_cases())]
 )
 def test_mcp_envelopes_carry_the_registered_code(registry, index, code) -> None:
+    _assert_mcp_envelope_as_registered(registry, code, _mcp_cases()[index][1]())
+
+
+@pytest.mark.slow
+def test_mcp_envelopes_carry_taxonomy_instance_codes(
+    registry, taxonomy_instance_codes, subtests
+) -> None:
+    assert taxonomy_instance_codes
+    for name, code in sorted(taxonomy_instance_codes):
+        with subtests.test(error=name, code=code):
+            error = getattr(taxonomy, name)("Synthetic failure.", code=code)
+            _assert_mcp_envelope_as_registered(registry, code, error)
+
+
+def _assert_mcp_envelope_as_registered(
+    registry: ErrorCodeRegistry, code: str, error: BaseException
+) -> None:
     from openmed.mcp.server import _error_envelope
 
-    envelope = _error_envelope(_mcp_cases()[index][1]())
+    envelope = _error_envelope(error)
     assert envelope["is_error"] is True
     assert envelope["error"]["code"] in {
         mapping.code for mapping in registry.entry(code).mcp

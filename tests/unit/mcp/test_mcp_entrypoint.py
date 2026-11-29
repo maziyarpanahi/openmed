@@ -23,6 +23,7 @@ def test_console_entry_point_resolves() -> None:
     assert entry_point.load() is server.main
 
 
+@pytest.mark.slow
 def test_server_imports_with_only_the_mcp_extra() -> None:
     """Importing the server needs no FastAPI and loads no Starlette or Uvicorn.
 
