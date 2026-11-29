@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the 4.2.0 release-notes draft (`docs/release/v4.2.0.md`): the
+  experimental `openmed[federated]` install lines, the experimental stability
+  level for the new private-learning packages, the stable metadata contracts,
+  supported surfaces, known gaps, the tag blockers and the three open GA
+  criteria tracked to 7.0. It states that the release provides no clinical
+  validation or compliance certification, and is linked from the feature map
+  and the docs navigation (#5315).
 - Add an experimental `openmed[federated]` install extra for the
   private-learning surface. It installs only `cryptography` (for signed
   transfers, site identity and authenticated pairwise masks) and no training
