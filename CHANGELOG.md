@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Generate bounded deterministic synthetic federation metadata fixtures with named corruption controls (#3102).
 - Added value-free telemetry for federated round phases: closed phase, status,
   and reason-code vocabularies, banded update counts that refuse exact releases
   below the minimum group size, and a federated phase-latency histogram on the
