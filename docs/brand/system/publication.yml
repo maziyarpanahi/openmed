@@ -449,14 +449,15 @@ classification:
     - document-adapter-provenance.md
     - reference/chat-schema.md
     - reference/training-schemas.md
+    - private-learning/index.md
     - training/federated-round-lifecycle.md
-    - training/federated-metrics.md
-    - training/federated-round-status.md
     - training/federated-scheduling.md
     - training/federated-update-metadata.md
+    - training/federated-schema-fingerprints.md
+    - training/federated-metrics.md
+    - training/federated-round-status.md
     - languages/parallel-corpus-governance.md
     - training/private-training-schemas.md
-    - training/federated-schema-fingerprints.md
     - training/synthetic/index.md
     - training/synthetic/locale-phi.md
     - training/synthetic/burned-in.md

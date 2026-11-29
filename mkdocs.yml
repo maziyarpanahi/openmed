@@ -384,14 +384,16 @@ nav:
       - Document Adapter Provenance: document-adapter-provenance.md
       - Chat Message Schema: reference/chat-schema.md
       - Training Schema Registry: reference/training-schemas.md
-      - Federated Round Lifecycle: training/federated-round-lifecycle.md
-      - Federated Aggregate Metrics: training/federated-metrics.md
-      - Federated Round Status: training/federated-round-status.md
-      - Federated Round Scheduling: training/federated-scheduling.md
-      - Federated Update Metadata: training/federated-update-metadata.md
+      - Private Learning:
+          - Private Learning Overview: private-learning/index.md
+          - Federated Round Lifecycle: training/federated-round-lifecycle.md
+          - Federated Round Scheduling: training/federated-scheduling.md
+          - Federated Update Metadata: training/federated-update-metadata.md
+          - Federated Schema Fingerprints: training/federated-schema-fingerprints.md
+          - Federated Aggregate Metrics: training/federated-metrics.md
+          - Federated Round Status: training/federated-round-status.md
       - Parallel Corpus Governance: languages/parallel-corpus-governance.md
       - Private-Training JSON Schemas: training/private-training-schemas.md
-      - Federated Schema Fingerprints: training/federated-schema-fingerprints.md
       - Synthetic Data:
           - Overview: training/synthetic/index.md
           - Locale PHI Notes: training/synthetic/locale-phi.md
