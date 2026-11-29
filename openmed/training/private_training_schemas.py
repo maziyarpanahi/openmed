@@ -747,6 +747,33 @@ PRIVATE_TRAINING_SCHEMA_REGISTRATIONS: Final[
         "federated_aggregate_metric": _registration(
             "federated_aggregate_metric", "openmed.training.federated_metric.v1"
         ),
+        # Private-learning schemas added in v4.2 are experimental. Their ids
+        # are spelled out because they do not follow the catalog-name form
+        # that ``_registration`` derives.
+        "federated_round_schedule_v2": PrivateTrainingSchemaRegistration(
+            schema_id=(
+                "urn:openmed:training:federated_round_schedule:"
+                "openmed.training.federated_schedule.v2"
+            ),
+            declared_version="openmed.training.federated_schedule.v2",
+            stability="experimental",
+        ),
+        "federated_contribution_floor_policy": PrivateTrainingSchemaRegistration(
+            schema_id=(
+                "urn:openmed:training:federated_contribution_floor_policy:"
+                "openmed.training.federated_contribution_floor_policy.v1"
+            ),
+            declared_version="openmed.training.federated_contribution_floor_policy.v1",
+            stability="experimental",
+        ),
+        "federated_contribution_declaration": PrivateTrainingSchemaRegistration(
+            schema_id=(
+                "urn:openmed:training:federated_contribution_declaration:"
+                "openmed.training.federated_contribution.v1"
+            ),
+            declared_version="openmed.training.federated_contribution.v1",
+            stability="experimental",
+        ),
     }
 )
 
@@ -862,6 +889,10 @@ def register_record_migrations(registry: MigratorRegistry) -> None:
     Each family is registered at its declared version under its catalog name
     and is identified by the family prefix of its ``schema_version`` label,
     so a later major version is recognised and needs a registered migrator.
+    A cataloged schema whose label shares the family prefix of an earlier
+    registration, such as ``federated_round_schedule_v2``, is not registered
+    as a family of its own: the earlier family already identifies its records
+    at the later version, and a second family would make them ambiguous.
     No migration edges exist yet.
 
     Args:
@@ -874,7 +905,12 @@ def register_record_migrations(registry: MigratorRegistry) -> None:
         MigratorRegistrationError: If a family is already registered.
     """
 
+    families: set[str] = set()
     for name, registration in _checked_registrations().items():
+        family = registration.declared_version.rsplit(".", 1)[0]
+        if family in families:
+            continue
+        families.add(family)
         registry.register_schema(
             name,
             current_version=registration.declared_version,

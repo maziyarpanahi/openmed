@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -40,16 +41,39 @@ from openmed.training.private_training_schemas import (
 
 ROOT = Path(__file__).resolve().parents[3]
 # Digest of the catalog rendering released in v3.1; registration must not
-# change a single byte of it.
+# change a single byte of it, and the stable registrations must still render it.
 RELEASED_RENDER_SHA256 = (
     "39baf45336aa417a4d17576cf7f61eaa24cccd4051e604bef76a0984815c2be8"
 )
+RELEASED_SCHEMAS = frozenset(
+    {
+        "federated_round_lifecycle",
+        "federated_round_schedule",
+        "federated_round_status",
+        "federated_update_metadata",
+        "federated_aggregate_metric",
+    }
+)
+# Cataloged later versions of a released record family, identified as that
+# family rather than registered as a family of their own.
+LATER_FAMILY_VERSIONS = {"federated_round_schedule_v2": "federated_round_schedule"}
 
 
 def _isolated_contracts() -> SchemaContractRegistry:
     registry = SchemaContractRegistry()
     register_schema_contracts(registry)
     return registry
+
+
+def _released_render() -> str:
+    released = {
+        name: PRIVATE_TRAINING_SCHEMA_BUILDERS[name]()
+        for name, registration in PRIVATE_TRAINING_SCHEMA_REGISTRATIONS.items()
+        if registration.stability == "stable"
+    }
+    return json.dumps(
+        released, ensure_ascii=True, separators=(",", ":"), sort_keys=True
+    )
 
 
 def _extra_builder() -> dict[str, Any]:
@@ -67,8 +91,12 @@ def test_every_catalog_schema_is_registered_once_with_owner_version_stability():
         assert contract.schema_id == schema["$id"]
         assert contract.schema_id.startswith("urn:openmed:training:")
         assert contract.owner == "private-learning"
-        assert contract.stability == "stable"
-        assert contract.version == "1.0.0"
+        assert contract.stability == (
+            "stable" if contract.name in RELEASED_SCHEMAS else "experimental"
+        )
+        assert contract.version == (
+            "2.0.0" if contract.name == "federated_round_schedule_v2" else "1.0.0"
+        )
         assert (
             contract.declared_version == schema["properties"]["schema_version"]["const"]
         )
@@ -164,7 +192,13 @@ def test_registration_leaves_the_rendered_catalog_byte_identical() -> None:
     register_record_migrations(MigratorRegistry())
 
     assert render_private_training_schemas() == before
-    assert hashlib.sha256(before.encode("ascii")).hexdigest() == (
+    stable = {
+        name
+        for name, registration in PRIVATE_TRAINING_SCHEMA_REGISTRATIONS.items()
+        if registration.stability == "stable"
+    }
+    assert stable == RELEASED_SCHEMAS
+    assert hashlib.sha256(_released_render().encode("ascii")).hexdigest() == (
         RELEASED_RENDER_SHA256
     )
 
@@ -185,6 +219,11 @@ def test_catalog_schemas_are_record_families_at_their_declared_version() -> None
     registry = default_registry()
 
     for name, registration in PRIVATE_TRAINING_SCHEMA_REGISTRATIONS.items():
+        if name in LATER_FAMILY_VERSIONS:
+            with pytest.raises(RecordMigrationRefused) as caught:
+                registry.schema(name)
+            assert caught.value.refusal.reason == "unknown_schema"
+            continue
         schema = registry.schema(name)
         assert schema.current_version == registration.declared_version
         assert schema.matcher is not None
@@ -200,10 +239,13 @@ def test_runtime_records_are_identified_without_ambiguity() -> None:
     assert identity.schema_id == "federated_round_lifecycle"
     assert identity.version == FEDERATED_ROUND_SCHEMA_VERSION
     for name, registration in PRIVATE_TRAINING_SCHEMA_REGISTRATIONS.items():
+        family = LATER_FAMILY_VERSIONS.get(name, name)
         record = {"schema_version": registration.declared_version}
-        assert registry.identify(record).schema_id == name
-        future = {"schema_version": registration.declared_version[:-1] + "2"}
-        assert registry.identify(future).schema_id == name
+        identity = registry.identify(record)
+        assert identity.schema_id == family
+        assert identity.version == registration.declared_version
+        future = {"schema_version": registration.declared_version[:-1] + "3"}
+        assert registry.identify(future).schema_id == family
 
 
 @pytest.mark.parametrize(

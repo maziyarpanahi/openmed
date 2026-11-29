@@ -61,6 +61,9 @@ registry (`openmed.core.schemas.contract_registry`) with owner
 | `federated_round_status` | `urn:openmed:training:federated_round_status:openmed.training.federated_status.v1` | `openmed.training.federated_status.v1` | `1.0.0` | `stable` |
 | `federated_update_metadata` | `urn:openmed:training:federated_update_metadata:openmed.training.federated_update_metadata.v1` | `openmed.training.federated_update_metadata.v1` | `1.0.0` | `stable` |
 | `federated_aggregate_metric` | `urn:openmed:training:federated_aggregate_metric:openmed.training.federated_metric.v1` | `openmed.training.federated_metric.v1` | `1.0.0` | `stable` |
+| `federated_round_schedule_v2` | `urn:openmed:training:federated_round_schedule:openmed.training.federated_schedule.v2` | `openmed.training.federated_schedule.v2` | `2.0.0` | `experimental` |
+| `federated_contribution_floor_policy` | `urn:openmed:training:federated_contribution_floor_policy:openmed.training.federated_contribution_floor_policy.v1` | `openmed.training.federated_contribution_floor_policy.v1` | `1.0.0` | `experimental` |
+| `federated_contribution_declaration` | `urn:openmed:training:federated_contribution_declaration:openmed.training.federated_contribution.v1` | `openmed.training.federated_contribution.v1` | `1.0.0` | `experimental` |
 
 ```python
 from openmed.core.schemas.contract_registry import default_schema_contract_registry
@@ -90,8 +93,10 @@ The same registrations add each schema as a stored-record family in the
 record migration registry (`openmed.core.record_migrations.default_registry()`),
 under its catalog name at its declared version. A record is identified by the
 family prefix of its `schema_version` label, so a later `v2` record is
-recognised as the same family and needs a registered migrator. No migration
-edges exist yet.
+recognised as the same family and needs a registered migrator. The v2 schedule
+is therefore not a family of its own: its records identify as
+`federated_round_schedule` at `openmed.training.federated_schedule.v2`. No
+migration edges exist yet.
 
 ## Offline structural validation
 
