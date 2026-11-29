@@ -26,6 +26,12 @@ from typing import Any, Final
 
 from openmed.core.errors import LegacyRootedError
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 DP_BUDGET_POLICY_SCHEMA_VERSION = "openmed.training.dp_budget_policy.v1"
 
 __all__ = [
