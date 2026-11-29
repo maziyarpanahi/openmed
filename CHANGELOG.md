@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the experimental private-training artifact guard
+  `openmed.training.private_artifact_guard`. `audit_private_artifact` walks
+  JSON, JSONL and text artifacts against a closed schema catalog built from
+  the private-training schemas plus update-compatibility and evidence-bundle
+  envelopes, and reports client or site identifiers, patient counts, local
+  metrics, examples, tensors, gradients, tokens, paths, endpoints, credentials,
+  free text, unknown nested payloads, oversized collections and schema-version
+  drift as codes, redacted JSON pointers, record ordinals, text offsets and
+  artifact digests only. Unreadable, oversized, binary, malformed, too deep
+  and uncataloged artifacts fail closed (#3013).
 - Register the private-training schema catalog in a public schema contract
   registry (`openmed.core.schemas.contract_registry`) with owner
   `private-learning`, declared and semver versions and stability `stable`
