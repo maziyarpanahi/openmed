@@ -396,6 +396,7 @@ nav:
           - Federated Capability Compatibility: training/federated-compatibility.md
           - Federated Aggregate Metrics: training/federated-metrics.md
           - Federated LoRA Aggregation: training/federated-lora-aggregation.md
+          - Robust Adapter Aggregation: private-learning/robust-aggregation.md
           - Federated Round Status: training/federated-round-status.md
           - Federated Client Round Runner: training/federated-client-runner.md
           - Federated Preflight: training/federated-preflight.md

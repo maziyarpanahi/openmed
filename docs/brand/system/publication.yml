@@ -460,6 +460,7 @@ classification:
     - training/federated-compatibility.md
     - training/federated-metrics.md
     - training/federated-lora-aggregation.md
+    - private-learning/robust-aggregation.md
     - training/federated-round-status.md
     - training/federated-client-runner.md
     - training/federated-preflight.md
