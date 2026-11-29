@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `openmed.eval.private_model_promotion`:
+  `decide_private_model_promotion()` combines sealed site results, the
+  cross-site drift report, the privacy account, memorization, device,
+  lineage, license, round-evidence, environment, consent and policy evidence
+  into a fail-closed `PrivateModelPromotionDecision` with separate privacy,
+  utility, language, device and assurance lanes and no aggregate score; a
+  failed lane rejects, missing or unverifiable evidence holds, and `promote`
+  additionally requires a verified approval of the exact gate digest. The
+  record is identified by `decision_id` and checked with
+  `verify_private_model_promotion_decision()`; it never publishes (#2880).
 - Add `openmed.eval.cross_site_drift`: `detect_cross_site_drift()` compares
   each site's signed sealed-evaluation result for a candidate with that site's
   signed baseline, metric by metric, honouring minimum-cell suppression and

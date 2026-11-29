@@ -959,6 +959,7 @@ classification:
     - evaluation/private-learning-readiness.md
     - evaluation/sealed-federated-evaluation.md
     - evaluation/cross-site-drift.md
+    - evaluation/private-model-promotion.md
     - integrations-llamaindex.md
     - evaluation/private-learning-study.md
     - i18n/glossary.md
