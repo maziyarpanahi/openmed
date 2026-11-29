@@ -77,6 +77,12 @@ per-envelope outcomes keep submitted order. `to_json()` renders sorted-key
 indented JSON with a trailing newline, so the same input bytes produce the same
 report bytes; a golden digest in the focused tests pins that output.
 
+## Stability
+
+This module is part of the experimental private-learning surface: it may
+change in a minor release until private learning reaches general
+availability.
+
 ## Not in scope
 
 Reading tensor values, identifying submitters, training, secure aggregation, and

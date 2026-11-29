@@ -26,6 +26,12 @@ from .federated_update_metadata import (
     FederatedUpdatePolicy,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 FEDERATED_UPDATE_BATCH_SCHEMA_VERSION = "openmed.training.federated_update_batch.v1"
 DEFAULT_MAX_BATCH_UPDATES: Final = 64
 DEFAULT_FEDERATED_UPDATE_MINIMUM_GROUP_SIZE: Final = (
