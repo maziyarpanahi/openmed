@@ -57,6 +57,12 @@ from openmed.training.federated_metrics import (
     FederatedUncertaintyMethod,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 PRIVATE_MODEL_PROMOTION_POLICY_SCHEMA_VERSION: Final = (
     "openmed.eval.private_model_promotion.policy.v1"
 )
