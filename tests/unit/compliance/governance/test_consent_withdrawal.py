@@ -176,6 +176,30 @@ def test_revision_specific_withdrawal_leaves_a_renewed_consent_usable() -> None:
     ).allowed
 
 
+def test_unknown_revision_fails_closed_against_a_named_revision() -> None:
+    register, tombstone = _register_with(consent_revision="consent-v1")
+
+    decision = register.check_participation(
+        site_ref=SITE_A, round_index=6, consent_scope=_SCOPE
+    )
+    assert not decision.allowed
+    assert decision.tombstone_digests == (tombstone.digest,)
+
+    subjects, _ = _register_with(consent_revision="consent-v1", subject_ref=SUBJECT_1)
+    assert subjects.excluded_subject_refs(
+        site_ref=SITE_A, round_index=6, consent_scope=_SCOPE
+    ) == (SUBJECT_1,)
+    assert (
+        subjects.excluded_subject_refs(
+            site_ref=SITE_A,
+            round_index=6,
+            consent_scope=_SCOPE,
+            consent_revision="consent-v2",
+        )
+        == ()
+    )
+
+
 def test_subject_withdrawal_excludes_the_subject_not_the_site() -> None:
     register, tombstone = _register_with(subject_ref=SUBJECT_1)
     register.record(

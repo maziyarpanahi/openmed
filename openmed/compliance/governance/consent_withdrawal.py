@@ -589,7 +589,9 @@ class ConsentWithdrawalRegister:
             round_index: Round sequence to check.
             consent_scope: Consent scope the round uses.
             consent_revision: Consent revision the data was collected under,
-                or ``None``. A withdrawal of every revision always matches.
+                or ``None`` when it is not known. A withdrawal of every
+                revision always matches, and an unknown revision also matches
+                a withdrawal of one named revision, so the check fails closed.
             subject_ref: Opaque ``sha256:`` subject reference, or ``None``.
 
         Returns:
@@ -612,10 +614,7 @@ class ConsentWithdrawalRegister:
             if tombstone.site_ref == site_ref
             and tombstone.consent_scope_fingerprint == scope_fingerprint
             and tombstone.effective_round <= round_index
-            and (
-                tombstone.consent_revision_fingerprint is None
-                or tombstone.consent_revision_fingerprint == revision_fingerprint
-            )
+            and _revision_matches(tombstone, revision_fingerprint)
         ]
         site_level = [t for t in active if t.scope is WithdrawalScope.SITE]
         if site_level:
@@ -672,11 +671,7 @@ class ConsentWithdrawalRegister:
                     and tombstone.site_ref == site_ref
                     and tombstone.consent_scope_fingerprint == scope_fingerprint
                     and tombstone.effective_round <= round_index
-                    and (
-                        tombstone.consent_revision_fingerprint is None
-                        or tombstone.consent_revision_fingerprint
-                        == revision_fingerprint
-                    )
+                    and _revision_matches(tombstone, revision_fingerprint)
                 }
             )
         )
@@ -998,6 +993,24 @@ def _fingerprint(function: Any, value: Any) -> str:
         return function(value)
     except (TypeError, ValueError):
         raise ConsentWithdrawalError("invalid_consent_scope", "consent_scope") from None
+
+
+def _revision_matches(
+    tombstone: ConsentWithdrawalTombstone, revision_fingerprint: str | None
+) -> bool:
+    """Return whether a tombstone covers data from a consent revision.
+
+    A tombstone for every revision always matches. When the caller does not
+    know the revision, a revision-specific tombstone matches too: an unknown
+    revision cannot be shown to differ from the withdrawn one.
+    """
+
+    withdrawn = tombstone.consent_revision_fingerprint
+    return (
+        withdrawn is None
+        or revision_fingerprint is None
+        or withdrawn == revision_fingerprint
+    )
 
 
 def _sorted_digests(
