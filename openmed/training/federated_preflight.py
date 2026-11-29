@@ -14,7 +14,7 @@ from .federated_metrics import (
     FederatedMetricEnvelope,
     FederatedMetricError,
 )
-from .federated_schedule import FederatedRoundSchedule
+from .federated_schedule import FederatedRoundSchedule, FederatedSchedulePhase
 from .federated_update_metadata import (
     FederatedUpdateMetadata,
     FederatedUpdateMetadataError,
@@ -208,14 +208,17 @@ def check_federated_schedule(
     phase = schedule.active_phase_at(timestamp)
 
     if phase is None:
+        # No active phase means either the round has not opened yet or it has
+        # finished; both block enrollment, but they are different findings.
+        not_started = schedule.next_phase_at(timestamp) is not None
         return FederatedPreflightFinding(
             check="schedule",
             status=FederatedPreflightStatus.BLOCKED,
-            reason_code="SCHEDULE_EXPIRED",
+            reason_code="SCHEDULE_NOT_STARTED" if not_started else "SCHEDULE_EXPIRED",
             reference=reference,
         )
 
-    if phase.value != "enrollment":
+    if phase is not FederatedSchedulePhase.ENROLLMENT:
         return FederatedPreflightFinding(
             check="schedule",
             status=FederatedPreflightStatus.BLOCKED,
@@ -297,7 +300,17 @@ def check_federated_environment(
             reference=reference,
         )
 
-    expected_digest = compute_environment_lock_digest(lock_path)
+    try:
+        expected_digest = compute_environment_lock_digest(lock_path)
+    except OSError:
+        # A missing or unreadable lock file cannot prove a match: block rather
+        # than raise, and keep the path out of the finding.
+        return FederatedPreflightFinding(
+            check="environment",
+            status=FederatedPreflightStatus.BLOCKED,
+            reason_code="ENVIRONMENT_LOCK_UNAVAILABLE",
+            reference=reference,
+        )
 
     if declared_digest.strip() != expected_digest:
         return FederatedPreflightFinding(

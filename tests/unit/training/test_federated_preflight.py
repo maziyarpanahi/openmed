@@ -407,6 +407,29 @@ def test_schedule_check_blocks_after_round_finishes() -> None:
     assert finding.reason_code == "SCHEDULE_EXPIRED"
 
 
+def test_schedule_check_blocks_before_enrollment_opens() -> None:
+    finding = check_federated_schedule(
+        _schedule(),
+        timestamp=datetime(2026, 9, 9, 9, 0, tzinfo=timezone.utc),
+    )
+
+    assert finding.status is FederatedPreflightStatus.BLOCKED
+    assert finding.reason_code == "SCHEDULE_NOT_STARTED"
+
+
+def test_environment_check_blocks_unreadable_lock_without_raising(tmp_path) -> None:
+    missing = tmp_path / "SYNTHETIC_PRIVATE_SENTINEL_3012" / "uv.lock"
+
+    finding = check_federated_environment(
+        "sha256:" + "0" * 64,
+        lock_path=str(missing),
+    )
+
+    assert finding.status is FederatedPreflightStatus.BLOCKED
+    assert finding.reason_code == "ENVIRONMENT_LOCK_UNAVAILABLE"
+    assert "SENTINEL" not in str(finding.to_dict())
+
+
 def test_environment_check_passes_for_matching_lock_digest(tmp_path) -> None:
     lock = tmp_path / "uv.lock"
     lock.write_text("environment-lock", encoding="utf-8")
