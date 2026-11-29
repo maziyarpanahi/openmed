@@ -53,7 +53,7 @@ a dependency also declared in another extra.
 | `click` | `spacy` | `BSD-3-Clause` |
 | `confluent-kafka` | `kafka` | `Apache-2.0` |
 | `coremltools` | `coreml` | `BSD-3-Clause` |
-| `cryptography` | `integrity` | `Apache-2.0 OR BSD-3-Clause` |
+| `cryptography` | `federated, integrity, service` | `Apache-2.0 OR BSD-3-Clause` |
 | `dagster` | `dagster` | `Apache-2.0` |
 | `dask` | `dask` | `BSD-3-Clause` |
 | `datasets` | `awq, gptq` | `Apache-2.0` |
