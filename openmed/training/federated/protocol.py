@@ -23,6 +23,7 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Any, Final, Mapping, TypeVar
 
+from openmed.core.errors import LegacyRootedError
 from openmed.training.federated_schedule import (
     FEDERATED_SCHEDULE_PHASES,
     FederatedSchedulePhase,
@@ -56,8 +57,12 @@ _FIELDS: Final = frozenset(
 )
 
 
-class FederatedProtocolError(ValueError):
-    """Raised for an invalid protocol profile without echoing submitted values."""
+class FederatedProtocolError(ValueError, LegacyRootedError):
+    """Raised for an invalid protocol profile without echoing submitted values.
+
+    It is a :class:`ValueError` and is rooted under ``OpenMedError`` with the
+    stable code ``federated_protocol_error``.
+    """
 
 
 class FederatedMechanism(str, Enum):
