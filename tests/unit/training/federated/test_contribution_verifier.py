@@ -17,6 +17,7 @@ from openmed.core.errors import OpenMedError
 from openmed.training.federated.contribution_verifier import (
     FEDERATED_CONTRIBUTION_ERROR_CODES,
     FEDERATED_CONTRIBUTION_REASON_DECISIONS,
+    NOISE_MARGIN_TAIL_EXPONENT,
     FederatedAggregationFunction,
     FederatedAlignmentBand,
     FederatedChallengeBand,
@@ -932,6 +933,156 @@ def test_secure_aggregate_below_the_cohort_minimum_is_not_evaluated() -> None:
     assert report.aggregate.reasons == (R.AGGREGATE_INSUFFICIENT_COHORT,)
     assert evaluator.candidates == []
     assert all(score.decision is D.ACCEPT for score in report.scores)
+
+
+# --- Declared differential-privacy noise in the secure aggregate ------------
+
+# The synthetic manifest declares z = 1.1 and C = 1.0, so central noise on the
+# sum has standard deviation z * C per coordinate.
+NOISE_STDDEV = 1.1
+
+
+def _noise_margin(noise_stddev: float, contributors: int) -> float:
+    # Hsu, Kakade and Zhang (2012), Theorem 1 with A = I: the norm of a
+    # sigma-subgaussian vector in R^d exceeds
+    # sigma * sqrt(d + 2 sqrt(d t) + 2 t) with probability at most exp(-t).
+    tail = 50.0
+    sigma = noise_stddev / contributors
+    return sigma * math.sqrt(SIZE + 2.0 * math.sqrt(SIZE * tail) + 2.0 * tail)
+
+
+def _noised_mean(seed: int, count: int = 10) -> tuple[float, ...]:
+    rng = random.Random(seed)
+    totals = [math.fsum(column) for column in zip(*map(_honest, range(count)))]
+    return tuple((total + rng.gauss(0.0, NOISE_STDDEV)) / count for total in totals)
+
+
+def test_noise_margin_tail_exponent_is_pinned() -> None:
+    assert NOISE_MARGIN_TAIL_EXPONENT == 50
+
+
+def test_declared_noise_keeps_a_noised_secure_aggregate_within_its_bound() -> None:
+    manifest = synthetic_round_manifest()
+    verifier = FederatedContributionVerifier(manifest)
+    contributions = _metadata_only(manifest)
+    for seed in range(200):
+        aggregate = _tensors(_noised_mean(seed))
+        # Negative control: the plain bound quarantines a correct DP round.
+        plain = _score(verifier, contributions, aggregate=aggregate)
+        assert plain.aggregate.reasons == (R.AGGREGATE_EXCEEDS_CLIPPING_BOUND,)
+        assert plain.aggregate.decision is D.QUARANTINE
+        assert L.CLIPPING_BOUND_NOISE_MARGIN not in plain.limitations
+        noised = _score(
+            verifier, contributions, aggregate=aggregate, noise_stddev=NOISE_STDDEV
+        )
+        assert noised.aggregate.reasons == ()
+        assert noised.aggregate.decision is D.ACCEPT
+        assert L.CLIPPING_BOUND_NOISE_MARGIN in noised.limitations
+
+
+@pytest.mark.parametrize("contributors", [10, 12])
+def test_declared_noise_margin_still_quarantines_larger_aggregates(
+    contributors: int,
+) -> None:
+    manifest = synthetic_round_manifest()
+    verifier = FederatedContributionVerifier(manifest)
+    contributions = _metadata_only(manifest, contributors)
+    bound = 1.0 + _noise_margin(NOISE_STDDEV, contributors)
+    above = _score(
+        verifier,
+        contributions,
+        aggregate=_tensors(_scaled(BASE, bound * 1.01)),
+        noise_stddev=NOISE_STDDEV,
+    )
+    assert R.AGGREGATE_EXCEEDS_CLIPPING_BOUND in above.aggregate.reasons
+    assert above.aggregate.decision is D.QUARANTINE
+    below = _score(
+        verifier,
+        contributions,
+        aggregate=_tensors(_scaled(BASE, bound * 0.99)),
+        noise_stddev=NOISE_STDDEV,
+    )
+    assert below.aggregate.reasons == ()
+
+
+def test_noise_margin_shrinks_with_the_contributor_count() -> None:
+    manifest = synthetic_round_manifest()
+    verifier = FederatedContributionVerifier(manifest)
+    # Inside the margin for ten contributions, outside it for twelve.
+    norm = 1.0 + 0.5 * (
+        _noise_margin(NOISE_STDDEV, 10) + _noise_margin(NOISE_STDDEV, 12)
+    )
+    reasons = {
+        count: _score(
+            verifier,
+            _metadata_only(manifest, count),
+            aggregate=_tensors(_scaled(BASE, norm)),
+            noise_stddev=NOISE_STDDEV,
+        ).aggregate.reasons
+        for count in (10, 12)
+    }
+    assert reasons == {10: (), 12: (R.AGGREGATE_EXCEEDS_CLIPPING_BOUND,)}
+
+
+@pytest.mark.parametrize(
+    "noise_stddev", [0, 0.0, -1.1, math.nan, math.inf, True, "1.1", 10**400]
+)
+def test_invalid_noise_declarations_are_refused(noise_stddev: object) -> None:
+    manifest = synthetic_round_manifest()
+    with pytest.raises(FederatedContributionError) as caught:
+        _score(
+            FederatedContributionVerifier(manifest),
+            _metadata_only(manifest),
+            aggregate=_tensors(_scaled(BASE, 0.7)),
+            noise_stddev=noise_stddev,
+        )
+    assert caught.value.code == "invalid_noise"
+    assert caught.value.__context__ is None
+    assert "1.1" not in str(caught.value)
+
+
+def test_noise_is_refused_when_the_manifest_declares_none() -> None:
+    manifest = synthetic_round_manifest(
+        privacy=FederatedRoundPrivacy(minimum_group_size=10, clipping_norm=1.0)
+    )
+    verifier = FederatedContributionVerifier(manifest)
+    contributions = _metadata_only(manifest)
+    with pytest.raises(FederatedContributionError) as caught:
+        _score(
+            verifier,
+            contributions,
+            aggregate=_tensors(_noised_mean(0)),
+            noise_stddev=NOISE_STDDEV,
+        )
+    assert caught.value.code == "undeclared_noise"
+    plain = _score(verifier, contributions, aggregate=_tensors(_noised_mean(0)))
+    assert R.AGGREGATE_EXCEEDS_CLIPPING_BOUND in plain.aggregate.reasons
+
+
+def test_noise_margin_report_stays_value_free() -> None:
+    manifest = synthetic_round_manifest()
+    verifier = FederatedContributionVerifier(manifest)
+    aggregate = _tensors(_noised_mean(7))
+    noised = _score(
+        verifier,
+        _metadata_only(manifest),
+        aggregate=aggregate,
+        noise_stddev=NOISE_STDDEV,
+    )
+    plain = _score(verifier, _metadata_only(manifest), aggregate=aggregate)
+    payload = noised.to_dict()
+    assert _floats(payload) == []
+    assert "clipping_bound_noise_margin" in payload["limitations"]
+    assert "1.1" not in noised.to_json()
+    assert noised.digest != plain.digest
+    # Below the scoring minimum the bound is never checked, so no margin.
+    small = _score(
+        verifier,
+        _metadata_only(manifest, 9),
+        aggregate=aggregate,
+        noise_stddev=NOISE_STDDEV,
+    )
+    assert L.CLIPPING_BOUND_NOISE_MARGIN not in small.limitations
 
 
 # --- Determinism and value-free output ----------------------------------------

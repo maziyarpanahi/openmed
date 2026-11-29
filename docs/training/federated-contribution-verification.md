@@ -166,14 +166,55 @@ contributor count). Passing a site update raises
   digests and clipping evidence only.
 - The aggregate is screened against the allowlist (`aggregate_screening_failed`),
   checked against the clipping bound (the mean of clipped updates cannot
-  exceed it) and, with an evaluator, compared with the zero update on the
-  challenge slices.
+  exceed it; see [declared noise](#declared-differential-privacy-noise) for
+  noised aggregates) and, with an evaluator, compared with the zero update on
+  the challenge slices.
 - Leave-one-out never runs: the full sum minus the sum of everyone else is the
   site's update. The report lists `per_site_statistics_unavailable` and
   `leave_one_out_unavailable`.
 - A quarantined site quarantines the aggregate with
   `aggregate_includes_quarantined`, because the aggregate already contains its
   masked update. Exclude the site and aggregate again.
+
+### Declared differential-privacy noise
+
+The mean of clipped updates cannot exceed the clipping bound `C`, but the
+noise of a [differentially private round](federated-dp-mechanism.md) can:
+its norm grows like `sigma * sqrt(d) / n` for `d` update coordinates and `n`
+contributions, so a correct DP aggregate would get
+`aggregate_exceeds_clipping_bound`. When the aggregate carries the round's
+noise, pass its per-coordinate standard deviation on the unmasked sum:
+
+```python
+report = verifier.score_secure_aggregate(
+    contributions,
+    aggregate=noised_mean,
+    noise_stddev=sigma,  # standard deviation of the noise in the unmasked sum
+)
+```
+
+The aggregate is then quarantined only above
+`C + (sigma / n) * sqrt(d + 2 * sqrt(d * t) + 2 * t)`, with
+`t = NOISE_MARGIN_TAIL_EXPONENT = 50`, and the report lists
+`clipping_bound_noise_margin`. For noise with independent,
+`sigma`-subgaussian coordinates, the noise norm exceeds that margin with
+probability at most `exp(-50)` (Hsu, Kakade and Zhang 2012,
+arXiv:1110.2842, Theorem 1 with `A` the identity). Gaussian noise qualifies,
+and so does a sum of discrete Gaussian shares, because each share is
+subgaussian with its own scale parameter (Canonne, Kamath and Steinke 2020,
+arXiv:2004.00010v5, Lemma 16).
+
+| Placement | `noise_stddev` |
+| --- | --- |
+| `central` | the mechanism's `noise_stddev` |
+| `distributed` | the mechanism's `noise_stddev` times `sqrt(survivors / minimum_noise_contributors)`, because every survivor adds a share |
+
+A manifest without a noise multiplier refuses `noise_stddev` with
+`undeclared_noise`; a value that is not a finite positive number raises
+`invalid_noise`. Pass it only when the scored aggregate really carries that
+noise: the margin is the only input that widens the bound, and any excess
+inside it goes unflagged. Plaintext scoring takes no noise argument; score
+clipped updates before the coordinator adds central noise.
 
 ## Plug-in protocols
 
@@ -216,7 +257,7 @@ input order. `digest` is its domain-separated `sha256:` reference.
 | `norm_reference` | `clipping_bound`, `cohort_median` or `null` |
 | `minimum_scoring_cohort`, `contribution_count`, `scored_count`, `decision_counts` | Counts |
 | `aggregate` | Decision, reasons, norm band and challenge band of the aggregate |
-| `limitations` | Signals that could not be computed, such as `cohort_below_scoring_minimum`, `challenge_slices_not_configured`, `direction_undefined` or `norm_reference_unavailable` |
+| `limitations` | Signals that could not be computed, such as `cohort_below_scoring_minimum`, `challenge_slices_not_configured`, `direction_undefined` or `norm_reference_unavailable`, and `clipping_bound_noise_margin` when the aggregate's bound allowed for declared noise |
 | `contributions` | One entry per site, sorted by `site_pseudonym`: decision, reasons and the four bands |
 
 Errors raise `FederatedContributionError`, a `ValueError` rooted under

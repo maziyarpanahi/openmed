@@ -16,6 +16,8 @@ Under secure aggregation the coordinator never sees a single site's update.
 site from its declared metadata and clipping evidence alone and checks the
 unmasked cohort aggregate as a whole. Leave-one-out never runs under secure
 aggregation: the full sum minus the sum of everyone else is the site's update.
+When the aggregate carries the round's declared differential-privacy noise,
+its clipping-bound check allows a high-probability bound on the noise norm.
 
 Clipping (#2825) and robust aggregation (#2832) plug in through the small
 :class:`FederatedClippingEvidence` and :class:`FederatedAggregationFunction`
@@ -78,6 +80,11 @@ MIN_SCORING_COHORT: Final = 3
 MIN_CHALLENGE_SLICES: Final = 3
 MAX_CHALLENGE_SLICES: Final = 256
 MAX_CHALLENGE_EVALUATIONS: Final = 4096
+NOISE_MARGIN_TAIL_EXPONENT: Final = 50
+"""Tail exponent ``t`` of the aggregate noise margin.
+
+Declared noise alone exceeds the margin with probability at most ``exp(-t)``.
+"""
 
 FEDERATED_CONTRIBUTION_ERROR_CODES: Final = frozenset(
     {
@@ -92,6 +99,8 @@ FEDERATED_CONTRIBUTION_ERROR_CODES: Final = frozenset(
         "invalid_policy",
         "invalid_aggregation_rule",
         "aggregation_failed",
+        "invalid_noise",
+        "undeclared_noise",
         "invalid_challenge_evaluator",
         "unsealed_challenge_set",
         "challenge_set_mismatch",
@@ -234,7 +243,7 @@ class FederatedUpdateVisibility(str, Enum):
 
 
 class FederatedScoringLimitation(str, Enum):
-    """Signals the verifier could not compute for a round, and why."""
+    """Signals the verifier could not compute, or checked less strictly."""
 
     PER_SITE_STATISTICS_UNAVAILABLE = "per_site_statistics_unavailable"
     LEAVE_ONE_OUT_UNAVAILABLE = "leave_one_out_unavailable"
@@ -243,6 +252,8 @@ class FederatedScoringLimitation(str, Enum):
     CHALLENGE_BUDGET_EXHAUSTED = "challenge_budget_exhausted"
     DIRECTION_UNDEFINED = "direction_undefined"
     NORM_REFERENCE_UNAVAILABLE = "norm_reference_unavailable"
+    CLIPPING_BOUND_NOISE_MARGIN = "clipping_bound_noise_margin"
+    """The aggregate's clipping bound allowed for declared noise."""
 
     def __str__(self) -> str:
         return self.value
@@ -874,7 +885,7 @@ class FederatedContributionVerifier:
                     limitations.add(FederatedScoringLimitation.DIRECTION_UNDEFINED)
                 entry.reasons.update(_cohort_reasons(entry))
             aggregate_norm_band = self._aggregate_norm(
-                aggregate_norm, reference, aggregate_reasons
+                aggregate_norm, reference, aggregate_reasons, noise_margin=0.0
             )
             if self._challenge is not None:
                 aggregate_challenge_band = self._challenge_bands(
@@ -900,6 +911,7 @@ class FederatedContributionVerifier:
         contributions: Sequence[FederatedSiteContribution],
         *,
         aggregate: Mapping[object, object],
+        noise_stddev: float | None = None,
     ) -> FederatedContributionReport:
         """Score contributions whose updates only exist inside an aggregate.
 
@@ -908,10 +920,30 @@ class FederatedContributionVerifier:
         checked against the clipping bound and, with an evaluator, against
         the challenge slices. Leave-one-out is never computed.
 
+        The mean of clipped updates cannot exceed the clipping bound ``C``,
+        but differential-privacy noise in the aggregate can. With
+        ``noise_stddev`` the bound becomes ``C + (sigma / n) * sqrt(d +
+        2 * sqrt(d * t) + 2 * t)`` for ``n`` contributions, ``d`` update
+        coordinates and ``t = NOISE_MARGIN_TAIL_EXPONENT``. Noise whose
+        coordinates are independent and ``sigma``-subgaussian, such as
+        Gaussian noise or a sum of discrete Gaussian shares (Canonne, Kamath
+        and Steinke 2020, arXiv:2004.00010v5, Lemma 16), exceeds that margin
+        with probability at most ``exp(-t)`` (Hsu, Kakade and Zhang 2012,
+        arXiv:1110.2842, Theorem 1 with ``A`` the identity). The report then
+        lists ``clipping_bound_noise_margin``.
+
         Args:
             contributions: One contribution per site, each without an update.
             aggregate: The cohort mean update (unmasked sum divided by the
                 contributor count), as ``{name: tensor}``.
+            noise_stddev: Per-coordinate standard deviation, in update units,
+                of the differential-privacy noise in the unmasked sum, when
+                ``aggregate`` carries it. For central noise this is the
+                mechanism's ``noise_stddev``. Every survivor adds a
+                distributed share, so for distributed noise it is the
+                mechanism's ``noise_stddev`` times ``sqrt(survivors /
+                minimum_noise_contributors)``. Only a manifest that declares
+                noise admits it; ``None`` keeps the plain bound.
 
         Returns:
             A deterministic, value-free report. If any contribution is
@@ -919,8 +951,9 @@ class FederatedContributionVerifier:
             includes that update; exclude the site and aggregate again.
 
         Raises:
-            FederatedContributionError: For invalid input or a failing
-                challenge evaluator.
+            FederatedContributionError: For invalid input, with
+                ``invalid_noise`` or ``undeclared_noise`` for an unusable
+                noise declaration, or for a failing challenge evaluator.
         """
 
         entries = self._entries(contributions)
@@ -929,6 +962,7 @@ class FederatedContributionVerifier:
                 "tensors_under_secure_aggregation",
                 "secure aggregation scoring must not receive site updates",
             )
+        noise_margin = self._noise_margin(noise_stddev, len(entries))
         for entry in entries:
             self._check_declared(entry)
         _mark_duplicates(entries, content=False)
@@ -957,8 +991,15 @@ class FederatedContributionVerifier:
                 aggregate_reasons.add(_R.AGGREGATE_SCREENING_FAILED)
             else:
                 norm_band = self._aggregate_norm(
-                    _norm(vector), reference, aggregate_reasons
+                    _norm(vector),
+                    reference,
+                    aggregate_reasons,
+                    noise_margin=noise_margin,
                 )
+                if noise_margin > 0.0:
+                    limitations.add(
+                        FederatedScoringLimitation.CLIPPING_BOUND_NOISE_MARGIN
+                    )
                 if self._challenge is not None:
                     baseline = self._evaluate(tuple(0.0 for _ in vector))
                     challenge_band = self._challenge_band(
@@ -1075,16 +1116,44 @@ class FederatedContributionVerifier:
             for index in range(count)
         ]
 
+    def _noise_margin(self, noise_stddev: object, contributors: int) -> float:
+        if noise_stddev is None:
+            return 0.0
+        stddev = math.nan
+        if type(noise_stddev) in (int, float):
+            try:
+                stddev = float(noise_stddev)  # type: ignore[arg-type]
+            except OverflowError:
+                stddev = math.nan
+        if not math.isfinite(stddev) or stddev <= 0.0:
+            _fail("invalid_noise", "noise standard deviation is invalid")
+        if self._manifest.privacy.noise_multiplier is None:
+            _fail("undeclared_noise", "the round manifest declares no noise")
+        # Hsu, Kakade and Zhang (2012), Theorem 1 with A = I: a sigma-
+        # subgaussian vector in R^d has squared norm above
+        # sigma^2 (d + 2 sqrt(d t) + 2 t) with probability at most exp(-t).
+        sigma = stddev / contributors
+        dimension = float(sum(item.element_count for item in self._parameters))
+        tail = float(NOISE_MARGIN_TAIL_EXPONENT)
+        margin = sigma * math.sqrt(
+            dimension + 2.0 * math.sqrt(dimension * tail) + 2.0 * tail
+        )
+        if not math.isfinite(margin):
+            _fail("invalid_noise", "noise standard deviation is invalid")
+        return margin
+
     def _aggregate_norm(
         self,
         aggregate_norm: float,
         reference: float | None,
         reasons: set[FederatedContributionReason],
+        *,
+        noise_margin: float,
     ) -> FederatedNormBand | None:
         if aggregate_norm <= _EMPTY_ABSOLUTE_NORM:
             reasons.add(_R.AGGREGATE_EMPTY)
-        if self._clipping_norm is not None and aggregate_norm > self._clipping_norm * (
-            1.0 + self._slack
+        if self._clipping_norm is not None and aggregate_norm > (
+            self._clipping_norm * (1.0 + self._slack) + noise_margin
         ):
             reasons.add(_R.AGGREGATE_EXCEEDS_CLIPPING_BOUND)
         if reference is None:
@@ -1468,6 +1537,7 @@ __all__ = [
     "MAX_SCORED_CONTRIBUTIONS",
     "MIN_CHALLENGE_SLICES",
     "MIN_SCORING_COHORT",
+    "NOISE_MARGIN_TAIL_EXPONENT",
     "FederatedAggregateScore",
     "FederatedAggregationFunction",
     "FederatedAlignmentBand",
