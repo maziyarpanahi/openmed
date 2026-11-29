@@ -15,18 +15,6 @@ from collections.abc import Callable
 from types import MappingProxyType
 from typing import Any, Final, Mapping
 
-from openmed.training.federated_contribution_floors import (
-    _BAND_FIELDS,
-    _DECLARATION_FIELDS,
-    _DP_MECHANISMS,
-    _FLOOR_FIELDS,
-    _POLICY_FIELDS,
-    DEFAULT_DP_CONTRIBUTION_FLOORS,
-    DEFAULT_NON_DP_CONTRIBUTION_FLOORS,
-    FEDERATED_CONTRIBUTION_FLOOR_POLICY_SCHEMA_VERSION,
-    FEDERATED_CONTRIBUTION_SCHEMA_VERSION,
-    FederatedContributionBand,
-)
 from openmed.training.federated_metrics import (
     FEDERATED_METRIC_SCHEMA_VERSION,
     FederatedMetricKind,
@@ -558,6 +546,17 @@ def build_federated_contribution_floor_policy_schema() -> dict[str, Any]:
         and that field requires at least one lowered floor.
     """
 
+    # Imported here so that importing this catalog stays import-light.
+    from openmed.training.federated_contribution_floors import (
+        _DP_MECHANISMS,
+        _FLOOR_FIELDS,
+        _POLICY_FIELDS,
+        DEFAULT_DP_CONTRIBUTION_FLOORS,
+        DEFAULT_NON_DP_CONTRIBUTION_FLOORS,
+        FEDERATED_CONTRIBUTION_FLOOR_POLICY_SCHEMA_VERSION,
+        FederatedContributionBand,
+    )
+
     dp = sorted(item.value for item in _DP_MECHANISMS)
     non_dp = sorted(
         item.value for item in FederatedPrivacyMechanism if item not in _DP_MECHANISMS
@@ -622,6 +621,14 @@ def build_federated_contribution_floor_policy_schema() -> dict[str, Any]:
 
 def build_federated_contribution_declaration_schema() -> dict[str, Any]:
     """Build the JSON Schema for band-only federated contribution declarations."""
+
+    # Imported here so that importing this catalog stays import-light.
+    from openmed.training.federated_contribution_floors import (
+        _BAND_FIELDS,
+        _DECLARATION_FIELDS,
+        FEDERATED_CONTRIBUTION_SCHEMA_VERSION,
+        FederatedContributionBand,
+    )
 
     return {
         "$schema": PRIVATE_TRAINING_SCHEMA_DIALECT,
