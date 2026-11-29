@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Maintain a privacy-safe federated contribution ledger with keyed participant pseudonyms, per-field selective disclosure, and offline continuity verification with stable reason codes (#2874).
 - Checkpoint composed federated privacy-accountant state as versioned, HMAC-sealed, hash-chained canonical JSON; restore only compatible monotonic histories checked by the budget-migration verifier, retain uncertain round spend until reconciled, and fence concurrent writers by generation compare-and-swap (#3687).
 - Add poisoning-resistant federated adapter aggregation with deterministic
   coordinate-wise trimmed mean and median-norm clipped mean strategies, strict
