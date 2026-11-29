@@ -118,3 +118,6 @@ availability:
   client can run, without describing the data it holds.
 - [Federated round manifests](federated-round-manifests.md): the immutable,
   digest-identified record of what one round runs.
+- [Federated update allowlists](federated-update-allowlists.md): screening of
+  received updates against the manifest's parameter allowlist before
+  aggregation.
