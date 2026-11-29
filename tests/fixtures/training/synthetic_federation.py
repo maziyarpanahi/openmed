@@ -32,12 +32,12 @@ promotion                 private model promotion decisions (#2880)
 
 The round's mechanism combination is checked first with the mechanism
 compatibility matrix (#3688). Pieces that are not in the tree are explicit
-stand-ins, marked where they are used: the exact discrete Gaussian sampler
-(#4213, contributor PR; the DP mechanism's seeded test randomness is used, so
-its evidence is marked ineligible), adapter materialization (#3690), checkpoint
-lineage (#2835, contributor PR), the environment lock (#2878), licence
-evidence, the operator's approval, and the model being evaluated, whose scores
-come from a fake.
+stand-ins, marked where they are used: the noise randomness (the exact
+discrete Gaussian sampler, #4213, runs over the DP mechanism's seeded test
+randomness, so its evidence is marked ineligible), adapter materialization
+(#3690), checkpoint lineage (#2835, contributor PR), the environment lock
+(#2878), licence evidence, the operator's approval, and the model being
+evaluated, whose scores come from a fake.
 
 Everything is synthetic: site labels stay inside this module, participants are
 opaque ``sha256:`` references, every key and seed is derived from the plan's

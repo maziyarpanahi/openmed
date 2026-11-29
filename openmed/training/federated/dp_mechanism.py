@@ -41,6 +41,7 @@ yields eligible evidence. Each randomness source serves exactly one release.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import hmac
 import json
@@ -118,7 +119,6 @@ FEDERATED_DP_ERROR_CODES: Final = frozenset(
         "invalid_update",
         "randomness_required",
         "randomness_reused",
-        "discrete_sampler_unavailable",
         "invalid_noise_draw",
         "accounting_failed",
         "mechanism_used",
@@ -443,8 +443,10 @@ class FederatedDiscreteGaussianSampler(Protocol):
     """An exact discrete Gaussian sampler bound to approved randomness.
 
     It returns an integer ``y`` with ``P(y)`` proportional to
-    ``exp(-y**2 / (2 * sigma_squared))``. The exact sampler proposed in #4213
-    fits as ``functools.partial(sample_discrete_gaussian, rng=DPRandomSource())``.
+    ``exp(-y**2 / (2 * sigma_squared))``.
+    :func:`openmed.risk.discrete_sampling.sample_discrete_gaussian` bound to a
+    ``DPRandomSource`` fits, and is what :class:`FederatedDpRandomness` uses
+    when no sampler is passed.
     """
 
     def __call__(self, sigma_squared: Fraction) -> int:
@@ -530,10 +532,14 @@ class FederatedDpRandomness:
     """Randomness for exactly one noise application.
 
     ``FederatedDpRandomness()`` draws continuous Gaussian noise from the
-    operating system (:class:`random.SystemRandom`) and accepts no seed.
-    Distributed noise also needs an exact discrete Gaussian sampler, passed
-    as ``discrete_sampler``. :meth:`for_testing` returns a seeded source for
-    synthetic tests; evidence produced with it is never eligible.
+    operating system (:class:`random.SystemRandom`) and accepts no seed. Its
+    discrete draws for distributed noise come from the exact discrete
+    Gaussian sampler of :mod:`openmed.risk.discrete_sampling` (Canonne, Kamath
+    and Steinke, NeurIPS 2020, Algorithm 3) over an operating-system
+    :class:`~openmed.risk.discrete_sampling.DPRandomSource`, unless another
+    exact sampler is passed as ``discrete_sampler``. :meth:`for_testing`
+    returns a seeded source for synthetic tests; evidence produced with it is
+    never eligible.
 
     A source serves one release and then refuses reuse with
     ``randomness_reused``. It cannot be copied or pickled.
@@ -546,8 +552,19 @@ class FederatedDpRandomness:
     ) -> None:
         if discrete_sampler is not None and not callable(discrete_sampler):
             raise TypeError("discrete_sampler must be callable")
+        if discrete_sampler is None:
+            # Imported here: the sampler module lives in the numpy-backed
+            # ``openmed.risk`` package.
+            from openmed.risk.discrete_sampling import (
+                DPRandomSource,
+                sample_discrete_gaussian,
+            )
+
+            discrete_sampler = functools.partial(
+                sample_discrete_gaussian, rng=DPRandomSource()
+            )
         self._continuous: random.Random = random.SystemRandom()
-        self._discrete = discrete_sampler
+        self._discrete: FederatedDiscreteGaussianSampler = discrete_sampler
         self._test_mode = False
         self._used = False
 
@@ -555,8 +572,11 @@ class FederatedDpRandomness:
     def for_testing(cls, seed: int) -> FederatedDpRandomness:
         """Return a seeded, test-only source.
 
-        Its discrete draws round a seeded Gaussian, which is not an exact
-        discrete Gaussian. Never use it outside synthetic tests.
+        Its discrete draws come from the same exact discrete Gaussian sampler
+        as the operational source, over
+        :meth:`~openmed.risk.discrete_sampling.DPRandomSource.for_testing`
+        randomness, so seeded tests exercise the exact distribution. The
+        draws are predictable: never use it outside synthetic tests.
 
         Raises:
             TypeError: If ``seed`` is not an integer.
@@ -564,12 +584,17 @@ class FederatedDpRandomness:
 
         if type(seed) is not int:
             raise TypeError("test seed must be an integer")
-        source = cls()
-        generator = random.Random(seed)
-        source._continuous = generator
-        source._discrete = lambda sigma_squared: round(
-            generator.gauss(0.0, math.sqrt(float(sigma_squared)))
+        from openmed.risk.discrete_sampling import (
+            DPRandomSource,
+            sample_discrete_gaussian,
         )
+
+        source = cls(
+            discrete_sampler=functools.partial(
+                sample_discrete_gaussian, rng=DPRandomSource.for_testing(seed)
+            )
+        )
+        source._continuous = random.Random(seed)
         source._test_mode = True
         return source
 
@@ -585,14 +610,9 @@ class FederatedDpRandomness:
 
         return self._used
 
-    def _claim(self, *, discrete: bool) -> None:
+    def _claim(self) -> None:
         if self._used:
             _fail("randomness_reused", "randomness already served a release")
-        if discrete and self._discrete is None:
-            _fail(
-                "discrete_sampler_unavailable",
-                "distributed noise needs an exact discrete Gaussian sampler",
-            )
         self._used = True
 
     def _gauss(self, sigma: float) -> float:
@@ -602,8 +622,12 @@ class FederatedDpRandomness:
         return draw
 
     def _discrete_gaussian(self, sigma_squared: Fraction) -> int:
-        assert self._discrete is not None
-        draw = self._discrete(sigma_squared)
+        try:
+            draw = self._discrete(sigma_squared)
+        except Exception:
+            raise FederatedDpError(
+                "invalid_noise_draw", "noise source failed to draw"
+            ) from None
         if type(draw) is not int:
             _fail("invalid_noise_draw", "noise source returned an invalid draw")
         return draw
@@ -1151,7 +1175,7 @@ class FederatedDpMechanism:
         self._check_contributors(contributors)
         attestation = self._check_clipping(clipping, contributors)
         source = _require_randomness(randomness)
-        source._claim(discrete=False)
+        source._claim()
         self._used = True
         accounting = self._charge(accountant)
         sigma = self.noise_stddev
@@ -1182,7 +1206,8 @@ class FederatedDpMechanism:
                 fixed-point codec.
             participant_id: The client's round pseudonym.
             clipping: Attestation covering exactly this one update.
-            randomness: A fresh source with an exact discrete sampler.
+            randomness: A fresh source; its exact discrete sampler draws the
+                share.
 
         Returns:
             Residues to mask, and a value-free receipt for the coordinator.
@@ -1191,8 +1216,7 @@ class FederatedDpMechanism:
             FederatedDpError: With ``placement_mismatch``, ``mechanism_used``,
                 ``clipping_evidence_missing``, ``clipping_mismatch``,
                 ``invalid_update``, ``randomness_required``,
-                ``randomness_reused``, ``discrete_sampler_unavailable`` or
-                ``invalid_noise_draw``.
+                ``randomness_reused`` or ``invalid_noise_draw``.
         """
 
         if self.declaration.placement is not FederatedDpPlacement.DISTRIBUTED:
@@ -1216,7 +1240,7 @@ class FederatedDpMechanism:
             _fail("invalid_update", "update is not a vector of ring residues")
         self._check_clipping(clipping, 1)
         source = _require_randomness(randomness)
-        source._claim(discrete=True)
+        source._claim()
         self._used = True
         variance = self._state["share_variance"]
         mask = modulus - 1

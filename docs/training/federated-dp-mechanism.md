@@ -123,7 +123,7 @@ share = mechanism.client_noise_share(
     codec.encode_update(clipped_update),
     participant_id=pseudonym,
     clipping=one_update_attestation,
-    randomness=FederatedDpRandomness(discrete_sampler=exact_sampler),
+    randomness=FederatedDpRandomness(),   # exact discrete Gaussian sampler
 )
 masked = sa_client.mask(share.values, roster)   # send share.receipt too
 
@@ -146,13 +146,17 @@ survivor (`receipt_mismatch`).
 ## Randomness
 
 - `FederatedDpRandomness()` draws continuous noise from the operating system
-  (`random.SystemRandom`) and accepts no seed. Distributed noise also needs an
-  exact discrete Gaussian sampler, a callable `sampler(sigma_squared) -> int`,
-  passed as `discrete_sampler`. The sampler proposed in #4213 fits once it
-  lands; until then, distributed noise without one fails with
-  `discrete_sampler_unavailable`.
-- `FederatedDpRandomness.for_testing(seed)` is seeded and test-only. Evidence
-  produced with it, or with any client's test-only share, is marked
+  (`random.SystemRandom`) and accepts no seed. Its distributed shares come
+  from the exact discrete Gaussian sampler in
+  [`openmed.risk.discrete_sampling`](../privacy/dp-samplers.md) (Canonne,
+  Kamath and Steinke, NeurIPS 2020, Algorithm 3) over an operating-system
+  `DPRandomSource`: integer and `Fraction` arithmetic only, no floating-point
+  draw. Another exact sampler, a callable `sampler(sigma_squared) -> int`, can
+  be passed as `discrete_sampler`; a sampler that fails or returns a
+  non-integer is refused with `invalid_noise_draw`.
+- `FederatedDpRandomness.for_testing(seed)` is seeded and test-only. Its
+  shares use the same exact sampler over `DPRandomSource.for_testing(seed)`.
+  Evidence produced with it, or with any client's test-only share, is marked
   `eligible: false` with `test_randomness`.
 - A source serves one release and then refuses reuse (`randomness_reused`).
   A mechanism authorizes one release (`mechanism_used`). Neither can be

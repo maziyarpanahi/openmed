@@ -145,8 +145,8 @@ def test_seeded_round_runs_every_real_component_to_promotion(tmp_path) -> None:
     )
     assert federation.verify_stored_evidence() == "verified"
     assert federation.evidence.decision == "accepted"
-    # The DP mechanism's seeded test randomness stands in for the exact
-    # discrete sampler (#4213), so its evidence is marked ineligible.
+    # The exact discrete sampler (#4213) runs over the DP mechanism's seeded
+    # test randomness, so its evidence is marked ineligible.
     assert federation.dp_evidence.eligible is False
     assert "test_randomness" in federation.dp_evidence.ineligibility_reasons
     assert len(federation.aggregate_mean()) == 8

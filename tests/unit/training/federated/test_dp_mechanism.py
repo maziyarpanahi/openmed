@@ -865,16 +865,8 @@ def _distributed_mechanism(
     )
 
 
-def test_client_share_needs_a_discrete_sampler_and_valid_residues() -> None:
+def test_client_share_needs_valid_residues_and_one_update_of_evidence() -> None:
     parameters = _parameters()
-    with pytest.raises(FederatedDpError) as error:
-        _distributed_mechanism(parameters).client_noise_share(
-            [0] * LENGTH,
-            participant_id="rp-a",
-            clipping=_clipping(1),
-            randomness=FederatedDpRandomness(),
-        )
-    assert _code(error) == "discrete_sampler_unavailable"
     for residues in ([0] * (LENGTH - 1), [-1] + [0] * (LENGTH - 1), [1 << 32] * LENGTH):
         with pytest.raises(FederatedDpError) as error:
             _distributed_mechanism(parameters).client_noise_share(
@@ -930,6 +922,72 @@ def test_injected_discrete_sampler_receives_the_exact_share_variance() -> None:
         )
     assert _code(error) == "invalid_noise_draw"
 
+    def failing(sigma_squared: Fraction) -> int:
+        raise RuntimeError("synthetic sampler failure 31337")
+
+    with pytest.raises(FederatedDpError) as error:
+        _distributed_mechanism(parameters).client_noise_share(
+            [5] * LENGTH,
+            participant_id="rp-a",
+            clipping=_clipping(1),
+            randomness=FederatedDpRandomness(discrete_sampler=failing),
+        )
+    assert _code(error) == "invalid_noise_draw"
+    assert "31337" not in str(error.value)
+    assert error.value.__cause__ is None and error.value.__suppress_context__
+
+
+def test_default_discrete_sampler_is_exact_over_system_randomness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from openmed.risk import discrete_sampling
+
+    calls: list[tuple[Fraction, object]] = []
+    exact = discrete_sampling.sample_discrete_gaussian
+
+    def spy(sigma_squared: Fraction, *, rng: object = None) -> int:
+        calls.append((sigma_squared, rng))
+        return exact(sigma_squared, rng=rng)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(discrete_sampling, "sample_discrete_gaussian", spy)
+    mechanism = _distributed_mechanism(_parameters())
+    share = mechanism.client_noise_share(
+        [0] * LENGTH,
+        participant_id="rp-a",
+        clipping=_clipping(1),
+        randomness=FederatedDpRandomness(),
+    )
+    assert len(calls) == LENGTH
+    assert {variance for variance, _ in calls} == {mechanism.share_variance}
+    assert len({id(source) for _, source in calls}) == 1
+    source = calls[0][1]
+    assert type(source) is discrete_sampling.DPRandomSource
+    assert source.test_mode is False
+    assert share.receipt.test_randomness is False
+    calls.clear()
+    FederatedDpRandomness.for_testing(3)._discrete_gaussian(Fraction(9, 4))
+    assert len(calls) == 1 and calls[0][1].test_mode is True  # type: ignore[attr-defined]
+
+
+def test_test_randomness_draws_the_exact_discrete_gaussian() -> None:
+    from openmed.risk.discrete_sampling import DPRandomSource, sample_discrete_gaussian
+
+    variance = Fraction(1, 4)
+    source = FederatedDpRandomness.for_testing(7)
+    draws = [source._discrete_gaussian(variance) for _ in range(20_000)]
+    reference = DPRandomSource.for_testing(7)
+    assert draws[:64] == [
+        sample_discrete_gaussian(variance, rng=reference) for _ in range(64)
+    ]
+    # N_Z(0, 1/4) puts mass 1 / sum_y exp(-2 y**2), about 0.787, on zero. The
+    # rounded continuous Gaussian the seeded source used before puts
+    # P(|X| < 1/2) = erf(1 / sqrt(2)), about 0.683, there.
+    exact_mass = 1 / math.fsum(math.exp(-2 * y * y) for y in range(-20, 21))
+    observed = draws.count(0) / len(draws)
+    assert abs(observed - exact_mass) < 0.01
+    assert abs(observed - math.erf(1 / math.sqrt(2))) > 0.05
+    assert all(type(draw) is int for draw in draws)
+
 
 def _seed(label: str) -> bytes:
     return hashlib.sha256(f"synthetic-dp-seed/{label}".encode()).digest()
@@ -963,15 +1021,11 @@ def test_distributed_noise_shares_survive_masking_and_are_accounted(
     roster = coordinator.close_roster()
     receipts = []
     for index, name in enumerate(participants):
-        if test_mode:
-            randomness = FederatedDpRandomness.for_testing(index)
-        else:
-            source = random.Random(1000 + index)
-            randomness = FederatedDpRandomness(
-                discrete_sampler=lambda variance, source=source: round(
-                    source.gauss(0.0, math.sqrt(float(variance)))
-                )
-            )
+        randomness = (
+            FederatedDpRandomness.for_testing(index)
+            if test_mode
+            else FederatedDpRandomness()
+        )
         share = _distributed_mechanism(parameters).client_noise_share(
             encoding.encode(updates[name]),
             participant_id=name,

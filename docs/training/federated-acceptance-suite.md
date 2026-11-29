@@ -59,9 +59,10 @@ These pieces are not in the tree or are, by design, outside OpenMed:
   mechanism the manifest declares, while distributed noise is a discrete
   share added after encoding. A pass-through hook fills the trainer's slot
   and the site adds the real share right after encoding.
-- **Discrete sampler.** The exact discrete Gaussian sampler (#4213) is a
-  contributor PR. The DP mechanism's seeded test randomness is used, so its
-  evidence is marked `eligible: false` with `test_randomness`.
+- **Noise randomness.** Each site draws its share with the exact discrete
+  Gaussian sampler (#4213) over the DP mechanism's seeded test randomness, so
+  the run is reproducible and its evidence is marked `eligible: false` with
+  `test_randomness`.
 - **Evaluated model.** Adapter materialization (#3690) is not in the tree, so
   the candidate checkpoint digest is derived from the aggregate digest and the
   sealed sites score a fake model.
