@@ -91,6 +91,7 @@ PRIVATE_LEARNING_REFUSAL_CODES = (
     "private_learning_candidate_invalid",
     "private_learning_not_promoted",
     "private_learning_decision_unverified",
+    "private_learning_lineage_unbound",
     "private_learning_disclosure_missing",
 )
 """Codes in the fixed message of a refused private-learning publication."""
@@ -692,11 +693,13 @@ def require_private_learning_promotion(
     :func:`private_learning_candidate_digest` of the artifact, whose
     ``outcome`` is ``promote``, and that
     ``verify_private_model_promotion_decision`` (#2880) accepts with
-    ``promotion_authority`` bound as its signature verifier. ``decision_id``
-    is a digest of the decision's own content, so without the authority's
-    signature anyone could build a matching record; an unsigned decision,
-    one signed by another key, or a missing ``promotion_authority`` is
-    refused. No network call is made.
+    ``promotion_authority`` bound as its signature verifier, and whose
+    evidence digests include the block's ``round_lineage_digest`` (the
+    candidate's checkpoint-lineage evidence). ``decision_id`` is a digest of
+    the decision's own content, so without the authority's signature anyone
+    could build a matching record; an unsigned decision, one signed by
+    another key, or a missing ``promotion_authority`` is refused. No network
+    call is made.
 
     Args:
         artifact_dir: Checkpoint directory to publish.
@@ -756,6 +759,10 @@ def require_private_learning_promotion(
         verification = None
     if getattr(verification, "valid", None) is not True:
         _refuse_private_learning("private_learning_decision_unverified")
+    # The verified decision covers its evidence digests, so the round lineage
+    # the card will publish must be lineage evidence the decision consumed.
+    if block["round_lineage_digest"] not in promotion_decision.evidence_digests:
+        _refuse_private_learning("private_learning_lineage_unbound")
     return block
 
 

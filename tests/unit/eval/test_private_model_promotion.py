@@ -680,6 +680,7 @@ def test_one_decision_authorizes_publication_and_materialization(tmp_path) -> No
         build_training_provenance,
         write_training_provenance,
     )
+    from openmed.eval.private_model_promotion import checkpoint_lineage_evidence
     from openmed.training.federated.adapter_materializer import (
         FederatedAdapterMaterializationError,
         FederatedAdapterMaterializer,
@@ -719,7 +720,11 @@ def test_one_decision_authorizes_publication_and_materialization(tmp_path) -> No
     assert candidate == adapter_candidate_digest(adapter)
     assert candidate == private_learning_candidate_digest(checkpoint)
 
-    decision = promote_decision(candidate)
+    # The released adapter's lineage: its ancestry digest is both the
+    # decision's lineage evidence and the provenance's round lineage.
+    lineage = _lineage(candidate)
+    evidence = checkpoint_lineage_evidence(lineage, candidate_digest=candidate)
+    decision = promote_decision(candidate, lineage_digest=evidence.evidence_digest)
     assert verify_private_model_promotion_decision(
         decision, candidate_digest=candidate, verifier=AUTHORITY_KEY
     ).valid
@@ -734,7 +739,7 @@ def test_one_decision_authorizes_publication_and_materialization(tmp_path) -> No
             base_model_revision="main",
             git_sha="0" * 40,
             private_learning=build_private_learning_provenance(
-                round_lineage_digest="sha256:" + "5" * 64,
+                round_lineage_digest=lineage.ancestry_digest(candidate),
                 promotion_decision_digest=decision_id,
             ),
         )

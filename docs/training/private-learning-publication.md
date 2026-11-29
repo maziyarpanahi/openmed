@@ -36,7 +36,7 @@ write_training_provenance("checkpoint/", provenance)
 
 | Field | Meaning |
 | --- | --- |
-| `round_lineage_digest` | Digest of the federated round lineage the checkpoint came from. |
+| `round_lineage_digest` | Digest of the federated round lineage the checkpoint came from: the released adapter's `ancestry_digest` from its [checkpoint lineage](../private-learning/checkpoint-lineage.md) graph. |
 | `stability` | Always `experimental` for now. |
 | `promotion_decision_digest` | `decision_id` of the promotion decision for this checkpoint, or `null` until there is one. |
 
@@ -64,11 +64,15 @@ the Hub, unless all of the following hold:
    [adapter materialization](federated-adapter-materialization.md) checks on a
    site, so one decision covers both. Symbolic links and special files in the
    checkpoint are refused;
-4. `outcome` is `promote`; and
+4. `outcome` is `promote`;
 5. `verify_private_model_promotion_decision(decision, candidate_digest=...,
    verifier=promotion_authority)` from #2880 returns `valid`: the decision
    recomputes to its `decision_id`, names this checkpoint, and carries a
-   valid signature of the decision authority.
+   valid signature of the decision authority; and
+6. the block's `round_lineage_digest` is one of the decision's
+   `evidence_digests`, so the lineage the card publishes is the lineage
+   evidence the decision consumed (`checkpoint_lineage_evidence()` in
+   #2880 uses the same ancestry digest).
 
 `decision_id` is a digest of the decision's own content, so anyone can
 compute a matching one. The gate therefore binds #2880's verifier itself and
@@ -106,6 +110,7 @@ contains digests, paths or decision content.
 | `private_learning_candidate_invalid` | The checkpoint is missing or unreadable, holds a symbolic link or special file, or has no file left to hash. |
 | `private_learning_not_promoted` | The outcome is not `promote`. |
 | `private_learning_decision_unverified` | No `promotion_authority` was supplied, or the decision is unsigned, signed by another key, not a #2880 decision, or does not verify. |
+| `private_learning_lineage_unbound` | The decision's evidence does not include the block's `round_lineage_digest`. |
 | `private_learning_disclosure_missing` | The generated model card lacks the private-learning disclosure. |
 
 The `python -m openmed.core.hf_publish` command has no decision arguments, so

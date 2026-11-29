@@ -173,12 +173,16 @@ def _decision(artifact: Path, **overrides: Any) -> Decision:
     return Decision(**fields)
 
 
-def _promoted(tmp_path: Path, *, signer: Any = AUTHORITY_KEY) -> tuple[Path, Any]:
+def _promoted(
+    tmp_path: Path, *, signer: Any = AUTHORITY_KEY, lineage: str = LINEAGE
+) -> tuple[Path, Any]:
     """Return a checkpoint bound to a real #2880 decision about it."""
 
     artifact = _artifact(tmp_path, _block(decision=None))
     decision = promote_decision(
-        private_learning_candidate_digest(artifact), signer=signer
+        private_learning_candidate_digest(artifact),
+        signer=signer,
+        lineage_digest=lineage,
     )
     write_training_provenance(artifact, _provenance(_block(decision.decision_id)))
     return artifact, decision
@@ -284,6 +288,27 @@ def test_an_unsigned_self_consistent_promote_record_is_refused(
     assert _refusal(caught) == "private_learning_decision_unverified"
     assert api.calls == []
     assert authority.calls == []
+
+
+def test_a_decision_that_never_saw_the_published_lineage_is_refused(
+    tmp_path: Path,
+) -> None:
+    # A real, signed decision whose checkpoint-lineage evidence is another
+    # lineage than the one the provenance (and so the card) records.
+    artifact, decision = _promoted(tmp_path, lineage=OTHER)
+    api = FakeApi()
+
+    with pytest.raises(HfPublishError) as caught:
+        _publish(
+            artifact,
+            api,
+            promotion_decision=decision,
+            promotion_authority=AUTHORITY_KEY,
+        )
+
+    assert LINEAGE not in decision.evidence_digests
+    assert _refusal(caught) == "private_learning_lineage_unbound"
+    assert api.calls == []
 
 
 @pytest.mark.parametrize(
@@ -464,6 +489,7 @@ def test_matching_verified_decision_publishes_with_the_disclosure(
         "upload_folder",
     ]
     assert decision.candidate_digest == private_learning_candidate_digest(artifact)
+    assert LINEAGE in decision.evidence_digests
     assert authority.calls == [promotion_decision_signing_payload(decision.decision_id)]
     assert result.manifest_row["private_learning"] == _block(decision.decision_id)
     card = api.cards[0]

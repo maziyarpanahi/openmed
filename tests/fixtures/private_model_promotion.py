@@ -70,10 +70,11 @@ def _digest(label: str) -> str:
 class _Evidence:
     evidence_kind: str
     subject_digest: str
+    digest: str | None = None
 
     @property
     def evidence_digest(self) -> str:
-        return _digest(f"{self.evidence_kind}-{self.subject_digest}")
+        return self.digest or _digest(f"{self.evidence_kind}-{self.subject_digest}")
 
     def verify(self) -> bool:
         return True
@@ -104,8 +105,16 @@ class _Approval:
         return True
 
 
-def promotion_inputs(candidate_digest: str) -> dict[str, Any]:
-    """Return passing gate inputs, every one bound to ``candidate_digest``."""
+def promotion_inputs(
+    candidate_digest: str, *, lineage_digest: str | None = None
+) -> dict[str, Any]:
+    """Return passing gate inputs, every one bound to ``candidate_digest``.
+
+    Args:
+        candidate_digest: The candidate every input is about.
+        lineage_digest: Digest of the ``checkpoint_lineage`` evidence, for
+            example a lineage graph's ancestry digest.
+    """
 
     current = [
         sealed_result(site, values=_VALUES, model_digest=candidate_digest)
@@ -126,14 +135,21 @@ def promotion_inputs(candidate_digest: str) -> dict[str, Any]:
         "privacy_account": _Account("privacy_account", candidate_digest),
         "memorization": _Memorization("synthetic_memorization", candidate_digest),
         "assurance_evidence": tuple(
-            _Evidence(kind, candidate_digest)
+            _Evidence(
+                kind,
+                candidate_digest,
+                lineage_digest if kind == "checkpoint_lineage" else None,
+            )
             for kind in DEFAULT_REQUIRED_ASSURANCE_KINDS
         ),
     }
 
 
 def promote_decision(
-    candidate_digest: str, *, signer: HmacSealedKey | None = AUTHORITY_KEY
+    candidate_digest: str,
+    *,
+    signer: HmacSealedKey | None = AUTHORITY_KEY,
+    lineage_digest: str | None = None,
 ) -> PrivateModelPromotionDecision:
     """Return a real ``promote`` decision for ``candidate_digest``.
 
@@ -141,9 +157,11 @@ def promote_decision(
         candidate_digest: The candidate the decision is about.
         signer: Decision-authority key, or ``None`` for an unsigned record
             that is otherwise identical to an authority's decision.
+        lineage_digest: Digest of the checkpoint-lineage evidence the
+            decision consumes.
     """
 
-    inputs = promotion_inputs(candidate_digest)
+    inputs = promotion_inputs(candidate_digest, lineage_digest=lineage_digest)
     assessment = decide_private_model_promotion(**inputs)
     decision = decide_private_model_promotion(
         **inputs,
