@@ -6,6 +6,7 @@ expected_routes:
   - index.html
   - docs/index.html
   - docs/multimodal/index.html
+  - docs/release/v4.2.0/index.html
   - docs/release/v3.3.0/index.html
   - docs/migration/3.2-to-3.3/index.html
   - docs/release/v3.2.0/index.html
@@ -97,6 +98,7 @@ classification:
   navigated:
     - index.md
     - feature-map.md
+    - release/v4.2.0.md
     - release/v3.3.0.md
     - migration/3.2-to-3.3.md
     - migration/3.3-to-4.0.md
