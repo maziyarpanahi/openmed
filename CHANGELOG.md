@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add property-based contract tests for the experimental Renyi accountant in
+  `tests/unit/training/federated/test_rdp_accountant_properties.py`: Hypothesis
+  strategies over bounded sampling rates, noise multipliers, round counts,
+  orders and delta targets check that adding a round never lowers epsilon,
+  composition is order-independent, a smaller delta never lowers epsilon, full
+  participation matches the unsampled bound, outputs stay finite and an
+  over-budget projected round is always refused, under a fixed no-deadline
+  profile with pinned regression seeds and a negative control that drops the
+  last round. Finite output across the full accepted parameter domain is
+  recorded as a strict expected failure (#5313).
 - Added an experimental round-aware Renyi privacy accountant
   (`openmed.training.federated.rdp_accountant`) that composes per-round
   sampling, clipping and noise mechanics into canonical epsilon/delta reports,

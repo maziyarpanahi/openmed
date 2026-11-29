@@ -125,6 +125,35 @@ contacts a coordinator, or mutates the schedule.
 | `MAX_CLIPPING_NORM` | `1e12` | Largest admissible clipping norm. |
 | `MAX_NOISE_MULTIPLIER` | `1e6` | Largest admissible noise multiplier. |
 
+## Property tests
+
+`tests/unit/training/federated/test_rdp_accountant_properties.py` checks the
+composition invariants with Hypothesis (marked `contract`, so they run on pull
+requests). Strategies draw sampling rates in `[1e-4, 1]`, noise multipliers in
+`[0.5, 20]`, clipping norms in `[0.01, 100]`, up to 24 rounds, order grids from
+2 to 256 and delta targets in `[1e-12, 0.5]`. Each property runs under a fixed
+profile with no deadline and no example database, once per pinned regression
+seed:
+
+- adding a round never lowers epsilon or any point of the composed curve;
+- composing the same rounds in any order gives the same report, and identical
+  rounds compose to a multiple of one round's curve;
+- a smaller delta never yields a smaller epsilon;
+- a sampling rate of 1 matches the unsampled Gaussian bound, and sampling never
+  exceeds it;
+- finite inputs never yield NaN or infinity;
+- a projected round over the federation budget, checked against an independent
+  reference bound, is always refused.
+
+A negative control runs the same properties against an accountant that drops
+the last round and requires them to catch it.
+
+Finite output does not yet hold across the whole domain `FederatedRenyiRound`
+accepts: a noise multiplier of `1e-200` divides by zero, `1e-160` returns
+`inf`, and a sampling rate of `1e-17` at order 64 raises a math domain error.
+That property is recorded as a strict expected failure until the accountant
+validates or handles those extremes.
+
 ## See also
 
 - [Federated round lifecycle](../training/federated-round-lifecycle.md)
