@@ -24,6 +24,7 @@ from enum import Enum
 from typing import Any, Final, Protocol
 
 from openmed.compliance.audit_chain import AuditSink
+from openmed.core.errors import LegacyRootedError
 from openmed.training.federated_round import (
     FederatedRoundLifecycle,
     FederatedRoundState,
@@ -83,7 +84,7 @@ class KeyCompromiseErrorCode(str, Enum):
         return self.value
 
 
-class KeyCompromiseHoldError(ValueError):
+class KeyCompromiseHoldError(ValueError, LegacyRootedError):
     """Raised with a fixed message and a controlled :class:`KeyCompromiseErrorCode`.
 
     Args:
