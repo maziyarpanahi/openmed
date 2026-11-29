@@ -36,6 +36,12 @@ from typing import Any, Final
 
 from openmed.core.errors import LegacyRootedError
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 PRIVATE_LEARNING_PROTOCOL_SCHEMA_VERSION: Final = (
     "openmed.eval.private_learning.protocol.v1"
 )
