@@ -77,6 +77,18 @@ def test_accountant_is_imported_from_its_experimental_submodule() -> None:
         assert not hasattr(federated, name)
 
 
+def test_accountant_error_is_rooted_under_openmed_error() -> None:
+    from openmed.core.errors import OpenMedError
+
+    error = RdpAccountantError("delta_invalid", "delta must be finite")
+
+    assert isinstance(error, OpenMedError)
+    assert RdpAccountantError.__mro__[1] is ValueError
+    assert error.category == "delta_invalid"
+    assert str(error) == "delta must be finite"
+    assert error.to_dict()["message"] == "delta must be finite"
+
+
 def test_training_package_does_not_export_accountant_names() -> None:
     import openmed.training as training
 

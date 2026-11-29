@@ -1,10 +1,18 @@
 # Renyi privacy accounting for federated rounds
 
+!!! warning "Experimental"
+    `openmed.training.federated.rdp_accountant` is part of the experimental
+    private-learning API (GA target 7.0). It may change in a minor release;
+    see the experimental level in the
+    [API deprecation policy](../compliance/api-deprecation-policy.md#experimental-apis).
+    Import it from its submodule; the package re-exports nothing.
+
 OpenMed accounts for the privacy cost of a federated training round before the
 round is admitted to a federation schedule. The accountant is offline and
 deterministic: it consumes sampling, clipping, and noise mechanics only, keeps
-no participant identifiers, and imports nothing beyond the Python standard
-library.
+no participant identifiers, and needs no third-party package: it imports the
+Python standard library and OpenMed's error root (`openmed.core.errors`), so
+`RdpAccountantError` also satisfies `except OpenMedError`.
 
 ## Round bound
 
@@ -118,6 +126,36 @@ contacts a coordinator, or mutates the schedule.
 | `MAX_CLIPPING_NORM` | `1e12` | Largest admissible clipping norm. |
 | `MIN_NOISE_MULTIPLIER` | `1e-6` | Smallest admissible noise multiplier; keeps every per-round and composed value finite. |
 | `MAX_NOISE_MULTIPLIER` | `1e6` | Largest admissible noise multiplier. |
+
+## Property tests
+
+`tests/unit/training/federated/test_rdp_accountant_properties.py` checks the
+composition invariants with Hypothesis (marked `contract`, so they run on pull
+requests). Strategies draw sampling rates in `[1e-4, 1]`, noise multipliers in
+`[0.5, 20]`, clipping norms in `[0.01, 100]`, up to 24 rounds, order grids from
+2 to 256 and delta targets in `[1e-12, 0.5]`. Each property runs under a fixed
+profile with no deadline and no example database, once per pinned regression
+seed:
+
+- adding a round never lowers epsilon or any point of the composed curve;
+- composing the same rounds in any order gives the same report, and identical
+  rounds compose to a multiple of one round's curve;
+- a smaller delta never yields a smaller epsilon;
+- a sampling rate of 1 matches the unsampled Gaussian bound, and sampling never
+  exceeds it;
+- finite inputs never yield NaN or infinity;
+- a projected round over the federation budget, checked against an independent
+  reference bound, is always refused.
+
+A negative control runs the same properties against an accountant that drops
+the last round and requires them to catch it.
+
+Finite output does not yet hold across the whole domain `FederatedRenyiRound`
+accepts: a noise multiplier of `1e-200` divides by zero, `1e-160` returns
+`inf`, a sampling rate of `1e-17` at order 64 raises a math domain error, and
+sampling rates below about `1e-15` can under-report a round, down to a negative
+epsilon. That property is recorded as a strict expected failure until the
+accountant validates or handles those extremes.
 
 ## See also
 
