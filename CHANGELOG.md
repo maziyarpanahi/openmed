@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added deterministic federated server optimizers that apply aggregated adapter
+  deltas through declared server SGD, heavy-ball or Nesterov momentum, FedAdagrad,
+  FedAdam, and FedYogi rules, with canonical hyperparameter codes, versioned
+  integrity-checked state checkpoints, digest-only lineage records, and
+  post-processing privacy accounting (#3876).
 - Aggregate federated LoRA updates in the low-rank product space with a
   versioned paired-factor descriptor, round-declared frozen-A, product-space or
   reject modes, exact digest-ordered summation and deterministic truncated
