@@ -96,7 +96,6 @@ from openmed.training.federated.capabilities import (
     FederatedTrainingBackend,
 )
 from openmed.training.federated.compatibility import (
-    RDP_ACCOUNTANT_SCHEMA_VERSION,
     check_artifact_import,
     check_enrollment_compatibility,
 )
@@ -142,6 +141,7 @@ from openmed.training.federated.protocol import (
     FederatedMechanism,
 )
 from openmed.training.federated.rdp_accountant import (
+    RDP_ACCOUNTANT_SCHEMA_VERSION,
     FederatedRenyiRound,
     RenyiFederationPolicy,
     account_federated_rounds,

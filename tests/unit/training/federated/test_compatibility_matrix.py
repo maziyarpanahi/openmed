@@ -25,7 +25,6 @@ from openmed.training.federated.compatibility import (
     FEDERATED_COMPATIBILITY_REASON_CODES,
     FEDERATED_MIGRATORS,
     PROTOCOL_DECISION_SUBJECT,
-    RDP_ACCOUNTANT_SCHEMA_VERSION,
     FederatedAccountantSupport,
     FederatedCompatibilityError,
     FederatedCompatibilityMatrix,
@@ -50,6 +49,7 @@ from openmed.training.federated.protocol import (
     FederatedMechanism,
     FederatedProtocolProfile,
 )
+from openmed.training.federated.rdp_accountant import RDP_ACCOUNTANT_SCHEMA_VERSION
 from openmed.training.federated.round_manifest import FederatedRoundPrivacy
 from openmed.training.private_training_schemas import PRIVATE_TRAINING_SCHEMA_BUILDERS
 from openmed.utils import stability

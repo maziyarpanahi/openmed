@@ -60,6 +60,9 @@ from openmed.training.federated.protocol import (
     FederatedMechanism,
     FederatedProtocolProfile,
 )
+from openmed.training.federated.rdp_accountant import (
+    RDP_ACCOUNTANT_SCHEMA_VERSION,
+)
 from openmed.training.federated.round_manifest import FederatedRoundManifest
 from openmed.training.federated_update_metadata import (
     FEDERATED_UPDATE_METADATA_SCHEMA_VERSION,
@@ -75,9 +78,6 @@ __openmed_stability__ = {
 FEDERATED_COMPATIBILITY_MATRIX_SCHEMA_VERSION: Final = (
     "openmed.training.federated.compatibility_matrix.v1"
 )
-RDP_ACCOUNTANT_SCHEMA_VERSION: Final = "openmed.training.federated.rdp_accountant.v1"
-"""Ledger schema of the Renyi accountant planned in issue #2826."""
-
 PROTOCOL_DECISION_SUBJECT: Final = "protocol"
 """Decision subject used for protocol-version changes."""
 
@@ -1991,7 +1991,6 @@ __all__ = [
     "FEDERATED_COMPATIBILITY_REASON_CODES",
     "FEDERATED_MIGRATORS",
     "PROTOCOL_DECISION_SUBJECT",
-    "RDP_ACCOUNTANT_SCHEMA_VERSION",
     "FederatedAccountantSupport",
     "FederatedCompatibilityError",
     "FederatedCompatibilityMatrix",
