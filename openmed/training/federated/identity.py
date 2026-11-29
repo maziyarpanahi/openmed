@@ -45,6 +45,7 @@ from enum import Enum
 from types import SimpleNamespace
 from typing import Any, Final, NoReturn, TypeVar
 
+from openmed.core.errors import LegacyRootedError
 from openmed.training.federated.capabilities import (
     FederatedCapabilityError,
     FederatedClientCapabilities,
@@ -135,8 +136,10 @@ _MAX_JSON_CHARACTERS: Final = 4 * 1024 * 1024
 _MAX_TIMESTAMP: Final = 2**40
 
 
-class FederatedIdentityError(ValueError):
+class FederatedIdentityError(ValueError, LegacyRootedError):
     """Raised for an identity failure without echoing submitted values.
+
+    It is a :class:`ValueError` rooted under ``OpenMedError``.
 
     Attributes:
         code: Stable rejection code from :data:`FEDERATED_IDENTITY_ERROR_CODES`
@@ -146,6 +149,9 @@ class FederatedIdentityError(ValueError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (type(self), (self.code, str(self)))
 
 
 class FederatedParticipantRole(str, Enum):

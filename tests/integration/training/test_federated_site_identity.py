@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+from openmed.core.errors import OpenMedError
 from openmed.training.federated import identity as identity_module
 from openmed.training.federated import transport as transport_module
 from openmed.training.federated.capabilities import (
@@ -1108,6 +1109,18 @@ def test_identity_lifecycle_opens_no_socket(monkeypatch: pytest.MonkeyPatch) -> 
     for site in federation.sites.values():
         round_1.accept_update(_seal(federation, site, ROUND_1).to_bytes())
     assert len(round_1.accepted_updates) == len(SITES)
+
+
+def test_errors_are_rooted_value_errors_that_pickle_with_their_code() -> None:
+    for kind in (FederatedIdentityError, FederatedTransportError):
+        error = kind("replayed_message", "envelope was already accepted")
+        assert isinstance(error, ValueError)
+        assert isinstance(error, OpenMedError)
+        restored = pickle.loads(pickle.dumps(error))
+        assert type(restored) is kind
+        assert restored.code == "replayed_message"
+        assert str(restored) == str(error)
+    assert issubclass(FederatedTransportError, FederatedIdentityError)
 
 
 def test_identity_modules_import_without_cryptography_and_fail_closed() -> None:
