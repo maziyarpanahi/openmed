@@ -9,6 +9,12 @@ from dataclasses import dataclass
 from itertools import islice
 from types import MappingProxyType
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _PARENTS = {
     "base_model": frozenset(),
