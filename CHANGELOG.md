@@ -60,6 +60,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   digest drift or a profile that does not match, and
   `check_round_executable()` allows local training only while the round is
   collecting and inside its submission window (#2822).
+- Add experimental federated site identity and transport
+  (`openmed.training.federated.identity`, `openmed.training.federated.transport`):
+  participants hold local Ed25519 signing and X25519 agreement keys
+  (`FederatedKeyPair`) that are never serialized or logged; an
+  operator-controlled `FederatedIdentityAuthority` enrolls them from
+  proof-of-possession requests bound to their capability envelope and
+  protocol profile digests, and records renegotiation, rotation (signed by the
+  old and new key), revocation and offboarding in an append-only,
+  hash-chained `FederatedIdentityLedger` that keeps retired public keys as
+  audit evidence and never re-enrolls a key. Per-round
+  `FederatedRoundCredential`s give each participant an unlinkable `rp-`
+  pseudonym, and `FederatedEnvelopeVerifier` rejects unknown, revoked,
+  offboarded, rotated-out, expired, replayed and downgraded participants'
+  `FederatedEnvelope`s with value-free codes before update acceptance. The
+  injected `FederatedTransport` interface ships an in-memory
+  `LoopbackTransport` and a file-based `AirGapTransport` that carry identical
+  canonical bytes; there is no network transport, socket or TLS stack (#3210).
 - Add the experimental federated client capability envelope
   (`openmed.training.federated.capabilities`): a frozen, versioned
   `FederatedClientCapabilities` that reports supported protocol versions and

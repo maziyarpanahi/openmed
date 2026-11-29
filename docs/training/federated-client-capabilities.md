@@ -100,6 +100,10 @@ capability-compatibility preflight (#2982). Its field names
 `training_backends`, `adapter_formats`, `resource_class` and
 `deterministic_kernels`, and their values, match this envelope.
 
+An enrollment record binds a site to the `digest` of its envelope; see
+[Federated site lifecycle](federated-site-lifecycle.md). A changed envelope
+takes effect only through a signed renegotiation.
+
 Run the offline checks with:
 
 ```sh
