@@ -5,8 +5,9 @@ working with private-learning metadata in an air-gapped install. The command
 runs synthetic fixtures only; it does not start a round, train, aggregate, charge
 privacy budget, publish artifacts or promote a model.
 
-`run_private_learning_check()` covers all five existing JSON Schemas with actual
-local validation, ordered schedules and half-open phases, lifecycle transitions,
+`run_private_learning_check()` covers the five v3.1 JSON Schemas, the
+clock-skew aware v2 schedule schema and the contribution floor schemas with
+actual local validation, ordered schedules and half-open phases, lifecycle transitions,
 update allowlists/shape budgets/clipping declarations, suppressed aggregate
 metadata, forbidden fields and parameter-schema fingerprint invariance. Checks
 are independent: one exception or mismatch does not prevent remaining checks.

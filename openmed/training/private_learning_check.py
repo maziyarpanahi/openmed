@@ -28,6 +28,7 @@ from openmed.training.federated_round import (
 )
 from openmed.training.federated_schedule import (
     FEDERATED_SCHEDULE_SCHEMA_VERSION,
+    FEDERATED_SCHEDULE_V2_SCHEMA_VERSION,
     FederatedRoundSchedule,
     FederatedSchedulePhase,
 )
@@ -48,6 +49,7 @@ from openmed.training.federated_update_metadata import (
 from openmed.training.private_training_schemas import (
     PRIVATE_TRAINING_SCHEMA_DIALECT,
     build_private_training_schemas,
+    build_schema,
 )
 
 PRIVATE_LEARNING_CHECK_VERSION = "1.0.0"
@@ -116,6 +118,37 @@ def _reject_remote(_uri: str):
     raise ValueError("remote schema resolution is disabled")
 
 
+def _v42_schema_payloads() -> dict[str, dict]:
+    # The contribution-floor module roots its errors in ``openmed.core``, so it
+    # is imported only when the schema case runs.
+    from openmed.training.federated_contribution_floors import (
+        FederatedContributionFloorPolicy,
+        seal_federated_contribution,
+    )
+
+    schedule = _schedule()
+    policy = FederatedContributionFloorPolicy()
+    return {
+        "federated_round_schedule_v2": FederatedRoundSchedule(
+            schedule.enrollment_starts_at,
+            schedule.update_submission_starts_at,
+            schedule.aggregation_starts_at,
+            schedule.evaluation_starts_at,
+            schedule.finishes_at,
+            schema_version=FEDERATED_SCHEDULE_V2_SCHEMA_VERSION,
+            max_clock_skew_seconds=120,
+        ).to_dict(),
+        "federated_contribution_floor_policy": policy.to_dict(),
+        "federated_contribution_declaration": seal_federated_contribution(
+            policy,
+            update_digest=_UPDATE,
+            local_examples=300,
+            local_steps=10,
+            effective_batch_size=40,
+        ).to_dict(),
+    }
+
+
 def _schema_case() -> bool:
     catalog = build_private_training_schemas()
     payloads = {
@@ -129,11 +162,15 @@ def _schema_case() -> bool:
         ).to_dict(),
         "federated_update_metadata": _update()[0].to_dict(),
         "federated_aggregate_metric": _metric(100).to_dict(),
+        **_v42_schema_payloads(),
     }
-    if set(catalog) != set(payloads):
+    # Every stable catalog schema needs a synthetic case. The v4.2 schedule and
+    # contribution-floor cases resolve through ``build_schema`` so they keep
+    # running if those schemas are cataloged outside the stable mapping.
+    if not set(catalog) <= set(payloads):
         return False
     for name in sorted(payloads):
-        schema = catalog[name]
+        schema = catalog[name] if name in catalog else build_schema(name)
         if schema.get("$schema") != PRIVATE_TRAINING_SCHEMA_DIALECT:
             return False
         Draft202012Validator.check_schema(schema)
@@ -269,7 +306,7 @@ class PrivateLearningCheckResult:
             or self.name not in _NAMES
             or type(self.passed) is not bool
             or type(self.case_count) is not int
-            or not 1 <= self.case_count <= 10
+            or not 1 <= self.case_count <= 16
             or not isinstance(self.digest, str)
             or re.fullmatch(r"sha256:[0-9a-f]{64}", self.digest) is None
         ):
@@ -347,7 +384,7 @@ def run_private_learning_check() -> PrivateLearningCheckReport:
     digests. Runtime exception text and underlying envelopes are never exported.
     """
     definitions = (
-        ("schemas", _schema_case, 10),
+        ("schemas", _schema_case, 16),
         ("schedule", _schedule_case, 5),
         ("lifecycle", _lifecycle_case, 4),
         ("update", _update_case, 3),
