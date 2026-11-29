@@ -18,9 +18,9 @@ database) once per pinned regression seed, so a run is reproducible and needs
 no network. A negative control runs the same properties against an accountant
 that drops the last round and requires them to catch it.
 
-One property, finite output across the whole parameter domain the round
-constructor accepts, fails against the current accountant and is marked as a
-strict expected failure; see its docstring.
+One property also covers the whole parameter domain the round constructor
+accepts, down to ``MIN_NOISE_MULTIPLIER`` and sampling rates near zero; see
+its docstring.
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ from openmed.training.federated.rdp_accountant import (
     MAX_CLIPPING_NORM,
     MAX_NOISE_MULTIPLIER,
     MAX_RENYI_ORDER,
+    MIN_NOISE_MULTIPLIER,
     FederatedRenyiRound,
     RdpAccountantError,
     RenyiAccountingReport,
@@ -536,20 +537,9 @@ def test_negative_control_catches_an_accountant_that_drops_the_last_round() -> N
     )
 
 
-# --- Known gap: the accepted parameter domain --------------------------------
+# --- The accepted parameter domain --------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=(AssertionError, ArithmeticError, ValueError),
-    reason=(
-        "finite inputs never yield NaN or infinity does not hold across the "
-        "domain FederatedRenyiRound accepts: tiny noise multipliers make "
-        "round_renyi_epsilon divide by zero or return inf, tiny sampling "
-        "rates with large exponents raise a math domain error, and tiny "
-        "sampling rates can give a negative round epsilon; owner decision"
-    ),
-)
 @seed(REGRESSION_SEEDS[0])
 @CONTRACT_PROFILE
 @given(
@@ -558,16 +548,16 @@ def test_negative_control_catches_an_accountant_that_drops_the_last_round() -> N
         min_value=0.0, max_value=MAX_CLIPPING_NORM, exclude_min=True
     ),
     noise_multiplier=st.floats(
-        min_value=0.0, max_value=MAX_NOISE_MULTIPLIER, exclude_min=True
+        min_value=MIN_NOISE_MULTIPLIER, max_value=MAX_NOISE_MULTIPLIER
     ),
     order=st.integers(2, MAX_RENYI_ORDER),
     delta=st.floats(min_value=0.0, max_value=1.0, exclude_min=True, exclude_max=True),
 )
 @example(
-    sampling_rate=0.5, clipping_norm=1.0, noise_multiplier=1e-200, order=2, delta=1e-5
+    sampling_rate=0.5, clipping_norm=1.0, noise_multiplier=1e-6, order=4096, delta=1e-5
 )
 @example(
-    sampling_rate=0.5, clipping_norm=1.0, noise_multiplier=1e-160, order=2, delta=1e-5
+    sampling_rate=0.5, clipping_norm=1.0, noise_multiplier=1e-6, order=2, delta=1e-5
 )
 @example(
     sampling_rate=1e-17, clipping_norm=1.0, noise_multiplier=1.0, order=64, delta=1e-5
@@ -588,16 +578,14 @@ def test_accepted_inputs_never_yield_nan_infinity_or_untyped_errors(
 ) -> None:
     """Every accepted round must give a finite value or a typed refusal.
 
-    The bounded property above holds for realistic mechanics. Across the full
-    domain the round constructor accepts, ``round_renyi_epsilon`` raises
-    ``ZeroDivisionError`` for a noise multiplier of ``1e-200``, returns
-    ``inf`` for ``1e-160``, and raises a ``math domain error`` for a sampling
-    rate of ``1e-17`` at order 64. For sampling rates below about ``1e-15``
-    the cancellation in its large-exponent branch can also under-report, down
-    to a negative round epsilon (``4.3e-17`` at order 3 gives about
-    ``-0.066``), so the round value must also stay between zero and the
-    unsampled Gaussian bound. Fixing that (tighter validation bounds or a
-    typed ``RdpAccountantError``) belongs to the accountant, in its own PR.
+    The bounded property above holds for realistic mechanics; this one covers
+    the whole domain the round constructor accepts. Noise multipliers below
+    ``MIN_NOISE_MULTIPLIER`` are refused, so the floor (``1e-6``) at the
+    smallest and largest orders must stay finite. Tiny sampling rates with
+    large exponents (``1e-17`` at order 64) must not hit ``log(0)``, and rates
+    below about ``1e-15`` (``4.3e-17`` at order 3) must not cancel to an
+    under-reported or negative value: the round value stays between zero and
+    the unsampled Gaussian bound.
     """
 
     round_ = FederatedRenyiRound(0, sampling_rate, clipping_norm, noise_multiplier)

@@ -150,12 +150,14 @@ seed:
 A negative control runs the same properties against an accountant that drops
 the last round and requires them to catch it.
 
-Finite output does not yet hold across the whole domain `FederatedRenyiRound`
-accepts: a noise multiplier of `1e-200` divides by zero, `1e-160` returns
-`inf`, a sampling rate of `1e-17` at order 64 raises a math domain error, and
-sampling rates below about `1e-15` can under-report a round, down to a negative
-epsilon. That property is recorded as a strict expected failure until the
-accountant validates or handles those extremes.
+A further property covers the whole domain `FederatedRenyiRound` accepts:
+noise multipliers from `MIN_NOISE_MULTIPLIER` up, any order up to
+`MAX_RENYI_ORDER` and sampling rates down to the smallest positive float. Each
+round value must be finite and lie between zero and the unsampled Gaussian
+bound, so neither overflow, `log(0)` at tiny sampling rates nor cancellation
+below about `1e-15` can slip through; pinned examples cover the noise floor at
+orders 2 and 4096 and sampling rates of `1e-17` (order 64) and `4.3e-17`
+(order 3).
 
 ## See also
 

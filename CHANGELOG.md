@@ -17,8 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   participation matches the unsampled bound, outputs stay finite and an
   over-budget projected round is always refused, under a fixed no-deadline
   profile with pinned regression seeds and a negative control that drops the
-  last round. Finite output across the full accepted parameter domain is
-  recorded as a strict expected failure (#5313).
+  last round. A full-domain property keeps every accepted round finite and
+  between zero and the unsampled Gaussian bound (#5313).
 - Added an experimental round-aware Renyi privacy accountant
   (`openmed.training.federated.rdp_accountant`) that composes per-round
   sampling, clipping and noise mechanics into canonical epsilon/delta reports,
