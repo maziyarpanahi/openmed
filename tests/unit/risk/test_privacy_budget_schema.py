@@ -27,8 +27,8 @@ from openmed.risk.privacy_budget_schema import (
 )
 
 _SCOPE = "clinical_release_default"
-_CONFIG_SHA256 = "6034c30fdd69c5f80db7e360f6cbf4a5617917e70eba52d91d878292b01b4349"
-_RECORD_SHA256 = "247f1f0464b7e0fe8880796d0fd40be88223bc828045a412f80cb863a97cd24e"
+_CONFIG_SHA256 = "f4ef925e7c553747938d2e27abfebeae133946bd8feb13817e72917572315500"
+_RECORD_SHA256 = "98edcffe202560a152cc2235c04357efdd72c74893d42b488bba700660cd5fda"
 
 
 def _policy(**overrides: Any) -> dict[str, Any]:
@@ -184,7 +184,7 @@ def test_loader_rejects_nan_which_has_no_json_representation(field: str) -> None
     [
         ("max_epsilon", 0.0),
         ("max_epsilon", -1.5),
-        ("max_delta", 0.0),
+        ("max_delta", -1e-09),
         ("max_delta", 1.0),
         ("max_delta", 1.5),
         ("delta_prime", -1e-09),
@@ -201,12 +201,45 @@ def test_schema_and_loader_agree_on_bound_violations(
         EpsilonPolicy.from_mapping(_SCOPE, policy)
 
 
+def test_schema_and_loader_accept_a_pure_epsilon_basic_policy() -> None:
+    policy = {"max_epsilon": 1.0, "max_delta": 0.0, "composition": "basic"}
+
+    assert _config_validator().is_valid(_config(policy))
+    loaded = EpsilonPolicy.from_mapping(_SCOPE, policy)
+    assert loaded.max_delta == 0.0
+    _record_validator().validate(loaded.to_dict())
+
+
+@pytest.mark.parametrize("scope", ["", " ", "\t\n"])
+def test_schema_and_loader_reject_blank_scope_names(scope: str) -> None:
+    payload = {
+        "schema_version": CURRENT_EPSILON_POLICY_SCHEMA_VERSION,
+        "policies": {scope: _policy()},
+    }
+    record = EpsilonPolicy.from_mapping(_SCOPE, _policy()).to_dict()
+
+    assert not _config_validator().is_valid(payload)
+    assert not _record_validator().is_valid(record | {"scope": scope})
+    with pytest.raises(ValueError):
+        EpsilonPolicy.from_mapping(scope, _policy())
+
+
+def test_advanced_slack_below_delta_is_enforced_only_by_the_loader() -> None:
+    # JSON Schema cannot compare fields; the module docstring documents this.
+    policy = _policy(max_delta=1e-06, delta_prime=1e-05)
+
+    assert _config_validator().is_valid(_config(policy))
+    with pytest.raises(ValueError):
+        EpsilonPolicy.from_mapping(_SCOPE, policy)
+
+
 def test_schema_binds_finite_numeric_bounds() -> None:
     definitions = export_privacy_budget_policy_schema()["$defs"]
 
     assert definitions["epsilonBound"]["maximum"] == MAX_FINITE_POLICY_NUMBER
     assert definitions["epsilonBound"]["exclusiveMinimum"] == 0
-    assert definitions["deltaBound"]["exclusiveMinimum"] == 0
+    assert definitions["deltaBound"]["minimum"] == 0
+    assert "exclusiveMinimum" not in definitions["deltaBound"]
     assert definitions["deltaBound"]["exclusiveMaximum"] == 1
     assert definitions["deltaPrime"]["minimum"] == 0
     assert definitions["deltaPrime"]["maximum"] == MAX_FINITE_POLICY_NUMBER

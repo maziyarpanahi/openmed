@@ -6,6 +6,11 @@ This module exports that contract as deterministic, self-contained JSON Schemas
 so documentation, CI gates, and downstream tooling can validate budget policy
 documents without importing the runtime. Every ``$ref`` target is
 fragment-local and no validator implementation is imported here.
+
+JSON Schema cannot compare two fields, so one runtime rule stays outside the
+exported schema: under ``advanced`` composition the loader also requires
+``delta_prime`` to be smaller than ``max_delta``. A schema-valid document can
+therefore still be refused at load time, never the other way round.
 """
 
 from __future__ import annotations
@@ -47,13 +52,23 @@ def _policy_definitions() -> dict[str, Any]:
         },
         "deltaBound": {
             "description": (
-                "Failure probability inside the open interval (0, 1); a "
+                "Failure probability in the half-open interval [0, 1), matching "
+                "the runtime loader; zero declares pure epsilon-DP, and a "
                 "permissive default of one or more would publish a budget bound "
                 "that can never be exhausted."
             ),
             "type": "number",
-            "exclusiveMinimum": 0,
+            "minimum": 0,
             "exclusiveMaximum": 1,
+        },
+        "scopeName": {
+            "description": (
+                "Release scope name; the runtime strips surrounding whitespace, "
+                "so a name must contain at least one non-whitespace character."
+            ),
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
         },
         "deltaPrime": {
             "description": (
@@ -107,7 +122,7 @@ def _policy_definitions() -> dict[str, Any]:
                 "delta_prime",
             ],
             "properties": {
-                "scope": {"type": "string", "minLength": 1},
+                "scope": {"$ref": "#/$defs/scopeName"},
                 "max_epsilon": {"$ref": "#/$defs/epsilonBound"},
                 "max_delta": {"$ref": "#/$defs/deltaBound"},
                 "composition": {"$ref": "#/$defs/compositionRule"},
@@ -143,7 +158,7 @@ def export_privacy_budget_policy_schema() -> dict[str, Any]:
             "policies": {
                 "type": "object",
                 "minProperties": 1,
-                "propertyNames": {"type": "string", "minLength": 1},
+                "propertyNames": {"$ref": "#/$defs/scopeName"},
                 "additionalProperties": {"$ref": "#/$defs/policy"},
             },
         },
