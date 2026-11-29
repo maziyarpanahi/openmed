@@ -107,10 +107,12 @@ criteria are not met by then, a changelog entry moves the target.
 - It is not a compliance certification. OpenMed does not self-certify; see the
   [compliance posture](../compliance.md). A threat model or a privacy budget
   estimate is evidence for your own review, not a substitute for it.
-- It is not a production federated-system guarantee. Secure aggregation,
-  collusion resistance, dropout handling and federation governance are under
-  review in [#3209](https://github.com/maziyarpanahi/openmed/issues/3209) and
-  carry no formal-verification claim.
+- It is not a production federated-system guarantee. The draft threat model
+  under review in [#3209](https://github.com/maziyarpanahi/openmed/issues/3209)
+  covers collusion, dropout and federation governance for protocol profile v1,
+  which includes no secure aggregation; adding secure aggregation needs a new
+  protocol version and an update to that model. None of this carries a
+  formal-verification claim.
 - It is not a model-quality claim. Federated utility numbers stay qualified by
   their site, slice and budget, and the DP utility study in
   [#3212](https://github.com/maziyarpanahi/openmed/issues/3212) is the gate for
