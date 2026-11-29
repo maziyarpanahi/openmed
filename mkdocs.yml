@@ -388,6 +388,7 @@ nav:
           - Private Learning Overview: private-learning/index.md
           - Federated Round Lifecycle: training/federated-round-lifecycle.md
           - Federated Round Scheduling: training/federated-scheduling.md
+          - Secure Aggregation Count Preflight: training/secure-aggregation-preflight.md
           - Federated Update Metadata: training/federated-update-metadata.md
           - Federated Update Batch Preflight: training/federated-update-batches.md
           - Federated Schema Fingerprints: training/federated-schema-fingerprints.md

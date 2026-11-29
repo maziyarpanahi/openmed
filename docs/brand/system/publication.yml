@@ -452,6 +452,7 @@ classification:
     - private-learning/index.md
     - training/federated-round-lifecycle.md
     - training/federated-scheduling.md
+    - training/secure-aggregation-preflight.md
     - training/federated-update-metadata.md
     - training/federated-update-batches.md
     - training/federated-schema-fingerprints.md
