@@ -365,3 +365,16 @@ def test_module_exports_resolve() -> None:
     assert len(protocol.__all__) == len(set(protocol.__all__))
     for name in protocol.__all__:
         assert hasattr(protocol, name), name
+
+
+def test_protocol_error_is_rooted_under_openmed_error() -> None:
+    from openmed.core.errors import OpenMedError
+
+    error = FederatedProtocolError("invalid protocol profile fields")
+    assert isinstance(error, ValueError)
+    assert isinstance(error, OpenMedError)
+    assert error.to_dict() == {
+        "code": "federated_protocol_error",
+        "message": "invalid protocol profile fields",
+        "details": {},
+    }

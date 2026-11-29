@@ -353,3 +353,16 @@ def test_parsing_warns_once_per_process() -> None:
             verify_round_manifest(manifest.to_json(), expected_digest=manifest.digest)
     assert [item.category for item in caught] == [OpenMedExperimentalWarning]
     assert caught[0].filename == __file__
+
+
+def test_manifest_error_is_rooted_and_keeps_its_code() -> None:
+    import pickle
+
+    from openmed.core.errors import OpenMedError
+
+    error = FederatedRoundManifestError("digest_mismatch", "digest does not match")
+    assert isinstance(error, ValueError)
+    assert isinstance(error, OpenMedError)
+    assert error.to_dict()["code"] == "digest_mismatch"
+    restored = pickle.loads(pickle.dumps(error))
+    assert (restored.code, str(restored)) == (error.code, str(error))
