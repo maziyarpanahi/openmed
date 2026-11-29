@@ -299,6 +299,12 @@ class EvidenceRef:
         for name in sorted(_REQUIRED_FIELDS | {"schema_version"}):
             if name not in payload:
                 raise EvidenceRefError("field_missing", name)
+        for name in sorted(_OPTIONAL_FIELDS):
+            # Optional members are omitted when unset, never ``null``: the
+            # schema refuses ``null`` and a signed receipt must not verify
+            # for a wire form its own schema rejects.
+            if name in payload and payload[name] is None:
+                raise EvidenceRefError("field_null", name)
         location = payload.get("location")
         if location is not None and not isinstance(location, Mapping):
             raise EvidenceRefError("location_invalid", "location")

@@ -271,6 +271,17 @@ def test_verification_reason_codes(mutate, reason: str) -> None:
     assert result.reason_code == reason
 
 
+def test_schema_invalid_wire_form_does_not_verify() -> None:
+    payload = _receipt().sign(KEY, key_id="synthetic-test").to_dict()
+    payload["evidence"][0]["locator"] = None
+
+    assert list(_validator().iter_errors(payload))
+    result = verify_policy_receipt(payload, KEY)
+
+    assert not result
+    assert result.reason_code == RECEIPT_INVALID
+
+
 def test_wrong_key_and_wrong_key_id_fail() -> None:
     signed = _receipt().sign(KEY, key_id="synthetic-test")
 

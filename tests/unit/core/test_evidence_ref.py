@@ -72,6 +72,20 @@ def test_optional_members_are_omitted_when_unset() -> None:
     assert _errors(payload) == []
 
 
+@pytest.mark.parametrize(
+    "member", ["evidence_schema", "location", "locator", "media_type"]
+)
+def test_optional_members_are_refused_as_null(member: str) -> None:
+    payload = EvidenceRef.for_digest("test_results", DIGEST).to_dict()
+    payload[member] = None
+
+    assert _errors(payload)
+    with pytest.raises(EvidenceRefError) as caught:
+        EvidenceRef.from_dict(payload)
+    assert caught.value.reason_code == "field_null"
+    assert caught.value.field == member
+
+
 def test_text_span_reference_carries_offsets_and_a_keyed_digest() -> None:
     text_hash = hmac_text_hash("SYNTHETIC", "synthetic-test-key")
     ref = EvidenceRef.for_text_span(text_hash, 4, 13)
