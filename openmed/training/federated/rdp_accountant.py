@@ -70,6 +70,12 @@ MAX_RENYI_ORDERS: Final[int] = 64
 MAX_ACCOUNTED_ROUNDS: Final[int] = 1_000_000
 MAX_CLIPPING_NORM: Final[float] = 1e12
 MAX_NOISE_MULTIPLIER: Final[float] = 1e6
+# Smallest accepted noise multiplier. Below it the Gaussian RDP stops being a
+# usable number: at 1e-160 the order-2 value overflows to infinity and at
+# 1e-200 the squared multiplier underflows to zero. At this floor the largest
+# per-round value, MAX_RENYI_ORDER / (2 * MIN_NOISE_MULTIPLIER**2), times
+# MAX_ACCOUNTED_ROUNDS is still about 2e21, so every composed curve is finite.
+MIN_NOISE_MULTIPLIER: Final[float] = 1e-6
 
 _DIGEST_PREFIX: Final[str] = RDP_ACCOUNTANT_SCHEMA_VERSION + "\0"
 _REPORT_FIELDS: Final[tuple[str, ...]] = (
@@ -225,9 +231,9 @@ class FederatedRenyiRound:
             _require_number(
                 self.noise_multiplier,
                 name="noise_multiplier",
-                minimum=0.0,
+                minimum=MIN_NOISE_MULTIPLIER,
                 maximum=MAX_NOISE_MULTIPLIER,
-                minimum_inclusive=False,
+                minimum_inclusive=True,
             ),
         )
 
@@ -326,19 +332,22 @@ class RenyiAccountingReport:
                     "epsilons_invalid",
                     "epsilons must be numbers",
                 )
-            if math.isnan(float(value)) or float(value) < 0.0:
+            if not math.isfinite(float(value)) or float(value) < 0.0:
                 raise RdpAccountantError(
                     "epsilons_invalid",
                     "epsilons must be non-negative finite numbers",
                 )
         object.__setattr__(self, "epsilons", tuple(float(v) for v in epsilons))
         object.__setattr__(self, "delta", _require_delta(self.delta))
+        # Any finite epsilon is a valid report: a huge value is a refusal for
+        # the gate to make, not a reason for the report to fail to exist.
         epsilon = _require_number(
             self.epsilon,
             name="epsilon",
             minimum=-1.0,
-            maximum=MAX_CLIPPING_NORM,
+            maximum=math.inf,
             minimum_inclusive=True,
+            maximum_inclusive=False,
         )
         if epsilon < 0.0:
             raise RdpAccountantError(
@@ -452,15 +461,20 @@ def round_renyi_epsilon(round: FederatedRenyiRound, order: int) -> float:
             "round must be a FederatedRenyiRound",
         )
     alpha = _require_order(order)
+    rate = round.sampling_rate
     gaussian = alpha / (2.0 * round.noise_multiplier * round.noise_multiplier)
-    exponent = (alpha - 1) * gaussian
-    if round.sampling_rate == 1.0:
+    if rate == 1.0:
         return gaussian
-    if exponent > 1.0:
-        # log(1 - q + q * exp(exponent)) evaluated without overflowing exp.
-        correction = math.log1p((1.0 - round.sampling_rate) * math.expm1(-exponent))
-        return (exponent + correction) / (alpha - 1)
-    return math.log1p(round.sampling_rate * math.expm1(exponent)) / (alpha - 1)
+    exponent = (alpha - 1) * gaussian
+    if exponent <= 1.0:
+        return math.log1p(rate * math.expm1(exponent)) / (alpha - 1)
+    # log(1 - q + q * exp(x)) / (alpha - 1) == gaussian + log(q + (1 - q) *
+    # exp(-x)) / (alpha - 1). This form cannot overflow, and q > 0 keeps the
+    # logarithm's argument positive, so a tiny sampling rate no longer rounds
+    # it to zero. The argument lies in [exp(-x), 1], so the bound lies in
+    # [0, gaussian]; the clamp only absorbs the final rounding.
+    correction = math.log(rate + (1.0 - rate) * math.exp(-exponent)) / (alpha - 1)
+    return min(gaussian, max(0.0, gaussian + correction))
 
 
 def compose_renyi_curve(
@@ -627,6 +641,7 @@ __all__ = [
     "MAX_ACCOUNTED_ROUNDS",
     "MAX_CLIPPING_NORM",
     "MAX_NOISE_MULTIPLIER",
+    "MIN_NOISE_MULTIPLIER",
     "MAX_RENYI_ORDERS",
     "MAX_RENYI_ORDER",
     "RDP_ACCOUNTANT_SCHEMA_VERSION",

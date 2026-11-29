@@ -116,6 +116,7 @@ contacts a coordinator, or mutates the schedule.
 | `MAX_RENYI_ORDERS` | `64` | Largest admissible order grid. |
 | `MAX_ACCOUNTED_ROUNDS` | `1000000` | Largest admissible schedule or round limit. |
 | `MAX_CLIPPING_NORM` | `1e12` | Largest admissible clipping norm. |
+| `MIN_NOISE_MULTIPLIER` | `1e-6` | Smallest admissible noise multiplier; keeps every per-round and composed value finite. |
 | `MAX_NOISE_MULTIPLIER` | `1e6` | Largest admissible noise multiplier. |
 
 ## See also
