@@ -130,6 +130,10 @@ availability:
 - [Federated update allowlists](federated-update-allowlists.md): screening of
   received updates against the manifest's parameter allowlist before
   aggregation.
+- [Federated contribution verification](federated-contribution-verification.md):
+  value-free accept, review or quarantine decisions for each update from
+  declared metadata, screened tensors and aggregate-level signals, never
+  examples.
 
 ## Roster consistency before share release
 
