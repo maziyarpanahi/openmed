@@ -39,6 +39,12 @@ from openmed.core.no_phi_telemetry import (
     TelemetrySnapshot,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 FEDERATED_TELEMETRY_MINIMUM_GROUP_SIZE: Final = 5
 FEDERATED_PHASE_STATUS_VALUES: Final[tuple[str, ...]] = PIPELINE_STATUS_VALUES
 
