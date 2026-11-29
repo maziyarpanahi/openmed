@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add a `federated` profile to `scripts/install/smoke_check.py` that installs
+  the built wheel and sdist with only `[federated]`, then runs an offline,
+  metadata-only probe: it builds a synthetic round lifecycle, schedule, status
+  and aggregate metric envelope and validates each against
+  `openmed.training.private_training_schemas.build_schema`, and fails with the
+  stable reason `training_framework_present` when `torch`, `transformers` or
+  `flwr` resolves. A `training_framework_present` control plants an empty
+  `torch` stand-in in a disposable environment and must be rejected (#5316).
 - Add an experimental `openmed[federated]` install extra for the
   private-learning surface. It installs only `cryptography` (for signed
   transfers, site identity and authenticated pairwise masks) and no training
