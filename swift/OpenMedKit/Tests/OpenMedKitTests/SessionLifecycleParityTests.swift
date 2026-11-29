@@ -25,7 +25,7 @@ private actor LifecycleSpeechEngine: LocalSpeechEngine {
 /// Replays `tests/fixtures/parity/session_lifecycle_v1.json` against the Swift
 /// lifecycle vocabulary, the `SpeechSessionState` projection and the guards of
 /// a real `StreamingSpeechSession`.
-final class SessionLifecycleParityTests: XCTestCase {
+final class SessionLifecycleParityTests: ContractGateTestCase {
     private typealias State = OpenMedSessionLifecycleState
 
     func testVocabularyMatchesTheSharedVectors() throws {
@@ -240,7 +240,7 @@ final class SessionLifecycleParityTests: XCTestCase {
     private func loadFixture() throws -> [String: Any] {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        let data = try Data(contentsOf: root.appending(path: "tests/fixtures/parity/session_lifecycle_v1.json"))
+        let data = try ContractGateReporter.read(root.appending(path: "tests/fixtures/parity/session_lifecycle_v1.json"))
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 }

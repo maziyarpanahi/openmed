@@ -11,7 +11,7 @@ import XCTest
 /// `reference_gap` cases where that output contradicts the category's intended
 /// value (for example `Denies fever and cough.` leaving `cough` affirmed). The
 /// gaps are parity with Python, not Swift-only fixes.
-final class ClinicalAssertionParityTests: XCTestCase {
+final class ClinicalAssertionParityTests: ContractGateTestCase {
     private static let vectorsPath = "tests/fixtures/parity/clinical_assertion_v1.json"
     private static let cueTablePath = "tests/fixtures/parity/context_cues_en_v1.json"
     private static let axes = ["experiencer", "negation", "temporality", "uncertainty"]
@@ -23,7 +23,7 @@ final class ClinicalAssertionParityTests: XCTestCase {
     }
 
     private func vectors() throws -> [String: Any] {
-        let data = try Data(contentsOf: Self.repositoryRoot().appending(path: Self.vectorsPath))
+        let data = try ContractGateReporter.read(Self.repositoryRoot().appending(path: Self.vectorsPath))
         let vectors = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(vectors["schema"] as? String, "openmed.tests.clinical_assertion_parity")
         XCTAssertEqual(vectors["version"] as? Int, 1)
@@ -131,7 +131,7 @@ final class ClinicalAssertionParityTests: XCTestCase {
 
     func testBundledCueTableIsByteIdenticalToTheSharedTable() throws {
         let bundled = try XCTUnwrap(OpenMedClinicalContext.bundledCueTableData())
-        let shared = try Data(contentsOf: Self.repositoryRoot().appending(path: Self.cueTablePath))
+        let shared = try ContractGateReporter.read(Self.repositoryRoot().appending(path: Self.cueTablePath))
         let digest = SHA256.hash(data: shared).map { String(format: "%02x", $0) }.joined()
         XCTAssertEqual(
             SHA256.hash(data: bundled).map { String(format: "%02x", $0) }.joined(),
@@ -143,7 +143,7 @@ final class ClinicalAssertionParityTests: XCTestCase {
     }
 
     func testCueTableDecodingFailsClosed() throws {
-        let shared = try Data(contentsOf: Self.repositoryRoot().appending(path: Self.cueTablePath))
+        let shared = try ContractGateReporter.read(Self.repositoryRoot().appending(path: Self.cueTablePath))
         let edits: [(String, (inout [String: Any]) -> Void)] = [
             ("schema", { $0["schema"] = "openmed.other" }),
             ("version", { $0["version"] = 2 }),

@@ -3,7 +3,6 @@
 // (Python reference: openmed.core.date_shift). Mismatches are reported by
 // vector id only.
 import assert from "node:assert/strict";
-import { createHash, createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -17,78 +16,27 @@ import {
   stableDateShiftOffset,
   stableDateShiftOffsetFromSeed,
 } from "../../js/openmedkit-web/src/index";
+import {
+  LARGE_MAX_DAYS,
+  dateVectorOffset,
+  offsetFromDigest,
+  patientKeyDigest,
+  patientKeyOffsets,
+  secretBytes,
+  seedDigest,
+  seedOffsets,
+  type Vectors,
+} from "./date_shift_support";
 
 const rootDir = fileURLToPath(new URL("../..", import.meta.url));
 const VECTORS_PATH = join(rootDir, "tests", "fixtures", "parity", "date_shift_v1.json");
 const SOURCE_PATH = join(rootDir, "js", "openmedkit-web", "src", "date-shift.ts");
 const DIST_DIR = join(rootDir, "js", "openmedkit-web", "dist");
 
-interface Secret {
-  id: string;
-  test_only: boolean;
-  utf8?: string;
-  hex: string;
-}
-
-interface PatientVector {
-  id: string;
-  patient_key: string;
-  secret_id: string;
-  max_days: number;
-  digest_sha256_hex: string;
-  offset_days: number;
-}
-
-interface SeedVector {
-  id: string;
-  seed?: number;
-  seed_decimal: string;
-  max_days: number;
-  digest_sha256_hex: string;
-  offset_days: number;
-}
-
-/** A date vector takes its offset from a patient key or from a seed. */
-interface DateVector {
-  id: string;
-  patient_key?: string;
-  secret_id?: string;
-  seed_decimal?: string;
-  max_days: number;
-  offset_days: number;
-  source_date: string;
-  shifted_date: string;
-}
-
-interface Vectors {
-  synthetic_only: boolean;
-  version: number;
-  algorithm: { seed_domain_hex: string };
-  secrets: Secret[];
-  max_days_values: number[];
-  patient_key_offsets: PatientVector[];
-  seed_offsets: SeedVector[];
-  date_shifts: DateVector[];
-}
-
 let cached: Promise<Vectors> | undefined;
 function vectors(): Promise<Vectors> {
   cached ??= readFile(VECTORS_PATH, "utf8").then((text) => JSON.parse(text) as Vectors);
   return cached;
-}
-
-function secretBytes(fixture: Vectors, id: string): Uint8Array {
-  const secret = fixture.secrets.find((item) => item.id === id);
-  assert.ok(secret?.test_only, id);
-  return new Uint8Array(Buffer.from(secret.hex, "hex"));
-}
-
-/** Every form a caller may pass the secret in: bytes, and text when UTF-8. */
-function secretForms(fixture: Vectors, id: string): (string | Uint8Array)[] {
-  const secret = fixture.secrets.find((item) => item.id === id)!;
-  return secret.utf8 === undefined
-    ? [secretBytes(fixture, id)]
-    : [secret.utf8, secretBytes(fixture, id)];
 }
 
 async function codeOf(action: () => unknown): Promise<string> {
@@ -119,20 +67,10 @@ test("every patient-keyed vector matches the Python offset", async () => {
   const mismatches: string[] = [];
   for (const vector of fixture.patient_key_offsets) {
     // The recorded digest is the HMAC the offset is reduced from.
-    const digest = createHmac("sha256", secretBytes(fixture, vector.secret_id))
-      .update(Buffer.from(vector.patient_key, "utf8"))
-      .digest("hex");
-    assert.equal(digest, vector.digest_sha256_hex, vector.id);
-    for (const secret of secretForms(fixture, vector.secret_id)) {
-      for (const patientKey of [vector.patient_key, new TextEncoder().encode(vector.patient_key)]) {
-        const offset = await stableDateShiftOffset({
-          patientKey,
-          secret,
-          maxDays: vector.max_days,
-        });
-        if (offset !== vector.offset_days) {
-          mismatches.push(vector.id);
-        }
+    assert.equal(patientKeyDigest(fixture, vector), vector.digest_sha256_hex, vector.id);
+    for (const offset of await patientKeyOffsets(fixture, vector)) {
+      if (offset !== vector.offset_days) {
+        mismatches.push(vector.id);
       }
     }
   }
@@ -145,19 +83,12 @@ test("every seeded vector matches, including seeds beyond 2^53", async () => {
   const mismatches: string[] = [];
   let beyondSafe = 0;
   for (const vector of fixture.seed_offsets) {
-    const digest = createHash("sha256")
-      .update(Buffer.from(fixture.algorithm.seed_domain_hex, "hex"))
-      .update(vector.seed_decimal, "ascii")
-      .digest("hex");
-    assert.equal(digest, vector.digest_sha256_hex, vector.id);
-    const forms: (number | bigint | string)[] = [vector.seed_decimal, BigInt(vector.seed_decimal)];
+    assert.equal(seedDigest(fixture, vector.seed_decimal), vector.digest_sha256_hex, vector.id);
     if (vector.seed === undefined) {
       beyondSafe += 1;
-    } else {
-      forms.push(vector.seed);
     }
-    for (const seed of forms) {
-      if ((await stableDateShiftOffsetFromSeed(seed, vector.max_days)) !== vector.offset_days) {
+    for (const offset of await seedOffsets(vector)) {
+      if (offset !== vector.offset_days) {
         mismatches.push(vector.id);
       }
     }
@@ -169,25 +100,16 @@ test("every seeded vector matches, including seeds beyond 2^53", async () => {
 test("the largest safe maxDays follows the formula on every fixture digest", async () => {
   const fixture = await vectors();
   const mismatches: string[] = [];
-  for (const maxDays of [2 ** 52 + 3, Number.MAX_SAFE_INTEGER]) {
-    const limit = BigInt(maxDays);
-    const expected = (digestHex: string): number => {
-      const bucket = BigInt(`0x${digestHex}`) % (limit * 2n);
-      return Number(bucket < limit ? bucket - limit : bucket - limit + 1n);
-    };
+  for (const maxDays of LARGE_MAX_DAYS) {
     for (const vector of fixture.patient_key_offsets) {
-      const offset = await stableDateShiftOffset({
-        patientKey: vector.patient_key,
-        secret: secretBytes(fixture, vector.secret_id),
-        maxDays,
-      });
-      if (offset !== expected(vector.digest_sha256_hex)) {
+      const expected = offsetFromDigest(vector.digest_sha256_hex, maxDays);
+      if ((await patientKeyOffsets(fixture, vector, maxDays)).some((offset) => offset !== expected)) {
         mismatches.push(vector.id);
       }
     }
     for (const vector of fixture.seed_offsets) {
-      const offset = await stableDateShiftOffsetFromSeed(vector.seed_decimal, maxDays);
-      if (offset !== expected(vector.digest_sha256_hex)) {
+      const expected = offsetFromDigest(vector.digest_sha256_hex, maxDays);
+      if ((await seedOffsets(vector, maxDays)).some((offset) => offset !== expected)) {
         mismatches.push(vector.id);
       }
     }
@@ -200,17 +122,10 @@ test("every date vector shifts by its patient or seed offset to the expected ISO
   const mismatches: string[] = [];
   let seeded = 0;
   for (const vector of fixture.date_shifts) {
-    let offset: number;
     if (vector.seed_decimal !== undefined) {
       seeded += 1;
-      offset = await stableDateShiftOffsetFromSeed(vector.seed_decimal, vector.max_days);
-    } else {
-      offset = await stableDateShiftOffset({
-        patientKey: vector.patient_key!,
-        secret: secretBytes(fixture, vector.secret_id!),
-        maxDays: vector.max_days,
-      });
     }
+    const offset = await dateVectorOffset(fixture, vector);
     if (offset !== vector.offset_days || shiftIsoDate(vector.source_date, offset) !== vector.shifted_date) {
       mismatches.push(vector.id);
     }
