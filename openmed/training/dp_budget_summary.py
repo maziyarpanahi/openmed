@@ -32,6 +32,12 @@ from typing import Any, Final
 
 from openmed.core.errors import LegacyRootedError
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 DP_BUDGET_SUMMARY_SCHEMA_VERSION: Final = "openmed.training.dp_budget_summary.v1"
 
 #: Smallest count reported exactly; anything below it is suppressed.
