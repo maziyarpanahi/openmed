@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Reference private-learning release-gate evidence through digest-kind
+  `EvidenceRef` values: manifest items declare `required_evidence` and
+  evidence entries carry the same reference, the packet decision is a signed
+  `PolicyReceipt` bound to the source commit with the packet as a view over
+  it, existing negative cases keep their reason codes, and
+  `upgrade_manifest_v1` converts manifests written before the change (#5311).
 - Add the v4.2 private-learning release-readiness gate in
   `openmed.eval.suites.private_learning_readiness`: a v4.2 catalog without
   the items that shipped in v3.2, GA-only items with a `ga_target` for sealed

@@ -1,4 +1,4 @@
-"""Tests for the v4.2 private-learning tag/GA readiness gate (#5306)."""
+"""Tests for the v4.2 private-learning readiness gate (#5306, #5311)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,10 @@ import json
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 
+from openmed.core.schemas import load_schema, packaged_schema_paths
+from openmed.core.schemas.evidence_ref import EvidenceRef
 from openmed.eval.suites import private_learning_readiness as gate
 from tests.fixtures.private_learning_forbidden import FORBIDDEN_FIELD_CASES
 
@@ -45,10 +48,13 @@ def _manifest(
             {
                 **spec.contract(),
                 "item_id": spec.item_id,
-                "required_evidence_digest": (
-                    None if open_item else _evidence_digest(spec.item_id)
+                "required_evidence": (
+                    None
+                    if open_item
+                    else gate.evidence_ref_for_item(
+                        spec.item_id, _evidence_digest(spec.item_id), SCHEMA
+                    ).to_dict()
                 ),
-                "required_schema_version": None if open_item else SCHEMA,
             }
         )
     return {
@@ -60,10 +66,18 @@ def _manifest(
     }
 
 
-def _entry(item_id: str, **overrides: Any) -> dict[str, Any]:
+def _entry(
+    item_id: str,
+    *,
+    evidence_digest: str | None = None,
+    evidence_schema_version: str = SCHEMA,
+    **overrides: Any,
+) -> dict[str, Any]:
+    ref = gate.evidence_ref_for_item(
+        item_id, evidence_digest or _evidence_digest(item_id), evidence_schema_version
+    )
     entry = {
-        "evidence_digest": _evidence_digest(item_id),
-        "evidence_schema_version": SCHEMA,
+        "evidence": ref.to_dict(),
         "generated_at": GENERATED_AT,
         "item_id": item_id,
         "schema_version": gate.EVIDENCE_SCHEMA_VERSION,
@@ -78,7 +92,7 @@ def _evidence(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     return [
         _entry(item["item_id"])
         for item in manifest["items"]
-        if item["required_evidence_digest"] is not None
+        if item["required_evidence"] is not None
     ]
 
 
@@ -461,7 +475,8 @@ def test_packet_verification_reason_codes() -> None:
     )
     other = gate.verify_private_learning_readiness_packet(packet, b"o" * 32)
     assert other.reason_code == gate.PACKET_SIGNATURE_INVALID
-    unsigned = {**packet, "signature": None}
+    unsigned = copy.deepcopy(packet)
+    unsigned["receipt"]["signature"] = None
     assert (
         gate.verify_private_learning_readiness_packet(unsigned, PACKET_KEY).reason_code
         == gate.PACKET_UNSIGNED
@@ -495,3 +510,173 @@ def test_packet_and_errors_are_value_free() -> None:
         with pytest.raises(gate.PrivateLearningReadinessError) as signing:
             gate.sign_private_learning_readiness_evidence(entry, EVIDENCE_KEY)
         assert str(signing.value) == "evidence_invalid"
+
+
+# --- EvidenceRef inputs and the PolicyReceipt decision (#5311) ---------------
+
+
+def test_every_manifest_item_and_entry_carries_a_valid_evidence_ref() -> None:
+    validator = Draft202012Validator(load_schema("evidence_ref"))
+    manifest = _manifest(ga_open=False)
+
+    refs = [item["required_evidence"] for item in manifest["items"]]
+    refs += [entry["evidence"] for entry in _evidence(manifest)]
+
+    assert len(refs) == 2 * len(gate.V4_2_CATALOG.items)
+    for ref in refs:
+        assert list(validator.iter_errors(ref)) == []
+        assert ref["kind"] == "digest"
+        assert ref["evidence_schema"] == SCHEMA
+    packet = _evaluate(manifest)
+    for item in packet["items"]:
+        assert list(validator.iter_errors(item["required_evidence"])) == []
+
+
+def test_ready_packet_decision_is_a_signed_policy_receipt() -> None:
+    packet = _evaluate(_manifest())
+
+    assert gate.verify_private_learning_readiness_packet(packet, PACKET_KEY)
+    receipt = gate.packet_receipt(packet)
+    schema_errors = Draft202012Validator(load_schema("policy_receipt")).iter_errors(
+        packet["receipt"]
+    )
+    assert list(schema_errors) == []
+    assert receipt.receipt_type == gate.RECEIPT_TYPE
+    assert receipt.decision == "ready"
+    assert receipt.labels["source_commit"] == COMMIT
+    assert receipt.labels["tag_decision"] == "ready"
+    assert receipt.labels["ga_decision"] == "blocked"
+    assert receipt.labels["stability_label"] == gate.STABILITY_EXPERIMENTAL
+    assert receipt.labels["release_authority"] == gate.RELEASE_AUTHORITY_NOT_GRANTED
+    assert receipt.flags == {"release_authority_granted": False}
+    assert receipt.policy is not None
+    assert receipt.policy.version == "v4.2"
+    assert receipt.policy.digest == packet["catalog_digest"]
+    assert receipt.issued_at == EVALUATED_AT
+    assert receipt.signature is not None
+    assert receipt.signature.key_id == gate.DEFAULT_PACKET_KEY_ID
+    assert receipt.counts["items_open"] == len(GA_IDS)
+    assert {ref.evidence_type for ref in receipt.evidence} == {
+        item.item_id for item in gate.V4_2_CATALOG.items if not item.ga_only
+    }
+    assert receipt.verify(PACKET_KEY).valid
+
+
+def test_receipt_and_view_must_agree() -> None:
+    packet = _evaluate(_manifest())
+
+    view = copy.deepcopy(packet)
+    view["items"][0]["status"] = gate.FAILED
+    assert (
+        gate.verify_private_learning_readiness_packet(view, PACKET_KEY).reason_code
+        == gate.PACKET_DIGEST_MISMATCH
+    )
+    receipt = copy.deepcopy(packet)
+    receipt["receipt"]["labels"]["tag_decision"] = "blocked"
+    assert (
+        gate.verify_private_learning_readiness_packet(receipt, PACKET_KEY).reason_code
+        == gate.PACKET_SIGNATURE_INVALID
+    )
+    broken = copy.deepcopy(packet)
+    broken["receipt"]["extra"] = 1
+    assert (
+        gate.verify_private_learning_readiness_packet(broken, PACKET_KEY).reason_code
+        == gate.PACKET_INVALID
+    )
+
+
+@pytest.mark.parametrize(
+    "member", ["tag_decision", "ga_decision", "stability_label", "release"]
+)
+@pytest.mark.parametrize("value", [5, None, ["READY"]])
+def test_a_malformed_view_member_is_reported_not_raised(
+    member: str, value: object
+) -> None:
+    packet = _evaluate(_manifest())
+    packet[member] = value
+
+    result = gate.verify_private_learning_readiness_packet(packet, PACKET_KEY)
+
+    assert not result
+    assert result.reason_code in {gate.PACKET_INVALID, gate.PACKET_DIGEST_MISMATCH}
+
+
+def test_blocked_packet_receipt_records_the_reason_codes() -> None:
+    manifest = _manifest()
+    evidence = [e for e in _evidence(manifest) if e["item_id"] != "multi_node_chaos"]
+
+    packet = _evaluate(manifest, evidence)
+    receipt = gate.packet_receipt(packet)
+
+    assert receipt.decision == "blocked"
+    assert "evidence_missing" in receipt.reason_codes
+    assert gate.verify_private_learning_readiness_packet(packet, PACKET_KEY)
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        EvidenceRef.for_text_span("sha256:" + "a" * 64, 0, 4).to_dict(),
+        EvidenceRef.for_digest("site_lifecycle", "hmac-sha256:" + "a" * 64).to_dict(),
+        EvidenceRef.for_digest("site_lifecycle", "sha256:" + "a" * 64).to_dict(),
+        {"digest": "sha256:" + "a" * 64},
+    ],
+)
+def test_manifest_requires_digest_kind_refs_with_a_schema(ref: dict[str, Any]) -> None:
+    manifest = _manifest()
+    for item in manifest["items"]:
+        if item["item_id"] == "site_lifecycle":
+            item["required_evidence"] = ref
+
+    with pytest.raises(gate.PrivateLearningReadinessError) as caught:
+        _evaluate(manifest)
+    assert str(caught.value) == "manifest_invalid"
+
+
+def test_a_reference_to_other_evidence_is_a_digest_mismatch() -> None:
+    manifest = _manifest()
+    target = "site_lifecycle"
+    other = gate.evidence_ref_for_item(
+        "promotion_gate", _evidence_digest(target), SCHEMA
+    )
+    evidence = []
+    for entry in _evidence(manifest):
+        if entry["item_id"] == target:
+            unsigned = _unsigned(entry)
+            unsigned["evidence"] = other.to_dict()
+            entry = gate.sign_private_learning_readiness_evidence(
+                unsigned, EVIDENCE_KEY
+            )
+        evidence.append(entry)
+
+    packet = _evaluate(manifest, evidence)
+
+    assert _item(packet, target)["reason_codes"] == ["evidence_digest_mismatch"]
+
+
+def test_gate_registers_no_evidence_or_receipt_schema_of_its_own() -> None:
+    assert [
+        path for path in packaged_schema_paths() if "private_learning" in path
+    ] == []
+    assert [path for path in packaged_schema_paths() if "readiness" in path] == []
+
+
+def test_v1_manifest_upgrades_to_the_same_decision() -> None:
+    v2 = _manifest()
+    v1 = copy.deepcopy(v2)
+    v1["schema_version"] = gate.MANIFEST_SCHEMA_VERSION_V1
+    for item in v1["items"]:
+        ref = item.pop("required_evidence")
+        item["required_evidence_digest"] = None if ref is None else ref["digest"]
+        item["required_schema_version"] = (
+            None if ref is None else ref["evidence_schema"]
+        )
+
+    upgraded = gate.upgrade_manifest_v1(v1)
+
+    assert upgraded == v2
+    assert _evaluate(upgraded) == _evaluate(v2)
+    with pytest.raises(gate.PrivateLearningReadinessError):
+        _evaluate(v1, _evidence(v2))
+    with pytest.raises(gate.PrivateLearningReadinessError):
+        gate.upgrade_manifest_v1(v2)
