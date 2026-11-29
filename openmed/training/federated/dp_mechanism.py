@@ -58,6 +58,7 @@ from typing import Any, Final, NoReturn, Protocol
 
 from openmed.core.errors import LegacyRootedError
 from openmed.risk.differential_privacy import gaussian_privacy_delta
+from openmed.training.federated.fixed_point import discrete_gaussian_noise_headroom
 from openmed.training.federated.protocol import (
     FederatedMechanism,
     FederatedProtocolProfile,
@@ -87,8 +88,13 @@ FEDERATED_DP_EVIDENCE_SCHEMA_VERSION: Final = (
 FEDERATED_DP_SHARE_RECEIPT_SCHEMA_VERSION: Final = (
     "openmed.training.federated.dp_share_receipt.v1"
 )
-DISTRIBUTED_NOISE_HEADROOM_SIGMAS: Final = 10
-"""Standard deviations of summed noise the codec must reserve in the ring."""
+DISTRIBUTED_NOISE_HEADROOM_FAILURE_PROBABILITY: Final = 2.0**-64
+"""Largest probability that summed distributed noise leaves the codec headroom.
+
+The required ``noise_headroom`` is the discrete Gaussian tail bound of
+:func:`~openmed.training.federated.fixed_point.discrete_gaussian_noise_headroom`
+at this probability, over every coordinate and the largest roster.
+"""
 
 FEDERATED_DP_ERROR_CODES: Final = frozenset(
     {
@@ -936,6 +942,26 @@ class FederatedDpMechanism:
                 ``noise_below_target``.
         """
 
+        return cls._calibrate(
+            manifest,
+            profile=profile,
+            declaration=declaration,
+            encoding=encoding,
+            secure_aggregation=secure_aggregation,
+            check_headroom=True,
+        )
+
+    @classmethod
+    def _calibrate(
+        cls,
+        manifest: FederatedRoundManifest,
+        *,
+        profile: FederatedProtocolProfile,
+        declaration: FederatedDpDeclaration,
+        encoding: FederatedUpdateEncoding | None,
+        secure_aggregation: SecureAggregationParameters | None,
+        check_headroom: bool,
+    ) -> FederatedDpMechanism:
         if type(manifest) is not FederatedRoundManifest:
             raise TypeError("manifest must be FederatedRoundManifest")
         if type(profile) is not FederatedProtocolProfile:
@@ -1037,11 +1063,13 @@ class FederatedDpMechanism:
             )
             effective = math.nextafter(1.0 / epsilon, 0.0)
             per_round = _zcdp_epsilon(epsilon * epsilon / 2.0, privacy.target_delta)
-            required = math.ceil(
-                DISTRIBUTED_NOISE_HEADROOM_SIGMAS
-                * math.sqrt(float(share_variance) * secure_aggregation.max_participants)
+            required = discrete_gaussian_noise_headroom(
+                share_variance,
+                shares=secure_aggregation.max_participants,
+                dimension=vector_length,
+                failure_probability=DISTRIBUTED_NOISE_HEADROOM_FAILURE_PROBABILITY,
             )
-            if encoding.noise_headroom < required:
+            if check_headroom and encoding.noise_headroom < required:
                 _fail(
                     "insufficient_noise_headroom",
                     "the codec does not reserve room for the summed noise",
@@ -1049,6 +1077,7 @@ class FederatedDpMechanism:
             state.update(
                 share_variance=share_variance,
                 effective_noise_multiplier=effective,
+                required_noise_headroom=required,
             )
             if per_round > privacy.target_epsilon:
                 _fail("noise_below_target", "noise does not meet the round target")
@@ -1093,6 +1122,17 @@ class FederatedDpMechanism:
         """Return each client's discrete noise parameter, ring units squared."""
 
         return self._state.get("share_variance")
+
+    @property
+    def required_noise_headroom(self) -> int | None:
+        """Return the codec ``noise_headroom`` distributed noise needs, or ``None``.
+
+        It is the discrete Gaussian tail bound for the largest roster at
+        :data:`DISTRIBUTED_NOISE_HEADROOM_FAILURE_PROBABILITY`; ``None`` for
+        central noise.
+        """
+
+        return self._state.get("required_noise_headroom")
 
     @property
     def digest(self) -> str:
@@ -1412,6 +1452,54 @@ class FederatedDpMechanism:
         raise TypeError("FederatedDpMechanism cannot be serialized")
 
 
+@experimental(feature="private_learning", since="4.2", ga_target="7.0")
+def distributed_noise_headroom(
+    manifest: FederatedRoundManifest,
+    *,
+    profile: FederatedProtocolProfile,
+    declaration: FederatedDpDeclaration,
+    encoding: FederatedUpdateEncoding,
+    secure_aggregation: SecureAggregationParameters,
+) -> int:
+    """Return the ``noise_headroom`` the round's codec must reserve.
+
+    The share variance depends on the codec's fractional bits and rounding
+    inflation, not on its headroom. Build a provisional codec with any
+    headroom (for example ``0``), call this, then build the round's codec with
+    the result; :meth:`FederatedDpMechanism.from_round_manifest` accepts any
+    codec that reserves at least this much.
+
+    Args:
+        manifest: Round manifest verified against a trusted digest.
+        profile: The verified protocol profile the manifest references.
+        declaration: A distributed-noise declaration.
+        encoding: The provisional fixed-point codec.
+        secure_aggregation: The round's secure-aggregation parameters.
+
+    Raises:
+        FederatedDpError: With ``placement_mismatch`` for central noise, or
+            any :meth:`FederatedDpMechanism.from_round_manifest` code except
+            ``insufficient_noise_headroom``.
+    """
+
+    if (
+        type(declaration) is FederatedDpDeclaration
+        and declaration.placement is not FederatedDpPlacement.DISTRIBUTED
+    ):
+        _fail("placement_mismatch", "central noise reserves no ring headroom")
+    mechanism = FederatedDpMechanism._calibrate(
+        manifest,
+        profile=profile,
+        declaration=declaration,
+        encoding=encoding,
+        secure_aggregation=secure_aggregation,
+        check_headroom=False,
+    )
+    required = mechanism.required_noise_headroom
+    assert required is not None
+    return required
+
+
 def _check_encoding(
     encoding: FederatedUpdateEncoding,
     clipping: float,
@@ -1491,7 +1579,7 @@ def _reject_constant(value: str) -> NoReturn:
 
 
 __all__ = [
-    "DISTRIBUTED_NOISE_HEADROOM_SIGMAS",
+    "DISTRIBUTED_NOISE_HEADROOM_FAILURE_PROBABILITY",
     "FEDERATED_DP_DECLARATION_SCHEMA_VERSION",
     "FEDERATED_DP_ERROR_CODES",
     "FEDERATED_DP_EVIDENCE_SCHEMA_VERSION",
@@ -1515,4 +1603,5 @@ __all__ = [
     "FederatedDpSampling",
     "FederatedDpShareReceipt",
     "FederatedUpdateEncoding",
+    "distributed_noise_headroom",
 ]

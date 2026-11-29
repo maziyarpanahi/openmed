@@ -28,6 +28,7 @@ from openmed.training.federated.fixed_point import (
     FixedPointCodecError,
     FixedPointRangePolicy,
     FixedPointRounding,
+    discrete_gaussian_noise_headroom,
 )
 from openmed.training.federated.secure_shares import (
     SecureAggregate,
@@ -513,6 +514,90 @@ def test_invalid_residues_are_rejected(residues: object) -> None:
     with pytest.raises(FixedPointCodecError) as error:
         _codec().decode(residues, contributors=1)
     assert _code(error) == "invalid_residues"
+
+
+# Noise headroom ---------------------------------------------------------
+
+
+def test_noise_headroom_is_the_smallest_integer_above_the_tail_bound() -> None:
+    from decimal import Decimal, getcontext
+
+    getcontext().prec = 60
+    for variance, shares, dimension, failure in (
+        (Fraction(1), 1, 1, 0.5),
+        (Fraction(9, 4), 3, 10, 0.01),
+        (Fraction(10**14), 6, 8, 2.0**-64),
+        (Fraction(123456789, 7), 127, 1 << 20, 1e-12),
+    ):
+        headroom = discrete_gaussian_noise_headroom(
+            variance, shares=shares, dimension=dimension, failure_probability=failure
+        )
+        # lambda**2 = 2 n sigma**2 ln(2 d / beta), in 60-digit arithmetic.
+        squared = (
+            2
+            * shares
+            * Decimal(variance.numerator)
+            / Decimal(variance.denominator)
+            * (Decimal(2 * dimension) / Decimal(failure)).ln()
+        )
+        assert (headroom - 1) ** 2 < squared <= headroom**2
+    assert discrete_gaussian_noise_headroom(
+        9, shares=3, dimension=10, failure_probability=0.01
+    ) == discrete_gaussian_noise_headroom(
+        9.0, shares=3, dimension=10, failure_probability=0.01
+    )
+
+
+def test_noise_headroom_bounds_summed_exact_discrete_gaussian_draws() -> None:
+    from openmed.risk.discrete_sampling import DPRandomSource, sample_discrete_gaussian
+
+    variance, shares, dimension, failure = Fraction(4), 3, 4, 0.1
+    headroom = discrete_gaussian_noise_headroom(
+        variance, shares=shares, dimension=dimension, failure_probability=failure
+    )
+    rng = DPRandomSource.for_testing(20261129)
+    trials = 2000
+    peaks = [
+        max(
+            abs(sum(sample_discrete_gaussian(variance, rng=rng) for _ in range(shares)))
+            for _ in range(dimension)
+        )
+        for _ in range(trials)
+    ]
+    assert sum(peak > headroom for peak in peaks) / trials <= failure
+    # Negative control: half the headroom is exceeded far more often.
+    assert sum(peak > headroom // 2 for peak in peaks) / trials > failure
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"sigma_squared": 0},
+        {"sigma_squared": -1},
+        {"sigma_squared": True},
+        {"sigma_squared": math.inf},
+        {"sigma_squared": "4"},
+        {"shares": 0},
+        {"dimension": 0},
+        {"dimension": 1.0},
+        {"failure_probability": 0.0},
+        {"failure_probability": 1.0},
+        {"failure_probability": 1},
+        {"failure_probability": math.nan},
+    ],
+)
+def test_noise_headroom_rejects_invalid_arguments(arguments: dict[str, object]) -> None:
+    values: dict[str, object] = {
+        "sigma_squared": Fraction(4),
+        "shares": 3,
+        "dimension": 4,
+        "failure_probability": 0.1,
+    }
+    values.update(arguments)
+    variance = values.pop("sigma_squared")
+    with pytest.raises(FixedPointCodecError) as error:
+        discrete_gaussian_noise_headroom(variance, **values)  # type: ignore[arg-type]
+    assert _code(error) == "invalid_codec"
 
 
 # Secure aggregation -----------------------------------------------------

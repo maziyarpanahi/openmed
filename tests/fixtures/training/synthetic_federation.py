@@ -120,6 +120,7 @@ from openmed.training.federated.dp_mechanism import (
     FederatedDpError,
     FederatedDpMechanism,
     FederatedDpRandomness,
+    distributed_noise_headroom,
 )
 from openmed.training.federated.dropout_recovery import (
     DropoutRecoveryCoordinator,
@@ -199,7 +200,6 @@ SITE_LABELS: Final = tuple(f"synthetic-site-{index}" for index in range(SITE_COU
 CONSENT_SCOPE: Final = "private-training:deid"
 MODULUS_BITS: Final = 64
 FRACTIONAL_BITS: Final = 24
-NOISE_HEADROOM: Final = 1 << 40
 EVIDENCE_ISSUED_AT: Final = "2026-09-01T03:30:00Z"
 ENVELOPE_LIFETIME: Final = 4 * 60 * 60
 RECALL: Final = "direct_identifier_recall"
@@ -530,12 +530,6 @@ class SyntheticFederation:
         self.parameters = SecureAggregationParameters.from_round_manifest(
             self.manifest, modulus_bits=MODULUS_BITS
         )
-        self.codec = FixedPointCodec.from_round_manifest(
-            self.manifest,
-            self.parameters,
-            fractional_bits=FRACTIONAL_BITS,
-            noise_headroom=NOISE_HEADROOM,
-        )
         self.declaration = FederatedDpDeclaration(
             privacy_unit="client",
             adjacency="add_remove",
@@ -543,6 +537,23 @@ class SyntheticFederation:
             sampling_rate=1.0,
             placement="distributed",
             minimum_noise_contributors=QUORUM,
+        )
+        # The codec reserves the discrete Gaussian tail bound of the summed
+        # shares; its headroom does not change the share variance it implies.
+        provisional = FixedPointCodec.from_round_manifest(
+            self.manifest, self.parameters, fractional_bits=FRACTIONAL_BITS
+        )
+        self.codec = FixedPointCodec.from_round_manifest(
+            self.manifest,
+            self.parameters,
+            fractional_bits=FRACTIONAL_BITS,
+            noise_headroom=distributed_noise_headroom(
+                self.manifest,
+                profile=PROFILE,
+                declaration=self.declaration,
+                encoding=provisional,
+                secure_aggregation=self.parameters,
+            ),
         )
         self.mechanism_decision = require_mechanism_compatibility(
             FederatedAggregationConfiguration(

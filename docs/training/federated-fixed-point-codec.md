@@ -67,6 +67,17 @@ Decoding also needs the number of contributions. `decode()` and
 encodings can produce it, so a wrapped or forged sum is never decoded as an
 update.
 
+Integer noise added in the ring is unbounded, so the headroom holds it only
+with high probability. `discrete_gaussian_noise_headroom(sigma_squared,
+shares=n, dimension=d, failure_probability=beta)` returns the smallest
+integer at least `sqrt(2 n sigma**2 ln(2 d / beta))`: by the subgaussian
+moment bound of the discrete Gaussian (Canonne, Kamath and Steinke,
+arXiv:2004.00010v6, Lemma 16) and a union bound over both signs and `d`
+coordinates, the sum of `n` shares `N_Z(0, sigma**2)` exceeds it in some
+coordinate with probability at most `beta`. The
+[DP mechanism](federated-dp-mechanism.md) sizes and checks the headroom of
+distributed noise this way.
+
 ## Rounding and error bounds
 
 | Rounding | Per-coordinate error | Notes |

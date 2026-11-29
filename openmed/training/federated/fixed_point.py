@@ -19,9 +19,13 @@ with ``M = ceil(coordinate_bound * 2**fractional_bits)`` the largest encoded
 magnitude, it requires ``max_participants * M + noise_headroom <
 2**(modulus_bits - 1)``. The sum of up to ``max_participants`` encodings then
 never wraps around the ring, and decoding interprets each residue as a two's
-complement integer. A residue whose magnitude exceeds what the declared
-number of contributions can produce is rejected instead of being decoded, so a
-wrapped or forged sum is never mistaken for a valid update.
+complement integer. Integer noise added in the ring stays inside
+``noise_headroom`` only as far as its tail bound holds;
+:func:`discrete_gaussian_noise_headroom` sizes it for summed discrete Gaussian
+shares at a declared failure probability. A residue whose magnitude exceeds
+what the declared number of contributions can produce is rejected instead of
+being decoded, so a wrapped or forged sum is never mistaken for a valid
+update.
 
 Every rejection raises :class:`FixedPointCodecError` with a stable ``code`` and
 a message that never contains values, shapes or parameter names.
@@ -259,7 +263,9 @@ class FixedPointCodec:
         rounding: Rounding rule.
         range_policy: Treatment of values beyond the coordinate bound.
         noise_headroom: Extra per-coordinate magnitude reserved for integer
-            noise added in the ring; ``0`` when no noise is added.
+            noise added in the ring; ``0`` when no noise is added. For
+            discrete Gaussian noise, size it with
+            :func:`discrete_gaussian_noise_headroom`.
         schema_version: Exact supported codec schema identifier.
 
     Raises:
@@ -877,6 +883,81 @@ class FixedPointCodec:
         return result
 
 
+@experimental(feature="private_learning", since="4.2", ga_target="7.0")
+def discrete_gaussian_noise_headroom(
+    sigma_squared: int | float | Fraction,
+    *,
+    shares: int,
+    dimension: int,
+    failure_probability: float,
+) -> int:
+    """Return a ``noise_headroom`` that summed discrete Gaussian noise stays in.
+
+    Canonne, Kamath and Steinke, "The Discrete Gaussian for Differential
+    Privacy" (NeurIPS 2020), arXiv:2004.00010v6, Lemma 16: for
+    ``X ~ N_Z(0, sigma**2)`` and every real ``t``,
+    ``E[exp(t X)] <= exp(t**2 sigma**2 / 2)``, so ``X`` is
+    ``sigma**2``-subgaussian (their Corollary 17 states the resulting tail
+    ``P[X >= lambda] <= exp(-lambda**2 / (2 sigma**2))``). Moment generating
+    functions of independent draws multiply, so the sum ``S`` of ``shares``
+    draws is ``shares * sigma**2``-subgaussian, and the Chernoff bound at
+    ``t = lambda / (shares * sigma**2)`` gives
+    ``P[S >= lambda] <= exp(-lambda**2 / (2 shares sigma**2))``. The
+    distribution is symmetric, so a union bound over both signs and
+    ``dimension`` coordinates gives::
+
+        P[max_j |S_j| >= lambda] <= 2 d exp(-lambda**2 / (2 n sigma**2))
+
+    with ``n = shares`` and ``d = dimension``, which is at most
+    ``beta = failure_probability`` for::
+
+        lambda = sqrt(2 n sigma**2 ln(2 d / beta))
+
+    The result is the smallest integer at least ``lambda``, computed with
+    exact rational arithmetic after rounding the logarithm up. With that
+    headroom the summed noise of every coordinate stays within it, so the
+    noisy sum neither wraps nor fails to decode, except with probability at
+    most ``failure_probability``.
+
+    Args:
+        sigma_squared: Each share's discrete Gaussian parameter, in squared
+            ring units; floats are converted exactly.
+        shares: Largest number of shares summed per coordinate.
+        dimension: Number of noised coordinates.
+        failure_probability: Probability, in ``(0, 1)``, that the bound may
+            fail for some coordinate.
+
+    Returns:
+        The non-negative integer headroom.
+
+    Raises:
+        FixedPointCodecError: With ``invalid_codec`` for an invalid argument.
+    """
+
+    if isinstance(sigma_squared, bool) or type(sigma_squared) not in (
+        int,
+        float,
+        Fraction,
+    ):
+        _fail("invalid_codec", "noise parameter must be a real number")
+    if type(sigma_squared) is float and not math.isfinite(sigma_squared):
+        _fail("invalid_codec", "noise parameter must be finite")
+    variance = Fraction(sigma_squared)
+    if variance <= 0:
+        _fail("invalid_codec", "noise parameter must be positive")
+    _bounded_int(shares, 1, MAX_SECURE_AGGREGATION_PARTICIPANTS, "invalid_codec")
+    _bounded_int(dimension, 1, MAX_SECURE_AGGREGATION_VECTOR_LENGTH, "invalid_codec")
+    if type(failure_probability) is not float or not (0.0 < failure_probability < 1.0):
+        _fail("invalid_codec", "failure probability must be in (0, 1)")
+    # Both logarithms are positive terms of the sum and each is within one ulp,
+    # so a 2**-40 relative margin keeps the rounded value above the exact one.
+    logarithm = math.log(2 * dimension) - math.log(failure_probability)
+    squared = 2 * shares * variance * Fraction(logarithm) * (1 + Fraction(1, 1 << 40))
+    ceiling = -(-squared.numerator // squared.denominator)
+    headroom = math.isqrt(ceiling)
+    return headroom if headroom * headroom >= ceiling else headroom + 1
+
+
 @dataclass(frozen=True, slots=True)
 class DecodedAggregate:
     """A decoded secure aggregate and the bound on its decoding error.
@@ -979,4 +1060,5 @@ __all__ = [
     "FixedPointRandomSource",
     "FixedPointRangePolicy",
     "FixedPointRounding",
+    "discrete_gaussian_noise_headroom",
 ]

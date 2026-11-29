@@ -135,13 +135,56 @@ evidence = mechanism.authorize_distributed_release(
 
 Distributed noise needs the round's `SecureAggregationParameters`
 (`parameters_required`) and a codec (`encoding_required`) whose clipping norm,
-length and parameters match (`encoding_mismatch`). The codec must reserve
-`noise_headroom` of at least ten standard deviations of the noise summed over
-the largest roster (`insufficient_noise_headroom`), so the noisy sum wraps
-around the ring only with negligible probability; the fixed-point codec
-refuses to decode a sum beyond the reserved headroom
-(`aggregate_out_of_range`). The coordinator needs one receipt from every
-survivor (`receipt_mismatch`).
+length and parameters match (`encoding_mismatch`). The coordinator needs one
+receipt from every survivor (`receipt_mismatch`).
+
+The codec must also reserve `noise_headroom` for the summed shares
+(`insufficient_noise_headroom`). The discrete Gaussian is subgaussian:
+Canonne, Kamath and Steinke (NeurIPS 2020), arXiv:2004.00010v6, Lemma 16,
+gives `E[exp(t X)] <= exp(t**2 s**2 / 2)` for every real `t`. The sum of `n`
+independent shares is then `n s**2`-subgaussian, and the Chernoff bound with a
+union bound over both signs and the `d` coordinates gives
+
+```text
+P[max_j |S_j| >= lambda] <= 2 d exp(-lambda**2 / (2 n s**2))
+lambda = sqrt(2 n s**2 ln(2 d / beta))
+```
+
+The mechanism requires the smallest integer at least `lambda`, with `n` the
+largest roster (`max_participants`) and
+`beta = DISTRIBUTED_NOISE_HEADROOM_FAILURE_PROBABILITY` (`2**-64`), about ten
+standard deviations of the summed noise for typical lengths. The noisy sum
+therefore leaves the headroom, and could wrap around the ring, only with
+probability at most `2**-64`; the fixed-point codec refuses to decode a sum
+beyond the reserved headroom (`aggregate_out_of_range`). The share variance
+depends on the codec's scale and rounding, not on its headroom, so size the
+round's codec from a provisional one:
+
+```python
+from openmed.training.federated.dp_mechanism import distributed_noise_headroom
+from openmed.training.federated.fixed_point import FixedPointCodec
+
+provisional = FixedPointCodec.from_round_manifest(
+    verified_manifest, parameters, fractional_bits=24
+)
+codec = FixedPointCodec.from_round_manifest(
+    verified_manifest,
+    parameters,
+    fractional_bits=24,
+    noise_headroom=distributed_noise_headroom(
+        verified_manifest,
+        profile=verified_profile,
+        declaration=declaration,
+        encoding=provisional,
+        secure_aggregation=parameters,
+    ),
+)
+```
+
+`mechanism.required_noise_headroom` reports the same number for a built
+mechanism; `discrete_gaussian_noise_headroom` in
+`openmed.training.federated.fixed_point` computes the bound for any share
+parameter, roster and length.
 
 ## Randomness
 

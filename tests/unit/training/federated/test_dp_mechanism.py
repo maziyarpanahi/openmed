@@ -24,7 +24,7 @@ import pytest
 from openmed.core.errors import OpenMedError
 from openmed.risk.differential_privacy import gaussian_privacy_delta
 from openmed.training.federated.dp_mechanism import (
-    DISTRIBUTED_NOISE_HEADROOM_SIGMAS,
+    DISTRIBUTED_NOISE_HEADROOM_FAILURE_PROBABILITY,
     FEDERATED_DP_ERROR_CODES,
     FederatedClippingAttestation,
     FederatedDpAccountingCharge,
@@ -38,7 +38,9 @@ from openmed.training.federated.dp_mechanism import (
     FederatedDpSampling,
     FederatedDpShareReceipt,
     _distributed_epsilon,
+    distributed_noise_headroom,
 )
+from openmed.training.federated.fixed_point import discrete_gaussian_noise_headroom
 from openmed.training.federated.protocol import (
     DEFAULT_FEDERATED_PROTOCOL_PROFILE,
     FederatedMechanism,
@@ -523,9 +525,22 @@ def test_headroom_requirement_covers_the_largest_survivor_set() -> None:
         encoding=_encoding(parameters),
         secure_aggregation=parameters,
     )
-    required = math.ceil(
-        DISTRIBUTED_NOISE_HEADROOM_SIGMAS
-        * math.sqrt(float(probe.share_variance) * parameters.max_participants)
+    required = discrete_gaussian_noise_headroom(
+        probe.share_variance,  # type: ignore[arg-type]
+        shares=parameters.max_participants,
+        dimension=LENGTH,
+        failure_probability=DISTRIBUTED_NOISE_HEADROOM_FAILURE_PROBABILITY,
+    )
+    assert probe.required_noise_headroom == required
+    # The tail bound costs about ten standard deviations of the summed noise
+    # for this length, and grows with the number of coordinates.
+    total_stddev = math.sqrt(float(probe.share_variance) * parameters.max_participants)
+    assert 9 * total_stddev < required < 11 * total_stddev
+    assert required < discrete_gaussian_noise_headroom(
+        probe.share_variance,  # type: ignore[arg-type]
+        shares=parameters.max_participants,
+        dimension=1 << 20,
+        failure_probability=DISTRIBUTED_NOISE_HEADROOM_FAILURE_PROBABILITY,
     )
     _central(
         declaration=_distributed(),
@@ -539,6 +554,55 @@ def test_headroom_requirement_covers_the_largest_survivor_set() -> None:
             secure_aggregation=parameters,
         )
     assert _code(error) == "insufficient_noise_headroom"
+
+
+def test_headroom_helper_sizes_a_codec_before_it_exists() -> None:
+    parameters = _parameters()
+    provisional = _encoding(parameters, noise_headroom=0)
+    headroom = distributed_noise_headroom(
+        MANIFEST,
+        profile=PROFILE,
+        declaration=_distributed(),
+        encoding=provisional,
+        secure_aggregation=parameters,
+    )
+    mechanism = _central(
+        declaration=_distributed(),
+        encoding=_encoding(parameters, noise_headroom=headroom),
+        secure_aggregation=parameters,
+    )
+    assert mechanism.required_noise_headroom == headroom
+    assert _central().required_noise_headroom is None
+    with pytest.raises(FederatedDpError) as error:
+        distributed_noise_headroom(
+            MANIFEST,
+            profile=PROFILE,
+            declaration=_declaration(),
+            encoding=provisional,
+            secure_aggregation=parameters,
+        )
+    assert _code(error) == "placement_mismatch"
+    weak = synthetic_round_manifest(
+        privacy=FederatedRoundPrivacy(
+            minimum_group_size=10,
+            clipping_norm=1.0,
+            noise_multiplier=0.5,
+            target_epsilon=1.0,
+            target_delta=1e-6,
+        )
+    )
+    weak_parameters = SecureAggregationParameters.from_round_manifest(
+        weak, modulus_bits=32
+    )
+    with pytest.raises(FederatedDpError) as error:
+        distributed_noise_headroom(
+            weak,
+            profile=PROFILE,
+            declaration=_distributed(),
+            encoding=_encoding(weak_parameters, noise_headroom=0),
+            secure_aggregation=weak_parameters,
+        )
+    assert _code(error) == "noise_below_target"
 
 
 # Central release --------------------------------------------------------
