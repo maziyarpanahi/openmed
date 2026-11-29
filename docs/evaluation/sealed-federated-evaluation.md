@@ -138,3 +138,8 @@ plug in without changing this code:
   model, not for arbitrary clustering.
 - The HMAC helper uses a shared key. Use asymmetric site keys when the
   coordinator must not be able to forge results.
+- This module is the tooling for sealed evaluation, not evidence of it.
+  Shipping it does not meet the private-learning GA criterion for sealed
+  evaluation at independent clinical sites: that needs signed results from
+  real independent sites, recorded as GA evidence in the release readiness
+  gate.
