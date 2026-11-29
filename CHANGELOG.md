@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Purge per-client update payloads, masked inputs, share material, local caches
+  and resume checkpoints through `deletion_plan` once a federated round commits,
+  a client submits or a round aborts. Round policies declare retention classes,
+  commitments and evidence are preserved, finalization and evidence emission
+  wait for mandatory purges, restarts resume idempotently, and receipts carry
+  only digests and counts (#3858).
 - Commit patient-level federated site holdout splits before training with
   keyed patient assignment, reused holdout-commitment primitives and a
   digest-and-count-band-only export. The training port refuses batches with
