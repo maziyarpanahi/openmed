@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add exact discrete Laplace and discrete Gaussian samplers that use only
+  integer and `Fraction` arithmetic, with integer count, histogram and
+  aggregate-ledger releases built on them. Add grid-snapped real-valued
+  releases that charge the documented adjusted epsilon. Operational sampling
+  uses `secrets`; seeded draws require `DPRandomSource.for_testing`. Spend
+  records now name their sampler, so ledgers built by `release_aggregate`
+  gain a `sampler` entry and a different digest; direct `spend()` records are
+  unchanged. Existing float helpers and their outputs are otherwise unchanged
+  (#3875).
 - Tolerate bounded clock skew between federated sites and the coordinator with
   a v2 round schedule that declares `max_clock_skew_seconds` (0 to 900). Sites
   start a phase only inside the skew-shrunk window, and the coordinator admits
