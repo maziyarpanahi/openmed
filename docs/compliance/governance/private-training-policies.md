@@ -110,10 +110,23 @@ cover every stage, and both maps are bound into the policy digest.
 ## Charters
 
 A federation charter can narrow the permitted tasks. The compiler accepts any
-object with a `digest` (`sha256:`) and `permitted_tasks`, including the
-federation charter type (#2871), or a `CharterDigest` record. A charter-bound
-policy denies requests that omit the charter digest or name another charter, and
-an unbound policy denies requests that claim a charter.
+object with a `digest` (`sha256:`) and `permitted_tasks`, including a
+[federation charter](federation-charters.md), or a `CharterDigest` record. A
+charter-bound policy denies requests that omit the charter digest or name
+another charter, and an unbound policy denies requests that claim a charter.
+
+A `CharterHistory` has no single digest, so compile against the charter that is
+active for the round and put the same charter's digest on the round's requests:
+
+```python
+charter = history.active(round_index)
+policy = compile_training_use_policy(terms, charter=charter)
+request = TrainingUseRequest(..., round_index=round_index, charter_digest=charter.digest)
+```
+
+After an amendment takes effect, a policy compiled under the earlier charter
+denies the round's requests with `charter_mismatch` until the site recompiles
+under the amendment.
 
 ## Decision trace
 

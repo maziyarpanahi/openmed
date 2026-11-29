@@ -13,10 +13,12 @@ release step before any local execution starts.
 Tag enforcement reuses :class:`~openmed.compliance.data_use.DataUsePolicy`:
 each training stage maps to the data-use actions it implies, and the site's
 tags are evaluated against those actions with the same denied-action map the
-pipeline uses. A federation charter can narrow the permitted tasks further. The
-charter type lives with the federation charter work (#2871), so this module
-accepts any object that satisfies :class:`TrainingCharter`, or a
-:class:`CharterDigest` record, and binds the compiled policy to its digest.
+pipeline uses. A federation charter can narrow the permitted tasks further. This
+module accepts any object that satisfies :class:`TrainingCharter`, such as the
+charter a
+:class:`~openmed.compliance.governance.federation_charter.CharterHistory`
+reports as active for a round, or a :class:`CharterDigest` record, and binds
+the compiled policy to its digest.
 
 Decisions carry a trace of check codes, outcomes and reason codes plus the
 policy, request and decision digests. They never copy source records, legal
@@ -250,8 +252,11 @@ class TrainingUsePolicyViolation(PermissionError, LegacyRootedError):
 class TrainingCharter(Protocol):
     """Federation charter surface a compiled policy can bind to.
 
-    The federation charter (#2871) satisfies this protocol through its
-    ``digest`` property and ``permitted_tasks`` field. Only the digest and the
+    :class:`~openmed.compliance.governance.federation_charter.FederationCharter`
+    satisfies this protocol through its ``digest`` property and
+    ``permitted_tasks`` field. A charter history has no single digest: bind
+    each round to ``CharterHistory.active(round_index)`` and put that
+    charter's digest on the round's requests. Only the digest and the
     permitted task codes are read; membership and governance details stay with
     the charter.
     """
