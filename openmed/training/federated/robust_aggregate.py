@@ -58,6 +58,12 @@ from openmed.training.federated_update_metadata import (
     FederatedUpdatePolicy,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 ROBUST_AGGREGATION_SCHEMA_VERSION: Final = (
     "openmed.training.federated.robust_aggregate.v1"
 )

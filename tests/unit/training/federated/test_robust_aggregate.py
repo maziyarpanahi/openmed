@@ -795,3 +795,25 @@ def test_error_is_rooted_in_the_openmed_hierarchy() -> None:
     assert isinstance(error, OpenMedError)
     assert error.code == "robust_adversary_bound_exceeded"
     assert error.args == ("robust_adversary_bound_exceeded",)
+
+
+def test_module_declares_the_experimental_private_learning_literal() -> None:
+    import ast
+    from pathlib import Path
+
+    import openmed.training.federated.robust_aggregate as module
+
+    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+    declared = [
+        ast.literal_eval(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "__openmed_stability__"
+            for target in node.targets
+        )
+    ]
+
+    assert declared == [
+        {"level": "experimental", "feature": "private_learning", "ga_target": "7.0"}
+    ]
