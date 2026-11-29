@@ -31,6 +31,8 @@ from itertools import islice
 from types import MappingProxyType
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
+
 FEDERATED_WEIGHTING_SENSITIVITY_SCHEMA_VERSION: Final = (
     "openmed.training.federated_weighting_sensitivity.v1"
 )
@@ -63,7 +65,7 @@ _MAX_DENOMINATOR: Final = 10**12
 _DOMAIN: Final = "openmed.training.federated_weighting_sensitivity.v1"
 
 
-class WeightingSensitivityError(ValueError):
+class WeightingSensitivityError(ValueError, LegacyRootedError):
     """Raised with a fixed code, and at most a field name, never a value.
 
     Attributes:

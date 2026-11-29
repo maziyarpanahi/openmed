@@ -549,3 +549,17 @@ def test_guard_matches_gaussian_calibration_profile() -> None:
     assessment = check_weighting_sensitivity(_policy(), mechanism, accountant)
     assert "mechanism_sensitivity_too_small" in assessment.reason_codes
     assert assessment.receipt.outcome == "incompatible"
+
+
+def test_error_is_rooted_in_the_openmed_hierarchy() -> None:
+    from openmed.core.errors import LegacyRootedError, OpenMedError
+
+    error = WeightingSensitivityError(
+        "weighting_uncapped", reason_codes=("weighting_uncapped",)
+    )
+
+    assert isinstance(error, ValueError)
+    assert isinstance(error, LegacyRootedError)
+    assert isinstance(error, OpenMedError)
+    assert error.code == "weighting_uncapped"
+    assert error.args == ("weighting_uncapped",)
