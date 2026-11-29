@@ -118,3 +118,6 @@ availability:
   client can run, without describing the data it holds.
 - [Federated round manifests](federated-round-manifests.md): the immutable,
   digest-identified record of what one round runs.
+- [Federated round replay](federated-round-replay.md): deterministic replay of
+  rounds with synthetic clients, compared field by field against a recorded,
+  non-sensitive transcript.

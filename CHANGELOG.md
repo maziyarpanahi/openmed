@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Replay federated rounds with synthetic clients
+  (`openmed.training.federated.round_replay`): `record_round_transcript()`
+  derives every client seed and synthetic update from a verified round
+  manifest and one replay seed, drives the real secure-aggregation or
+  dropout-recovery coordinator through enrollment, sharing, submission,
+  unmasking, finalization and the aggregate commitment, and records a
+  non-sensitive `FederatedRoundTranscript` (lifecycle states, outcome and
+  abort code, roster, request, aggregate and commitment digests,
+  participation counts, privacy charge, per-client decisions and self-checks,
+  with only a digest of the seed). `replay_round()` reruns the transcript's
+  scenario and reports mismatched fields by name, reproducing the recorded
+  aggregate commitment exactly; golden transcripts guard coordinator changes
+  in the test suite (#2836).
 - Add experimental secure-aggregation dropout recovery
   (`openmed.training.federated.dropout_recovery`):
   `RecoverableSecureAggregationClient` Shamir-splits its masking and
