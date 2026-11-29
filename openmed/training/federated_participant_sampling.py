@@ -43,6 +43,8 @@ from dataclasses import InitVar, dataclass
 from enum import Enum
 from typing import Any, Final, NoReturn, Protocol
 
+from openmed.core.errors import LegacyRootedError
+
 from .federated_status import FederatedRoundStatus
 
 FEDERATED_PARTICIPANT_SAMPLING_SCHEMA_VERSION: Final = (
@@ -174,7 +176,7 @@ class ParticipantSamplingErrorCode(str, Enum):
         return self.value
 
 
-class ParticipantSamplingError(ValueError):
+class ParticipantSamplingError(ValueError, LegacyRootedError):
     """Raised with a fixed code and field name when selection fails closed.
 
     Attributes:
