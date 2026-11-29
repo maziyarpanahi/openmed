@@ -413,7 +413,10 @@ def test_failed_journal_write_stops_the_instance(tmp_path, monkeypatch) -> None:
         raise OSError("disk unavailable")
 
     monkeypatch.setattr(coordinator_module.os, "fsync", broken_fsync)
-    assert _error(coordinator.advance).code == "journal_write_failed"
+    error = _error(coordinator.advance)
+    assert error.code == "journal_write_failed"
+    assert error.__cause__ is None
+    assert error.__context__ is None
     monkeypatch.undo()
     assert _error(coordinator.advance).code == "journal_write_failed"
     reopened = _open(tmp_path, federation, clock)

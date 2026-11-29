@@ -381,6 +381,7 @@ def test_transport_failure_is_value_free(tmp_path) -> None:
     assert error.code == "transport_failed"
     assert "placeholder" not in str(error)
     assert error.__cause__ is None
+    assert error.__context__ is None
 
 
 # Deadlines and gates --------------------------------------------------------

@@ -812,9 +812,15 @@ class FederatedRoundCoordinator:
         # every accepted contribution is journaled.
         with self._locked():
             self._require_current_writer()
+            # The port's exception may carry values, so it is not chained:
+            # the replacement is raised after the except block.
+            polled = False
             try:
                 delivered = self._ports.transport.poll(request)
+                polled = True
             except Exception:
+                pass
+            if not polled:
                 _fail("transport_failed", "the transport poll failed")
             if type(delivered) is not tuple:
                 _fail("transport_failed", "the transport returned an invalid batch")
@@ -1418,6 +1424,9 @@ class FederatedRoundCoordinator:
         }
         entry["digest"] = _entry_digest(entry)
         line = (_canonical(entry) + "\n").encode("ascii")
+        # OSError messages carry the journal path, so the error is raised
+        # after the except block and nothing is chained onto it.
+        written = False
         try:
             fd = os.open(journal, os.O_WRONLY | os.O_APPEND)
             try:
@@ -1426,8 +1435,10 @@ class FederatedRoundCoordinator:
                 os.fsync(fd)
             finally:
                 os.close(fd)
+            written = True
         except OSError:
             self._broken = True
+        if not written:
             _fail("journal_write_failed", "the journal entry was not committed")
         self._size += len(line)
         self._entries += 1
