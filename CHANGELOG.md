@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add experimental per-site privacy-budget allocation for private training:
+  `openmed.training.federated.site_budget.SiteBudgetAllocator` keeps one
+  epsilon/delta ceiling per opaque site reference (validated as a
+  `ReleaseContextPrivacyBudget`, with an optional last round), reserves a
+  round's cost for every participating site at once through a
+  `SiteRoundAccountant` protocol that projects pending and candidate rounds
+  jointly, refuses over-allocation, duplicate rounds and misbehaving
+  accountants, and commits, releases or charges expired reservations in full.
+  Every operation appends a hash-chained, value-free `SiteBudgetReceipt`, and
+  `to_budget_snapshot()` exports a `BudgetLedgerSnapshot` that
+  `verify_budget_migration` can check for decreased spend or grown ceilings
+  (#2827).
 - Add experimental consent-withdrawal records for private training:
   `openmed.compliance.governance.consent_withdrawal.ConsentWithdrawalRegister`
   records site or subject withdrawals as opaque, hash-chained tombstones that
