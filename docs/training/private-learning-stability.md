@@ -18,9 +18,10 @@ experimental label until independent evidence closes the general-availability
 | Private-learning metadata contracts | Stable | Seven metadata-only modules released between v2.3.0 and v3.1.0 |
 | Private-learning execution, DP, secure aggregation and federation governance | Experimental | Federated and differentially private adapter training, secure aggregation, federation identity and governance, independent evaluation and reproducible promotion evidence, tracked by the [v4.2 private-learning release plan](https://github.com/maziyarpanahi/openmed/issues/4252) as an optional experimental capability |
 
-Both rows are local-first. Neither row makes a network call part of its
-defaults, and neither row stores participant identifiers, local metrics, model
-updates or raw identifiers in the artifacts it releases.
+Both levels keep OpenMed's privacy defaults, and experimental status never
+relaxes them: they are local-first, add no telemetry or mandatory network
+call, and keep errors, logs, caches and reports free of raw PHI and input
+values.
 
 ## What experimental means
 
