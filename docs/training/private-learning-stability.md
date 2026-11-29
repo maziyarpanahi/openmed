@@ -43,10 +43,14 @@ privacy or quality gate passes, and they do not run training.
 
 ## GA criteria
 
-Three outside gates decide when private learning becomes stable. All three are
-open, and none of them can be closed from inside this repository alone.
+Three outside gates decide when private learning becomes stable. All three
+criteria are open. The linked v4.2 issues deliver what each criterion needs
+from this repository: a sealed-evaluation client, the study pre-registration
+and a draft threat model and protocol profile. Closing one of those issues does
+not meet its criterion. A criterion is met only when outside parties produce the
+evidence and the v7.0 verifiers below accept it.
 
-| Criterion | Issue | What closes it |
+| Criterion | Issue | Evidence that meets it |
 | --- | --- | --- |
 | Sealed evaluation at independent clinical sites | [#2876](https://github.com/maziyarpanahi/openmed/issues/2876) | A signed immutable model evaluated against local holdouts with no network egress, returning signed aggregates, uncertainty and environment digests while cases stay at the evaluator |
 | Reviewed threat model and protocol profile | [#3209](https://github.com/maziyarpanahi/openmed/issues/3209) | Explicit adversaries, trust assumptions, approved cryptographic primitives, key lifecycle and review criteria, with residual risks and validation evidence named for every security claim |
@@ -54,8 +58,8 @@ open, and none of them can be closed from inside this repository alone.
 
 ## v7.0 tracking
 
-The three criteria and the evidence that verifies them are tracked to the
-**v7.0** release milestone:
+General availability is targeted for **v7.0**. The work that declares and
+verifies the evidence for the three criteria is tracked in the v7.0 milestone:
 
 - [#4455](https://github.com/maziyarpanahi/openmed/issues/4455) declares the
   evidence each GA item needs and how it is verified.
