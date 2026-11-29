@@ -66,19 +66,19 @@ GOLDEN_ACCEPTANCE = {
         "sha256:88be5077206bca98ebb619d8babb821f03fd196c04ba1abb2939c4fea600292b"
     ),
     "aggregate_digest": (
-        "sha256:f8a738ba3ffda099b4838ff93999227a3cc15a852904243cf63602b72c53e3da"
+        "sha256:17405979b30456d8570be26ee18873247df616f6823fa2d4735e353a1b636d14"
     ),
     "commitment_digest": (
-        "sha256:42935f21f489fa3a97ead8bfd5b4b555fc8b9e5d7ed1b6fec9396f89837183c6"
+        "sha256:8b3b981c907e6b61d9cf81778e95b1154130ed8e3988d5982caaf69f6d3719a0"
     ),
     "privacy_report_digest": (
         "sha256:1e5c741ad0da19249905313ceb424937ebb879231a3177ce2c825fa8a4b7b30b"
     ),
     "evidence_digest": (
-        "sha256:d231266f80454cdeeef28e546d70bd44069d037891944de644c9a3e074a56937"
+        "sha256:6302d5eec68774408005117587c97bc6f5c7f4bab0d5f598cfbae72f73a30afc"
     ),
     "decision_id": (
-        "sha256:1feaa1d5b19fabf229ae1691dcc1c15ac835888ecccb7082183de4a716be482b"
+        "sha256:2c9c3b1b18d01077bc57c093b3bbf43db7c19e496e3d3cb970da24ea72073201"
     ),
 }
 CHANGES_WITH_THE_RUN = ("journal_head",)
