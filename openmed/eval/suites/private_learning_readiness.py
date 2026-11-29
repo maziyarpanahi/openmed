@@ -683,7 +683,7 @@ def verify_private_learning_readiness_packet(
         expected = _receipt_for_view(packet)
     except (PrivateLearningReadinessError, PolicyReceiptError, EvidenceRefError):
         return PacketVerification(False, PACKET_DIGEST_MISMATCH)
-    except (KeyError, TypeError, ValueError):
+    except (AttributeError, KeyError, TypeError, ValueError):
         return PacketVerification(False, PACKET_INVALID)
     if expected.unsigned_dict() != receipt.unsigned_dict():
         return PacketVerification(False, PACKET_DIGEST_MISMATCH)

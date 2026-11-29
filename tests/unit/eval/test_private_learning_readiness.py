@@ -585,6 +585,22 @@ def test_receipt_and_view_must_agree() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "member", ["tag_decision", "ga_decision", "stability_label", "release"]
+)
+@pytest.mark.parametrize("value", [5, None, ["READY"]])
+def test_a_malformed_view_member_is_reported_not_raised(
+    member: str, value: object
+) -> None:
+    packet = _evaluate(_manifest())
+    packet[member] = value
+
+    result = gate.verify_private_learning_readiness_packet(packet, PACKET_KEY)
+
+    assert not result
+    assert result.reason_code in {gate.PACKET_INVALID, gate.PACKET_DIGEST_MISMATCH}
+
+
 def test_blocked_packet_receipt_records_the_reason_codes() -> None:
     manifest = _manifest()
     evidence = [e for e in _evidence(manifest) if e["item_id"] != "multi_node_chaos"]
