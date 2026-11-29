@@ -95,8 +95,10 @@ report.remediation  # RemediationClass.RETRAIN, for example
 ```
 
 `lineage` is any iterable of nodes with `digest`, `kind` and `parent_digests`,
-such as the checkpoint-lineage nodes (#2835). Kinds are `base_model`,
-`round_manifest`, `aggregate` and `released_adapter`.
+such as a validated
+[checkpoint lineage graph](../../private-learning/checkpoint-lineage.md)
+(`CheckpointLineageGraph`, which iterates over its nodes). Kinds are
+`base_model`, `round_manifest`, `aggregate` and `released_adapter`.
 
 | Class | When |
 | --- | --- |

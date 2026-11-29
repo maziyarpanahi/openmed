@@ -36,7 +36,9 @@ Only base-model or released-adapter nodes can be exported as checkpoints.
 `graph.ancestry_digest(checkpoint)` returns a domain-separated `sha256:` digest of
 that export, to record as the single lineage reference, for example on a model
 card. `graph.nodes` returns every validated node in digest order, for consumers
-that walk descendants, such as consent-withdrawal impact assessment.
+that walk descendants, such as consent-withdrawal impact assessment. The graph
+is also iterable over those nodes, so it can be passed as
+`assess_withdrawal_impact(..., lineage=graph)` directly.
 
 These are **declared metadata references**: the graph does not read artifact
 files, verify digests or signatures, establish training quality, prove that a

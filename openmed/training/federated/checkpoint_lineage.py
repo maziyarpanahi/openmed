@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from itertools import islice
 from types import MappingProxyType
@@ -154,6 +154,23 @@ class CheckpointLineageGraph:
             Immutable nodes sorted by digest, independent of input order.
         """
         return tuple(self._nodes[digest] for digest in sorted(self._nodes))
+
+    def __iter__(self) -> Iterator[CheckpointLineageNode]:
+        """Iterate over :attr:`nodes`, so the graph itself is a lineage input.
+
+        Each node has the ``digest``, ``kind`` and ``parent_digests`` of the
+        consent-withdrawal ``LineageNode`` protocol, so
+        ``assess_withdrawal_impact(..., lineage=graph)`` reads the validated
+        graph directly.
+
+        Returns:
+            An iterator over the nodes in digest order.
+        """
+        return iter(self.nodes)
+
+    def __len__(self) -> int:
+        """Return the number of nodes in the graph."""
+        return len(self._nodes)
 
     def ancestry(self, checkpoint_digest: str) -> tuple[CheckpointLineageNode, ...]:
         """Return the selected checkpoint and every transitive ancestor, sorted.

@@ -184,8 +184,11 @@ class WithdrawalEvidenceReceipt(Protocol):
 class LineageNode(Protocol):
     """One checkpoint-lineage node addressed by digest.
 
-    The checkpoint lineage node (#2835) satisfies this protocol. ``kind`` is
-    one of :data:`LINEAGE_KINDS`; ``parent_digests`` are direct parents.
+    :class:`~openmed.training.federated.checkpoint_lineage.CheckpointLineageNode`
+    satisfies this protocol, and a validated
+    :class:`~openmed.training.federated.checkpoint_lineage.CheckpointLineageGraph`
+    iterates over such nodes. ``kind`` is one of :data:`LINEAGE_KINDS`;
+    ``parent_digests`` are direct parents.
     """
 
     @property
