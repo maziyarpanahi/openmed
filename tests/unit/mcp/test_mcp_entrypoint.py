@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from importlib import metadata
 from typing import Any
 
@@ -19,6 +21,41 @@ def test_console_entry_point_resolves() -> None:
 
     assert entry_point.value == "openmed.mcp.server:main"
     assert entry_point.load() is server.main
+
+
+def test_server_imports_with_only_the_mcp_extra() -> None:
+    """Importing the server needs no FastAPI and loads no Starlette or Uvicorn.
+
+    The ``mcp`` extra does not install FastAPI, so an error mapping that imports
+    a FastAPI-backed service module would break an MCP-only install.
+    """
+    script = """
+import importlib.abc
+import sys
+
+blocked = {"fastapi", "starlette", "uvicorn"}
+
+
+class MissingWebStack(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split(".", 1)[0] in blocked:
+            raise ModuleNotFoundError("web stack unavailable", name=fullname)
+
+
+sys.meta_path.insert(0, MissingWebStack())
+import openmed.mcp.server  # noqa: E402,F401
+
+assert not blocked.intersection(sys.modules)
+"""
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=300,
+    )
+
+    assert completed.returncode == 0, completed.stderr[-2000:]
 
 
 @pytest.mark.parametrize(
