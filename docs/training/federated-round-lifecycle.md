@@ -121,3 +121,6 @@ availability:
 - [Federated update allowlists](federated-update-allowlists.md): screening of
   received updates against the manifest's parameter allowlist before
   aggregation.
+- [Federated adapter materialization](federated-adapter-materialization.md):
+  transactional installation of an accepted adapter as a local model
+  generation.
