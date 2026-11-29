@@ -1000,12 +1000,11 @@ def test_module_all_is_complete() -> None:
         assert hasattr(compat_module, name)
 
 
-def test_lazy_training_exports_resolve() -> None:
+def test_preflight_is_not_reexported_from_openmed_training() -> None:
     import openmed.training as training
 
     for name in compat_module.__all__:
-        assert name in training.__all__
-        assert getattr(training, name) is getattr(compat_module, name)
+        assert name not in training.__all__
 
 
 def test_compatibility_error_is_rooted_in_the_openmed_hierarchy() -> None:
