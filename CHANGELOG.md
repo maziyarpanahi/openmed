@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added value-free telemetry for federated round phases: closed phase, status,
+  and reason-code vocabularies, banded update counts that refuse exact releases
+  below the minimum group size, and a federated phase-latency histogram on the
+  no-PHI exporter (#3883).
 - Add property-based contract tests for the experimental Renyi accountant in
   `tests/unit/training/federated/test_rdp_accountant_properties.py`: Hypothesis
   strategies over bounded sampling rates, noise multipliers, round counts,
