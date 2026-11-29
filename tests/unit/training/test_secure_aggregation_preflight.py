@@ -16,7 +16,7 @@ def preflight(**changes):
     args = dict(
         participant_count=10,
         quorum=6,
-        share_threshold=4,
+        share_threshold=6,
         dropout_bound=2,
         minimum_aggregation_group=3,
     )
@@ -57,6 +57,8 @@ def test_exact_or_inconsistent_threshold_boundaries(changes):
         ({"dropout_bound": 11}, "dropout_exceeds_participants"),
         ({"minimum_aggregation_group": 7}, "minimum_group_exceeds_quorum"),
         ({"share_threshold": 7}, "threshold_exceeds_quorum"),
+        ({"share_threshold": 5}, "threshold_too_low"),
+        ({"share_threshold": 1}, "threshold_too_low"),
     ],
 )
 def test_inconsistent_constraints_reject_independently(changes, reason):
@@ -106,7 +108,10 @@ def test_checked_requirement_addition_detects_overflow():
 
 def test_maximum_representable_addition_is_exact_without_wraparound():
     result = preflight(
-        participant_count=MAX_COUNT, quorum=MAX_COUNT - 1, dropout_bound=1
+        participant_count=MAX_COUNT,
+        quorum=MAX_COUNT - 1,
+        share_threshold=MAX_COUNT - 1,
+        dropout_bound=1,
     )
     assert result.outcome == "review"
     assert result.worst_case_survivors == MAX_COUNT - 1
@@ -153,3 +158,15 @@ def test_direct_report_constructor_rejects_invalid_or_unsafe_metadata(args):
     with pytest.raises(ValueError) as exc:
         SecureAggregationPreflightReport(*args)
     assert "synthetic-private-value" not in str(exc.value)
+
+
+def test_recovery_threshold_must_exceed_half_of_participation():
+    # Odd participation: floor(9 / 2) = 4, so 5 is the smallest majority.
+    odd = preflight(participant_count=9, share_threshold=5, dropout_bound=1)
+    assert "threshold_too_low" not in odd.reasons
+    assert preflight(participant_count=9, share_threshold=4).reasons == (
+        "threshold_too_low",
+    )
+    # Even participation: exactly half is not a majority.
+    assert preflight(share_threshold=5).reasons == ("threshold_too_low",)
+    assert preflight(share_threshold=6).outcome == "accept"

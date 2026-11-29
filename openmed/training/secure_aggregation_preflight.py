@@ -22,6 +22,7 @@ _REJECT_REASONS = frozenset(
         "unrecoverable_dropout",
         "unsafe_small_group",
         "threshold_exceeds_quorum",
+        "threshold_too_low",
         "minimum_group_exceeds_quorum",
     }
 )
@@ -105,6 +106,10 @@ def secure_aggregation_preflight(
         participant_count: Anonymous maximum round participation, positive.
         quorum: Required surviving participant count, positive.
         share_threshold: Required surviving recovery-share count, positive.
+            It must exceed half of ``participant_count``: dropout recovery
+            refuses a threshold at or below half the sharing roster, because
+            a coordinator could then collect enough shares of both seeds of
+            one member.
         dropout_bound: Maximum expected dropouts, nonnegative.
         minimum_aggregation_group: Declared minimum release group, at least two,
             consistent with OpenMed's existing aggregate count-release contract.
@@ -152,6 +157,9 @@ def secure_aggregation_preflight(
             reasons.append(reason)
     if share_threshold > quorum:
         reasons.append("threshold_exceeds_quorum")
+    # Integer floor division keeps the majority check inside the declared width.
+    if share_threshold <= participant_count // 2:
+        reasons.append("threshold_too_low")
     if minimum_aggregation_group > quorum:
         reasons.append("minimum_group_exceeds_quorum")
     if reasons:

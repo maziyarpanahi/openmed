@@ -9,7 +9,7 @@ privacy. A declared dropout bound is an assumption, not a measured guarantee.
 from openmed.training.secure_aggregation_preflight import secure_aggregation_preflight
 
 report = secure_aggregation_preflight(
-    participant_count=10, quorum=6, share_threshold=4, dropout_bound=2,
+    participant_count=10, quorum=6, share_threshold=6, dropout_bound=2,
     minimum_aggregation_group=3,
 )
 assert report.outcome == "accept"
@@ -27,8 +27,12 @@ contract, but this check does not recommend a production group size.
 The worst-case survivor count is participation minus the declared dropout bound.
 It must cover quorum, recovery threshold and the declared minimum group. Recovery
 threshold and minimum group cannot exceed quorum: reaching quorum must not imply
-that recovery or the declared release group is impossible. Each requirement plus
-dropout is checked for signed 32-bit overflow **before** addition.
+that recovery or the declared release group is impossible. The recovery threshold
+must also exceed half of the declared participation, the rule the secure
+aggregation dropout-recovery step enforces on its sharing roster: at or below
+half, a coordinator could collect enough shares of both seeds of one member.
+Each requirement plus dropout is checked for signed 32-bit overflow **before**
+addition.
 
 - `accept`: declared relationships hold with positive survivor headroom.
 - `review`, reason `zero_headroom`: one declared requirement is reached exactly;
@@ -36,7 +40,8 @@ dropout is checked for signed 32-bit overflow **before** addition.
   permission to enroll or automatically change a threshold.
 - `reject`: malformed count, input or arithmetic overflow, dropout exceeding
   participation, under-quorum, unrecoverable dropout, unsafe-small-group, recovery
-  threshold exceeding quorum, or minimum group exceeding quorum.
+  threshold exceeding quorum, recovery threshold at or below half of
+  participation (`threshold_too_low`), or minimum group exceeding quorum.
 
 Reports contain only schema version, outcome, controlled reasons and an optional
 anonymous worst-case survivor count. Malformed or overflowed inputs are never
