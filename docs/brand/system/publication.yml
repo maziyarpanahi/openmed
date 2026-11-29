@@ -937,6 +937,7 @@ classification:
     - compliance/waiver-ledger.md
     - compliance/eu-pseudonymisation-terms.md
     - demo/browser-egress.md
+    - evaluation/private-candidate-quant-gate.md
     - integrations-llamaindex.md
     - i18n/glossary.md
     - leaderboard/index.md
