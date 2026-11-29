@@ -22,6 +22,12 @@ from typing import Any, Final, cast
 
 from openmed.core.errors import LegacyRootedError
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 UPDATE_CLIPPING_SCHEMA_VERSION = "openmed.training.federated.update_clipping.v1"
 
 MAX_CLIPPING_LAYERS: Final = 1024

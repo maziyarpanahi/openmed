@@ -919,12 +919,10 @@ def test_policy_errors_never_echo_placeholder_fields(case: object) -> None:
 
 
 def test_package_surface_re_exports_the_clipping_contract() -> None:
-    from openmed.training import federated as federated_package
-
+    # The experimental package re-exports nothing; the module is the API.
     for name in clipping.__all__:
         assert name in training.__all__
         assert getattr(training, name) is getattr(clipping, name)
-        assert getattr(federated_package, name) is getattr(clipping, name)
     assert training.__all__.count("FederatedClippingPolicy") == 1
     assert training.clip_federated_update is clipping.clip_federated_update
 
@@ -935,3 +933,11 @@ def test_clipping_error_is_rooted_in_the_openmed_hierarchy() -> None:
     assert issubclass(clipping.FederatedUpdateClippingError, ValueError)
     assert issubclass(clipping.FederatedUpdateClippingError, OpenMedError)
     assert clipping.FederatedUpdateClippingError.__mro__[1] is ValueError
+
+
+def test_module_declares_the_experimental_stability_literal() -> None:
+    assert clipping.__openmed_stability__ == {
+        "level": "experimental",
+        "feature": "private_learning",
+        "ga_target": "7.0",
+    }
