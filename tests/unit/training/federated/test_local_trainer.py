@@ -50,6 +50,7 @@ from openmed.training.federated.local_trainer import (
     decode_adapter_delta,
     encode_adapter_delta,
 )
+from openmed.training.federated.mechanism_compatibility import FederatedDpPlacement
 from openmed.training.federated.protocol import (
     DEFAULT_FEDERATED_PROTOCOL_PROFILE,
     FederatedMechanism,
@@ -351,6 +352,7 @@ def test_trains_and_emits_only_the_declared_delta_and_value_free_report() -> Non
         "capabilities_digest",
         "training_backend",
         "applied_mechanisms",
+        "deferred_mechanisms",
         "example_count_band",
         "update_metadata",
     }
@@ -359,6 +361,7 @@ def test_trains_and_emits_only_the_declared_delta_and_value_free_report() -> Non
     assert report["capabilities_digest"] == _capabilities().digest
     assert report["training_backend"] == "torch"
     assert report["applied_mechanisms"] == ["l2_update_clipping", "gaussian_dp_noise"]
+    assert report["deferred_mechanisms"] == []
     assert report["example_count_band"] == "100_to_999"
 
     payload = update.encode_delta()
@@ -637,6 +640,83 @@ def test_privacy_mechanisms_need_exactly_the_matching_hooks(transforms, code) ->
     backend = FakeBackend()
     _refusal(lambda: _train(_trainer(backend, transforms=transforms)), code)
     assert backend.opened == 0
+
+
+def _deferred_trainer(
+    placement: object, *transforms: object, backend: FakeBackend | None = None
+) -> FederatedLocalAdapterTrainer:
+    return FederatedLocalAdapterTrainer(
+        backend=backend or FakeBackend(),
+        config=_config(),
+        transforms=transforms,
+        noise_placement=placement,  # type: ignore[arg-type]
+    )
+
+
+@pytest.mark.parametrize(
+    "placement", [FederatedDpPlacement.DISTRIBUTED, FederatedDpPlacement.CENTRAL]
+)
+def test_noise_added_later_is_reported_as_deferred_not_applied(placement) -> None:
+    clip = ScaleTransform(_CLIP, 0.5)
+    result = _train(_deferred_trainer(placement, clip))
+    report = result.update.report
+    assert report.applied_mechanisms == (_CLIP,)
+    assert report.deferred_mechanisms == (_NOISE,)
+    assert report.to_dict()["applied_mechanisms"] == ["l2_update_clipping"]
+    assert report.to_dict()["deferred_mechanisms"] == ["gaussian_dp_noise"]
+    assert result.update.metadata.clipped is True
+    # Only the clipping hook touched the delta.
+    clip_only, _ = _transforms()
+    local = _train(_trainer(transforms=(clip_only, ScaleTransform(_NOISE, 1.0))))
+    assert result.update.encode_delta() == local.update.encode_delta()
+    assert len(clip.contexts) == 1
+    by_value = _train(_deferred_trainer(placement.value, ScaleTransform(_CLIP, 0.5)))
+    assert by_value.update.report == report
+
+
+def test_deferred_noise_refuses_a_noise_hook_and_an_unnoised_round() -> None:
+    backend = FakeBackend()
+    # Both a hook and a later stage would add the noise twice.
+    _refusal(
+        lambda: _train(
+            _deferred_trainer(
+                FederatedDpPlacement.DISTRIBUTED,
+                ScaleTransform(_CLIP),
+                ScaleTransform(_NOISE),
+                backend=backend,
+            )
+        ),
+        "unexpected_update_transform",
+    )
+    _refusal(
+        lambda: _train(_deferred_trainer("distributed", backend=backend)),
+        "missing_update_transform",
+    )
+    unnoised = synthetic_round_manifest(
+        privacy=FederatedRoundPrivacy(minimum_group_size=10, clipping_norm=1.0)
+    )
+    _refusal(
+        lambda: _train(
+            _deferred_trainer("central", ScaleTransform(_CLIP), backend=backend),
+            manifest=unnoised,
+            capabilities=_capabilities(
+                privacy_limits=FederatedPrivacyLimits(
+                    minimum_group_size=10,
+                    requires_clipping=True,
+                    requires_dp_noise=False,
+                )
+            ),
+        ),
+        "noise_placement_mismatch",
+    )
+    assert backend.opened == 0
+    for placement in ("none", FederatedDpPlacement.NONE, "local", 3, True):
+        _refusal(
+            lambda placement=placement: _deferred_trainer(
+                placement, ScaleTransform(_CLIP)
+            ),
+            "invalid_config",
+        )
 
 
 def test_unclipped_round_rejects_a_privacy_transform() -> None:

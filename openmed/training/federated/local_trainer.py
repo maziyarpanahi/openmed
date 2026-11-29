@@ -23,7 +23,11 @@ losses, optimizer state, seeds and exact example counts never leave.
 
 Update clipping and differential-privacy noise are separate concerns. They
 plug in as :class:`FederatedUpdateTransform` hooks, and the trainer refuses a
-round whose privacy settings need a mechanism no hook provides.
+round whose privacy settings need a mechanism no hook provides. Noise that a
+later stage adds, the coordinator for central noise or the site after
+fixed-point encoding for distributed noise, is declared with
+``noise_placement`` instead; the trainer then refuses a noise hook and its
+report lists the noise as deferred, never as applied.
 
 Every rejection raises :class:`FederatedLocalTrainingError` with a stable
 ``code`` and a message that never contains examples, tensor values, parameter
@@ -58,6 +62,7 @@ from openmed.training.federated.capabilities import (
     example_count_band,
     require_profile_support,
 )
+from openmed.training.federated.mechanism_compatibility import FederatedDpPlacement
 from openmed.training.federated.protocol import (
     FederatedMechanism,
     FederatedProtocolProfile,
@@ -124,6 +129,7 @@ FEDERATED_LOCAL_TRAINER_ERROR_CODES: Final = frozenset(
         "privacy_limits_not_met",
         "missing_update_transform",
         "unexpected_update_transform",
+        "noise_placement_mismatch",
         "model_digest_mismatch",
         "non_finite_loss",
         "backend_failed",
@@ -484,6 +490,9 @@ class FederatedLocalUpdateReport:
         capabilities_digest: Digest of the capability envelope checked.
         training_backend: Backend kind that ran.
         applied_mechanisms: Update transforms applied, in order.
+        deferred_mechanisms: Mechanisms the round declares that run after the
+            update leaves the trainer: Gaussian noise added by the
+            coordinator or after fixed-point encoding.
         example_count_band: Banded local example count, never the exact count.
         update_metadata: Released update metadata, including the delta digest.
         schema_version: Report schema identifier.
@@ -495,6 +504,7 @@ class FederatedLocalUpdateReport:
     applied_mechanisms: tuple[FederatedMechanism, ...]
     example_count_band: FederatedExampleCountBand
     update_metadata: FederatedUpdateMetadata
+    deferred_mechanisms: tuple[FederatedMechanism, ...] = ()
     schema_version: str = FEDERATED_LOCAL_UPDATE_SCHEMA_VERSION
 
     def to_dict(self) -> dict[str, Any]:
@@ -506,6 +516,7 @@ class FederatedLocalUpdateReport:
             "capabilities_digest": self.capabilities_digest,
             "training_backend": self.training_backend.value,
             "applied_mechanisms": [item.value for item in self.applied_mechanisms],
+            "deferred_mechanisms": [item.value for item in self.deferred_mechanisms],
             "example_count_band": self.example_count_band.value,
             "update_metadata": self.update_metadata.to_dict(),
         }
@@ -575,6 +586,16 @@ class FederatedLocalAdapterTrainer:
         config: Site-owned limits, LoRA shape, base model and private seed.
         transforms: Update transforms, one per privacy mechanism the round
             uses, in :data:`FEDERATED_UPDATE_TRANSFORM_ORDER`.
+        noise_placement: Who adds the round's Gaussian noise when no
+            ``GAUSSIAN_DP_NOISE`` transform on this site does:
+            :attr:`FederatedDpPlacement.CENTRAL` (the coordinator noises the
+            aggregate) or :attr:`FederatedDpPlacement.DISTRIBUTED` (the site
+            adds a discrete share to the encoded update, see
+            :mod:`openmed.training.federated.dp_mechanism`). The round must
+            declare noise, a noise transform is refused so noise is never
+            added twice, and the report lists the noise under
+            ``deferred_mechanisms``. ``None`` (default) requires the
+            transform.
         network_guard: Factory for a context manager that blocks network
             egress by raising ``NetworkEgressBlockedError`` from
             :mod:`openmed.training.recipe`. Defaults to that module's
@@ -598,6 +619,7 @@ class FederatedLocalAdapterTrainer:
         transforms: Sequence[FederatedUpdateTransform] = (),
         network_guard: Callable[[], AbstractContextManager[object]] | None = None,
         checkpointer: FederatedTrainingCheckpointer | None = None,
+        noise_placement: FederatedDpPlacement | None = None,
     ) -> None:
         if type(config) is not FederatedLocalTrainingConfig:
             _fail("invalid_config", "config must be FederatedLocalTrainingConfig")
@@ -610,6 +632,16 @@ class FederatedLocalAdapterTrainer:
                 _fail("invalid_update_transform", "transform does not implement apply")
         if network_guard is not None and not callable(network_guard):
             _fail("invalid_config", "network guard must be callable")
+        if noise_placement is not None:
+            known = {member.value: member for member in FederatedDpPlacement}
+            if type(noise_placement) is not FederatedDpPlacement and (
+                type(noise_placement) is not str or noise_placement not in known
+            ):
+                _fail("invalid_config", "unknown noise placement")
+            noise_placement = known[str(noise_placement)]
+            if noise_placement is FederatedDpPlacement.NONE:
+                _fail("invalid_config", "a deferred noise placement must add noise")
+        self._noise_placement = noise_placement
         if checkpointer is not None:
             from openmed.training.federated.local_checkpoint import (
                 FederatedTrainingCheckpointer,
@@ -666,6 +698,7 @@ class FederatedLocalAdapterTrainer:
         require_profile_support(capabilities, profile)
         backend_kind = self._check_capabilities(manifest, capabilities)
         transforms = self._check_transforms(manifest)
+        deferred = self._deferred_mechanisms()
         pool = self._load_examples(examples)
         band = example_count_band(len(pool))
         minimum = manifest.cohort.minimum_example_count_band
@@ -682,7 +715,8 @@ class FederatedLocalAdapterTrainer:
                 plan=plan,
                 backend_kind=backend_kind,
                 seed_commitment=_seed_commitment(key),
-                uses_noise=FederatedMechanism.GAUSSIAN_DP_NOISE in transforms,
+                uses_noise=FederatedMechanism.GAUSSIAN_DP_NOISE
+                in transforms + deferred,
             )
         delta, final_state = self._run(plan, pool, key, attempt)
 
@@ -721,6 +755,7 @@ class FederatedLocalAdapterTrainer:
             capabilities_digest=capabilities.digest,
             training_backend=backend_kind,
             applied_mechanisms=tuple(transforms),
+            deferred_mechanisms=deferred,
             example_count_band=band,
             update_metadata=metadata,
         )
@@ -783,11 +818,27 @@ class FederatedLocalAdapterTrainer:
             for item in FEDERATED_UPDATE_TRANSFORM_ORDER
             if item in manifest.privacy.mechanisms
         )
+        if self._noise_placement is not None:
+            if FederatedMechanism.GAUSSIAN_DP_NOISE not in required:
+                _fail(
+                    "noise_placement_mismatch",
+                    "the round declares no noise for a later stage to add",
+                )
+            required = tuple(
+                item
+                for item in required
+                if item is not FederatedMechanism.GAUSSIAN_DP_NOISE
+            )
         if tuple(mechanisms) == required:
             return required
         if any(item not in mechanisms for item in required):
             _fail("missing_update_transform", "a required update transform is missing")
         _fail("unexpected_update_transform", "update transforms do not fit the round")
+
+    def _deferred_mechanisms(self) -> tuple[FederatedMechanism, ...]:
+        if self._noise_placement is None:
+            return ()
+        return (FederatedMechanism.GAUSSIAN_DP_NOISE,)
 
     def _load_examples(self, examples: Iterable[object]) -> list[object]:
         if isinstance(examples, (str, bytes, bytearray, Mapping)):

@@ -617,6 +617,32 @@ def test_noised_round_requires_an_accountant() -> None:
     assert backend.opened == 0
 
 
+def test_noise_added_after_release_still_needs_an_accountant() -> None:
+    # Distributed noise is added after the trainer releases the update, but a
+    # re-release is still a new noised release, so it is accounted the same.
+    backend = ToyBackend()
+    trainer = FederatedLocalAdapterTrainer(
+        backend=backend,
+        config=FederatedLocalTrainingConfig(
+            base_model=LocalTrainingAsset("synthetic-base", "synthetic/base-model"),
+            adapter=ParameterEfficientAdapterConfig(
+                rank=4, alpha=8, dropout=0.0, target_modules=("query", "value")
+            ),
+            max_local_examples=1_000,
+            max_local_steps=100,
+            seed=SEED,
+        ),
+        transforms=(RecordingTransform(_CLIP),),
+        checkpointer=Site().checkpointer(),
+        noise_placement="distributed",
+    )
+    _refusal(
+        lambda: _train(trainer, manifest=synthetic_round_manifest(), noise=True),
+        "missing_privacy_accountant",
+    )
+    assert backend.opened == 0
+
+
 def _noised_run(
     site: Site, backend: ToyBackend, noise: RecordingTransform, **changes: Any
 ):

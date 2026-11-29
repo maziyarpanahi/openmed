@@ -66,7 +66,9 @@ The trainer reads no example until every check passes:
    the site's, clipping and noise when the site requires them, and an epsilon
    and delta no larger than the site accepts.
 3. One update transform is supplied for each privacy mechanism the round
-   uses, and none for a mechanism it does not use.
+   uses, and none for a mechanism it does not use. Gaussian noise that a
+   later stage adds is declared with `noise_placement` instead of a hook
+   (see [Noise added after training](#noise-added-after-training)).
 4. The local example count is between 1 and `max_local_examples`, its
    [example-count band](federated-client-capabilities.md) is at least the
    cohort minimum, and the planned steps (epochs times batches) are at most
@@ -100,8 +102,9 @@ of the base model it loaded, and a different model fails with
   per-example gradients), a missing parameter, a wrong shape or dtype, or a
   non-tensor attachment fails closed.
 - `report`: a `FederatedLocalUpdateReport` with the manifest and capability
-  digests, the backend kind, the applied privacy mechanisms, the banded
-  example count, and the released [update metadata](federated-update-metadata.md),
+  digests, the backend kind, the privacy mechanisms the trainer applied and
+  those it left to a later stage (`deferred_mechanisms`), the banded example
+  count, and the released [update metadata](federated-update-metadata.md),
   whose `update_digest` is the SHA-256 of `encode_delta()`.
 
 `result.local_steps` and `result.example_count` are for local records only.
@@ -122,6 +125,35 @@ reads it back and requires it to match a trusted parameter allowlist exactly.
 | `FederatedResumableTrainingSession`, `FederatedCheckpointCipher`, `FederatedCheckpointStore`, `FederatedPrivacyAccountant` | Resumable sessions, the site's key provider and local storage, and the privacy accountant (#2826), as described under [Resuming interrupted training](#resuming-interrupted-training). |
 
 The trainer marks the update `clipped` only when a clipping transform ran.
+
+## Noise added after training
+
+A `GAUSSIAN_DP_NOISE` transform adds noise to the float delta on the site.
+With the [federated DP mechanism](federated-dp-mechanism.md) (#3686) the noise
+is added elsewhere: by the coordinator to the aggregate (central), or by the
+site as an exact discrete Gaussian share on the fixed-point encoded update,
+after the trainer returns (distributed). Declare that placement instead of
+registering a hook:
+
+```python
+from openmed.training.federated.mechanism_compatibility import FederatedDpPlacement
+
+trainer = FederatedLocalAdapterTrainer(
+    backend=backend,
+    config=config,
+    transforms=(clipping,),                        # no noise hook
+    noise_placement=FederatedDpPlacement.DISTRIBUTED,
+)
+```
+
+The round must declare noise (`noise_placement_mismatch` otherwise), a noise
+transform is refused so the noise is never added twice
+(`unexpected_update_transform`), and `none` is not a placement
+(`invalid_config`). The report lists `gaussian_dp_noise` under
+`deferred_mechanisms` and never under `applied_mechanisms`, so it does not
+claim noise the trainer did not add. A checkpointed attempt still treats the
+release as noised and charges the privacy accountant, because the stage after
+it noises every release.
 
 ## Resuming interrupted training
 
