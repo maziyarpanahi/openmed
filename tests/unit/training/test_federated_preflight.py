@@ -688,3 +688,48 @@ def test_metric_schema_accepts_valid_envelope() -> None:
     assert finding.status is FederatedPreflightStatus.ELIGIBLE
     assert finding.reason_code == "METRIC_SCHEMA_VALID"
     assert finding.reference == "sha256:" + "9" * 64
+
+
+def test_compatible_round_report_matches_golden_bytes() -> None:
+    schedule_digest = "sha256:" + "d" * 64
+    manifest = FederatedPreflightFinding(
+        check="manifest",
+        status=FederatedPreflightStatus.ELIGIBLE,
+        reason_code="MANIFEST_VALID",
+    )
+    schedule = check_federated_schedule(
+        _schedule(),
+        timestamp=datetime(2026, 9, 9, 11, 0, tzinfo=timezone.utc),
+        reference=schedule_digest,
+    )
+
+    report = run_federated_preflight(
+        [schedule, manifest],
+        mandatory_checks=["manifest", "schedule"],
+        digest_refs=["sha256:" + "1" * 64],
+    )
+
+    assert report.status is FederatedPreflightStatus.ELIGIBLE
+    assert report.to_json() == (
+        "{\n"
+        '  "digest_refs": [\n'
+        f'    "sha256:{"1" * 64}"\n'
+        "  ],\n"
+        '  "findings": [\n'
+        "    {\n"
+        '      "check": "manifest",\n'
+        '      "reason_code": "MANIFEST_VALID",\n'
+        '      "reference": null,\n'
+        '      "status": "eligible"\n'
+        "    },\n"
+        "    {\n"
+        '      "check": "schedule",\n'
+        '      "reason_code": "SCHEDULE_VALID",\n'
+        f'      "reference": "{schedule_digest}",\n'
+        '      "status": "eligible"\n'
+        "    }\n"
+        "  ],\n"
+        f'  "schema_version": "{FEDERATED_PREFLIGHT_SCHEMA_VERSION}",\n'
+        '  "status": "eligible"\n'
+        "}\n"
+    )
