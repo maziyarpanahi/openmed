@@ -466,6 +466,17 @@ def test_drift_report_must_verify_and_name_the_candidate() -> None:
     assert "assurance.drift_report_subject_mismatch" in mismatched.reason_codes
 
 
+def test_drift_report_must_cover_every_sealed_result_the_gate_uses() -> None:
+    partial = _approved(drift_report=_drift(SEALED[:2]))
+
+    assert partial.outcome is PromotionOutcome.HOLD
+    assert _lanes(partial)["assurance"] == "hold"
+    assert "assurance.drift_report_results_mismatch" in partial.reason_codes
+
+    covered = _approved(sealed_results=SEALED[:2], drift_report=DRIFT)
+    assert "assurance.drift_report_results_mismatch" not in covered.reason_codes
+
+
 def test_device_lane_is_reported_as_not_required_when_no_profile_is() -> None:
     policy = replace(POLICY, required_device_profiles=())
     decision = _approved(policy=policy, device_evidence=())

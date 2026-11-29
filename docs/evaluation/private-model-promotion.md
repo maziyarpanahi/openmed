@@ -54,7 +54,7 @@ The decision publishes five lanes separately. There is no aggregate score.
 | `utility` | Utility-lane floors, drift on utility metrics and on metrics without a floor |
 | `language` | Language-slice floors and drift on language metrics |
 | `device` | Required device profiles and on-device recall drop; `not_required` when no profile is required |
-| `assurance` | Sealed-result verification and site count, drift-report integrity, every required assurance kind |
+| `assurance` | Sealed-result verification and site count, drift-report integrity and coverage of every verified sealed result, every required assurance kind |
 
 Each lane is `pass`, `fail`, `hold` or `not_required`:
 

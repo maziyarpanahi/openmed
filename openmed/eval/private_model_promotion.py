@@ -649,7 +649,9 @@ def decide_private_model_promotion(
         checks,
     )
     _check_metric_floors(verified_results, policy, checks)
-    drift_digest = _check_drift(drift_report, candidate_digest, lane_of, checks)
+    drift_digest = _check_drift(
+        drift_report, candidate_digest, verified_results, lane_of, checks
+    )
     _check_privacy_account(
         privacy_account, candidate_digest, policy, checks, evidence_digests
     )
@@ -900,6 +902,7 @@ def _check_metric_floors(
 def _check_drift(
     report: CrossSiteDriftReport | None,
     candidate_digest: str,
+    sealed_results: tuple[SealedEvaluationResult, ...],
     lane_of: Mapping[str, PromotionLane],
     checks: dict[PromotionLane, _Check],
 ) -> str | None:
@@ -915,6 +918,11 @@ def _check_drift(
     if report.candidate_digest != candidate_digest:
         assurance.holds.add("drift_report_subject_mismatch")
         return report.report_digest
+    # The drift report must cover every sealed result the gate relies on;
+    # a report over other results (an earlier run, fewer sites) holds.
+    covered = frozenset(report.current_result_digests)
+    if any(result.result_digest not in covered for result in sealed_results):
+        assurance.holds.add("drift_report_results_mismatch")
     for finding in report.findings:
         check = checks[lane_of.get(finding.metric_id, PromotionLane.UTILITY)]
         if finding.action is DriftAction.ROLLBACK:
