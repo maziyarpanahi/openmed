@@ -24,6 +24,7 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Callable, Final, Mapping, Sequence
 
+from openmed.core.errors import LegacyRootedError
 from openmed.core.labels import DIRECT_IDENTIFIER, normalize_label, policy_label_for
 from openmed.eval.quant_delta import (
     QuantRecallDeltaResult,
@@ -56,7 +57,7 @@ _MAX_FORMATS: Final = 32
 _MAX_HOLDOUT_ITEMS: Final = 1_000_000
 
 
-class PrivateCandidateQuantGateError(ValueError):
+class PrivateCandidateQuantGateError(ValueError, LegacyRootedError):
     """Raised for invalid gate inputs without echoing submitted values.
 
     Attributes:
