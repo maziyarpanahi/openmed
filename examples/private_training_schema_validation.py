@@ -1,7 +1,8 @@
 """Validate synthetic private-training metadata offline.
 
 Run: python examples/private_training_schema_validation.py
-Requires the jsonschema and referencing packages included in openmed[dev].
+Needs no extra: jsonschema is a core OpenMed dependency and installs
+referencing with it.
 """
 
 from datetime import datetime, timedelta, timezone
