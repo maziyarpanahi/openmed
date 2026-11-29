@@ -42,6 +42,12 @@ from .federated_metrics import (
 )
 from .federated_status import DEFAULT_FEDERATED_MINIMUM_GROUP_SIZE
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 POOLED_EVALUATION_SCHEMA_VERSION = "openmed.training.federated_pooled_eval.v1"
 POOLED_EVALUATION_LAYOUT_VERSION = "openmed.training.federated_pooled_layout.v1"
 DEFAULT_POOLED_EVALUATION_MINIMUM_SITES = DEFAULT_FEDERATED_MINIMUM_GROUP_SIZE
