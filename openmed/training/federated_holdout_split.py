@@ -34,6 +34,12 @@ from openmed.eval.governance.holdout_commitment import (
 
 from .federated_status import DEFAULT_FEDERATED_MINIMUM_GROUP_SIZE
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 FEDERATED_HOLDOUT_EVIDENCE_SCHEMA_VERSION = (
     "openmed.training.federated_holdout_split.evidence.v1"
 )
