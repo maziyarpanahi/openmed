@@ -595,3 +595,21 @@ def test_key_material_is_not_rendered() -> None:
     assert "unit-site-key-material" not in repr(SITE_KEY)
     with pytest.raises(SealedEvaluationFormatError):
         HmacSealedKey(key_id="site-key-1", key=b"short")
+
+
+def test_public_errors_are_rooted_and_keep_codes_and_messages() -> None:
+    import pickle
+
+    from openmed.core.errors import OpenMedError
+    from openmed.eval.sealed_federated_client import SealedNetworkEgressError
+
+    refusal = SealedEvaluationError(SealedEvaluationRefusal.CHARTER_MISMATCH)
+    egress = SealedNetworkEgressError()
+    for error in (refusal, SealedEvaluationFormatError("invalid"), egress):
+        assert isinstance(error, OpenMedError)
+    assert isinstance(refusal, ValueError)
+    assert isinstance(egress, ConnectionRefusedError)
+    restored = pickle.loads(pickle.dumps(refusal))
+    assert restored.code is SealedEvaluationRefusal.CHARTER_MISMATCH
+    assert str(restored) == "sealed evaluation refused: charter_mismatch"
+    assert str(pickle.loads(pickle.dumps(egress))) == str(egress)
