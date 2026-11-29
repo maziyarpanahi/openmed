@@ -70,7 +70,7 @@ newline. The digest hashes the compact canonical JSON (sorted keys, `,` and
 written as `sha256:<hex>`. The default v1 profile has this digest:
 
 ```text
-sha256:f0a21775663883b7b5364c6dd35691fc32ef0a18cb2585d43066b50b4d8a682c
+sha256:4402f0d69075365789cd0ce1b8b555b68ff536047e63fea57093bb32db721e6a
 ```
 
 A golden test pins this value. Any change to the members, the canonical form
