@@ -491,3 +491,17 @@ def test_preflight_rejects_non_request_inputs() -> None:
     assert caught.value.code == "invalid_request"
     assert TrainingUseReason.ALLOWED.value == "allowed"
     assert TRAINING_USE_TERMS_SCHEMA_VERSION.endswith(".v1")
+
+
+def test_policy_errors_are_rooted_under_openmed_error() -> None:
+    from openmed.core.errors import OpenMedError
+
+    for error_type, builtin in (
+        (TrainingUsePolicyError, ValueError),
+        (TrainingUsePolicyViolation, PermissionError),
+    ):
+        assert issubclass(error_type, OpenMedError)
+        assert error_type.__mro__[1] is builtin
+    error = TrainingUsePolicyError("invalid_request", "task")
+    assert error.code == "invalid_request"
+    assert error.to_dict()["message"] == str(error)
