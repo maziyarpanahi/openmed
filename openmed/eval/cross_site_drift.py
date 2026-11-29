@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
 from openmed.eval.sealed_federated_client import (
     SealedEvaluationResult,
     SealedSignatureVerifier,
@@ -118,8 +119,10 @@ _STATUS_ACTIONS: Final[Mapping[DriftStatus, tuple[DriftAction, DriftAction]]] = 
 }
 
 
-class CrossSiteDriftError(ValueError):
+class CrossSiteDriftError(ValueError, LegacyRootedError):
     """Raised with a closed code when drift inputs are unusable.
+
+    It is a :class:`ValueError` rooted under ``OpenMedError``.
 
     Attributes:
         code: Stable error code; the message never carries input values.
@@ -128,6 +131,9 @@ class CrossSiteDriftError(ValueError):
     def __init__(self, code: str) -> None:
         self.code = code
         super().__init__(f"cross-site drift input rejected: {code}")
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (type(self), (self.code,))
 
 
 @dataclass(frozen=True, slots=True)
