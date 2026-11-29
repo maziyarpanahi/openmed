@@ -22,6 +22,24 @@ Both rows are local-first. Neither row makes a network call part of its
 defaults, and neither row stores participant identifiers, local metrics, model
 updates or raw identifiers in the artifacts it releases.
 
+## What experimental means
+
+The experimental modules live in the `openmed.training.federated` and
+`openmed.compliance.governance` packages. Each module declares
+`__openmed_stability__` with level `experimental`, feature `private_learning`
+and GA target `7.0`, and `openmed.training.PRIVATE_LEARNING_STABILITY` exposes
+the same declaration. Calling a decorated entry point emits one
+`OpenMedExperimentalWarning` (a `UserWarning`) per feature per process;
+importing a module never warns.
+
+Until GA, a minor release may rename, change or remove an experimental API,
+its error codes or its serialized records without a deprecation cycle. Each
+such break has a `CHANGELOG.md` entry that starts with
+`Experimental (private_learning):`. A patch release does not break an
+experimental API except to fix a security or privacy defect. The
+[API deprecation policy](../compliance/api-deprecation-policy.md) defines the
+experimental level, the warning filters and how a feature graduates.
+
 ## What stays stable
 
 The metadata contracts keep their normal SemVer guarantees: a name exported
