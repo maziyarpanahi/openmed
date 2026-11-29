@@ -540,8 +540,11 @@ class PatientDPSGD:
         """Run one DP-SGD step and return only the noisy normalized update.
 
         Each note carries an opaque patient key (or ``None`` for a note-level
-        unit). Units are Poisson-sampled in first-appearance order with one
-        draw per unit. ``gradient_provider`` receives the ascending note
+        unit). Pass the keys of every note in the training population on
+        every step: the step does the sampling, and a batch pre-selected by
+        the caller breaks the Poisson sampling the accountant assumes.
+        Units are Poisson-sampled in first-appearance order with one draw
+        per unit. ``gradient_provider`` receives the ascending note
         positions of the sampled units and must return one gradient row per
         position, as nested sequences or an object with ``tolist()`` such as
         a numpy array. It is not called when no unit is sampled; noise of the
