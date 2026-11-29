@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Bind declared federated `update_digest` values to a versioned canonical
+  tensor encoding: name-sorted entries with fixed name, dtype and shape
+  headers, contiguous little-endian payloads and exact lengths, hashed with
+  domain-separated SHA-256. Admission verifies the digest alongside the schema
+  fingerprint before aggregation and rejects padding, trailing bytes, metadata
+  sections, unsorted or duplicate entries and dtype or length mismatches with
+  stable, value-free reason codes (#3850).
 - Pool per-label federated evaluation counts through an injected secure-sum
   port and release precision and recall with Wilson intervals only as
   federated metric envelopes. Below-quorum and out-of-bound contributions fail
