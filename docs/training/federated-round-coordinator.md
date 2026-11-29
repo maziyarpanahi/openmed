@@ -110,6 +110,9 @@ Under an advisory lock (POSIX `flock`), each append first checks that nobody
 else extended the journal. A coordinator superseded by a later opener is a
 stale writer: it is refused with `stale_writer` before it writes, and a port
 should reject an epoch lower than one it has already seen for the round.
+`collect()` checks the fence before it polls the transport and holds the lock
+until every accepted contribution is journaled, so a stale coordinator cannot
+drain contributions it is no longer allowed to record.
 
 ## Ports
 

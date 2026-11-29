@@ -311,6 +311,23 @@ def test_stale_writer_is_fenced_before_it_writes(tmp_path) -> None:
     assert {call.epoch for call in federation.enrollment.calls} == {2}
 
 
+def test_stale_writer_is_fenced_before_it_polls_the_transport(tmp_path) -> None:
+    federation = SyntheticFederation(synthetic_round_manifest())
+    clock = ManualClock()
+    stale = _open(tmp_path, federation, clock)
+    stale.advance()
+    clock.at(1.5)
+    assert stale.advance().state is State.COLLECTING
+    queued = len(federation.transport.queue)
+    fresh = _open(tmp_path, federation, clock)
+    assert _error(stale.collect).code == "stale_writer"
+    assert federation.transport.polls == []
+    assert len(federation.transport.queue) == queued
+    report = fresh.collect()
+    assert report.accepted == queued
+    assert {poll.epoch for poll in federation.transport.polls} == {2}
+
+
 # Journal integrity ----------------------------------------------------------
 
 

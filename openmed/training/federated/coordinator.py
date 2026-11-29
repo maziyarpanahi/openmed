@@ -804,30 +804,37 @@ class FederatedRoundCoordinator:
             epoch=self._epoch,
             limit=max(1, min(MAX_COLLECTION_BATCH, capacity)),
         )
-        try:
-            delivered = self._ports.transport.poll(request)
-        except Exception:
-            _fail("transport_failed", "the transport poll failed")
-        if type(delivered) is not tuple:
-            _fail("transport_failed", "the transport returned an invalid batch")
         rejected: dict[str, int] = {}
-        if len(delivered) > request.limit:
-            rejected["collection_full"] = len(delivered) - request.limit
-            delivered = delivered[: request.limit]
         accepted = 0
-        for contribution in delivered:
-            code = self._screen(contribution, now)
-            if code is None:
-                self._append(
-                    "contribution_accepted",
-                    {
-                        "participant_ref": contribution.participant_ref,
-                        "update_digest": contribution.update.update_digest,
-                    },
-                )
-                accepted += 1
-            else:
-                rejected[code] = rejected.get(code, 0) + 1
+        # The poll hands contributions over, so a stale coordinator must be
+        # fenced before it polls, and a newer opener must not take over
+        # between the poll and the journal entries: the lock is held until
+        # every accepted contribution is journaled.
+        with self._locked():
+            self._require_current_writer()
+            try:
+                delivered = self._ports.transport.poll(request)
+            except Exception:
+                _fail("transport_failed", "the transport poll failed")
+            if type(delivered) is not tuple:
+                _fail("transport_failed", "the transport returned an invalid batch")
+            if len(delivered) > request.limit:
+                rejected["collection_full"] = len(delivered) - request.limit
+                delivered = delivered[: request.limit]
+            for contribution in delivered:
+                code = self._screen(contribution, now)
+                if code is None:
+                    self._append_locked(
+                        "contribution_accepted",
+                        {
+                            "participant_ref": contribution.participant_ref,
+                            "update_digest": contribution.update.update_digest,
+                        },
+                        epoch=self._epoch,
+                    )
+                    accepted += 1
+                else:
+                    rejected[code] = rejected.get(code, 0) + 1
         return FederatedCollectionReport(
             accepted=accepted,
             rejected=tuple(sorted(rejected.items())),
@@ -1389,11 +1396,16 @@ class FederatedRoundCoordinator:
         with self._locked():
             self._append_locked(kind, data, epoch=self._epoch)
 
-    def _append_locked(self, kind: str, data: dict[str, Any], *, epoch: int) -> None:
+    def _require_current_writer(self) -> None:
+        # Call with the lock held: nobody else may have extended the journal.
         journal = self._directory / JOURNAL_FILE_NAME
         if journal.stat().st_size != self._size:
             self._fenced = True
             _fail("stale_writer", "a newer coordinator owns the round")
+
+    def _append_locked(self, kind: str, data: dict[str, Any], *, epoch: int) -> None:
+        journal = self._directory / JOURNAL_FILE_NAME
+        self._require_current_writer()
         if self._entries >= MAX_JOURNAL_ENTRIES:
             _fail("invalid_argument", "the journal is full")
         entry: dict[str, Any] = {
