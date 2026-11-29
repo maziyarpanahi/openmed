@@ -940,6 +940,7 @@ classification:
     - training/federated-round-coordinator.md
     - training/federated-secure-aggregation.md
     - training/federated-site-lifecycle.md
+    - training/federated-update-allowlists.md
     - training/synthetic/cda-documents.md
   excluded:
     - _hooks.py

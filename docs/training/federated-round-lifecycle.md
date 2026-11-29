@@ -120,3 +120,6 @@ availability:
   digest-identified record of what one round runs.
 - [Local federated adapter training](federated-local-adapter-training.md):
   one site's local adapter training under a verified round manifest.
+- [Federated update allowlists](federated-update-allowlists.md): screening of
+  received updates against the manifest's parameter allowlist before
+  aggregation.
