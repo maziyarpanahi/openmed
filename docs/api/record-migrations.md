@@ -180,13 +180,14 @@ verifier still rejects the step if the aggregate budget would weaken.
 Integer-versioned review packet mappings carry no distinctive fields, so they
 are not identified automatically; pass `schema_id="clinical_review_packet_mapping"`.
 
-`openmed.training.private_training_schemas` registers the five private-training
-schemas (`federated_round_lifecycle`, `federated_round_schedule`,
+`openmed.training.private_training_schemas` registers the five stable
+private-training schemas (`federated_round_lifecycle`, `federated_round_schedule`,
 `federated_round_status`, `federated_update_metadata` and
-`federated_aggregate_metric`) as record families at their declared
-`openmed.training.*.v1` versions. They have no migration edges yet. Each is
-identified by the family prefix of its `schema_version` label, so a later major
-version is recognised as the same family.
+`federated_aggregate_metric`) and its experimental v4.2 schemas as record
+families at their declared `openmed.training.*.v1` versions. They have no
+migration edges yet. Each is identified by the family prefix of its
+`schema_version` label, so a later major version, such as the v2 round
+schedule, is recognised as the same family.
 
 Each edge has a synthetic `before.json` and `after.json` under
 `tests/fixtures/migrations/<schema id>/<edge>/`, and the tests require every

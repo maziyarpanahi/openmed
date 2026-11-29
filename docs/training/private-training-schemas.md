@@ -6,7 +6,8 @@ OpenMed exports one self-contained catalog. Its stable part, released in
 v3.1, covers round lifecycle, round scheduling, round status, dense update
 metadata and aggregate metric envelopes. The private-learning schemas added in
 v4.2 are experimental: the clock-skew aware v2 round schedule, contribution
-floor contracts, band-only contribution declarations and round manifests (see
+floor contracts, band-only contribution declarations, round manifests and the
+wire records sites and coordinators exchange (see
 [Experimental schemas](#experimental-schemas)).
 
 The catalog is import-light and deterministic. Each schema:
@@ -43,6 +44,7 @@ catalog = build_private_training_schemas()
 everything = build_private_training_schemas(include_experimental=True)
 # adds: federated_round_schedule_v2, federated_contribution_floor_policy,
 #       federated_contribution_declaration, federated_round_manifest
+#       and the wire-record schemas listed under "Experimental schemas"
 lifecycle = build_schema("federated_round_lifecycle")
 stable = render_private_training_schemas()
 ```
@@ -68,6 +70,29 @@ registry (`openmed.core.schemas.contract_registry`) with owner
 | `federated_contribution_floor_policy` | `urn:openmed:training:federated_contribution_floor_policy:openmed.training.federated_contribution_floor_policy.v1` | `openmed.training.federated_contribution_floor_policy.v1` | `1.0.0` | `experimental` |
 | `federated_contribution_declaration` | `urn:openmed:training:federated_contribution_declaration:openmed.training.federated_contribution.v1` | `openmed.training.federated_contribution.v1` | `1.0.0` | `experimental` |
 | `federated_round_manifest` | `urn:openmed:training:federated_round_manifest:openmed.training.federated.round_manifest.v1` | `openmed.training.federated.round_manifest.v1` | `1.0.0` | `experimental` |
+| `federated_client_capabilities` | `urn:openmed:training:federated_client_capabilities:openmed.training.federated.client_capabilities.v1` | `openmed.training.federated.client_capabilities.v1` | `1.0.0` | `experimental` |
+| `federated_protocol_profile` | `urn:openmed:training:federated_protocol_profile:openmed.training.federated.protocol_profile.v1` | `openmed.training.federated.protocol_profile.v1` | `1.0.0` | `experimental` |
+| `federated_secure_aggregation_parameters` | `urn:openmed:training:federated_secure_aggregation_parameters:openmed.training.federated.secure_aggregation_parameters.v1` | `openmed.training.federated.secure_aggregation_parameters.v1` | `1.0.0` | `experimental` |
+| `federated_masking_key_advertisement` | `urn:openmed:training:federated_masking_key_advertisement:openmed.training.federated.masking_key_advertisement.v1` | `openmed.training.federated.masking_key_advertisement.v1` | `1.0.0` | `experimental` |
+| `federated_masking_roster` | `urn:openmed:training:federated_masking_roster:openmed.training.federated.masking_roster.v1` | `openmed.training.federated.masking_roster.v1` | `1.0.0` | `experimental` |
+| `federated_masked_update` | `urn:openmed:training:federated_masked_update:openmed.training.federated.masked_update.v1` | `openmed.training.federated.masked_update.v1` | `1.0.0` | `experimental` |
+| `federated_unmask_request` | `urn:openmed:training:federated_unmask_request:openmed.training.federated.unmask_request.v1` | `openmed.training.federated.unmask_request.v1` | `1.0.0` | `experimental` |
+| `federated_self_mask_reveal` | `urn:openmed:training:federated_self_mask_reveal:openmed.training.federated.self_mask_reveal.v1` | `openmed.training.federated.self_mask_reveal.v1` | `1.0.0` | `experimental` |
+| `federated_share_key_advertisement` | `urn:openmed:training:federated_share_key_advertisement:openmed.training.federated.share_key_advertisement.v1` | `openmed.training.federated.share_key_advertisement.v1` | `1.0.0` | `experimental` |
+| `federated_recovery_roster` | `urn:openmed:training:federated_recovery_roster:openmed.training.federated.recovery_roster.v1` | `openmed.training.federated.recovery_roster.v1` | `1.0.0` | `experimental` |
+| `federated_encrypted_share` | `urn:openmed:training:federated_encrypted_share:openmed.training.federated.encrypted_share.v1` | `openmed.training.federated.encrypted_share.v1` | `1.0.0` | `experimental` |
+| `federated_recovery_share_reveal` | `urn:openmed:training:federated_recovery_share_reveal:openmed.training.federated.recovery_share_reveal.v1` | `openmed.training.federated.recovery_share_reveal.v1` | `1.0.0` | `experimental` |
+| `federated_aggregate_commitment` | `urn:openmed:training:federated_aggregate_commitment:openmed.training.federated.aggregate_commitment.v1` | `openmed.training.federated.aggregate_commitment.v1` | `1.0.0` | `experimental` |
+| `federated_aggregate_inclusion_receipt` | `urn:openmed:training:federated_aggregate_inclusion_receipt:openmed.training.federated.aggregate_inclusion_receipt.v1` | `openmed.training.federated.aggregate_inclusion_receipt.v1` | `1.0.0` | `experimental` |
+| `federated_aggregate_exclusion_receipt` | `urn:openmed:training:federated_aggregate_exclusion_receipt:openmed.training.federated.aggregate_exclusion_receipt.v1` | `openmed.training.federated.aggregate_exclusion_receipt.v1` | `1.0.0` | `experimental` |
+| `federated_fixed_point_codec` | `urn:openmed:training:federated_fixed_point_codec:openmed.training.federated.fixed_point_codec.v1` | `openmed.training.federated.fixed_point_codec.v1` | `1.0.0` | `experimental` |
+| `federated_identity_request` | `urn:openmed:training:federated_identity_request:openmed.training.federated.identity_request.v1` | `openmed.training.federated.identity_request.v1` | `1.0.0` | `experimental` |
+| `federated_identity_record` | `urn:openmed:training:federated_identity_record:openmed.training.federated.identity_record.v1` | `openmed.training.federated.identity_record.v1` | `1.0.0` | `experimental` |
+| `federated_identity_ledger` | `urn:openmed:training:federated_identity_ledger:openmed.training.federated.identity_ledger.v1` | `openmed.training.federated.identity_ledger.v1` | `1.0.0` | `experimental` |
+| `federated_round_credential` | `urn:openmed:training:federated_round_credential:openmed.training.federated.round_credential.v1` | `openmed.training.federated.round_credential.v1` | `1.0.0` | `experimental` |
+| `federated_envelope` | `urn:openmed:training:federated_envelope:openmed.training.federated.envelope.v1` | `openmed.training.federated.envelope.v1` | `1.0.0` | `experimental` |
+| `federated_label_coverage_declaration` | `urn:openmed:training:federated_label_coverage_declaration:openmed.training.federated_label_coverage.v1` | `openmed.training.federated_label_coverage.v1` | `1.0.0` | `experimental` |
+| `federated_holdout_evidence` | `urn:openmed:training:federated_holdout_evidence:openmed.training.federated_holdout_split.evidence.v1` | `openmed.training.federated_holdout_split.evidence.v1` | `1.0.0` | `experimental` |
 
 ```python
 from openmed.core.schemas.contract_registry import default_schema_contract_registry
@@ -108,9 +133,10 @@ migration edges exist yet.
 The private-learning schemas added in v4.2 live in
 `EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS`, outside the stable catalog:
 `federated_round_schedule_v2`, `federated_contribution_floor_policy`,
-`federated_contribution_declaration` and `federated_round_manifest`. They may
-change in a minor release until private learning reaches general
-availability. `build_schema()` builds each of them by name.
+`federated_contribution_declaration`, `federated_round_manifest` and the
+[wire-record schemas](#wire-record-schemas). They may change in a minor
+release until private learning reaches general availability. `build_schema()`
+builds each of them by name.
 
 ### Round-manifest schema
 
@@ -154,6 +180,54 @@ These checks stay in the Python validator
   at least the quorum;
 - the parameter element budget;
 - digest drift against a trusted reference, and protocol-profile binding.
+
+### Wire-record schemas
+
+Every v4.2 record that crosses a site/coordinator boundary and has a strict
+parser in its module is cataloged, so an external implementation can check a
+payload offline before it reaches the parser:
+
+| Name | Record | Module |
+| --- | --- | --- |
+| `federated_client_capabilities` | `FederatedClientCapabilities` | `openmed.training.federated.capabilities` |
+| `federated_protocol_profile` | `FederatedProtocolProfile` | `openmed.training.federated.protocol` |
+| `federated_secure_aggregation_parameters` | `SecureAggregationParameters` | `openmed.training.federated.secure_shares` |
+| `federated_masking_key_advertisement` | `MaskingKeyAdvertisement` | `openmed.training.federated.secure_shares` |
+| `federated_masking_roster` | `MaskingRoster` | `openmed.training.federated.secure_shares` |
+| `federated_masked_update` | `MaskedUpdate` (canonical JSON, base64 residues) | `openmed.training.federated.secure_shares` |
+| `federated_unmask_request` | `UnmaskRequest` | `openmed.training.federated.secure_shares` |
+| `federated_self_mask_reveal` | `SelfMaskReveal` | `openmed.training.federated.secure_shares` |
+| `federated_share_key_advertisement` | `ShareKeyAdvertisement` | `openmed.training.federated.dropout_recovery` |
+| `federated_recovery_roster` | `RecoveryRoster` | `openmed.training.federated.dropout_recovery` |
+| `federated_encrypted_share` | `EncryptedShare` | `openmed.training.federated.dropout_recovery` |
+| `federated_recovery_share_reveal` | `RecoveryShareReveal` | `openmed.training.federated.dropout_recovery` |
+| `federated_aggregate_commitment` | `AggregateCommitment` | `openmed.training.federated.aggregate_commitment` |
+| `federated_aggregate_inclusion_receipt` | `AggregateInclusionReceipt` | `openmed.training.federated.aggregate_commitment` |
+| `federated_aggregate_exclusion_receipt` | `AggregateExclusionReceipt` | `openmed.training.federated.aggregate_commitment` |
+| `federated_fixed_point_codec` | `FixedPointCodec` | `openmed.training.federated.fixed_point` |
+| `federated_identity_request` | `FederatedIdentityRequest` | `openmed.training.federated.identity` |
+| `federated_identity_record` | `FederatedIdentityRecord` | `openmed.training.federated.identity` |
+| `federated_identity_ledger` | `FederatedIdentityLedger.to_dict()` | `openmed.training.federated.identity` |
+| `federated_round_credential` | `FederatedRoundCredential` | `openmed.training.federated.identity` |
+| `federated_envelope` | `FederatedEnvelope` (canonical JSON, base64 payload) | `openmed.training.federated.transport` |
+| `federated_label_coverage_declaration` | `FederatedLabelCoverageDeclaration` | `openmed.training.federated_label_coverage` |
+| `federated_holdout_evidence` | `SiteHoldoutEvidence` | `openmed.training.federated_holdout_split` |
+
+```python
+from openmed.training.private_training_schemas import build_schema
+
+capabilities = build_schema("federated_client_capabilities")
+assert capabilities["$id"].startswith("urn:openmed:training:")
+```
+
+Each builder binds the record's field sets, enum values, identifier and key
+patterns and numeric bounds to the defining module and raises
+`PrivateTrainingSchemaError` when a field set drifts. It imports that module
+only when it runs. The schemas are structural pre-checks: the module parser
+still owns sorted order, cross-field rules (a threshold below the participant
+limit, event-specific identity fields, a non-empty exclusion neighbour),
+signatures, payload digests, ring and Merkle arithmetic and the canonical byte
+encoding of masked updates and envelopes.
 
 ## Offline structural validation
 

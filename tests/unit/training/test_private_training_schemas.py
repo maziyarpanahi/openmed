@@ -168,14 +168,47 @@ _STABLE_SCHEMAS = frozenset(
         "federated_aggregate_metric",
     }
 )
-# Private-learning schemas added in v4.2, cataloged as experimental.
-_EXPERIMENTAL_SCHEMAS = frozenset(
+# Wire records exchanged between sites and a coordinator, cataloged as
+# experimental; tests/unit/training/test_private_training_wire_schemas.py
+# validates each against its module's strict parser.
+_WIRE_RECORD_SCHEMAS = frozenset(
     {
-        "federated_round_schedule_v2",
-        "federated_contribution_floor_policy",
-        "federated_contribution_declaration",
-        "federated_round_manifest",
+        "federated_client_capabilities",
+        "federated_protocol_profile",
+        "federated_secure_aggregation_parameters",
+        "federated_masking_key_advertisement",
+        "federated_masking_roster",
+        "federated_masked_update",
+        "federated_unmask_request",
+        "federated_self_mask_reveal",
+        "federated_share_key_advertisement",
+        "federated_recovery_roster",
+        "federated_encrypted_share",
+        "federated_recovery_share_reveal",
+        "federated_aggregate_commitment",
+        "federated_aggregate_inclusion_receipt",
+        "federated_aggregate_exclusion_receipt",
+        "federated_fixed_point_codec",
+        "federated_identity_request",
+        "federated_identity_record",
+        "federated_identity_ledger",
+        "federated_round_credential",
+        "federated_envelope",
+        "federated_label_coverage_declaration",
+        "federated_holdout_evidence",
     }
+)
+# Private-learning schemas added in v4.2, cataloged as experimental.
+_EXPERIMENTAL_SCHEMAS = (
+    frozenset(
+        {
+            "federated_round_schedule_v2",
+            "federated_contribution_floor_policy",
+            "federated_contribution_declaration",
+            "federated_round_manifest",
+        }
+    )
+    | _WIRE_RECORD_SCHEMAS
 )
 # Byte digest of the catalog rendering released in v3.1.
 _RELEASED_RENDER_SHA256 = (
@@ -207,9 +240,9 @@ def _validator(name: str) -> Draft202012Validator:
 
 def test_catalog_schemas_are_valid_draft_2020_12_and_accept_payloads(subtests) -> None:
     # The round manifest has its own payload tests below.
-    assert set(_VALID_PAYLOADS) == (_STABLE_SCHEMAS | _EXPERIMENTAL_SCHEMAS) - {
-        "federated_round_manifest"
-    }
+    assert set(_VALID_PAYLOADS) == (
+        _STABLE_SCHEMAS | _EXPERIMENTAL_SCHEMAS
+    ) - _WIRE_RECORD_SCHEMAS - {"federated_round_manifest"}
     for name in sorted(_VALID_PAYLOADS):
         with subtests.test(name=name):
             schema = build_schema(name)
