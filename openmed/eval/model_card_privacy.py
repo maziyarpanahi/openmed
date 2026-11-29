@@ -28,6 +28,7 @@ from types import MappingProxyType
 from typing import Any, Final
 
 from openmed.core.audit import stable_hash
+from openmed.core.errors import LegacyRootedError
 from openmed.eval.model_card_builder import ModelCardBuilderError
 from openmed.training.federated_metrics import FederatedParticipantCountBand
 
@@ -156,7 +157,7 @@ _STATEMENT_FIELDS: Final = (
 )
 
 
-class PrivacyDisclosureError(ModelCardBuilderError):
+class PrivacyDisclosureError(ModelCardBuilderError, LegacyRootedError):
     """Raised when a privacy disclosure cannot be rendered safely.
 
     Attributes:
