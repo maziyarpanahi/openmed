@@ -127,7 +127,8 @@ encoding, another ring, another length or an extra field.
   that lists it as a survivor, partitions the roster and meets the threshold
   (`not_a_survivor`, `request_mismatch`, `quorum_not_reached`).
 - If a roster member drops out after the roster is closed, its pairwise masks
-  do not cancel. Without the separate dropout-recovery step the client refuses
+  do not cancel. Without the separate
+  [dropout-recovery](federated-dropout-recovery.md) step the client refuses
   to reveal and the coordinator refuses to finalize
   (`dropout_recovery_required`); abort the round with `abort()`, which erases
   everything and reveals nothing. `unmask_aggregate()` accepts reconstructed

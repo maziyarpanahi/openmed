@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add experimental secure-aggregation dropout recovery
+  (`openmed.training.federated.dropout_recovery`):
+  `RecoverableSecureAggregationClient` Shamir-splits its masking and
+  self-mask seeds over GF(2^521 - 1) with the round threshold and seals one
+  share pair per member with ChaCha20-Poly1305 under X25519 share keys, and
+  `DropoutRecoveryCoordinator` closes a masking roster of complete sharers,
+  then reconstructs only the survivors' self-mask seeds and the dropped
+  members' masking seeds to reveal the survivors' sum. Clients answer at most
+  one unmask request and refuse to reveal both seeds of a member
+  (`double_reveal`), the threshold must exceed half the sharing roster, late
+  updates are rejected, and failed quorum or inconsistent shares abort
+  without revealing anything. `split_secret()` and `reconstruct_secret()`
+  expose the sharing for review (#2829).
 - Add experimental pairwise masked secure-aggregation shares
   (`openmed.training.federated.secure_shares`): `SecureAggregationParameters`
   declares the ring (integers modulo `2**modulus_bits`, 16 to 128 bits), the
