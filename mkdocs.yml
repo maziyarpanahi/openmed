@@ -413,6 +413,7 @@ nav:
           - Patient-Level DP-SGD: training/patient-dp-sgd.md
           - Synthetic Federation Fixtures: training/synthetic-federation-fixtures.md
           - Private-Learning Self-check: training/private-learning-self-check.md
+          - Private-learning Release Gate: evaluation/private-learning-release-gate.md
       - Parallel Corpus Governance: languages/parallel-corpus-governance.md
       - Private-Training JSON Schemas: training/private-training-schemas.md
       - Synthetic Data:

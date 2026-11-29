@@ -477,6 +477,7 @@ classification:
     - training/patient-dp-sgd.md
     - training/synthetic-federation-fixtures.md
     - training/private-learning-self-check.md
+    - evaluation/private-learning-release-gate.md
     - languages/parallel-corpus-governance.md
     - training/private-training-schemas.md
     - training/synthetic/index.md
