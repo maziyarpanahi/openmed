@@ -32,6 +32,7 @@ interpretation of the underlying agreement.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import re
 from collections.abc import Iterable, Mapping
@@ -724,20 +725,32 @@ class CompiledTrainingUsePolicy:
         return _canonical_json(self.to_dict())
 
     @classmethod
-    def from_dict(cls, payload: Mapping[str, Any]) -> CompiledTrainingUsePolicy:
+    def from_dict(
+        cls, payload: Mapping[str, Any], *, expected_digest: str | None = None
+    ) -> CompiledTrainingUsePolicy:
         """Load a stored compiled policy and verify its digest.
+
+        The stored digest is not keyed: it catches accidental drift, but
+        anyone who edits a stored policy can recompute it. Pass
+        ``expected_digest`` from a trusted record whenever the mapping comes
+        from storage that someone else can write.
 
         Args:
             payload: Mapping produced by :meth:`to_dict`.
+            expected_digest: Optional ``sha256:`` digest of the policy taken
+                from a trusted record; the loaded policy must match it.
 
         Returns:
             The verified compiled policy.
 
         Raises:
             TrainingUsePolicyError: If the mapping is malformed, uses an
-                unknown code or does not match its stored digest.
+                unknown code, does not match its stored digest, or does not
+                match ``expected_digest`` (``policy_digest_mismatch``).
         """
 
+        if expected_digest is not None:
+            expected_digest = _digest_value(expected_digest, "expected_digest")
         values = _closed_mapping(payload, _POLICY_FIELDS, "policy")
         if set(values) != _POLICY_FIELDS:
             raise TrainingUsePolicyError("missing_field", "policy")
@@ -806,6 +819,10 @@ class CompiledTrainingUsePolicy:
             raise TrainingUsePolicyError("invalid_policy", "stage_actions")
         if not set(policy.blocked_stages) <= set(TrainingStage):
             raise TrainingUsePolicyError("invalid_policy", "blocked_stages")
+        if expected_digest is not None and not hmac.compare_digest(
+            policy.digest, expected_digest
+        ):
+            raise TrainingUsePolicyError("policy_digest_mismatch", "expected_digest")
         return policy
 
     def preflight(self, request: TrainingUseRequest) -> TrainingUseDecision:

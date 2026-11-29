@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from openmed.compliance.data_use import DataUseAction, DataUsePolicy, DataUseTag
+from openmed.compliance.governance import training_use_policy
 from openmed.compliance.governance.training_use_policy import (
     COMPILED_TRAINING_USE_POLICY_SCHEMA_VERSION,
     DEFAULT_STAGE_ACTIONS,
@@ -443,6 +444,36 @@ def test_stored_policy_round_trips_and_detects_tampering() -> None:
     with pytest.raises(TrainingUsePolicyError) as caught:
         CompiledTrainingUsePolicy.from_dict(missing)
     assert caught.value.code == "missing_field"
+
+
+def test_redigested_stored_policy_is_refused_against_a_trusted_digest() -> None:
+    policy = compile_training_use_policy(
+        _terms(data_use_tags=(DataUseTag.NO_RETENTION,))
+    )
+    stored = json.loads(policy.to_json())
+    trusted = policy.digest
+
+    assert CompiledTrainingUsePolicy.from_dict(stored, expected_digest=trusted) == (
+        policy
+    )
+
+    # The stored digest is unkeyed, so an edited policy can carry a
+    # recomputed digest; only the trusted digest catches it.
+    widened = copy.deepcopy(stored)
+    widened["blocked_stages"] = {}
+    widened["max_retention_days"] = 3650
+    del widened["digest"]
+    widened["digest"] = training_use_policy._digest(
+        training_use_policy._POLICY_DOMAIN, widened
+    )
+    assert CompiledTrainingUsePolicy.from_dict(widened).digest != trusted
+    with pytest.raises(TrainingUsePolicyError) as caught:
+        CompiledTrainingUsePolicy.from_dict(widened, expected_digest=trusted)
+    assert caught.value.code == "policy_digest_mismatch"
+
+    with pytest.raises(TrainingUsePolicyError) as caught:
+        CompiledTrainingUsePolicy.from_dict(stored, expected_digest="sha256:" + "Z")
+    assert caught.value.code == "invalid_digest"
 
 
 def test_direct_construction_with_a_wrong_digest_is_refused() -> None:

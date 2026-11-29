@@ -81,7 +81,11 @@ Compilation is deterministic and canonical: list order does not matter, and the
 same terms, charter and data-use policy always produce the same
 `CompiledTrainingUsePolicy` and `digest`. A stored policy is loaded with
 `CompiledTrainingUsePolicy.from_dict`, which recomputes the digest and refuses a
-policy whose content no longer matches it.
+policy whose content no longer matches it. That digest is not keyed, so anyone
+who edits a stored policy can recompute it. When the stored policy comes from
+storage someone else can write, pass `expected_digest=` with the policy digest
+from a trusted record, such as the round's signed evidence; a policy that does
+not match it is refused with `policy_digest_mismatch`.
 
 ## How tags become stage rules
 
