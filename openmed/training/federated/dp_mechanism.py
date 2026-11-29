@@ -15,7 +15,7 @@ who adds the noise:
   carries the full noise, so the guarantee also holds against the
   coordinator while at least the declared number of honest clients add a
   share. The privacy loss of the summed shares follows Kairouz, Liu and
-  Steinke (ICML 2021), arXiv:2102.06387v4, Proposition 14 eq. (19), for
+  Steinke (ICML 2021), arXiv:2102.06387v4, Proposition 14 eq. (17), for
   add-or-remove adjacency only.
 
 Sensitivity is ``C`` for add-or-remove adjacency and ``2 * C`` for replacing
@@ -802,7 +802,9 @@ def _distributed_epsilon(
     """Return the concentrated-DP epsilon of ``shares`` summed discrete shares.
 
     Kairouz, Liu and Steinke (ICML 2021), arXiv:2102.06387v4, Proposition 14
-    eq. (19) (Theorem 1 with ``gamma = 1``): let ``X_ij ~ N_Z(0, s**2)`` be
+    eq. (17), the bound behind Theorem 1 with ``gamma = 1`` (eq. (19) of that
+    version is the randomized-rounding norm bound of Lemma 17, not this one):
+    let ``X_ij ~ N_Z(0, s**2)`` be
     independent for ``i`` in ``[n]`` and ``j`` in ``[d]`` with ``s >= 1/2``,
     and let ``Z_n`` be the sum of the ``n`` vectors. For every integer shift
     ``Delta`` with ``||Delta||_2 <= D2`` and ``||Delta||_1 <= D1``, adding

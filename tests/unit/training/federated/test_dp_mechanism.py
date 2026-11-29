@@ -1164,7 +1164,7 @@ def test_charge_fields_match_the_renyi_round_record() -> None:
 # Summed discrete Gaussian bound ------------------------------------------
 #
 # Kairouz, Liu and Steinke (ICML 2021), arXiv:2102.06387v4, Proposition 14
-# eq. (19), written out independently of the module.
+# eq. (17), written out independently of the module.
 
 
 def _paper_tau(shares: int, variance: float) -> float:

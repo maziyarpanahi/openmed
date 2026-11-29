@@ -94,7 +94,7 @@ Each share has parameter `s**2 = (z * D2)**2 / h` in grid units, where `h` is
 which carries at least the full noise while `h` honest clients survive.
 
 The privacy loss of the summed shares follows Kairouz, Liu and Steinke
-(ICML 2021), arXiv:2102.06387v4, Proposition 14 eq. (19). It holds for
+(ICML 2021), arXiv:2102.06387v4, Proposition 14 eq. (17). It holds for
 add-or-remove adjacency and shares with `s >= 1/2` in grid units, so
 distributed noise refuses `replace_one` (`unsupported_adjacency`) and smaller
 shares (`share_parameter_too_small`). With `n = h` shares, the sum gives
