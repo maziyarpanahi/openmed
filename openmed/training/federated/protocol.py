@@ -89,7 +89,6 @@ class FederatedTrustAssumption(str, Enum):
     AUTHENTICATED_TRANSPORT = "authenticated_transport"
     COLLUSION_BELOW_GROUP_THRESHOLD = "collusion_below_group_threshold"
     LOOSELY_SYNCHRONIZED_CLOCKS = "loosely_synchronized_clocks"
-    DISTINCT_ENROLLED_SITES = "distinct_enrolled_sites"
 
     def __str__(self) -> str:
         return self.value
@@ -109,10 +108,6 @@ class FederatedThreat(str, Enum):
     MODEL_POISONING = "model_poisoning"
     KEY_COMPROMISE = "key_compromise"
     AVAILABILITY = "availability"
-    MALICIOUS_COORDINATOR = "malicious_coordinator"
-    SYBIL_SITES = "sybil_sites"
-    UPDATE_INVERSION = "update_inversion"
-    DIFFERENCING = "differencing"
 
     def __str__(self) -> str:
         return self.value

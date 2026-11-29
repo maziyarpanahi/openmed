@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[4]
 THREAT_MODEL = ROOT / "docs" / "security" / "federated-learning-threat-model.md"
 PROFILE_DOC = ROOT / "docs" / "training" / "federated-protocol-profile.md"
 GOLDEN_DIGEST = (
-    "sha256:4402f0d69075365789cd0ce1b8b555b68ff536047e63fea57093bb32db721e6a"
+    "sha256:f0a21775663883b7b5364c6dd35691fc32ef0a18cb2585d43066b50b4d8a682c"
 )
 EXPERIMENTAL_PACKAGES = (
     ROOT / "openmed" / "training" / "federated",
