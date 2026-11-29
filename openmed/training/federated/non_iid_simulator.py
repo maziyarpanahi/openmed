@@ -13,6 +13,12 @@ from types import MappingProxyType
 
 from openmed.core.clinical_language import normalize_clinical_language
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 _CODE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}\Z")
 
