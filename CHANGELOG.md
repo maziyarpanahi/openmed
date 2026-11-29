@@ -62,6 +62,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   site. Clipping and differential-privacy noise plug in as
   `FederatedUpdateTransform` hooks, and backend or hook failures surface as
   value-free `FederatedLocalTrainingError` codes (#2823).
+- Score federated contributions without inspecting examples
+  (`openmed.training.federated.contribution_verifier`):
+  `FederatedContributionVerifier.score()` screens each received update
+  against the round allowlist and decides accept, review or quarantine from
+  declared metadata, norms against the clipping bound, alignment with the
+  other sites' aggregate, leave-one-out influence and leave-one-out deltas on
+  sealed, coordinator-owned synthetic challenge slices;
+  `score_secure_aggregate()` scores sites from declared evidence only and
+  checks the unmasked cohort aggregate, without leave-one-out. Clipping
+  evidence, robust aggregation rules and challenge evaluators plug in through
+  protocols, and `FederatedContributionReport` carries round-scoped site
+  pseudonyms, score bands, reason codes and counts only (#2831).
 - Enforce a federated update parameter allowlist
   (`openmed.training.federated.update_allowlist`):
   `FederatedUpdateAllowlist.from_manifest()` takes the parameter allowlist of

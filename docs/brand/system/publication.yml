@@ -944,6 +944,7 @@ classification:
     - training/federated-client-capabilities.md
     - training/federated-dropout-recovery.md
     - training/federated-local-adapter-training.md
+    - training/federated-contribution-verification.md
     - training/federated-protocol-profile.md
     - training/federated-round-manifests.md
     - training/federated-round-coordinator.md
