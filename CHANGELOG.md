@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add experimental consent-withdrawal records for private training:
+  `openmed.compliance.governance.consent_withdrawal.ConsentWithdrawalRegister`
+  records site or subject withdrawals as opaque, hash-chained tombstones that
+  keep only consent-cache fingerprints, optional deny-receipt digests and the
+  first blocked round, revokes a passed `ConsentCache` for the same scope, and
+  blocks later rounds through `check_participation` (a blocked site maps to the
+  `consent-withdrawn` data-use tag for training-use policies).
+  `assess_withdrawal_impact` walks checkpoint lineage by digest and classifies
+  remediation as `no_action`, `adapter_removal`, `retrain` or `unsupported`
+  with explicit evidence and limitation codes, always stating that contributed
+  aggregates are not unlearned (#2873).
 - Add experimental private-training data-use policies:
   `openmed.compliance.governance.training_use_policy.compile_training_use_policy`
   compiles a site's declarative `TrainingUseTerms` (data-use tags, permitted
