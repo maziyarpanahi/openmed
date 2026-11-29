@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add an experimental `openmed[federated]` install extra for the
+  private-learning surface. It installs only `cryptography` (for signed
+  transfers, site identity and authenticated pairwise masks) and no training
+  framework, Flower or model weights; local adapter training stacks it with
+  `hf` as `openmed[federated,hf]`. `openmed doctor` now reports a `federated`
+  check that warns with an install hint when `cryptography` is not importable
+  (#5307).
 - Added a private-learning stability page that states the experimental level,
   names the sealed-evaluation, threat-model and DP utility study GA criteria
   with their v7.0 tracking issues, separates the stable v2.3-v3.1 metadata

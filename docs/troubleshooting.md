@@ -163,8 +163,15 @@ published OpenMed installation.
 | Kafka / cloud object storage | `kafka` / `cloud` | `pip install "openmed[kafka]"` / `pip install "openmed[cloud]"` |
 | Distributed batch shard execution (`RayShardExecutor` / `SparkShardExecutor`) | `ray` / `spark` | `pip install "openmed[ray]"` / `pip install "openmed[spark]"` |
 | AWQ / GPTQ export | `awq` / `gptq` | `pip install "openmed[awq]"` / `pip install "openmed[gptq]"` |
+| Experimental private learning: signed transfers, site identity and pairwise masks (`cryptography` only; no training framework, Flower or model weights) | `federated` | `pip install "openmed[federated]"` |
 
 You can stack extras: `pip install "openmed[hf,service]"` or `pip install "openmed[hf,mlx,docs]"`.
+
+The `federated` extra is experimental: its execution APIs may change in a minor
+release until the private-learning GA criteria are met. Local adapter training
+also needs the model runtime, so stack the `hf` extra:
+`pip install "openmed[federated,hf]"`. `openmed doctor` reports a `federated`
+check that warns, with this install hint, when `cryptography` is not importable.
 
 For a combined Chinese and Indic smoke check:
 
