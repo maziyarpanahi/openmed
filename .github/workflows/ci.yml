@@ -465,7 +465,7 @@ jobs:
       shell: bash
       run: |
         uv sync --frozen --extra dev --python "${{ matrix.python-version }}"
-        uv export --frozen --no-hashes --no-emit-project --extra cli --extra service --extra mcp --output-file "$RUNNER_TEMP/compat-constraints.txt"
+        uv export --frozen --no-hashes --no-emit-project --extra cli --extra service --extra mcp --extra federated --output-file "$RUNNER_TEMP/compat-constraints.txt"
     - name: Core privacy and platform contracts
       run: >-
         uv run --frozen pytest -q --timeout=120 --timeout-method=thread
@@ -480,7 +480,7 @@ jobs:
     - name: Build wheel and source distribution
       shell: bash
       run: uv build --out-dir "$RUNNER_TEMP/compat-dist"
-    - name: Verify clean core and adapter installs plus missing-resource controls
+    - name: Verify clean core, adapter and federated installs plus negative controls
       shell: bash
       run: >-
         python scripts/install/smoke_check.py
