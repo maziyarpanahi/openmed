@@ -46,8 +46,12 @@ _SCHEMA_ALIASES: dict[str, str] = {
 _SCHEMA_RESOURCES = {"settings": ("openmed.core", "settings.schema.json")}
 ACTION_KEEP = "keep"
 ACTION_FORMAT_PRESERVE = "format_preserve"
+ACTION_GENERALIZE = "generalize"
+# Order matters to callers that rank actions by position: ``generalize`` keeps
+# more than every redacting action, so it sits directly after ``keep``.
 ACTION_VALUES = (
     ACTION_KEEP,
+    ACTION_GENERALIZE,
     "redact",
     "replace",
     "mask",
@@ -708,6 +712,7 @@ def _version_key(version: int | str) -> tuple[str, tuple[int, ...]] | None:
 __all__ = [
     "ACTION_KEEP",
     "ACTION_FORMAT_PRESERVE",
+    "ACTION_GENERALIZE",
     "ACTION_VALUES",
     "CURRENT_SCHEMA_VERSION",
     "PACKAGED_SCHEMA_ROOT",
