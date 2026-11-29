@@ -16,7 +16,7 @@ publication paths check; it grants no publication authority by itself.
 | --- | --- |
 | Sealed site results | [Sealed evaluation](sealed-federated-evaluation.md), verified with the evaluator keys |
 | Drift report | [Private cross-site drift](cross-site-drift.md), verified by its report digest |
-| `PrivacyAccountEvidence` | The federation's privacy accountant |
+| `PrivacyAccountEvidence` | The federation's privacy accountant and the DP releases it charged; `privacy_account_from_dp_releases()` builds one from the accountant report and `FederatedDpEvidence` records |
 | `MemorizationEvidence` | A memorization audit; `memorization_evidence_from_report()` adapts a local synthetic memorization report |
 | `DeviceEvidence` | One record per required on-device or quantized profile |
 | `PromotionEvidence` | Checkpoint lineage, license, signed round evidence, environment lock, consent and policy receipt |
@@ -63,6 +63,13 @@ Each lane is `pass`, `fail`, `hold` or `not_required`:
   rollback or an excessive on-device recall drop;
 - **hold**: evidence is missing, unverified, about another model, suppressed
   below the minimum cell, lacks an interval, or drift asks for hold or review.
+
+The privacy account must also report `eligible is True`. An account built
+with `privacy_account_from_dp_releases()` is eligible only when it covers at
+least one DP release and every release's `eligible` flag is `True`; DP
+evidence drawn from seeded test randomness never is. Anything else holds the
+privacy lane with `privacy_account_ineligible`, so a round whose noise cannot
+back a privacy claim is never promoted.
 
 ## Outcome
 

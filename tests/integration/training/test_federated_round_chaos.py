@@ -398,6 +398,19 @@ def test_tampered_evidence_blocks_promotion(tmp_path) -> None:
     _assert_value_free(run)
 
 
+def test_seeded_dp_evidence_is_held_at_the_promotion_gate(tmp_path) -> None:
+    # Without the reviewer accepting the seeded sampler stand-in, the DP
+    # evidence from test randomness is ineligible and the gate holds.
+    run = _run(tmp_path, "seeded", accept_seeded_dp=False)
+    summary = run.summary()
+    assert run.federation.dp_evidence.eligible is False
+    assert summary["decision_outcome"] == "hold"
+    assert run.decision.reason_codes == ("privacy.privacy_account_ineligible",)
+    assert summary["state"] == "evaluating"
+    assert run.coordinator.lifecycle.state is not State.PROMOTED
+    _assert_value_free(run)
+
+
 def test_unapproved_promotion_is_never_applied(tmp_path) -> None:
     run = _run(tmp_path, "unapproved", approve=False)
     assert run.decision.outcome.value == "hold"

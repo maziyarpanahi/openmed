@@ -99,6 +99,7 @@ REASON_SIGNATURE_MISSING: Final = "signature_missing"
 REASON_SIGNATURE_INVALID: Final = "signature_invalid"
 
 _DECISION_SIGNING_DOMAIN: Final = b"openmed.eval.private_model_promotion.decision.v1\0"
+_PRIVACY_ACCOUNT_KIND: Final = "openmed.eval.private_model_promotion.privacy_account.v1"
 _SHA256_RE: Final = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _METRIC_RE: Final = re.compile(r"[a-z][a-z0-9_.-]{0,63}\Z")
 _KIND_RE: Final = re.compile(r"[a-z][a-z0-9_]{0,63}\Z")
@@ -204,6 +205,40 @@ class PrivacyAccountEvidence(PromotionEvidence, Protocol):
     @property
     def delta_spent(self) -> float:
         """Total delta spent by the run."""
+        ...
+
+    @property
+    def eligible(self) -> bool:
+        """Whether the differential-privacy evidence behind the account counts.
+
+        ``True`` only when every DP release the account charged was marked
+        eligible by its mechanism; a release that used test randomness never
+        is. Anything but ``True`` holds the candidate.
+        """
+        ...
+
+
+@runtime_checkable
+class DpReleaseEvidence(Protocol):
+    """Evidence of one differentially private release.
+
+    ``FederatedDpEvidence`` from :mod:`openmed.training.federated.dp_mechanism`
+    (#3686) has this shape.
+    """
+
+    @property
+    def digest(self) -> str:
+        """Digest of the release evidence."""
+        ...
+
+    @property
+    def eligible(self) -> bool:
+        """Whether the release may be used as privacy evidence."""
+        ...
+
+    @property
+    def ineligibility_reasons(self) -> tuple[str, ...]:
+        """Sorted reason codes when the release is not eligible."""
         ...
 
 
@@ -850,6 +885,109 @@ def memorization_evidence_from_report(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class PrivacyAccountRecord:
+    """:class:`PrivacyAccountEvidence` for an accountant report and its releases.
+
+    Build it with :func:`privacy_account_from_dp_releases`.
+
+    Attributes:
+        evidence_digest: Digest binding the report and every release digest.
+        subject_digest: Candidate digest the account is about.
+        epsilon_spent: Total epsilon of the accountant report.
+        delta_spent: Total delta of the accountant report.
+        eligible: Whether every release was eligible.
+        evidence_kind: Always ``privacy_account``.
+    """
+
+    evidence_digest: str
+    subject_digest: str
+    epsilon_spent: float
+    delta_spent: float
+    eligible: bool
+    evidence_kind: str = "privacy_account"
+
+    def verify(self) -> bool:
+        """Return ``True``; the record is built from validated local inputs."""
+        return True
+
+
+def privacy_account_from_dp_releases(
+    *,
+    report_digest: str,
+    epsilon_spent: float,
+    delta_spent: float,
+    releases: Sequence[DpReleaseEvidence],
+    subject_digest: str,
+) -> PrivacyAccountRecord:
+    """Bind a privacy accountant report to the DP releases it charged.
+
+    The account is eligible only when at least one release is given and every
+    release reports ``eligible is True``. Evidence from seeded test
+    randomness is never eligible, so such a round holds at the gate.
+
+    Args:
+        report_digest: Digest of the accountant report over every charged
+            round.
+        epsilon_spent: Total epsilon of that report.
+        delta_spent: Total delta of that report.
+        releases: Release evidence of the candidate's rounds, for example
+            ``FederatedDpEvidence`` records.
+        subject_digest: Canonical candidate digest the account is about.
+
+    Returns:
+        Digest-only privacy account evidence.
+
+    Raises:
+        PrivateModelPromotionError: With ``invalid_privacy_account`` for a
+            malformed digest or budget, or ``invalid_dp_release`` for a
+            release without a digest or a boolean eligibility.
+    """
+    epsilon = _finite(epsilon_spent)
+    delta = _finite(delta_spent)
+    if (
+        not _is_sha256(report_digest)
+        or not _is_sha256(subject_digest)
+        or epsilon is None
+        or delta is None
+        or epsilon < 0
+        or delta < 0
+    ):
+        raise PrivateModelPromotionError("invalid_privacy_account")
+    if isinstance(releases, (str, bytes)) or not isinstance(releases, Sequence):
+        raise PrivateModelPromotionError("invalid_dp_release")
+    release_digests: list[str] = []
+    eligible = bool(releases)
+    for release in releases:
+        try:
+            digest = release.digest
+            release_eligible = release.eligible
+        except Exception:  # noqa: BLE001 - adapter failures must not leak details
+            raise PrivateModelPromotionError("invalid_dp_release") from None
+        if not _is_sha256(digest) or type(release_eligible) is not bool:
+            raise PrivateModelPromotionError("invalid_dp_release")
+        release_digests.append(digest)
+        eligible = eligible and release_eligible
+    evidence_digest = _digest_json(
+        {
+            "delta_spent": float(delta),
+            "eligible": eligible,
+            "epsilon_spent": float(epsilon),
+            "kind": _PRIVACY_ACCOUNT_KIND,
+            "release_digests": sorted(release_digests),
+            "report_digest": report_digest,
+            "subject_digest": subject_digest,
+        }
+    )
+    return PrivacyAccountRecord(
+        evidence_digest=evidence_digest,
+        subject_digest=subject_digest,
+        epsilon_spent=float(epsilon),
+        delta_spent=float(delta),
+        eligible=eligible,
+    )
+
+
 def _check_sealed_results(
     results: tuple[SealedEvaluationResult, ...],
     candidate_digest: str,
@@ -993,6 +1131,14 @@ def _check_privacy_account(
         account, candidate_digest, check, "privacy_account", evidence_digests
     ):
         return
+    try:
+        eligible = account.eligible
+    except Exception:  # noqa: BLE001 - adapter failures fail closed
+        eligible = None
+    if eligible is not True:
+        # DP evidence from test randomness, or a release its mechanism marked
+        # ineligible, cannot back a promotion.
+        check.holds.add("privacy_account_ineligible")
     epsilon = _finite(getattr(account, "epsilon_spent", None))
     delta = _finite(getattr(account, "delta_spent", None))
     if epsilon is None or delta is None or epsilon < 0 or delta < 0:
@@ -1166,11 +1312,13 @@ __all__ = [
     "REASON_SIGNATURE_MISSING",
     "REASON_VALID",
     "DeviceEvidence",
+    "DpReleaseEvidence",
     "LaneResult",
     "LaneStatus",
     "MemorizationEvidence",
     "MemorizationEvidenceRecord",
     "PrivacyAccountEvidence",
+    "PrivacyAccountRecord",
     "PrivateModelPromotionDecision",
     "PrivateModelPromotionError",
     "PrivateModelPromotionPolicy",
@@ -1182,6 +1330,7 @@ __all__ = [
     "PromotionOutcome",
     "decide_private_model_promotion",
     "memorization_evidence_from_report",
+    "privacy_account_from_dp_releases",
     "promotion_decision_signing_payload",
     "verify_private_model_promotion_decision",
 ]

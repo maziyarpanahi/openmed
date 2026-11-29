@@ -58,7 +58,11 @@ These pieces are not in the tree or are, by design, outside OpenMed:
 - **Noise randomness.** Each site draws its share with the exact discrete
   Gaussian sampler (#4213) over the DP mechanism's seeded test randomness, so
   the run is reproducible and its evidence is marked `eligible: false` with
-  `test_randomness`.
+  `test_randomness`. The promotion gate holds a round on ineligible DP
+  evidence, so the review accepts this one stand-in explicitly
+  (`accept_seeded_dp=True`, the default) and reports any other ineligibility
+  unchanged; with `accept_seeded_dp=False` the round is held with
+  `privacy.privacy_account_ineligible`.
 - **Evaluated model.** Adapter materialization (#3690) is not in the tree, so
   the candidate checkpoint digest is derived from the aggregate digest and the
   sealed sites score a fake model.
@@ -86,6 +90,7 @@ These pieces are not in the tree or are, by design, outside OpenMed:
 | Aggregate differs from its commitment | Aborted with `commitment_failed`; the privacy charge is kept, never refunded |
 | Stored round evidence edited | Verification returns `signature_mismatch`, the gate holds, and the round is not promoted |
 | No approval, or degraded evaluation | Held or aborted; never promoted |
+| Seeded DP evidence without the stand-in accepted | Held with `privacy.privacy_account_ineligible`; never promoted |
 
 After each case the suite scans the journal, ledgers, receipts, consent
 register, evidence, drift report, decision, status and summary for the shared

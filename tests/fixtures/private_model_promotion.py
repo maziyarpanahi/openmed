@@ -83,6 +83,7 @@ class _Evidence:
 class _Account(_Evidence):
     epsilon_spent: float = 3.0
     delta_spent: float = 1e-6
+    eligible: bool = True
 
 
 @dataclass(frozen=True)

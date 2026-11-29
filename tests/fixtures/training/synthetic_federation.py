@@ -34,10 +34,11 @@ The round's mechanism combination is checked first with the mechanism
 compatibility matrix (#3688). Pieces that are not in the tree are explicit
 stand-ins, marked where they are used: the noise randomness (the exact
 discrete Gaussian sampler, #4213, runs over the DP mechanism's seeded test
-randomness, so its evidence is marked ineligible), adapter materialization
-(#3690), checkpoint lineage (#2835, contributor PR), the environment lock
-(#2878), licence evidence, the operator's approval, and the model being
-evaluated, whose scores come from a fake.
+randomness, so its evidence is marked ineligible and the promotion gate holds
+the round unless the review explicitly accepts that one stand-in), adapter
+materialization (#3690), checkpoint lineage (#2835, contributor PR), the
+environment lock (#2878), licence evidence, the operator's approval, and the
+model being evaluated, whose scores come from a fake.
 
 Everything is synthetic: site labels stay inside this module, participants are
 opaque ``sha256:`` references, every key and seed is derived from the plan's
@@ -1446,8 +1447,22 @@ class SyntheticFederation:
 
     # -- promotion review and port ----------------------------------------
 
-    def review_promotion(self, aggregate_digest: str, *, approve: bool = True) -> Any:
-        """Run the promotion gate (#2880) as a reviewer and keep its decision."""
+    def review_promotion(
+        self,
+        aggregate_digest: str,
+        *,
+        approve: bool = True,
+        accept_seeded_dp: bool = True,
+    ) -> Any:
+        """Run the promotion gate (#2880) as a reviewer and keep its decision.
+
+        Args:
+            aggregate_digest: Aggregate the candidate was built from.
+            approve: Whether the reviewer approves the assessed gate digest.
+            accept_seeded_dp: Treat DP evidence whose only ineligibility is
+                the seeded sampler stand-in (``test_randomness``) as eligible.
+                ``False`` gives the production behaviour: the gate holds.
+        """
 
         candidate = self.candidate_digest(aggregate_digest)
         policy = promotion.PrivateModelPromotionPolicy(
@@ -1464,13 +1479,15 @@ class SyntheticFederation:
             minimum_sealed_sites=3,
         )
         report = self.privacy_report()
-        account = SimpleNamespace(
-            verify=lambda: True,
-            evidence_kind="privacy_account",
-            subject_digest=candidate,
-            evidence_digest=fingerprint_accounting_report(report),
+        releases = [] if self.dp_evidence is None else [self.dp_evidence]
+        if accept_seeded_dp:
+            releases = [_SeededSamplerStandIn(release) for release in releases]
+        account = promotion.privacy_account_from_dp_releases(
+            report_digest=fingerprint_accounting_report(report),
             epsilon_spent=report.epsilon,
             delta_spent=report.delta,
+            releases=releases,
+            subject_digest=candidate,
         )
         assurance = [
             _StoredRoundEvidence(self, candidate),
@@ -1668,6 +1685,35 @@ class _SealedSite:
         return prediction
 
 
+@dataclass(frozen=True)
+class _SeededSamplerStandIn:
+    """DP release evidence with the seeded-sampler stand-in accepted.
+
+    The suite draws distributed noise from the DP mechanism's seeded test
+    randomness in place of the exact discrete Gaussian sampler (#4213), so
+    the release is ineligible with the single reason ``test_randomness`` and
+    the promotion gate holds it, as production must. This stand-in reports
+    such a release eligible so the rest of the promotion path runs; any other
+    ineligibility passes through unchanged.
+    """
+
+    evidence: Any
+
+    @property
+    def digest(self) -> str:
+        return self.evidence.digest
+
+    @property
+    def eligible(self) -> bool:
+        return self.evidence.eligible is True or tuple(
+            self.evidence.ineligibility_reasons
+        ) == ("test_randomness",)
+
+    @property
+    def ineligibility_reasons(self) -> tuple[str, ...]:
+        return () if self.eligible else tuple(self.evidence.ineligibility_reasons)
+
+
 class _StoredRoundEvidence:
     """Round-evidence assurance that verifies the stored, signed record."""
 
@@ -1777,15 +1823,26 @@ def start_federation(directory: Path, plan: ChaosPlan | None = None) -> Federati
 
 
 def drive_federation(
-    run: FederationRun, *, promote: bool = True, approve: bool = True
+    run: FederationRun,
+    *,
+    promote: bool = True,
+    approve: bool = True,
+    accept_seeded_dp: bool = True,
 ) -> FederationRun:
     """Drive a round from enrollment to the promotion review.
 
     A :class:`SimulatedCrash` raised by a port propagates; continue the round
-    with :func:`resume_federation`.
+    with :func:`resume_federation`. ``accept_seeded_dp`` is passed to
+    :meth:`SyntheticFederation.review_promotion`.
     """
 
-    return _drive(run, promote=promote, approve=approve, start=0.0)
+    return _drive(
+        run,
+        promote=promote,
+        approve=approve,
+        accept_seeded_dp=accept_seeded_dp,
+        start=0.0,
+    )
 
 
 def run_federation(
@@ -1794,16 +1851,24 @@ def run_federation(
     *,
     promote: bool = True,
     approve: bool = True,
+    accept_seeded_dp: bool = True,
 ) -> FederationRun:
     """Start and drive one seeded round."""
 
     return drive_federation(
-        start_federation(directory, plan), promote=promote, approve=approve
+        start_federation(directory, plan),
+        promote=promote,
+        approve=approve,
+        accept_seeded_dp=accept_seeded_dp,
     )
 
 
 def resume_federation(
-    run: FederationRun, *, promote: bool = True, approve: bool = True
+    run: FederationRun,
+    *,
+    promote: bool = True,
+    approve: bool = True,
+    accept_seeded_dp: bool = True,
 ) -> FederationRun:
     """Reopen the coordinator after a crash and finish the round.
 
@@ -1813,12 +1878,21 @@ def resume_federation(
 
     run.coordinator = run.federation.open_coordinator()
     return _drive(
-        run, promote=promote, approve=approve, start=run.federation.clock_hours
+        run,
+        promote=promote,
+        approve=approve,
+        accept_seeded_dp=accept_seeded_dp,
+        start=run.federation.clock_hours,
     )
 
 
 def _drive(
-    run: FederationRun, *, promote: bool, approve: bool, start: float
+    run: FederationRun,
+    *,
+    promote: bool,
+    approve: bool,
+    accept_seeded_dp: bool,
+    start: float,
 ) -> FederationRun:
     federation, coordinator = run.federation, run.coordinator
     for hours in (0.0, 1.25, 2.25, 3.25):
@@ -1844,7 +1918,7 @@ def _drive(
         and not status.suspended
     ):
         run.decision = federation.review_promotion(
-            status.aggregate_digest, approve=approve
+            status.aggregate_digest, approve=approve, accept_seeded_dp=accept_seeded_dp
         )
         coordinator.promote(run.decision.decision_id)
     return run

@@ -119,6 +119,27 @@ class Account(Evidence):
     evidence_kind: str = "privacy_account"
     epsilon_spent: float = 3.0
     delta_spent: float = 1e-6
+    eligible: object = True
+
+
+@dataclass(frozen=True)
+class AccountWithoutEligibility(Evidence):
+    evidence_kind: str = "privacy_account"
+    epsilon_spent: float = 3.0
+    delta_spent: float = 1e-6
+
+
+@dataclass(frozen=True)
+class Release:
+    """Shaped like ``FederatedDpEvidence`` (#3686)."""
+
+    label: str = "release"
+    eligible: object = True
+    ineligibility_reasons: tuple[str, ...] = ()
+
+    @property
+    def digest(self) -> str:
+        return _digest(self.label)
 
 
 @dataclass(frozen=True)
@@ -391,6 +412,21 @@ def test_suppressed_language_slice_holds_the_language_lane() -> None:
             {"privacy_account": Account(subject_digest=OTHER_MODEL)},
             "privacy",
             "privacy_account_subject_mismatch",
+        ),
+        (
+            {"privacy_account": Account(eligible=False)},
+            "privacy",
+            "privacy_account_ineligible",
+        ),
+        (
+            {"privacy_account": Account(eligible=1)},
+            "privacy",
+            "privacy_account_ineligible",
+        ),
+        (
+            {"privacy_account": AccountWithoutEligibility()},
+            "privacy",
+            "privacy_account_ineligible",
         ),
         ({"memorization": None}, "privacy", "memorization_missing"),
         ({"device_evidence": ()}, "device", "device_evidence_missing"),
@@ -733,3 +769,96 @@ def test_one_decision_authorizes_publication_and_materialization(tmp_path) -> No
     assert not verify_private_model_promotion_decision(
         decision, candidate_digest=candidate_digest(checkpoint)
     ).valid
+
+
+# DP release eligibility -----------------------------------------------------------
+
+
+def _account(*releases: Release, **changes: Any):
+    from openmed.eval.private_model_promotion import privacy_account_from_dp_releases
+
+    values: dict[str, Any] = {
+        "report_digest": _digest("accountant-report"),
+        "epsilon_spent": 3.0,
+        "delta_spent": 1e-6,
+        "releases": releases,
+        "subject_digest": CANDIDATE_MODEL,
+    }
+    values.update(changes)
+    return privacy_account_from_dp_releases(**values)
+
+
+def test_an_account_over_eligible_releases_promotes() -> None:
+    account = _account(Release("round-1"), Release("round-2"))
+
+    assert account.eligible is True
+    assert account.verify() is True
+    assert account.evidence_kind == "privacy_account"
+    assert _approved(privacy_account=account).outcome is PromotionOutcome.PROMOTE
+
+
+@pytest.mark.parametrize(
+    "releases",
+    [
+        (Release("round-1"), Release("seeded", False, ("test_randomness",))),
+        (Release("seeded", False, ("test_randomness",)),),
+        (),
+    ],
+    ids=["one_ineligible", "test_randomness", "no_release"],
+)
+def test_ineligible_or_missing_dp_releases_hold_the_candidate(releases) -> None:
+    account = _account(*releases)
+    decision = _approved(privacy_account=account)
+
+    assert account.eligible is False
+    assert decision.outcome is PromotionOutcome.HOLD
+    assert _lanes(decision)["privacy"] == "hold"
+    assert decision.reason_codes == ("privacy.privacy_account_ineligible",)
+
+
+def test_the_account_digest_binds_the_report_and_every_release() -> None:
+    base = _account(Release("round-1"))
+
+    assert _account(Release("round-1")).evidence_digest == base.evidence_digest
+    for other in (
+        _account(Release("round-2")),
+        _account(Release("round-1"), Release("round-2")),
+        _account(Release("round-1"), report_digest=_digest("other-report")),
+        _account(Release("round-1"), epsilon_spent=3.5),
+        _account(Release("round-1"), subject_digest=OTHER_MODEL),
+    ):
+        assert other.evidence_digest != base.evidence_digest
+    assert (
+        _account(Release("a"), Release("b")).evidence_digest
+        == _account(Release("b"), Release("a")).evidence_digest
+    )
+
+
+@pytest.mark.parametrize(
+    ("changes", "code"),
+    [
+        ({"report_digest": MARKER}, "invalid_privacy_account"),
+        ({"subject_digest": MARKER}, "invalid_privacy_account"),
+        ({"epsilon_spent": float("nan")}, "invalid_privacy_account"),
+        ({"delta_spent": -1e-6}, "invalid_privacy_account"),
+        ({"releases": "round-1"}, "invalid_dp_release"),
+        ({"releases": (Release(eligible=1),)}, "invalid_dp_release"),
+        ({"releases": (object(),)}, "invalid_dp_release"),
+    ],
+)
+def test_malformed_accounts_are_refused_value_free(changes, code) -> None:
+    with pytest.raises(PrivateModelPromotionError) as caught:
+        _account(**changes)
+    assert caught.value.code == code
+    assert MARKER not in str(caught.value)
+    assert caught.value.__cause__ is None
+
+
+def test_federated_dp_evidence_has_the_release_shape() -> None:
+    from dataclasses import fields
+
+    from openmed.training.federated.dp_mechanism import FederatedDpEvidence
+
+    names = {item.name for item in fields(FederatedDpEvidence)}
+    assert {"eligible", "ineligibility_reasons"} <= names
+    assert isinstance(FederatedDpEvidence.digest, property)
