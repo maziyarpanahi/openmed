@@ -44,6 +44,7 @@ from enum import Enum
 from threading import RLock
 from typing import Any, Final, Protocol, runtime_checkable
 
+from openmed.core.errors import LegacyRootedError
 from openmed.risk.budget_migration import BudgetEntry, BudgetLedgerSnapshot
 from openmed.risk.privacy_budget import ReleaseContextPrivacyBudget
 from openmed.utils.stability import experimental
@@ -112,7 +113,7 @@ class SiteBudgetRefusalCode(str, Enum):
     SITE_REFUSED = "site_refused"
 
 
-class SiteBudgetError(ValueError):
+class SiteBudgetError(ValueError, LegacyRootedError):
     """Raised when an allocator input or operation is invalid.
 
     Attributes:
@@ -130,7 +131,7 @@ class SiteBudgetError(ValueError):
         super().__init__(f"site budget refused: {code}{suffix}")
 
 
-class SiteBudgetRefused(PermissionError):
+class SiteBudgetRefused(PermissionError, LegacyRootedError):
     """Raised by :meth:`SiteBudgetAllocator.reserve` when a round is refused.
 
     Attributes:

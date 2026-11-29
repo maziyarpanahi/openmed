@@ -577,3 +577,17 @@ def test_allocator_is_marked_experimental() -> None:
 
     assert metadata["feature"] == "private_learning"
     assert metadata["ga_target"] == "7.0"
+
+
+def test_site_budget_errors_are_rooted_under_openmed_error() -> None:
+    from openmed.core.errors import OpenMedError
+
+    for error_type, builtin in (
+        (SiteBudgetError, ValueError),
+        (SiteBudgetRefused, PermissionError),
+    ):
+        assert issubclass(error_type, OpenMedError)
+        assert error_type.__mro__[1] is builtin
+    error = SiteBudgetError("unknown_site", "site_ref")
+    assert error.code == "unknown_site"
+    assert error.to_dict()["message"] == str(error)
