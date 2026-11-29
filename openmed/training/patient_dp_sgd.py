@@ -29,6 +29,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
+
 PATIENT_DP_SGD_SCHEMA_VERSION: Final = "openmed.training.patient_dp_sgd.v1"
 
 PATIENT_DP_SGD_REASON_CODES: Final = frozenset(
@@ -71,7 +73,7 @@ _CLIP_SHRINK: Final = 1.0 - 2.0**-40
 _BOUND_SOURCES: weakref.WeakSet[Any] = weakref.WeakSet()
 
 
-class PatientDPSGDError(ValueError):
+class PatientDPSGDError(ValueError, LegacyRootedError):
     """Raised with a fixed reason code and no submitted values.
 
     Args:

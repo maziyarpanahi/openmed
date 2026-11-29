@@ -890,3 +890,15 @@ def test_huge_integer_gradient_has_value_free_error_and_closes_session():
     with pytest.raises(PatientDPSGDError, match="dp_gradient_invalid"):
         session.step(["a"], _provider([[10**1000]]))
     assert session.closed
+
+
+def test_error_is_rooted_in_the_openmed_hierarchy_and_stays_value_free():
+    from openmed.core.errors import LegacyRootedError, OpenMedError
+
+    error = PatientDPSGDError("dp_config_invalid")
+
+    assert isinstance(error, ValueError)
+    assert isinstance(error, LegacyRootedError)
+    assert isinstance(error, OpenMedError)
+    assert error.args == ("dp_config_invalid",)
+    assert error.to_dict()["message"] == "dp_config_invalid"
