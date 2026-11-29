@@ -43,6 +43,9 @@ Lifecycle objects are immutable. Invalid skips, backward transitions, and
 transitions from terminal states raise `FederatedRoundTransitionError` without
 changing the existing value.
 
+Site operators can plan, inspect, hold and abort rounds from the command line
+with the experimental [round operator commands](federated-round-cli.md).
+
 ## Offline round walkthrough
 
 [`examples/federated_round_walkthrough.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/federated_round_walkthrough.py)

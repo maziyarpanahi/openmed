@@ -665,6 +665,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_multimodal_notice_command(subparsers)
     add_i18n_command(subparsers)
+    from .training_rounds import add_training_round_commands
+
+    add_training_round_commands(subparsers)
     _finalize_parser(parser)
     return parser
 
