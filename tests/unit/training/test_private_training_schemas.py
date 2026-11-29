@@ -158,6 +158,30 @@ def _contribution_payload() -> dict[str, Any]:
     ).to_dict()
 
 
+# The released v3.1 catalog, rendered by default.
+_STABLE_SCHEMAS = frozenset(
+    {
+        "federated_round_lifecycle",
+        "federated_round_schedule",
+        "federated_round_status",
+        "federated_update_metadata",
+        "federated_aggregate_metric",
+    }
+)
+# Private-learning schemas added in v4.2, cataloged as experimental.
+_EXPERIMENTAL_SCHEMAS = frozenset(
+    {
+        "federated_round_schedule_v2",
+        "federated_contribution_floor_policy",
+        "federated_contribution_declaration",
+        "federated_round_manifest",
+    }
+)
+# Byte digest of the catalog rendering released in v3.1.
+_RELEASED_RENDER_SHA256 = (
+    "39baf45336aa417a4d17576cf7f61eaa24cccd4051e604bef76a0984815c2be8"
+)
+
 _VALID_PAYLOADS: dict[str, Callable[[], dict[str, Any]]] = {
     "federated_round_lifecycle": _lifecycle_payload,
     "federated_round_schedule": _schedule_payload,
@@ -182,7 +206,11 @@ def _validator(name: str) -> Draft202012Validator:
 
 
 def test_catalog_schemas_are_valid_draft_2020_12_and_accept_payloads(subtests) -> None:
-    for name in sorted(PRIVATE_TRAINING_SCHEMA_BUILDERS):
+    # The round manifest has its own payload tests below.
+    assert set(_VALID_PAYLOADS) == (_STABLE_SCHEMAS | _EXPERIMENTAL_SCHEMAS) - {
+        "federated_round_manifest"
+    }
+    for name in sorted(_VALID_PAYLOADS):
         with subtests.test(name=name):
             schema = build_schema(name)
 
@@ -316,20 +344,16 @@ def test_malformed_or_content_bearing_payloads_fail(subtests) -> None:
 
 def test_catalog_exposes_every_schema_name_exactly_once() -> None:
     catalog = build_private_training_schemas()
+    everything = build_private_training_schemas(include_experimental=True)
 
-    assert set(catalog) == {
-        "federated_round_lifecycle",
-        "federated_round_schedule",
-        "federated_round_schedule_v2",
-        "federated_round_status",
-        "federated_update_metadata",
-        "federated_aggregate_metric",
-        "federated_contribution_floor_policy",
-        "federated_contribution_declaration",
-    }
-    for name in catalog:
-        assert catalog[name]["$schema"] == PRIVATE_TRAINING_SCHEMA_DIALECT
-    expected_names = ", ".join(sorted(PRIVATE_TRAINING_SCHEMA_BUILDERS))
+    assert set(catalog) == set(PRIVATE_TRAINING_SCHEMA_BUILDERS) == _STABLE_SCHEMAS
+    assert set(EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS) == _EXPERIMENTAL_SCHEMAS
+    assert set(everything) == _STABLE_SCHEMAS | _EXPERIMENTAL_SCHEMAS
+    for name in everything:
+        assert everything[name]["$schema"] == PRIVATE_TRAINING_SCHEMA_DIALECT
+    # The message lists every name ``build_schema`` accepts, stable and
+    # experimental; the names are static catalog keys, never caller input.
+    expected_names = ", ".join(sorted(_STABLE_SCHEMAS | _EXPERIMENTAL_SCHEMAS))
     expected_message = (
         f"unknown private-training schema; expected one of: {expected_names}"
     )
@@ -354,7 +378,7 @@ def test_catalog_exposes_every_schema_name_exactly_once() -> None:
 
 
 def test_schemas_are_bounded_and_closed() -> None:
-    for name in PRIVATE_TRAINING_SCHEMA_BUILDERS:
+    for name in sorted(_VALID_PAYLOADS):
         schema = build_schema(name)
         assert schema["additionalProperties"] is False
         assert set(schema["required"]) == set(schema["properties"])
@@ -472,7 +496,7 @@ def test_schema_rendering_is_byte_stable_and_returns_fresh_mappings() -> None:
     assert build_private_training_schemas()["federated_round_lifecycle"]["properties"]
     assert encoded == render_private_training_schemas()
     assert hashlib.sha256(encoded.encode("ascii")).hexdigest() == (
-        "b8f2d5e791aa87dc9d83fb28dcc33e73a8ee9e13ca8e9934ade8a1926d97df95"
+        _RELEASED_RENDER_SHA256
     )
 
 
@@ -646,7 +670,7 @@ def test_floor_policy_schema_rejects_unauthorized_lowering(changes):
 
 
 def test_schema_ids_are_unique_and_fragment_definitions_resolve_offline():
-    catalog = build_private_training_schemas()
+    catalog = build_private_training_schemas(include_experimental=True)
     identifiers = [schema["$id"] for schema in catalog.values()]
     assert len(identifiers) == len(set(identifiers))
     for schema in catalog.values():
@@ -656,7 +680,12 @@ def test_schema_ids_are_unique_and_fragment_definitions_resolve_offline():
     assert metric["$defs"]
     assert metric["properties"]["aggregate_value"]["$ref"] == "#/$defs/nullableNumber"
     _validator("federated_aggregate_metric").validate(_metric_payload())
-    assert json.loads(render_private_training_schemas()) == catalog
+    assert json.loads(render_private_training_schemas(include_experimental=True)) == (
+        catalog
+    )
+    assert json.loads(render_private_training_schemas()) == {
+        name: catalog[name] for name in _STABLE_SCHEMAS
+    }
 
 
 # Experimental round-manifest entry (#5318).
@@ -711,8 +740,11 @@ def test_round_manifest_schema_is_experimental_and_outside_the_stable_render():
     assert _MANIFEST_SCHEMA not in PRIVATE_TRAINING_SCHEMA_BUILDERS
     assert _MANIFEST_SCHEMA not in build_private_training_schemas()
     catalog = build_private_training_schemas(include_experimental=True)
-    assert set(catalog) == {*PRIVATE_TRAINING_SCHEMA_BUILDERS, _MANIFEST_SCHEMA}
-    assert set(EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS) == {_MANIFEST_SCHEMA}
+    assert set(catalog) == {
+        *PRIVATE_TRAINING_SCHEMA_BUILDERS,
+        *EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS,
+    }
+    assert _MANIFEST_SCHEMA in EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS
     schema = build_schema(_MANIFEST_SCHEMA)
     assert "Experimental" in schema["$comment"]
     assert json.loads(render_private_training_schemas(include_experimental=True)) == (

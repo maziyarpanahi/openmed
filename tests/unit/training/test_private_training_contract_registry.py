@@ -30,6 +30,7 @@ from openmed.training.federated_round import (
     FederatedRoundLifecycle,
 )
 from openmed.training.private_training_schemas import (
+    EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS,
     PRIVATE_TRAINING_SCHEMA_BUILDERS,
     PRIVATE_TRAINING_SCHEMA_OWNER,
     PRIVATE_TRAINING_SCHEMA_REGISTRATIONS,
@@ -42,6 +43,7 @@ from openmed.training.private_training_schemas import (
 ROOT = Path(__file__).resolve().parents[3]
 # Digest of the catalog rendering released in v3.1; registration must not
 # change a single byte of it, and the stable registrations must still render it.
+# The experimental v4.2 schemas are cataloged outside that render.
 RELEASED_RENDER_SHA256 = (
     "39baf45336aa417a4d17576cf7f61eaa24cccd4051e604bef76a0984815c2be8"
 )
@@ -57,6 +59,10 @@ RELEASED_SCHEMAS = frozenset(
 # Cataloged later versions of a released record family, identified as that
 # family rather than registered as a family of their own.
 LATER_FAMILY_VERSIONS = {"federated_round_schedule_v2": "federated_round_schedule"}
+ALL_BUILDERS = {
+    **PRIVATE_TRAINING_SCHEMA_BUILDERS,
+    **EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS,
+}
 
 
 def _isolated_contracts() -> SchemaContractRegistry:
@@ -84,15 +90,20 @@ def test_every_catalog_schema_is_registered_once_with_owner_version_stability():
     registry = default_schema_contract_registry()
     contracts = registry.contracts(owner=PRIVATE_TRAINING_SCHEMA_OWNER)
 
-    assert [item.name for item in contracts] == sorted(PRIVATE_TRAINING_SCHEMA_BUILDERS)
+    assert [item.name for item in contracts] == sorted(ALL_BUILDERS)
     for contract in contracts:
-        schema = PRIVATE_TRAINING_SCHEMA_BUILDERS[contract.name]()
+        schema = ALL_BUILDERS[contract.name]()
         assert registry.resolve(schema["$id"]) is contract
         assert contract.schema_id == schema["$id"]
         assert contract.schema_id.startswith("urn:openmed:training:")
         assert contract.owner == "private-learning"
         assert contract.stability == (
-            "stable" if contract.name in RELEASED_SCHEMAS else "experimental"
+            "stable"
+            if contract.name in PRIVATE_TRAINING_SCHEMA_BUILDERS
+            else "experimental"
+        )
+        assert (contract.name in RELEASED_SCHEMAS) is (
+            contract.name in PRIVATE_TRAINING_SCHEMA_BUILDERS
         )
         assert contract.version == (
             "2.0.0" if contract.name == "federated_round_schedule_v2" else "1.0.0"
@@ -110,21 +121,26 @@ def test_every_catalog_schema_is_registered_once_with_owner_version_stability():
 def test_registry_and_catalog_agree() -> None:
     registry = _isolated_contracts()
 
-    assert set(PRIVATE_TRAINING_SCHEMA_REGISTRATIONS) == set(
-        PRIVATE_TRAINING_SCHEMA_BUILDERS
-    )
+    assert set(PRIVATE_TRAINING_SCHEMA_REGISTRATIONS) == set(ALL_BUILDERS)
     assert registry.check() == ()
     assert default_schema_contract_registry().check() == ()
 
 
+@pytest.mark.parametrize(
+    "mapping",
+    [
+        "PRIVATE_TRAINING_SCHEMA_BUILDERS",
+        "EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS",
+    ],
+)
 def test_builder_without_registration_fails_the_agreement(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, mapping: str
 ) -> None:
     monkeypatch.setattr(
         catalog,
-        "PRIVATE_TRAINING_SCHEMA_BUILDERS",
+        mapping,
         MappingProxyType(
-            {**PRIVATE_TRAINING_SCHEMA_BUILDERS, "synthetic_extra": _extra_builder}
+            {**getattr(catalog, mapping), "synthetic_extra": _extra_builder}
         ),
     )
 
@@ -192,6 +208,9 @@ def test_registration_leaves_the_rendered_catalog_byte_identical() -> None:
     register_record_migrations(MigratorRegistry())
 
     assert render_private_training_schemas() == before
+    assert hashlib.sha256(before.encode("ascii")).hexdigest() == (
+        RELEASED_RENDER_SHA256
+    )
     stable = {
         name
         for name, registration in PRIVATE_TRAINING_SCHEMA_REGISTRATIONS.items()

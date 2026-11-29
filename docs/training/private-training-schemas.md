@@ -2,10 +2,12 @@
 
 External coordinators and air-gapped clients can validate the structure of
 private-training metadata against versioned Draft 2020-12 JSON Schemas.
-OpenMed exports one self-contained catalog covering round lifecycle, round
-scheduling (v1 and the clock-skew aware v2), round status, dense update
-metadata, aggregate metric envelopes, and contribution floor contracts and
-band-only contribution declarations.
+OpenMed exports one self-contained catalog. Its stable part, released in
+v3.1, covers round lifecycle, round scheduling, round status, dense update
+metadata and aggregate metric envelopes. The private-learning schemas added in
+v4.2 are experimental: the clock-skew aware v2 round schedule, contribution
+floor contracts, band-only contribution declarations and round manifests (see
+[Experimental schemas](#experimental-schemas)).
 
 The catalog is import-light and deterministic. Each schema:
 
@@ -36,17 +38,18 @@ from openmed.training.private_training_schemas import (
 
 catalog = build_private_training_schemas()
 # keys: federated_round_lifecycle, federated_round_schedule,
-#       federated_round_schedule_v2, federated_round_status,
-#       federated_update_metadata, federated_aggregate_metric,
-#       federated_contribution_floor_policy,
-#       federated_contribution_declaration
+#       federated_round_status, federated_update_metadata,
+#       federated_aggregate_metric
+everything = build_private_training_schemas(include_experimental=True)
+# adds: federated_round_schedule_v2, federated_contribution_floor_policy,
+#       federated_contribution_declaration, federated_round_manifest
 lifecycle = build_schema("federated_round_lifecycle")
 stable = render_private_training_schemas()
 ```
 
 Each builder returns a fresh mapping. Mutating an export cannot affect later
 builds. Unknown names raise `PrivateTrainingSchemaError` listing the valid
-catalog names without echoing input.
+catalog names, stable and experimental, without echoing input.
 
 ## Registry entries
 
@@ -64,6 +67,7 @@ registry (`openmed.core.schemas.contract_registry`) with owner
 | `federated_round_schedule_v2` | `urn:openmed:training:federated_round_schedule:openmed.training.federated_schedule.v2` | `openmed.training.federated_schedule.v2` | `2.0.0` | `experimental` |
 | `federated_contribution_floor_policy` | `urn:openmed:training:federated_contribution_floor_policy:openmed.training.federated_contribution_floor_policy.v1` | `openmed.training.federated_contribution_floor_policy.v1` | `1.0.0` | `experimental` |
 | `federated_contribution_declaration` | `urn:openmed:training:federated_contribution_declaration:openmed.training.federated_contribution.v1` | `openmed.training.federated_contribution.v1` | `1.0.0` | `experimental` |
+| `federated_round_manifest` | `urn:openmed:training:federated_round_manifest:openmed.training.federated.round_manifest.v1` | `openmed.training.federated.round_manifest.v1` | `1.0.0` | `experimental` |
 
 ```python
 from openmed.core.schemas.contract_registry import default_schema_contract_registry
@@ -77,7 +81,8 @@ assert registry.check() == ()  # every contract matches the schema it builds
 ```
 
 The registrations live in `PRIVATE_TRAINING_SCHEMA_REGISTRATIONS`, next to the
-builders. They spell out each released `$id` and version instead of deriving
+builders, and cover both the stable and the experimental builders. They spell
+out each released `$id` and version instead of deriving
 them, so a builder without a registration, a registration without a builder,
 or a builder whose `$id` or version changes without its registration fails
 `register_schema_contracts()` or `registry.check()`. Registration does not
@@ -98,12 +103,20 @@ is therefore not a family of its own: its records identify as
 `federated_round_schedule` at `openmed.training.federated_schedule.v2`. No
 migration edges exist yet.
 
-## Experimental round-manifest schema
+## Experimental schemas
 
-The catalog also has one experimental entry, `federated_round_manifest`, for
-the [federated round manifests](federated-round-manifests.md) a site checks
-before it runs anything. It lives in
+The private-learning schemas added in v4.2 live in
 `EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS`, outside the stable catalog:
+`federated_round_schedule_v2`, `federated_contribution_floor_policy`,
+`federated_contribution_declaration` and `federated_round_manifest`. They may
+change in a minor release until private learning reaches general
+availability. `build_schema()` builds each of them by name.
+
+### Round-manifest schema
+
+`federated_round_manifest` describes the
+[federated round manifests](federated-round-manifests.md) a site checks
+before it runs anything:
 
 ```python
 from openmed.training.private_training_schemas import (

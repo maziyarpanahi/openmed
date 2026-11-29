@@ -1,18 +1,25 @@
 """Draft 2020-12 schema export for private-training metadata.
 
 The exported schemas are self-contained and use only fragment-local references.
-They describe the public federated training JSON projections (lifecycle,
-schedule, round status, update metadata, aggregate metric envelopes, and
-contribution floor contracts and declarations) without
+They describe the public federated training JSON projections without
 importing a validator, reading model contents, or contacting a schema registry.
 Cross-field arithmetic remains enforced by the Python validators.
 
-Every cataloged schema is also registered, with owner ``private-learning``, its
-version and its stability, in the public schema contract registry
-(:mod:`openmed.core.schemas.contract_registry`) and as a record family in the
-stored-record migration registry (:mod:`openmed.core.record_migrations`). Both
-registrations read :data:`PRIVATE_TRAINING_SCHEMA_REGISTRATIONS` and refuse a
-catalog builder that has no registration.
+The stable catalog released in v3.1 (lifecycle, schedule, round status, update
+metadata and aggregate metric envelopes) is
+:data:`PRIVATE_TRAINING_SCHEMA_BUILDERS` and is the default render. The
+private-learning schemas added in v4.2 (the clock-skew aware v2 schedule,
+contribution floor contracts and declarations, and round manifests) are
+experimental and live in :data:`EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS`,
+opt-in through ``include_experimental=True`` or :func:`build_schema`.
+
+Every cataloged schema, stable or experimental, is also registered, with owner
+``private-learning``, its version and its stability, in the public schema
+contract registry (:mod:`openmed.core.schemas.contract_registry`) and as a
+record family in the stored-record migration registry
+(:mod:`openmed.core.record_migrations`). Both registrations read
+:data:`PRIVATE_TRAINING_SCHEMA_REGISTRATIONS` and refuse a catalog builder
+that has no registration.
 """
 
 from __future__ import annotations
@@ -815,25 +822,28 @@ PRIVATE_TRAINING_SCHEMA_BUILDERS: Final[Mapping[str, Callable[[], dict[str, Any]
         {
             "federated_round_lifecycle": build_federated_round_lifecycle_schema,
             "federated_round_schedule": build_federated_round_schedule_schema,
-            "federated_round_schedule_v2": build_federated_round_schedule_v2_schema,
             "federated_round_status": build_federated_round_status_schema,
             "federated_update_metadata": build_federated_update_metadata_schema,
             "federated_aggregate_metric": build_federated_aggregate_metric_schema,
-            "federated_contribution_floor_policy": (
-                build_federated_contribution_floor_policy_schema
-            ),
-            "federated_contribution_declaration": (
-                build_federated_contribution_declaration_schema
-            ),
         }
     )
 )
+"""The stable catalog released in v3.1, rendered by default."""
 
 
 EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS: Final[
     Mapping[str, Callable[[], dict[str, Any]]]
 ] = MappingProxyType(
-    {"federated_round_manifest": build_federated_round_manifest_schema}
+    {
+        "federated_round_schedule_v2": build_federated_round_schedule_v2_schema,
+        "federated_contribution_floor_policy": (
+            build_federated_contribution_floor_policy_schema
+        ),
+        "federated_contribution_declaration": (
+            build_federated_contribution_declaration_schema
+        ),
+        "federated_round_manifest": build_federated_round_manifest_schema,
+    }
 )
 """Experimental private-learning schemas, kept out of the stable catalog render."""
 
@@ -922,6 +932,14 @@ PRIVATE_TRAINING_SCHEMA_REGISTRATIONS: Final[
             declared_version="openmed.training.federated_contribution.v1",
             stability="experimental",
         ),
+        "federated_round_manifest": PrivateTrainingSchemaRegistration(
+            schema_id=(
+                "urn:openmed:training:federated_round_manifest:"
+                "openmed.training.federated.round_manifest.v1"
+            ),
+            declared_version="openmed.training.federated.round_manifest.v1",
+            stability="experimental",
+        ),
     }
 )
 
@@ -982,7 +1000,7 @@ def build_schema(name: str) -> dict[str, Any]:
         return PRIVATE_TRAINING_SCHEMA_BUILDERS[name]()
     if type(name) is str and name in EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS:
         return EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS[name]()
-    expected = ", ".join(sorted(PRIVATE_TRAINING_SCHEMA_BUILDERS))
+    expected = ", ".join(sorted(_all_builders()))
     raise PrivateTrainingSchemaError(
         f"unknown private-training schema; expected one of: {expected}"
     )
@@ -999,10 +1017,15 @@ def render_schema(name: str) -> str:
     )
 
 
+def _all_builders() -> dict[str, Callable[[], dict[str, Any]]]:
+    return {
+        **PRIVATE_TRAINING_SCHEMA_BUILDERS,
+        **EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS,
+    }
+
+
 def _checked_registrations() -> Mapping[str, PrivateTrainingSchemaRegistration]:
-    if set(PRIVATE_TRAINING_SCHEMA_BUILDERS) != set(
-        PRIVATE_TRAINING_SCHEMA_REGISTRATIONS
-    ):
+    if set(_all_builders()) != set(PRIVATE_TRAINING_SCHEMA_REGISTRATIONS):
         raise PrivateTrainingSchemaError(
             "private-training schema catalog and registrations disagree"
         )
@@ -1012,7 +1035,8 @@ def _checked_registrations() -> Mapping[str, PrivateTrainingSchemaRegistration]:
 def register_schema_contracts(registry: SchemaContractRegistry) -> None:
     """Register every cataloged schema in a schema contract registry.
 
-    Each contract records owner :data:`PRIVATE_TRAINING_SCHEMA_OWNER`, the
+    Both the stable and the experimental builders are registered. Each
+    contract records owner :data:`PRIVATE_TRAINING_SCHEMA_OWNER`, the
     released ``urn:openmed:training:`` id, the declared and semver versions,
     the stability and the builder that emits the schema. The schema
     documents themselves are not changed.
@@ -1022,15 +1046,15 @@ def register_schema_contracts(registry: SchemaContractRegistry) -> None:
             :func:`openmed.core.schemas.contract_registry.default_schema_contract_registry`.
 
     Raises:
-        PrivateTrainingSchemaError: If a catalog builder has no registration,
-            or a registration has no builder.
+        PrivateTrainingSchemaError: If a stable or experimental catalog builder
+            has no registration, or a registration has no builder.
         SchemaContractError: If a contract is malformed or already registered.
     """
 
     from openmed.core.schemas.contract_registry import SchemaContract
 
     registrations = _checked_registrations()
-    for name, builder in PRIVATE_TRAINING_SCHEMA_BUILDERS.items():
+    for name, builder in _all_builders().items():
         registration = registrations[name]
         registry.register(
             SchemaContract(
