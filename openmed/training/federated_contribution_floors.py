@@ -19,6 +19,8 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Any, Final, Mapping
 
+from openmed.core.errors import LegacyRootedError
+
 from .federated_metrics import FederatedPrivacyMechanism
 
 FEDERATED_CONTRIBUTION_FLOOR_POLICY_SCHEMA_VERSION = (
@@ -77,7 +79,7 @@ _DECLARATION_FIELDS: Final = frozenset(
 )
 
 
-class FederatedContributionError(ValueError):
+class FederatedContributionError(ValueError, LegacyRootedError):
     """Raised for invalid contribution inputs without including their values."""
 
 
