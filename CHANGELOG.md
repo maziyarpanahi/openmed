@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added a round-aware Renyi privacy accountant that composes per-round
+  sampling, clipping and noise mechanics into canonical epsilon/delta reports,
+  rejects duplicate or out-of-range rounds, and blocks a federated round before
+  it can exceed the federation policy (#2826).
 - Mark the private-learning API experimental: `openmed.utils.stability` adds
   `OpenMedExperimentalWarning` and an `@experimental(feature=..., since=...,
   ga_target=...)` decorator for functions and classes (both also exported from
