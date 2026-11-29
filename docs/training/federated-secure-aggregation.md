@@ -148,6 +148,10 @@ cannot guarantee that no other copy remains in memory, so erasure is best
 effort. Clients cannot be pickled or copied, and no `repr` shows values,
 seeds or keys.
 
+To publish evidence of which updates the aggregate covers, capture their
+digests before `finalize()` and build an
+[aggregate commitment](federated-aggregate-commitments.md).
+
 ## Errors
 
 Every rejection raises `SecureAggregationError`, a `ValueError` rooted under
