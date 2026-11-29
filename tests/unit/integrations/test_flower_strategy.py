@@ -898,3 +898,15 @@ def test_flower_extra_is_an_empty_marker_and_passes_the_license_policy(
     results = policy.audit_pyproject(ROOT / "pyproject.toml")
     assert not [result for result in results if result.entry.group == "flower"]
     assert all(result.allowed for result in results)
+
+
+def test_error_is_rooted_in_the_openmed_hierarchy() -> None:
+    from openmed.core.errors import LegacyRootedError, OpenMedError
+
+    error = FlowerBridgeError("update_digest_mismatch")
+
+    assert isinstance(error, RuntimeError)
+    assert isinstance(error, LegacyRootedError)
+    assert isinstance(error, OpenMedError)
+    assert error.code == "update_digest_mismatch"
+    assert error.args == ("update_digest_mismatch",)
