@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Final, Protocol, runtime_checkable
 
+from openmed.core.errors import LegacyRootedError
 from openmed.eval.cross_site_drift import (
     CrossSiteDriftReport,
     DriftAction,
@@ -137,8 +138,10 @@ class LaneStatus(str, Enum):
     NOT_REQUIRED = "not_required"
 
 
-class PrivateModelPromotionError(ValueError):
+class PrivateModelPromotionError(ValueError, LegacyRootedError):
     """Raised with a closed code when promotion inputs are unusable.
+
+    It is a :class:`ValueError` rooted under ``OpenMedError``.
 
     Attributes:
         code: Stable code; the message never carries input values.
@@ -147,6 +150,9 @@ class PrivateModelPromotionError(ValueError):
     def __init__(self, code: str) -> None:
         self.code = code
         super().__init__(f"private model promotion input rejected: {code}")
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (type(self), (self.code,))
 
 
 @runtime_checkable

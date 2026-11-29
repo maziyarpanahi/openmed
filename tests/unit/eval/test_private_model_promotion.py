@@ -601,3 +601,16 @@ def test_structurally_unusable_inputs_raise_codes() -> None:
     with pytest.raises(PrivateModelPromotionError) as error:
         _decide(sealed_results=[{"metrics": []}])
     assert error.value.code == "invalid_sealed_results"
+
+
+def test_promotion_error_is_rooted_and_keeps_its_code() -> None:
+    import pickle
+
+    from openmed.core.errors import OpenMedError
+
+    error = PrivateModelPromotionError("invalid_policy")
+    restored = pickle.loads(pickle.dumps(error))
+
+    assert isinstance(error, OpenMedError) and isinstance(error, ValueError)
+    assert restored.code == "invalid_policy"
+    assert str(restored) == "private model promotion input rejected: invalid_policy"
