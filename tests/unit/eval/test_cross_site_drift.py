@@ -395,3 +395,16 @@ def test_malformed_rules_are_rejected(kwargs: dict[str, Any]) -> None:
 def test_policy_digest_is_order_independent() -> None:
     reordered = CrossSiteDriftPolicy(rules=tuple(reversed(POLICY.rules)))
     assert reordered.policy_digest == POLICY.policy_digest
+
+
+def test_drift_error_is_rooted_and_keeps_its_code() -> None:
+    import pickle
+
+    from openmed.core.errors import OpenMedError
+
+    error = CrossSiteDriftError("no_current_results")
+    restored = pickle.loads(pickle.dumps(error))
+
+    assert isinstance(error, OpenMedError) and isinstance(error, ValueError)
+    assert restored.code == "no_current_results"
+    assert str(restored) == "cross-site drift input rejected: no_current_results"
