@@ -31,6 +31,12 @@ from typing import Any, Final
 
 from openmed.core.errors import LegacyRootedError
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 PATIENT_DP_SGD_SCHEMA_VERSION: Final = "openmed.training.patient_dp_sgd.v1"
 
 PATIENT_DP_SGD_REASON_CODES: Final = frozenset(
