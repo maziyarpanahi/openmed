@@ -490,7 +490,9 @@ def test_geometric_scheme_charges_three_times_the_declared_trial_cost() -> None:
     assert account.accounting == "random_stopping"
     assert account.method == "tnb_pure_dp"
     assert account.epsilon == pytest.approx(3.3)
-    assert account.delta == 0.0
+    # gamma = 0.5 leaves no mass above the trial limit; only the rounding
+    # allowance is charged.
+    assert account.delta == pytest.approx((1.0 + math.exp(3.3)) * 1e-12)
     # The realized trial count is not exposed under random stopping.
     assert account.trial_count is None
     assert "trial_count" not in account.to_dict()
@@ -554,7 +556,7 @@ def test_rdp_scheme_charges_theorem_2_converted_to_approximate_dp() -> None:
         )
     bound = scheme.bound()
     assert bound.method == "tnb_rdp"
-    assert bound.delta == 1e-6
+    assert bound.delta == pytest.approx(1e-6 + (1.0 + math.exp(bound.epsilon)) * 1e-12)
     assert bound.epsilon == pytest.approx(rdp_to_dp_epsilon(expected_curve, 1e-6))
 
 
@@ -576,6 +578,25 @@ def test_poisson_scheme_charges_theorem_6() -> None:
     bound = scheme.bound()
     assert bound.method == "poisson_rdp"
     assert bound.epsilon == pytest.approx(rdp_to_dp_epsilon(usable, 1e-6))
+
+
+def test_scheme_delta_charges_the_mass_above_the_trial_limit() -> None:
+    # Geometric stopping with gamma = 0.0145 puts about 4.5e-7 of its mass
+    # above 1,000 trials: under the refusal limit, but the draw can never
+    # produce those counts, so the selected output is not exactly 3 * epsilon
+    # pure DP.
+    gamma = 0.0145
+    tail = (1.0 - gamma) ** 1000
+    assert 1e-7 < tail < 1e-6
+    bound = RandomStoppingScheme(
+        distribution="geometric",
+        gamma=gamma,
+        per_trial=TrialPrivacyCost(epsilon=0.5),
+    ).bound()
+    assert bound.method == "tnb_pure_dp"
+    assert bound.epsilon == pytest.approx(1.5)
+    assert bound.delta >= (1.0 + math.exp(1.5)) * tail
+    assert bound.delta == pytest.approx((1.0 + math.exp(1.5)) * tail, rel=1e-4)
 
 
 def test_approximate_dp_trial_without_rdp_curve_cannot_use_a_scheme() -> None:

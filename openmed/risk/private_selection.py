@@ -153,6 +153,10 @@ _EVIDENCE_FIELDS: Final = frozenset(
 )
 _MAX_ROUNDS: Final = 10_000_000
 _DEFAULT_BAND_EDGES: Final = (0.25, 0.5, 0.75)
+# Allowance for floating-point rounding in the probability table and the
+# inverse-CDF draw on a 2**-53 grid. Their total-variation distance from the
+# declared distribution stays below 1e-12 at the trial limit.
+_DRAW_ROUNDING_SLACK: Final = 1e-12
 
 
 class PrivateSelectionError(ValueError):
@@ -846,7 +850,10 @@ class RandomStoppingScheme:
         """Return the approximate-DP charge of the selected output.
 
         The charge depends only on the declared scheme, never on the realized
-        trial count.
+        trial count. Its delta includes ``(1 + exp(epsilon))`` times the
+        probability mass of the declared distribution above
+        :data:`MAX_TUNING_TRIALS`, which the draw cannot produce, plus a
+        rounding allowance; it is therefore positive even for pure-DP trials.
         """
 
         return self._bound
@@ -896,6 +903,20 @@ class RandomStoppingScheme:
         }
 
     def _compute_bound(self) -> SelectionBound:
+        bound = self._theorem_bound()
+        # The published bounds hold for the untruncated distribution. Trials
+        # are drawn from it truncated at MAX_TUNING_TRIALS (a draw in the tail
+        # is refused and may be retried), so the realized trial count is
+        # within total-variation distance ``tail`` of the declared one. An
+        # ``(epsilon, delta)``-DP program then becomes
+        # ``(epsilon, delta + (1 + exp(epsilon)) * tail)``-DP.
+        tail = max(0.0, 1.0 - math.fsum(self._pmf)) + _DRAW_ROUNDING_SLACK
+        delta = bound.delta + (1.0 + math.exp(min(bound.epsilon, 700.0))) * tail
+        if not delta < 1.0:
+            raise PrivateSelectionError("bound_not_applicable", "per_trial")
+        return SelectionBound(bound.epsilon, delta, bound.method)
+
+    def _theorem_bound(self) -> SelectionBound:
         cost = self.per_trial
         if self.distribution == "poisson":
             if self.target_delta is None:
