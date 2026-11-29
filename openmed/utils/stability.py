@@ -71,8 +71,9 @@ def experimental(*, feature: str, since: str, ga_target: str) -> Callable[[T], T
     first call of any API marked with the same ``feature`` emits one
     :class:`OpenMedExperimentalWarning` for the whole process; later calls of
     that feature do not warn again. Classes warn on instantiation, not on
-    definition or import. The warning names the feature and its GA target and
-    never includes argument values.
+    definition or import; place the decorator above ``@dataclass`` so it
+    wraps the generated ``__init__``. The warning names the feature and its
+    GA target and never includes argument values.
 
     When a warning filter turns the warning into an error, every call raises
     and the decorated body does not run.
@@ -115,11 +116,20 @@ def experimental(*, feature: str, since: str, ga_target: str) -> Callable[[T], T
     def decorator(target: T) -> T:
         if isinstance(target, type):
             original_init = target.__init__
+            # ``object.__init__`` rejects arguments once ``__init__`` is
+            # overridden, so a class that only defines ``__new__`` (such as a
+            # ``NamedTuple``) must not forward its constructor arguments to it.
+            inherits_object_init = original_init is object.__init__
 
             @functools.wraps(original_init)
             def warned_init(self: Any, *args: Any, **kwargs: Any) -> None:
                 _warn_once(feature, message)
-                original_init(self, *args, **kwargs)
+                if not inherits_object_init:
+                    original_init(self, *args, **kwargs)
+                    return
+                if (args or kwargs) and type(self).__new__ is object.__new__:
+                    raise TypeError(f"{type(self).__qualname__}() takes no arguments")
+                original_init(self)
 
             target.__init__ = warned_init  # type: ignore[misc]
             setattr(target, STABILITY_ATTRIBUTE, metadata)

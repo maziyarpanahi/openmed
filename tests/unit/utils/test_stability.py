@@ -12,6 +12,7 @@ import warnings
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -137,6 +138,30 @@ def test_decorated_class_warns_on_instantiation_only() -> None:
     assert instances[0].value == _MARKERS[0]
     assert list(inspect.signature(Synthetic).parameters) == ["value"]
     assert Synthetic.__openmed_stability__["feature"] == "synthetic_class_feature"
+
+
+def test_decorated_class_without_own_init_keeps_its_constructor() -> None:
+    @experimental(feature="synthetic_tuple_feature", since="4.2", ga_target="7.0")
+    class SyntheticPair(NamedTuple):
+        """Experimental class whose constructor is ``__new__``."""
+
+        left: int
+        right: int
+
+    @experimental(feature="synthetic_bare_feature", since="4.2", ga_target="7.0")
+    class SyntheticBare:
+        """Experimental class with neither ``__new__`` nor ``__init__``."""
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        pair = SyntheticPair(1, right=2)
+        bare = SyntheticBare()
+        with pytest.raises(TypeError, match="takes no arguments"):
+            SyntheticBare(1)
+
+    assert pair == (1, 2)
+    assert isinstance(bare, SyntheticBare)
+    assert len(_experimental_warnings(caught)) == 2
 
 
 def test_decorated_coroutine_stays_a_coroutine_function() -> None:
