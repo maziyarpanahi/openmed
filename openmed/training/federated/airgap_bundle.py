@@ -197,6 +197,26 @@ def build_round_bundle(
     No filesystem traversal, extraction, downloads or code execution is performed.
     The signer must review source code and self-tests before providing them. Model
     weights and local datasets are never included by this transfer contract.
+
+    Args:
+        round_reference: ``sha256:`` reference of the round, for example the
+            round manifest digest.
+        code: One to 32 reviewed code assets keyed by metadata code; at most
+            256 KiB in total.
+        synthetic_self_tests: Codes of the ``code`` assets that are required
+            synthetic self-tests.
+        model_references: One to 32 distinct ``sha256:`` model references;
+            must include the update policy's model digest.
+        schedule: Round schedule.
+        update_policy: Dense update policy the return bundle must satisfy.
+        signing_key: Coordinator Ed25519 signing key.
+
+    Returns:
+        Canonical signed ASCII JSON bytes, at most 1 MiB.
+
+    Raises:
+        ValueError: ``airgap_bundle_invalid_contract`` for any invalid input;
+            the message and exception context carry no input values.
     """
     _reference(round_reference)
     if (
@@ -258,6 +278,22 @@ def verify_round_bundle(
 
     Trust anchors and expected policy are caller-owned, never accepted from the
     bundle itself. Return deeply immutable validated data; never execute self-tests.
+
+    Args:
+        bundle: Bytes produced by :func:`build_round_bundle`.
+        public_key: Coordinator Ed25519 public key the caller trusts.
+        expected_code_digests: Exact code codes and their ``sha256:`` digests.
+        expected_model_references: Exact model references.
+        expected_update_policy: Exact update policy.
+        expected_round_reference: Exact round reference.
+        expected_synthetic_self_tests: Exact required self-test codes.
+
+    Returns:
+        Read-only mapping of the verified body, with code assets as bytes.
+
+    Raises:
+        ValueError: ``airgap_bundle_invalid_contract`` when the signature,
+            canonical encoding or any component does not match.
     """
     body = _read(bundle, "round", public_key)
     _closed(
@@ -366,6 +402,25 @@ def build_return_bundle(
 
     This is a typed transport allowlist, not proof of clipping, differential
     privacy or absence of memorization in the actual update values.
+
+    Args:
+        round_bundle_digest: ``sha256:`` digest of the received round bundle
+            bytes, as returned by :func:`transfer_receipt`.
+        metadata: Update metadata valid under ``update_policy``; its
+            ``update_digest`` is the SHA-256 of ``update_content``.
+        update_content: Little-endian finite float32 or float64 tensor bytes in
+            parameter order, at most 256 KiB.
+        update_policy: Update policy from the verified round bundle.
+        aggregate_metrics: Up to 32 aggregate metric envelopes with distinct
+            metric ids.
+        signing_key: Site Ed25519 signing key.
+
+    Returns:
+        Canonical signed ASCII JSON bytes, at most 1 MiB.
+
+    Raises:
+        ValueError: ``airgap_bundle_invalid_contract`` for any invalid input;
+            the message and exception context carry no input values.
     """
     _reference(round_bundle_digest)
     if not isinstance(metadata, FederatedUpdateMetadata):
@@ -406,7 +461,23 @@ def verify_return_bundle(
     expected_update_policy: FederatedUpdatePolicy,
     allowed_metric_ids: Sequence[str],
 ) -> Mapping[str, object]:
-    """Verify exact round binding, finite typed dense data and safe aggregate schema."""
+    """Verify exact round binding, finite typed dense data and safe aggregate schema.
+
+    Args:
+        bundle: Bytes produced by :func:`build_return_bundle`.
+        public_key: Site Ed25519 public key the caller trusts.
+        expected_round_bundle_digest: Digest of the round bundle that was sent.
+        expected_update_policy: Update policy of that round.
+        allowed_metric_ids: Metric ids the return may carry.
+
+    Returns:
+        Read-only mapping of the verified body, with the update tensor bytes
+        under ``update_content``.
+
+    Raises:
+        ValueError: ``airgap_bundle_invalid_contract`` when the signature,
+            binding, update or any metric does not match.
+    """
     body = _read(bundle, "return", public_key)
     _closed(
         body,
@@ -454,7 +525,18 @@ def verify_return_bundle(
 
 
 def transfer_receipt(bundle: bytes) -> dict[str, object]:
-    """Return byte count/digest only; receipt is not signature or privacy approval."""
+    """Return byte count/digest only; receipt is not signature or privacy approval.
+
+    Args:
+        bundle: Round or return bundle bytes.
+
+    Returns:
+        Mapping with ``schema_version``, ``byte_count`` and ``sha256``.
+
+    Raises:
+        ValueError: ``airgap_bundle_invalid_contract`` when ``bundle`` is not
+            1 byte to 1 MiB of ``bytes``.
+    """
     if type(bundle) is not bytes or not 1 <= len(bundle) <= MAX_BUNDLE_BYTES:
         _error()
     return {"schema_version": 1, "byte_count": len(bundle), "sha256": _digest(bundle)}
