@@ -972,6 +972,7 @@ classification:
     - training/synthetic/cda-documents.md
     - training/sealed-evaluation-cli.md
     - training/private-artifact-guard.md
+    - training/federated-round-cli.md
   excluded:
     - _hooks.py
     - __pycache__/**

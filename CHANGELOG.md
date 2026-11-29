@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add experimental `openmed training round` operator commands
+  (`openmed.cli.training_rounds`): read-only `plan` and `inspect` over local
+  lifecycle and schedule records, `run-client` and `advance-coordinator`
+  through injected client and coordinator services, local or coordinated
+  `hold` and `abort`, and `evidence` through an injected exporter. Effects
+  require the inspected lifecycle digest, inputs are checked before any
+  service runs, interruptions are reported as resumable, and output is
+  value-free JSON with stable `federated_*` error codes (#3698).
 - Add experimental signed private-training environment locks in
   `openmed.compliance.assurance.training_environment`.
   `TrainingEnvironmentLock` records interpreter, platform, hardware class,
