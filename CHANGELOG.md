@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contract: success, `check_failed` and interrupted fixtures plus one fixture
   per `federated_*` error code, each reproduced against the real command, and
   a gate that fails when a private-learning leaf parser does not add `--json`
-  itself or a new `openmed training` leaf has no fixtures (#5317).
+  itself or a new `openmed training round` leaf has no fixtures (#5317).
 - Add experimental `openmed training round` operator commands
   (`openmed.cli.training_rounds`): read-only `plan` and `inspect` over local
   lifecycle and schedule records, `run-client` and `advance-coordinator`

@@ -988,15 +988,22 @@ def test_a_private_learning_leaf_without_json_is_detected() -> None:
     assert missing == ["training round synthetic-leaf"]
 
 
-def test_every_training_leaf_in_the_cli_is_pinned() -> None:
+def test_every_training_round_leaf_in_the_cli_is_pinned() -> None:
+    # The contract pins the ``training round`` subtree. Other leaves in the
+    # shared ``training`` group, such as ``training self-check``, are not
+    # round commands and are not pinned here.
     from openmed.cli.main import build_parser
 
-    root = build_parser()
-    training = next(
-        action.choices["training"]
-        for action in root._actions
-        if isinstance(action, argparse._SubParsersAction)
-    )
-    paths = [path for path, _ in _leaves_without_own_json(training, "training")]
+    def subcommands(parser: argparse.ArgumentParser) -> dict:
+        return next(
+            action.choices
+            for action in parser._actions
+            if isinstance(action, argparse._SubParsersAction)
+        )
+
+    round_parser = subcommands(subcommands(build_parser())["training"])["round"]
+    paths = [
+        path for path, _ in _leaves_without_own_json(round_parser, "training round")
+    ]
 
     assert sorted(paths) == sorted(PRIVATE_LEARNING_COMMAND_PATHS)

@@ -117,8 +117,8 @@ lifecycle and schedule records and holds only states, phases, codes and
 `sha256:` digests. The gate also runs each scenario against the real command,
 fails if a `federated_*` code, message or exit status drifts from the command's
 error table, fails if a private-learning leaf parser does not add `--json`
-through `add_json_flag` itself, and fails if a new `openmed training` leaf has
-no fixtures. New private-learning registrars are listed in
+through `add_json_flag` itself, and fails if a new `openmed training round`
+leaf has no fixtures. New private-learning registrars are listed in
 `PRIVATE_LEARNING_COMMAND_REGISTRARS` and their leaves in
 `PRIVATE_LEARNING_COMMAND_PATHS` in `openmed/cli/contract.py`.
 
