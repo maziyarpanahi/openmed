@@ -270,6 +270,38 @@ def test_catalogs_argument_must_map_release_ids_to_their_catalogs() -> None:
         _evaluate(_manifest(), catalogs={"v4.2": "not-a-catalog"})
 
 
+_PLAIN_CATALOG = gate.ReleaseCatalog(
+    "v3.9",
+    (
+        gate.ReleaseItemSpec("scope_closed", gate.P0, False),
+        gate.ReleaseItemSpec("privacy_evidence", gate.P0, True),
+        gate.ReleaseItemSpec("compatibility", gate.P1, False, "gh-9001"),
+    ),
+)
+
+
+@pytest.mark.parametrize("fail", [None, "privacy_evidence"])
+def test_an_injected_catalog_without_ga_items_has_one_decision(
+    fail: str | None,
+) -> None:
+    manifest = _manifest(_PLAIN_CATALOG)
+    evidence = [
+        _entry(entry["item_id"], status=gate.FAILED)
+        if entry["item_id"] == fail
+        else entry
+        for entry in _evidence(manifest)
+    ]
+
+    packet = _evaluate(manifest, evidence, catalogs={"v3.9": _PLAIN_CATALOG})
+
+    expected = gate.BLOCKED if fail else gate.READY
+    assert packet["tag_decision"] == packet["ga_decision"] == expected
+    assert packet["release"]["release_id"] == "v3.9"
+    with pytest.raises(gate.PrivateLearningReleaseError) as caught:
+        _evaluate(manifest, evidence)
+    assert str(caught.value) == "release_unsupported"
+
+
 # --- the tag/GA split (v4.2) -------------------------------------------------
 
 
