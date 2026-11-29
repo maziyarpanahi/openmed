@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Final, NoReturn, TypeVar
 
+from openmed.core.errors import LegacyRootedError
 from openmed.training.federated.protocol import (
     REQUIRED_FEDERATED_MECHANISMS,
     FederatedMechanism,
@@ -94,8 +95,10 @@ _LIMIT_FIELDS: Final = frozenset(
 )
 
 
-class FederatedCapabilityError(ValueError):
+class FederatedCapabilityError(ValueError, LegacyRootedError):
     """Raised for an invalid capability envelope without echoing its values.
+
+    It is a :class:`ValueError` rooted under ``OpenMedError``.
 
     Attributes:
         code: Stable rejection code from :data:`FEDERATED_CAPABILITY_ERROR_CODES`.
@@ -104,6 +107,9 @@ class FederatedCapabilityError(ValueError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (type(self), (self.code, str(self)))
 
 
 class FederatedTrainingBackend(str, Enum):
