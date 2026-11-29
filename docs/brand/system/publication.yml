@@ -461,6 +461,7 @@ classification:
     - training/federated-metrics.md
     - training/federated-lora-aggregation.md
     - training/federated-round-status.md
+    - training/federated-client-runner.md
     - training/federated-preflight.md
     - private-learning/update-clipping.md
     - private-learning/air-gapped-rounds.md

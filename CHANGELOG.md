@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add a fail-closed federated client round runner that verifies a round,
+  declines on manifest drift, capability, data-use or budget refusals before
+  training, binds each round to one sealed update digest, resends
+  byte-identical bytes on retry and refuses submission after hold, abort or
+  deadline. All ports are injected and status records are value-free. See
+  [federated client runner](docs/training/federated-client-runner.md)
+  (#3846).
 - Charge privacy budget for private hyperparameter and checkpoint selection.
   `openmed.risk.private_selection.TuningLedger` records every candidate,
   including abandoned ones, with mechanism parameters, a lineage digest and a

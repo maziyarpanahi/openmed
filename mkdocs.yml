@@ -397,6 +397,7 @@ nav:
           - Federated Aggregate Metrics: training/federated-metrics.md
           - Federated LoRA Aggregation: training/federated-lora-aggregation.md
           - Federated Round Status: training/federated-round-status.md
+          - Federated Client Round Runner: training/federated-client-runner.md
           - Federated Preflight: training/federated-preflight.md
           - Deterministic Update Clipping: private-learning/update-clipping.md
           - Signed Air-gapped Rounds: private-learning/air-gapped-rounds.md
