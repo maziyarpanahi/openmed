@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 from collections.abc import Callable
@@ -45,12 +46,14 @@ from openmed.training.federated_update_metadata import (
     FederatedUpdatePolicy,
 )
 from openmed.training.private_training_schemas import (
+    EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS,
     PRIVATE_TRAINING_SCHEMA_BUILDERS,
     PRIVATE_TRAINING_SCHEMA_DIALECT,
     PrivateTrainingSchemaError,
     build_private_training_schemas,
     build_schema,
     render_private_training_schemas,
+    render_schema,
 )
 
 MODEL = "sha256:" + "a" * 64
@@ -439,3 +442,233 @@ def test_schema_ids_are_unique_and_fragment_definitions_resolve_offline():
     assert metric["properties"]["aggregate_value"]["$ref"] == "#/$defs/nullableNumber"
     _validator("federated_aggregate_metric").validate(_metric_payload())
     assert json.loads(render_private_training_schemas()) == catalog
+
+
+# Experimental round-manifest entry (#5318).
+
+_MANIFEST_SCHEMA = "federated_round_manifest"
+_MANIFEST_RENDER_SHA256 = (
+    "4732eaa0863386ba8eaf9df6898d26dcd6da9b4e766f2dd49f5ee8dbf37b6497"
+)
+
+
+def _manifest_payloads() -> list[dict[str, Any]]:
+    from openmed.training.federated.round_manifest import FederatedRoundPrivacy
+    from tests.fixtures.federated_round_manifests import (
+        synthetic_round_manifest,
+        synthetic_update_policy,
+    )
+
+    first = synthetic_round_manifest()
+    second = synthetic_round_manifest(
+        round_index=1, previous_manifest_digest=first.digest, expected_metrics=()
+    )
+    plain = synthetic_round_manifest(
+        update_policy=synthetic_update_policy(require_clipped=False),
+        privacy=FederatedRoundPrivacy(minimum_group_size=10),
+    )
+    return [manifest.to_dict() for manifest in (first, second, plain)]
+
+
+def _python_accepts(payload: dict[str, Any]) -> bool:
+    import warnings
+
+    from openmed.training.federated.round_manifest import (
+        FederatedRoundManifest,
+        FederatedRoundManifestError,
+    )
+    from openmed.utils.stability import OpenMedExperimentalWarning
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", OpenMedExperimentalWarning)
+        try:
+            FederatedRoundManifest.from_json(json.dumps(payload))
+        except FederatedRoundManifestError:
+            return False
+    return True
+
+
+def _schema_accepts(payload: dict[str, Any]) -> bool:
+    return not list(_validator(_MANIFEST_SCHEMA).iter_errors(payload))
+
+
+def test_round_manifest_schema_is_experimental_and_outside_the_stable_render():
+    assert _MANIFEST_SCHEMA not in PRIVATE_TRAINING_SCHEMA_BUILDERS
+    assert _MANIFEST_SCHEMA not in build_private_training_schemas()
+    catalog = build_private_training_schemas(include_experimental=True)
+    assert set(catalog) == {*PRIVATE_TRAINING_SCHEMA_BUILDERS, _MANIFEST_SCHEMA}
+    assert set(EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS) == {_MANIFEST_SCHEMA}
+    schema = build_schema(_MANIFEST_SCHEMA)
+    assert "Experimental" in schema["$comment"]
+    assert json.loads(render_private_training_schemas(include_experimental=True)) == (
+        catalog
+    )
+    identifiers = [item["$id"] for item in catalog.values()]
+    assert len(identifiers) == len(set(identifiers))
+
+
+def test_round_manifest_schema_renders_byte_stably_and_resolves_offline():
+    Draft202012Validator.check_schema(build_schema(_MANIFEST_SCHEMA))
+    first = build_schema(_MANIFEST_SCHEMA)
+    first["properties"].clear()
+    encoded = render_schema(_MANIFEST_SCHEMA)
+
+    assert build_schema(_MANIFEST_SCHEMA)["properties"]
+    assert encoded == render_schema(_MANIFEST_SCHEMA)
+    assert hashlib.sha256(encoded.encode("ascii")).hexdigest() == (
+        _MANIFEST_RENDER_SHA256
+    )
+    assert "$ref" not in encoded
+    assert '"$id"' not in json.dumps(build_schema(_MANIFEST_SCHEMA)["properties"])
+
+
+def test_round_manifest_schema_accepts_manifests_from_the_python_builder():
+    for payload in _manifest_payloads():
+        _validator(_MANIFEST_SCHEMA).validate(payload)
+        assert _python_accepts(payload)
+
+
+def test_round_manifest_schema_rejects_unknown_fields_versions_and_digests(subtests):
+    base = _manifest_payloads()[0]
+    mutations: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
+        ("top-level field", lambda p: p.update({"site_id": "placeholder-site-id"})),
+        ("policy field", lambda p: p["update_policy"].update({"path": "/x"})),
+        (
+            "parameter field",
+            lambda p: p["update_policy"]["parameters"][0].update({"values": [1]}),
+        ),
+        ("optimizer field", lambda p: p["optimizer"].update({"seed": 7})),
+        ("privacy field", lambda p: p["privacy"].update({"noise_seed": 7})),
+        ("cohort field", lambda p: p["cohort"].update({"sites": ["a"]})),
+        ("schedule field", lambda p: p["schedule"].update({"endpoint": "x"})),
+        ("missing field", lambda p: p.pop("cohort")),
+        (
+            "version",
+            lambda p: p.update(
+                {"schema_version": "openmed.training.federated.round_manifest.v2"}
+            ),
+        ),
+        ("schedule version", lambda p: p["schedule"].update({"schema_version": "v0"})),
+        ("digest", lambda p: p.update({"federation_ref": "sha256:" + "A" * 64})),
+        (
+            "digest newline",
+            lambda p: p.update(
+                {"protocol_profile_digest": p["protocol_profile_digest"] + "\n"}
+            ),
+        ),
+        (
+            "previous digest",
+            lambda p: p.update({"previous_manifest_digest": "sha256:00"}),
+        ),
+        (
+            "model digest",
+            lambda p: p["update_policy"].update({"model_digest": "md5:00"}),
+        ),
+        ("optimizer enum", lambda p: p["optimizer"].update({"name": "lbfgs"})),
+        (
+            "band enum",
+            lambda p: p["cohort"].update({"minimum_example_count_band": "1000"}),
+        ),
+        ("metric id", lambda p: p.update({"expected_metrics": ["Bad Metric"]})),
+        ("duplicate metric", lambda p: p.update({"expected_metrics": ["a", "a"]})),
+    ]
+    for label, mutate in mutations:
+        with subtests.test(mutation=label):
+            payload = copy.deepcopy(base)
+            mutate(payload)
+            assert not _schema_accepts(payload)
+            assert not _python_accepts(payload)
+
+
+def test_round_manifest_schema_bounds_match_the_python_validator(subtests):
+    base = _manifest_payloads()[0]
+    cases = [
+        ("round_index", (), [0, -1, 2**31, 1.5]),
+        ("learning_rate", ("optimizer",), [1.0, 0.0, 1.000001, 1e-9]),
+        ("weight_decay", ("optimizer",), [0.0, 1.0, -0.1, 1.1]),
+        ("local_epochs", ("optimizer",), [1, 1000, 0, 1001]),
+        ("batch_size", ("optimizer",), [1, 65536, 0, 65537]),
+        ("minimum_group_size", ("privacy",), [5, 10, 4, 10001]),
+        ("clipping_norm", ("privacy",), [1e6, 0.5, 0, 1e6 + 1]),
+        ("noise_multiplier", ("privacy",), [1e3, 0.1, 0, 1001]),
+        ("target_epsilon", ("privacy",), [100, 0.01, 0, 100.5]),
+        ("target_delta", ("privacy",), [1e-3, 1e-9, 0, 2e-3]),
+        ("maximum_participants", ("cohort",), [100000, 10, 100001]),
+        ("max_total_elements", ("update_policy",), [128, 2**63 - 1, 0]),
+    ]
+    for field, path, values in cases:
+        for value in values:
+            with subtests.test(field=field, value=value):
+                payload = copy.deepcopy(base)
+                target = payload
+                for key in path:
+                    target = target[key]
+                target[field] = value
+                if field == "round_index" and value == 2**31:
+                    payload["previous_manifest_digest"] = "sha256:" + "d" * 64
+                assert _schema_accepts(payload) == _python_accepts(payload)
+
+
+def test_round_manifest_schema_tracks_python_sources():
+    from openmed.training.federated import capabilities, round_manifest
+
+    schema = build_schema(_MANIFEST_SCHEMA)
+    properties = schema["properties"]
+
+    assert properties["schema_version"]["const"] == (
+        round_manifest.FEDERATED_ROUND_MANIFEST_SCHEMA_VERSION
+    )
+    assert round_manifest.FEDERATED_ROUND_MANIFEST_SCHEMA_VERSION in schema["$id"]
+    assert set(schema["required"]) == round_manifest._MANIFEST_FIELDS
+    for name, fields in (
+        ("update_policy", round_manifest._POLICY_FIELDS),
+        ("optimizer", round_manifest._OPTIMIZER_FIELDS),
+        ("privacy", round_manifest._PRIVACY_FIELDS),
+        ("cohort", round_manifest._COHORT_FIELDS),
+    ):
+        assert set(properties[name]["required"]) == fields
+        assert set(properties[name]["properties"]) == fields
+        assert properties[name]["additionalProperties"] is False
+    assert properties["optimizer"]["properties"]["name"]["enum"] == [
+        item.value for item in round_manifest.FederatedOptimizer
+    ]
+    assert properties["cohort"]["properties"]["minimum_example_count_band"]["enum"] == [
+        item.value for item in capabilities.FederatedExampleCountBand
+    ]
+    assert properties["expected_metrics"]["maxItems"] == (
+        round_manifest.MAX_FEDERATED_EXPECTED_METRICS
+    )
+    assert properties["round_index"]["maximum"] == (
+        round_manifest.MAX_FEDERATED_ROUND_INDEX
+    )
+    assert properties["schedule"]["properties"]["schema_version"]["const"] == (
+        FEDERATED_SCHEDULE_SCHEMA_VERSION
+    )
+    assert (
+        properties["update_policy"]["properties"]["parameters"]
+        == (build_schema("federated_update_metadata")["properties"]["parameters"])
+    )
+
+
+def test_cross_field_rules_stay_in_the_python_validator():
+    payload = _manifest_payloads()[0]
+    payload["round_index"] = 1  # round binding requires a previous digest
+
+    assert _schema_accepts(payload)
+    assert not _python_accepts(payload)
+
+
+def test_importing_the_catalog_does_not_import_the_manifest_module():
+    import subprocess
+    import sys
+
+    script = (
+        "import sys\n"
+        "import openmed.training.private_training_schemas as catalog\n"
+        "catalog.render_private_training_schemas()\n"
+        "print('openmed.training.federated.round_manifest' in sys.modules)\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == "False"
