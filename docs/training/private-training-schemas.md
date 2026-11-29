@@ -229,6 +229,14 @@ limit, event-specific identity fields, a non-empty exclusion neighbour),
 signatures, payload digests, ring and Merkle arithmetic and the canonical byte
 encoding of masked updates and envelopes.
 
+Versions that stay uncataloged are listed with a reason in the schema-coverage
+test (`tests/unit/training/test_private_training_schema_coverage.py`):
+internal-only records such as journals, ledgers, checkpoints and site-local
+receipts, report-only records, and experimental v4.2 records whose catalog
+schema is due before GA because they have no strict parser yet or still
+change in this release. A stale entry fails that test, so the list shrinks as
+schemas land.
+
 ## Offline structural validation
 
 Reject non-finite JSON literals and overflowing floats at the parsing boundary.
