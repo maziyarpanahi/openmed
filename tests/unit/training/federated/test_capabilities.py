@@ -303,3 +303,16 @@ def test_profile_support_checks_version_and_required_privacy() -> None:
 
     with pytest.raises(TypeError):
         require_profile_support(capabilities.to_dict(), narrow)  # type: ignore[arg-type]
+
+
+def test_capability_error_is_rooted_and_keeps_its_code() -> None:
+    import pickle
+
+    from openmed.core.errors import OpenMedError
+
+    error = FederatedCapabilityError("invalid_fields", "invalid capability fields")
+    assert isinstance(error, ValueError)
+    assert isinstance(error, OpenMedError)
+    assert error.to_dict()["code"] == "invalid_fields"
+    restored = pickle.loads(pickle.dumps(error))
+    assert (restored.code, str(restored)) == (error.code, str(error))
