@@ -53,6 +53,12 @@ from openmed.training.federated_metrics import (
     build_federated_metric_envelope,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 SEALED_EVALUATION_REQUEST_SCHEMA_VERSION: Final = (
     "openmed.eval.sealed_federated.request.v1"
 )
