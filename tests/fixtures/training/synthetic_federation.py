@@ -101,10 +101,8 @@ from openmed.training.federated.compatibility import (
     check_enrollment_compatibility,
 )
 from openmed.training.federated.contribution_verifier import (
-    FederatedContribution as VerifiedContribution,
-)
-from openmed.training.federated.contribution_verifier import (
     FederatedContributionVerifier,
+    FederatedSiteContribution,
 )
 from openmed.training.federated.coordinator import (
     FederatedContribution,
@@ -1894,7 +1892,7 @@ def screen_plaintext_updates(seed: str = "openmed-chaos-v1") -> dict[str, Any]:
         contributions.append(
             (
                 label,
-                VerifiedContribution(
+                FederatedSiteContribution(
                     site_ref=site_ref,
                     metadata=metadata,
                     update=_unflatten(_flat(delta), FederatedDenseTensor),

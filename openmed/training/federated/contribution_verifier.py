@@ -479,8 +479,13 @@ class FederatedContributionPolicy:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class FederatedContribution:
+class FederatedSiteContribution:
     """One site's contribution as the coordinator received it.
+
+    It adds the received tensors and clipping evidence to what the round
+    coordinator's transport record
+    (:class:`openmed.training.federated.coordinator.FederatedContribution`)
+    carries.
 
     Args:
         site_ref: Caller-owned opaque ``sha256:`` reference of the site, for
@@ -699,7 +704,7 @@ def contribution_site_pseudonym(manifest_digest: str, site_ref: str) -> str:
 @dataclass(slots=True)
 class _Entry:
     site_pseudonym: str
-    contribution: FederatedContribution
+    contribution: FederatedSiteContribution
     reasons: set[FederatedContributionReason] = field(default_factory=set)
     vector: tuple[float, ...] | None = None
     norm: float | None = None
@@ -792,7 +797,7 @@ class FederatedContributionVerifier:
 
     @experimental(feature="private_learning", since="4.2", ga_target="7.0")
     def score(
-        self, contributions: Sequence[FederatedContribution]
+        self, contributions: Sequence[FederatedSiteContribution]
     ) -> FederatedContributionReport:
         """Score plaintext contributions from their screened tensors.
 
@@ -890,7 +895,7 @@ class FederatedContributionVerifier:
     @experimental(feature="private_learning", since="4.2", ga_target="7.0")
     def score_secure_aggregate(
         self,
-        contributions: Sequence[FederatedContribution],
+        contributions: Sequence[FederatedSiteContribution],
         *,
         aggregate: Mapping[object, object],
     ) -> FederatedContributionReport:
@@ -985,7 +990,7 @@ class FederatedContributionVerifier:
             _fail("cohort_exceeds_manifest", "more contributions than the cohort")
         entries: dict[str, _Entry] = {}
         for contribution in items:
-            if type(contribution) is not FederatedContribution:
+            if type(contribution) is not FederatedSiteContribution:
                 _fail("invalid_contribution", "invalid contribution")
             site_pseudonym = contribution_site_pseudonym(
                 self._manifest_digest, contribution.site_ref
@@ -1467,7 +1472,6 @@ __all__ = [
     "FederatedChallengeBand",
     "FederatedChallengeEvaluator",
     "FederatedClippingEvidence",
-    "FederatedContribution",
     "FederatedContributionDecision",
     "FederatedContributionError",
     "FederatedContributionPolicy",
@@ -1480,6 +1484,7 @@ __all__ = [
     "FederatedNormBand",
     "FederatedNormReference",
     "FederatedScoringLimitation",
+    "FederatedSiteContribution",
     "FederatedUpdateVisibility",
     "FederatedValueTensor",
     "contribution_site_pseudonym",

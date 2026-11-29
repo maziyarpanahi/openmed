@@ -22,7 +22,6 @@ from openmed.training.federated.contribution_verifier import (
     FederatedChallengeBand,
     FederatedChallengeEvaluator,
     FederatedClippingEvidence,
-    FederatedContribution,
     FederatedContributionDecision,
     FederatedContributionError,
     FederatedContributionPolicy,
@@ -34,6 +33,7 @@ from openmed.training.federated.contribution_verifier import (
     FederatedNormBand,
     FederatedNormReference,
     FederatedScoringLimitation,
+    FederatedSiteContribution,
     FederatedUpdateVisibility,
     FederatedValueTensor,
     contribution_site_pseudonym,
@@ -141,19 +141,19 @@ def _contribution(
     vector: Sequence[float] | None,
     manifest: FederatedRoundManifest,
     **changes: object,
-) -> FederatedContribution:
+) -> FederatedSiteContribution:
     values: dict[str, object] = {
         "site_ref": _site(index),
         "metadata": _metadata(index, manifest.update_policy),
         "update": None if vector is None else _tensors(vector),
     }
     values.update(changes)
-    return FederatedContribution(**values)  # type: ignore[arg-type]
+    return FederatedSiteContribution(**values)  # type: ignore[arg-type]
 
 
 def _cohort(
     manifest: FederatedRoundManifest, count: int = 10
-) -> list[FederatedContribution]:
+) -> list[FederatedSiteContribution]:
     return [_contribution(index, _honest(index), manifest) for index in range(count)]
 
 
@@ -368,8 +368,8 @@ def test_clipping_slack_follows_the_widest_rounding_dtype() -> None:
     )
     manifest = synthetic_round_manifest(update_policy=policy)
 
-    def contribution(index: int, vector: Sequence[float]) -> FederatedContribution:
-        return FederatedContribution(
+    def contribution(index: int, vector: Sequence[float]) -> FederatedSiteContribution:
+        return FederatedSiteContribution(
             site_ref=_site(index),
             metadata=_metadata(index, policy),
             update=_tensors(vector, "float16"),
@@ -795,7 +795,7 @@ def test_rule_without_aggregate_method_is_rejected() -> None:
 
 def _metadata_only(
     manifest: FederatedRoundManifest, count: int = 10
-) -> list[FederatedContribution]:
+) -> list[FederatedSiteContribution]:
     return [_contribution(index, None, manifest) for index in range(count)]
 
 

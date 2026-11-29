@@ -28,9 +28,9 @@ challenge scores.
 
 ```python
 from openmed.training.federated.contribution_verifier import (
-    FederatedContribution,
     FederatedContributionPolicy,
     FederatedContributionVerifier,
+    FederatedSiteContribution,
 )
 
 # manifest was verified with verify_round_manifest() against its trusted digest.
@@ -41,7 +41,7 @@ verifier = FederatedContributionVerifier(
 )
 report = verifier.score(
     [
-        FederatedContribution(
+        FederatedSiteContribution(
             site_ref=enrollment_key_digest,  # opaque sha256: reference
             metadata=declared_metadata,  # FederatedUpdateMetadata
             update=received_tensors,  # {name: tensor}, screened first
@@ -56,7 +56,9 @@ for score in report.scores:
 
 ## Inputs
 
-`FederatedContribution` holds one site's contribution:
+`FederatedSiteContribution` holds one site's contribution. It is not the
+[round coordinator's](federated-round-coordinator.md) `FederatedContribution`,
+the transport record that carries update metadata only:
 
 | Field | Meaning |
 | --- | --- |
