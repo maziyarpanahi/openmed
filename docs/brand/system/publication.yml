@@ -948,6 +948,7 @@ classification:
     - training/federated-local-adapter-training.md
     - training/federated-contribution-verification.md
     - training/federated-compatibility-matrix.md
+    - training/federated-fixed-point-codec.md
     - training/federated-protocol-profile.md
     - training/federated-round-manifests.md
     - training/federated-round-coordinator.md

@@ -36,6 +36,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   updates are rejected, and failed quorum or inconsistent shares abort
   without revealing anything. `split_secret()` and `reconstruct_secret()`
   expose the sharing for review (#2829).
+- Add an experimental bounded fixed-point codec for secure aggregation
+  (`openmed.training.federated.fixed_point`): a versioned `FixedPointCodec`
+  declares the ring, a power-of-two scale, a per-coordinate bound tied to the
+  round's L2 clipping norm, round-half-to-even or stochastic rounding (with an
+  injected random source), reject or saturate for out-of-range values, a
+  two's complement signed convention and the participant limit, and is
+  identified by a `sha256:` digest. It refuses any configuration where
+  `max_participants * ceil(bound * scale) + noise_headroom` reaches
+  `2**(modulus_bits - 1)`, encodes adapter deltas into ring residues for
+  `SecureAggregationClient.mask()`, and decodes a revealed aggregate with a
+  stated error bound, rejecting residues that the declared number of
+  contributors cannot produce; malformed shapes and non-finite values are
+  rejected with value-free codes (#3689).
 - Add experimental pairwise masked secure-aggregation shares
   (`openmed.training.federated.secure_shares`): `SecureAggregationParameters`
   declares the ring (integers modulo `2**modulus_bits`, 16 to 128 bits), the
