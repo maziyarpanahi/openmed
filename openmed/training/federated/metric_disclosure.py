@@ -44,6 +44,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Final, Protocol
 
+from openmed.core.errors import LegacyRootedError
 from openmed.training.federated_metrics import (
     DEFAULT_FEDERATED_METRIC_MINIMUM_GROUP_SIZE,
     FederatedMetricEnvelope,
@@ -189,12 +190,21 @@ class DisclosureLimitation(str, Enum):
     SLICE_OVERLAP_NOT_AUDITED = "slice_overlap_not_audited"
 
 
-class MetricDisclosureError(ValueError):
-    """Raised for malformed inputs; the message never contains input values."""
+class MetricDisclosureError(ValueError, LegacyRootedError):
+    """Raised for malformed inputs; the message never contains input values.
+
+    It is a :class:`ValueError` rooted under ``OpenMedError``.
+
+    Attributes:
+        code: Stable code such as ``invalid_query`` or ``ledger_unverified``.
+    """
 
     def __init__(self, code: str, message: str) -> None:
-        self.code = code
         super().__init__(message)
+        self.code = code
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (type(self), (self.code, str(self)))
 
 
 @dataclass(frozen=True)

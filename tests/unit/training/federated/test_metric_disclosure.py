@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import pickle
 import random
 import sys
 import warnings
@@ -746,6 +747,19 @@ def test_invalid_inputs_raise_value_free_errors(subtests):
             assert "placeholder" not in str(raised.value)
     with pytest.raises(md.MetricDisclosureError):
         _service().disclose(_query().to_dict())  # type: ignore[arg-type]
+
+
+def test_disclosure_error_is_rooted_and_keeps_its_code():
+    from openmed.core.errors import OpenMedError
+
+    error = md.MetricDisclosureError("invalid_query", "invalid query fields")
+    assert isinstance(error, ValueError)
+    assert isinstance(error, OpenMedError)
+    assert error.code == "invalid_query"
+    assert error.to_dict()["code"] == "invalid_query"
+    restored = pickle.loads(pickle.dumps(error))
+    assert type(restored) is md.MetricDisclosureError
+    assert (restored.code, str(restored)) == (error.code, str(error))
 
 
 def test_query_round_trips_through_its_closed_mapping():
