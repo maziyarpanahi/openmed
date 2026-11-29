@@ -47,6 +47,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
+
 __openmed_stability__ = {
     "level": "experimental",
     "feature": "private_learning",
@@ -79,7 +81,7 @@ _REPORT_FIELDS: Final[tuple[str, ...]] = (
 )
 
 
-class RdpAccountantError(ValueError):
+class RdpAccountantError(ValueError, LegacyRootedError):
     """Value-free accounting failure with a stable machine-readable category.
 
     The message names the rejected field and its contract but never echoes the

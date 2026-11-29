@@ -10,8 +10,9 @@
 OpenMed accounts for the privacy cost of a federated training round before the
 round is admitted to a federation schedule. The accountant is offline and
 deterministic: it consumes sampling, clipping, and noise mechanics only, keeps
-no participant identifiers, and imports nothing beyond the Python standard
-library.
+no participant identifiers, and needs no third-party package: it imports the
+Python standard library and OpenMed's error root (`openmed.core.errors`), so
+`RdpAccountantError` also satisfies `except OpenMedError`.
 
 ## Round bound
 
