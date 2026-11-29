@@ -976,6 +976,7 @@ classification:
     - status/open-benchmark-publication.md
     - status/trust-status-contract.md
     - training/federated-adapter-materialization.md
+    - training/federated-aggregate-commitments.md
     - training/federated-client-capabilities.md
     - training/federated-compatibility-matrix.md
     - training/federated-contribution-verification.md
