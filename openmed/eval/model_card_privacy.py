@@ -32,6 +32,12 @@ from openmed.core.errors import LegacyRootedError
 from openmed.eval.model_card_builder import ModelCardBuilderError
 from openmed.training.federated_metrics import FederatedParticipantCountBand
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 PRIVACY_DISCLOSURE_SCHEMA_VERSION: Final = "openmed.model_card.privacy_disclosure.v1"
 PRIVACY_ACCOUNTANT_STATEMENT_VERSION: Final = "openmed.privacy_accountant_statement.v1"
 PRIVACY_DISCLOSURE_HEADING: Final = "## Privacy Disclosure"
