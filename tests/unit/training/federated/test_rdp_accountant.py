@@ -70,17 +70,18 @@ class OversizedSequence:
         raise IndexError(index)
 
 
-def test_subpackage_reexports_the_module_surface() -> None:
-    assert federated.__all__ == rdp_accountant.__all__
+def test_accountant_is_imported_from_its_experimental_submodule() -> None:
+    # The experimental package re-exports nothing; import from the submodule.
+    assert rdp_accountant.__openmed_stability__ == federated.__openmed_stability__
     for name in rdp_accountant.__all__:
-        assert getattr(federated, name) is getattr(rdp_accountant, name)
+        assert not hasattr(federated, name)
 
 
-def test_training_package_lazily_exposes_accountant_names() -> None:
+def test_training_package_does_not_export_accountant_names() -> None:
     import openmed.training as training
 
     for name in rdp_accountant.__all__:
-        assert getattr(training, name) is getattr(rdp_accountant, name)
+        assert name not in training.__all__
 
 
 def test_schema_version_names_the_contract() -> None:

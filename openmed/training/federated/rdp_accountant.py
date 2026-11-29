@@ -47,6 +47,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 RDP_ACCOUNTANT_SCHEMA_VERSION: Final[str] = (
     "openmed.training.federated.rdp_accountant.v1"
 )

@@ -1,5 +1,12 @@
 # Renyi privacy accounting for federated rounds
 
+!!! warning "Experimental"
+    `openmed.training.federated.rdp_accountant` is part of the experimental
+    private-learning API (GA target 7.0). It may change in a minor release;
+    see the experimental level in the
+    [API deprecation policy](../compliance/api-deprecation-policy.md#experimental-apis).
+    Import it from its submodule; the package re-exports nothing.
+
 OpenMed accounts for the privacy cost of a federated training round before the
 round is admitted to a federation schedule. The accountant is offline and
 deterministic: it consumes sampling, clipping, and noise mechanics only, keeps
