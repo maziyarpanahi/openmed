@@ -461,6 +461,7 @@ classification:
     - training/federated-round-status.md
     - training/federated-preflight.md
     - private-learning/update-clipping.md
+    - private-learning/air-gapped-rounds.md
     - training/dp-budget-policies.md
     - training/dp-budget-summaries.md
     - training/synthetic-federation-fixtures.md
