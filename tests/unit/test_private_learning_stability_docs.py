@@ -12,13 +12,15 @@ MKDOCS = ROOT / "mkdocs.yml"
 PUBLICATION = ROOT / "docs" / "brand" / "system" / "publication.yml"
 
 GA_CRITERIA = ("2876", "3209", "3212")
-SCHEMA_MODULES = (
-    "federated_round",
-    "federated_schedule",
-    "federated_status",
-    "federated_update_metadata",
-    "federated_metrics",
-)
+# Module -> the released schema version constant the page quotes. Stable
+# modules may gain further constants additively, so only these are pinned.
+SCHEMA_CONSTANTS = {
+    "federated_round": "FEDERATED_ROUND_SCHEMA_VERSION",
+    "federated_schedule": "FEDERATED_SCHEDULE_SCHEMA_VERSION",
+    "federated_status": "FEDERATED_ROUND_STATUS_SCHEMA_VERSION",
+    "federated_update_metadata": "FEDERATED_UPDATE_METADATA_SCHEMA_VERSION",
+    "federated_metrics": "FEDERATED_METRIC_SCHEMA_VERSION",
+}
 
 
 def _page_text() -> str:
@@ -44,15 +46,11 @@ def test_page_names_every_ga_criterion_and_the_tracking_release() -> None:
 def test_quoted_schema_versions_match_the_modules_they_describe() -> None:
     text = _page_text()
 
-    for module_name in SCHEMA_MODULES:
+    for module_name, constant in SCHEMA_CONSTANTS.items():
         module = importlib.import_module(f"openmed.training.{module_name}")
-        versions = [
-            value
-            for name, value in vars(module).items()
-            if name.endswith("SCHEMA_VERSION") and isinstance(value, str)
-        ]
-        assert len(versions) == 1, f"{module_name} must expose one schema version"
-        assert versions[0] in text, f"page omits {versions[0]}"
+        version = getattr(module, constant)
+        assert isinstance(version, str), f"{module_name}.{constant} is not a string"
+        assert f"`{version}`" in text, f"page omits {version}"
 
 
 def test_stable_contracts_are_separated_from_the_experimental_surface() -> None:
