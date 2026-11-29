@@ -297,6 +297,10 @@ class DPBudgetPolicy:
         findings = _collect_findings(self._payload())
         if findings:
             raise DPBudgetPolicyRejected(_rejected_report(self._payload(), findings))
+        # An integer bound and the equal float bound declare the same policy;
+        # store floats so both serialize, and therefore fingerprint, alike.
+        for field in ("max_epsilon", "max_delta", "delta_prime"):
+            object.__setattr__(self, field, float(getattr(self, field)))
 
     def _payload(self) -> dict[str, Any]:
         return {field: getattr(self, field) for field in DP_BUDGET_POLICY_FIELDS}

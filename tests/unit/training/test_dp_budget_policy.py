@@ -730,3 +730,17 @@ def test_policy_errors_are_rooted_in_the_openmed_hierarchy() -> None:
     restored = pickle.loads(pickle.dumps(excinfo.value))
     assert str(restored) == str(excinfo.value)
     assert restored.report == excinfo.value.report
+
+
+def test_integer_and_float_bounds_share_one_digest() -> None:
+    as_int = build_dp_budget_policy(**_payload(max_epsilon=8))
+    as_float = build_dp_budget_policy(**_payload(max_epsilon=8.0))
+
+    assert as_int == as_float
+    assert type(as_int.max_epsilon) is float
+    assert as_int.to_json() == as_float.to_json()
+    assert fingerprint_dp_budget_policy(as_int) == GOLDEN_DIGESTS["round-policy"]
+    assert (
+        validate_dp_budget_policy(_payload(max_epsilon=8)).policy_digest
+        == GOLDEN_DIGESTS["round-policy"]
+    )
