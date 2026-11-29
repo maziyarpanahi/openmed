@@ -111,6 +111,12 @@ tau     = 10 * sum_{k=1}^{n-1} exp(-2 pi**2 s**2 k / (k + 1))
 Every intermediate is rounded up, so the reported epsilon is never below the
 exact bound.
 
+As in the paper (footnote 3 of Theorem 1), adding or removing a client means
+zeroing its update while the `h` honest shares stay in the sum. If the
+protected client may itself be one of the `h` honest noise contributors,
+declare `minimum_noise_contributors` without it, so `h` shares remain on
+both sides of the comparison.
+
 ```python
 # On each client, with a mechanism built from the same verified records:
 share = mechanism.client_noise_share(
@@ -131,9 +137,11 @@ Distributed noise needs the round's `SecureAggregationParameters`
 (`parameters_required`) and a codec (`encoding_required`) whose clipping norm,
 length and parameters match (`encoding_mismatch`). The codec must reserve
 `noise_headroom` of at least ten standard deviations of the noise summed over
-the largest roster (`insufficient_noise_headroom`), so the noisy sum never
-wraps around the ring. The coordinator needs one receipt from every survivor
-(`receipt_mismatch`).
+the largest roster (`insufficient_noise_headroom`), so the noisy sum wraps
+around the ring only with negligible probability; the fixed-point codec
+refuses to decode a sum beyond the reserved headroom
+(`aggregate_out_of_range`). The coordinator needs one receipt from every
+survivor (`receipt_mismatch`).
 
 ## Randomness
 
