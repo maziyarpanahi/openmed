@@ -19,6 +19,12 @@ A `READY` packet is not release authority. Every packet carries
 release still require separate explicit authorization after an exact-SHA
 release-candidate audit.
 
+Passing the gate does not change the stability level of the private-learning
+APIs either. The
+[private-learning stability page](../training/private-learning-stability.md)
+states which contracts are stable, what the experimental level means and the
+GA criteria that graduate it.
+
 ## Definition-of-done catalog
 
 The catalog is closed and versioned per release. Release `v3.3` contains the

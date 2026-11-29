@@ -137,7 +137,9 @@ v3.1: they describe rounds, updates, metrics and schemas, not a training
 runtime, and they are stable SemVer API. The experimental execution and
 governance APIs live in the `openmed.training.federated` and
 `openmed.compliance.governance` packages and follow the experimental rules in
-the [API deprecation policy](./compliance/api-deprecation-policy.md).
+the [API deprecation policy](./compliance/api-deprecation-policy.md). The
+[private-learning stability page](./training/private-learning-stability.md)
+separates the two levels and lists the GA criteria.
 
 | Area | Source module | Guide |
 | --- | --- | --- |
