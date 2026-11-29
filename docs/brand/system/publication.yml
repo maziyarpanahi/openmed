@@ -933,6 +933,7 @@ classification:
     - status/open-benchmark-publication.md
     - status/trust-status-contract.md
     - training/federated-client-capabilities.md
+    - training/federated-mechanism-compatibility.md
     - training/federated-protocol-profile.md
     - training/federated-round-manifests.md
     - training/federated-secure-aggregation.md
