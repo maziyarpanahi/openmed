@@ -886,6 +886,68 @@ def memorization_evidence_from_report(
 
 
 @dataclass(frozen=True, slots=True)
+class CheckpointLineageEvidence:
+    """``checkpoint_lineage`` assurance evidence from a validated lineage graph.
+
+    Build it with :func:`checkpoint_lineage_evidence`.
+
+    Attributes:
+        evidence_digest: The candidate's ancestry digest from the checkpoint
+            lineage graph (#2835). The same value is the
+            ``round_lineage_digest`` a published checkpoint's provenance
+            records.
+        subject_digest: Candidate digest, the released adapter's node digest.
+        evidence_kind: Always ``checkpoint_lineage``.
+    """
+
+    evidence_digest: str
+    subject_digest: str
+    evidence_kind: str = "checkpoint_lineage"
+
+    def verify(self) -> bool:
+        """Return ``True``; the graph validated its ancestry when it was built."""
+        return True
+
+
+def checkpoint_lineage_evidence(
+    graph: Any, *, candidate_digest: str
+) -> CheckpointLineageEvidence:
+    """Adapt a checkpoint lineage graph into ``checkpoint_lineage`` evidence.
+
+    Args:
+        graph: A validated
+            :class:`~openmed.training.federated.checkpoint_lineage.CheckpointLineageGraph`
+            whose ``released_adapter`` node digest is the candidate digest.
+        candidate_digest: Canonical candidate digest of the checkpoint.
+
+    Returns:
+        Digest-only lineage evidence bound to the candidate.
+
+    Raises:
+        PrivateModelPromotionError: With ``invalid_candidate_digest``, or
+            ``invalid_checkpoint_lineage`` when the graph has no released
+            adapter with that digest or cannot export its ancestry.
+    """
+    if not _is_sha256(candidate_digest):
+        raise PrivateModelPromotionError("invalid_candidate_digest")
+    digest = None
+    try:
+        released = any(
+            node.digest == candidate_digest and node.kind == "released_adapter"
+            for node in graph.nodes
+        )
+        if released:
+            digest = graph.ancestry_digest(candidate_digest)
+    except Exception:  # noqa: BLE001 - graph failures must not leak details
+        digest = None
+    if not _is_sha256(digest):
+        raise PrivateModelPromotionError("invalid_checkpoint_lineage")
+    return CheckpointLineageEvidence(
+        evidence_digest=digest, subject_digest=candidate_digest
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class PrivacyAccountRecord:
     """:class:`PrivacyAccountEvidence` for an accountant report and its releases.
 
@@ -1311,6 +1373,7 @@ __all__ = [
     "REASON_SIGNATURE_INVALID",
     "REASON_SIGNATURE_MISSING",
     "REASON_VALID",
+    "CheckpointLineageEvidence",
     "DeviceEvidence",
     "DpReleaseEvidence",
     "LaneResult",
@@ -1328,6 +1391,7 @@ __all__ = [
     "PromotionLane",
     "PromotionMetricFloor",
     "PromotionOutcome",
+    "checkpoint_lineage_evidence",
     "decide_private_model_promotion",
     "memorization_evidence_from_report",
     "privacy_account_from_dp_releases",

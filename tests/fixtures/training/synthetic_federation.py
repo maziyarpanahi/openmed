@@ -36,9 +36,10 @@ stand-ins, marked where they are used: the noise randomness (the exact
 discrete Gaussian sampler, #4213, runs over the DP mechanism's seeded test
 randomness, so its evidence is marked ineligible and the promotion gate holds
 the round unless the review explicitly accepts that one stand-in), adapter
-materialization (#3690), checkpoint lineage (#2835, contributor PR), the
-environment lock (#2878), licence evidence, the operator's approval, and the
-model being evaluated, whose scores come from a fake.
+materialization (#3690), the environment lock (#2878), licence evidence, the
+operator's approval, and the model being evaluated, whose scores come from a
+fake. Checkpoint lineage (#2835) is the real lineage graph over the stand-in
+candidate digest.
 
 Everything is synthetic: site labels stay inside this module, participants are
 opaque ``sha256:`` references, every key and seed is derived from the plan's
@@ -95,6 +96,10 @@ from openmed.training.federated.capabilities import (
     FederatedPrivacyLimits,
     FederatedResourceClass,
     FederatedTrainingBackend,
+)
+from openmed.training.federated.checkpoint_lineage import (
+    CheckpointLineageGraph,
+    CheckpointLineageNode,
 )
 from openmed.training.federated.compatibility import (
     check_artifact_import,
@@ -797,6 +802,30 @@ class SyntheticFederation:
 
         return _digest(f"candidate/{aggregate_digest}")
 
+    def checkpoint_lineage(self, aggregate_digest: str) -> CheckpointLineageGraph:
+        """Return the candidate's checkpoint lineage (#2835).
+
+        Base model, then this round's manifest, its aggregate and the released
+        adapter, whose node digest is the candidate digest.
+        """
+
+        return CheckpointLineageGraph(
+            [
+                CheckpointLineageNode(SYNTHETIC_MODEL_DIGEST, "base_model"),
+                CheckpointLineageNode(
+                    self.manifest.digest, "round_manifest", (SYNTHETIC_MODEL_DIGEST,)
+                ),
+                CheckpointLineageNode(
+                    aggregate_digest, "aggregate", (self.manifest.digest,)
+                ),
+                CheckpointLineageNode(
+                    self.candidate_digest(aggregate_digest),
+                    "released_adapter",
+                    (aggregate_digest,),
+                ),
+            ]
+        )
+
     def _dp_mechanism(self) -> FederatedDpMechanism:
         """Return a fresh DP mechanism; each one authorizes a single release."""
 
@@ -1498,16 +1527,19 @@ class SyntheticFederation:
                 subject_digest=candidate,
                 evidence_digest=self.evidence.to_policy_receipt().receipt_digest,
             ),
+            promotion.checkpoint_lineage_evidence(
+                self.checkpoint_lineage(aggregate_digest), candidate_digest=candidate
+            ),
         ] + [
-            # Not in this tree yet: checkpoint lineage (#2835), environment
-            # lock (#2878) and licence evidence are placeholders.
+            # Not in this tree yet: the environment lock (#2878) and licence
+            # evidence are placeholders.
             SimpleNamespace(
                 verify=lambda: True,
                 evidence_kind=kind,
                 subject_digest=candidate,
                 evidence_digest=_digest(f"{self.plan.seed}/{kind}"),
             )
-            for kind in ("checkpoint_lineage", "environment_lock", "license")
+            for kind in ("environment_lock", "license")
         ]
 
         def decide(approval: Any = None, signer: Any = None) -> Any:

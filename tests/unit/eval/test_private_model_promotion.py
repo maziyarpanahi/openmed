@@ -862,3 +862,91 @@ def test_federated_dp_evidence_has_the_release_shape() -> None:
     names = {item.name for item in fields(FederatedDpEvidence)}
     assert {"eligible", "ineligibility_reasons"} <= names
     assert isinstance(FederatedDpEvidence.digest, property)
+
+
+# Checkpoint lineage evidence -------------------------------------------------------
+
+
+def _lineage(candidate: str = CANDIDATE_MODEL):
+    from openmed.training.federated.checkpoint_lineage import (
+        CheckpointLineageGraph,
+        CheckpointLineageNode,
+    )
+
+    base, manifest, aggregate = (_digest(label) for label in ("base", "m", "a"))
+    return CheckpointLineageGraph(
+        [
+            CheckpointLineageNode(base, "base_model"),
+            CheckpointLineageNode(manifest, "round_manifest", (base,)),
+            CheckpointLineageNode(aggregate, "aggregate", (manifest,)),
+            CheckpointLineageNode(candidate, "released_adapter", (aggregate,)),
+        ]
+    )
+
+
+def test_lineage_evidence_is_the_candidates_ancestry_digest() -> None:
+    from openmed.core.repro_hash import build_private_learning_provenance
+    from openmed.eval.private_model_promotion import checkpoint_lineage_evidence
+
+    graph = _lineage()
+    evidence = checkpoint_lineage_evidence(graph, candidate_digest=CANDIDATE_MODEL)
+
+    assert evidence.evidence_kind == "checkpoint_lineage"
+    assert evidence.subject_digest == CANDIDATE_MODEL
+    assert evidence.evidence_digest == graph.ancestry_digest(CANDIDATE_MODEL)
+    assert evidence.verify() is True
+    # The publication provenance records the same reference.
+    block = build_private_learning_provenance(
+        round_lineage_digest=evidence.evidence_digest,
+        promotion_decision_digest=None,
+    )
+    assert block["round_lineage_digest"] == evidence.evidence_digest
+    assurance = tuple(
+        evidence if kind == "checkpoint_lineage" else Evidence(kind)
+        for kind in DEFAULT_REQUIRED_ASSURANCE_KINDS
+    )
+    decision = _approved(assurance_evidence=assurance)
+    assert decision.outcome is PromotionOutcome.PROMOTE
+    assert evidence.evidence_digest in decision.evidence_digests
+
+
+def test_lineage_of_another_candidate_holds() -> None:
+    from openmed.eval.private_model_promotion import checkpoint_lineage_evidence
+
+    evidence = checkpoint_lineage_evidence(
+        _lineage(OTHER_MODEL), candidate_digest=OTHER_MODEL
+    )
+    assurance = tuple(
+        evidence if kind == "checkpoint_lineage" else Evidence(kind)
+        for kind in DEFAULT_REQUIRED_ASSURANCE_KINDS
+    )
+    decision = _approved(assurance_evidence=assurance)
+    assert decision.outcome is PromotionOutcome.HOLD
+    assert "assurance.checkpoint_lineage_subject_mismatch" in decision.reason_codes
+
+
+class _BrokenGraph:
+    @property
+    def nodes(self):
+        raise RuntimeError(MARKER)
+
+
+@pytest.mark.parametrize(
+    ("graph", "candidate", "code"),
+    [
+        (_lineage(), OTHER_MODEL, "invalid_checkpoint_lineage"),
+        (_lineage(), _digest("a"), "invalid_checkpoint_lineage"),
+        (_lineage(), _digest("base"), "invalid_checkpoint_lineage"),
+        (_BrokenGraph(), CANDIDATE_MODEL, "invalid_checkpoint_lineage"),
+        (object(), CANDIDATE_MODEL, "invalid_checkpoint_lineage"),
+        (_lineage(), MARKER, "invalid_candidate_digest"),
+    ],
+)
+def test_lineage_evidence_needs_the_released_adapter_node(graph, candidate, code):
+    from openmed.eval.private_model_promotion import checkpoint_lineage_evidence
+
+    with pytest.raises(PrivateModelPromotionError) as caught:
+        checkpoint_lineage_evidence(graph, candidate_digest=candidate)
+    assert caught.value.code == code
+    assert MARKER not in str(caught.value)
+    assert caught.value.__cause__ is None

@@ -66,9 +66,11 @@ These pieces are not in the tree or are, by design, outside OpenMed:
 - **Evaluated model.** Adapter materialization (#3690) is not in the tree, so
   the candidate checkpoint digest is derived from the aggregate digest and the
   sealed sites score a fake model.
-- **Promotion inputs.** Checkpoint lineage (#2835, contributor PR), the
-  environment lock (#2878) and licence evidence are placeholders; the
-  operator's approval is a test object.
+- **Promotion inputs.** The environment lock (#2878) and licence evidence
+  are placeholders; the operator's approval is a test object. Checkpoint
+  lineage is the real lineage graph (#2835) from the base model through the
+  round manifest and aggregate to the stand-in candidate, adapted with
+  `checkpoint_lineage_evidence()`.
 - **Durable services.** The accountant's ledger is a JSON file in the run
   directory. Port state survives a coordinator restart, as separate services
   would.

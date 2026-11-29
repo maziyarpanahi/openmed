@@ -19,7 +19,7 @@ publication paths check; it grants no publication authority by itself.
 | `PrivacyAccountEvidence` | The federation's privacy accountant and the DP releases it charged; `privacy_account_from_dp_releases()` builds one from the accountant report and `FederatedDpEvidence` records |
 | `MemorizationEvidence` | A memorization audit; `memorization_evidence_from_report()` adapts a local synthetic memorization report |
 | `DeviceEvidence` | One record per required on-device or quantized profile |
-| `PromotionEvidence` | Checkpoint lineage, license, signed round evidence, environment lock, consent and policy receipt |
+| `PromotionEvidence` | Checkpoint lineage, license, signed round evidence, environment lock, consent and policy receipt; `checkpoint_lineage_evidence(graph, candidate_digest=...)` adapts a [checkpoint lineage graph](../private-learning/checkpoint-lineage.md) |
 | `PromotionApproval` | An explicit, verified human approval of one gate digest |
 
 Every evidence protocol exposes `evidence_digest`, `subject_digest` (the model
@@ -63,6 +63,13 @@ Each lane is `pass`, `fail`, `hold` or `not_required`:
   rollback or an excessive on-device recall drop;
 - **hold**: evidence is missing, unverified, about another model, suppressed
   below the minimum cell, lacks an interval, or drift asks for hold or review.
+
+`checkpoint_lineage_evidence()` requires the graph's `released_adapter` node
+to carry the candidate digest and uses the candidate's `ancestry_digest` as
+the evidence digest. Record the same value as the `round_lineage_digest` of
+the published checkpoint's
+[private-learning provenance](../training/private-learning-publication.md),
+so the decision and the published card name one lineage.
 
 The privacy account must also report `eligible is True`. An account built
 with `privacy_account_from_dp_releases()` is eligible only when it covers at
