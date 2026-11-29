@@ -25,7 +25,21 @@ _CODE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}\Z")
 
 @dataclass(frozen=True)
 class SyntheticPartitionExample:
-    """Synthetic fixture identity and controlled language/label/specialty metadata."""
+    """Synthetic fixture identity and controlled language/label/specialty metadata.
+
+    Attributes:
+        example_digest: 64 lowercase hexadecimal characters identifying the
+            synthetic fixture.
+        language: Explicit clinical language code; normalized, never ``auto``.
+        labels: One to 64 distinct controlled label codes, stored sorted.
+        specialty: Controlled specialty code.
+        synthetic: Must be ``True``.
+
+    Raises:
+        ValueError: For a non-synthetic example, a malformed digest, an
+            implicit language or an invalid category; the message never
+            contains the value.
+    """
 
     example_digest: str
     language: str
@@ -63,7 +77,21 @@ class SyntheticPartitionExample:
 
 @dataclass(frozen=True)
 class InstitutionArchetype:
-    """Synthetic institution profile with an exact quota and configurable skews."""
+    """Synthetic institution profile with an exact quota and configurable skews.
+
+    Attributes:
+        code: Controlled archetype code; never a real site name.
+        sample_count: Exact number of fixtures to assign, 0 to 10,000.
+        language_weights: Up to 128 language codes mapped to integer weights.
+        label_weights: Up to 128 label codes mapped to integer weights.
+        specialty_weights: Up to 128 specialty codes mapped to integer weights.
+
+    Weights are integers from 0 to 1,000,000; a missing category weighs one
+    and zero excludes it.
+
+    Raises:
+        ValueError: For an invalid code, quota, category or weight.
+    """
 
     code: str
     sample_count: int
@@ -131,6 +159,22 @@ def simulate_non_iid_partitions(
     earlier quotas, preventing a greedy client from consuming another client's
     only eligible fixture. Actual achieved distributions are reported exactly;
     requested weights are preferences, not promised prevalence proportions.
+
+    Args:
+        examples: Up to 10,000 distinct synthetic fixtures.
+        archetypes: Up to 64 distinct institution archetypes whose quotas sum
+            to at most the number of fixtures.
+        seed: Non-negative integer up to ``2**53``.
+
+    Returns:
+        A report with the seed, a digest of the fixture manifest, per-archetype
+        fixture digests with achieved language, label and specialty counts and
+        declared skews, the unassigned fixture digests and assigned/total
+        counts.
+
+    Raises:
+        ValueError: For invalid or duplicate inputs, quotas that cannot all be
+            met with eligible fixtures, or an exhausted search budget.
     """
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= 2**53:
         raise ValueError("simulation seed must be a bounded non-negative integer")
