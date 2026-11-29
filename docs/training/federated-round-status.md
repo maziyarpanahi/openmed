@@ -70,3 +70,6 @@ immutable status object, so later renderers cannot recover the omitted number.
 Minimum-group suppression is an output control, not differential privacy or a
 privacy accountant. Transport, client attribution, local metrics, and privacy
 budget enforcement remain outside this module.
+
+The experimental [federated round coordinator](federated-round-coordinator.md)
+builds this status from its journaled round with `round_status()`.
