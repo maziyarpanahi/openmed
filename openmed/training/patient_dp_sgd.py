@@ -116,6 +116,18 @@ def _positive_finite(value: Any) -> float:
     return number
 
 
+def _accountant_float(value: Any) -> float:
+    if not _is_real(value):
+        raise _fail("dp_accountant_invalid")
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        raise _fail("dp_accountant_invalid") from None
+    if not math.isfinite(number):
+        raise _fail("dp_accountant_invalid")
+    return number
+
+
 def _noise_multiplier(value: Any) -> float:
     if value is None:
         raise _fail("dp_noise_missing")
@@ -606,11 +618,8 @@ class PatientDPSGD:
             raise _fail("dp_test_mode_no_guarantee")
         if not callable(accountant):
             raise _fail("dp_accountant_invalid")
-        if (
-            not _is_real(delta)
-            or not math.isfinite(float(delta))
-            or not 0.0 < float(delta) < 1.0
-        ):
+        target_delta = _accountant_float(delta)
+        if not 0.0 < target_delta < 1.0:
             raise _fail("dp_accountant_invalid")
         if type(accountant_id) is not str or not _ACCOUNTANT_ID.fullmatch(
             accountant_id
@@ -622,19 +631,16 @@ class PatientDPSGD:
                 sampling_rate=inputs.sampling_rate,
                 noise_multiplier=inputs.noise_multiplier,
                 steps=inputs.steps,
-                delta=float(delta),
+                delta=target_delta,
             )
         except Exception:
             raise _fail("dp_accountant_failed") from None
-        if (
-            not _is_real(epsilon)
-            or not math.isfinite(float(epsilon))
-            or float(epsilon) < 0.0
-        ):
+        spent = _accountant_float(epsilon)
+        if spent < 0.0:
             raise _fail("dp_accountant_invalid")
         return PatientDPSGDPrivacyReport(
-            epsilon=float(epsilon),
-            delta=float(delta),
+            epsilon=spent,
+            delta=target_delta,
             accountant_id=accountant_id,
             accountant_inputs=inputs,
             declaration_digest=self._digest,

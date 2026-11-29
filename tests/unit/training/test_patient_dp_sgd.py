@@ -695,7 +695,9 @@ def test_operational_records_do_not_claim_test_mode():
     assert session.accountant_inputs().test_only is False
 
 
-@pytest.mark.parametrize("returned", [math.nan, math.inf, -0.1, "3.0", True, None])
+@pytest.mark.parametrize(
+    "returned", [math.nan, math.inf, -0.1, "3.0", True, None, 10**400]
+)
 def test_invalid_accountant_output_is_refused(returned):
     session = PatientDPSGD(
         _full_batch(),
@@ -734,6 +736,7 @@ def test_accountant_failure_is_wrapped():
         (reference_accountant, 0.0, "ref"),
         (reference_accountant, 1.0, "ref"),
         (reference_accountant, math.nan, "ref"),
+        (reference_accountant, 10**400, "ref"),
         (reference_accountant, 1e-5, ""),
         (reference_accountant, 1e-5, "Has Space"),
         (reference_accountant, 1e-5, KEY_SENTINEL.lower() * 10),
