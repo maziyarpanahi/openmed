@@ -86,9 +86,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the manifest's clipping norm and noise multiplier, including fixed-point
   rounding inflation, refusing rounds whose per-round targets do not hold
   (checked with `gaussian_privacy_delta()` or, for summed discrete shares,
-  the Kairouz-Liu-Steinke bound). Central noise is added to the clipped sum
-  and distributed discrete Gaussian shares to encoded updates before
-  masking; both charge a caller-supplied accountant with the Renyi
+  the Kairouz-Liu-Steinke bound, which covers add-or-remove adjacency only).
+  Central noise is added to the clipped sum and distributed discrete
+  Gaussian shares to encoded updates before masking; both charge a caller-supplied accountant with the Renyi
   accountant's round fields before release, need clipping attestations, use
   one-shot operating-system randomness (seeded sources are test-only and
   never eligible) and emit value-free `FederatedDpEvidence` (#3686).

@@ -47,7 +47,7 @@ release.evidence   # value-free FederatedDpEvidence
 | Field | Values | Effect |
 | --- | --- | --- |
 | `privacy_unit` | `client` | One client's whole update is protected. `record` is refused (`unsupported_privacy_unit`): record-level protection needs per-example clipping inside local training. |
-| `adjacency` | `add_remove`, `replace_one` | Sensitivity is `C`, or `2 * C` when one client's update is replaced. |
+| `adjacency` | `add_remove`, `replace_one` | Sensitivity is `C`, or `2 * C` when one client's update is replaced. Distributed noise supports `add_remove` only. |
 | `sampling` | `poisson`, `full_participation` | Poisson inclusion with `sampling_rate`, or every eligible client (`sampling_rate` 1). `fixed_size` is refused (`unsupported_sampling`). |
 | `placement` | `central`, `distributed` | Who adds the noise. The values match the mechanism compatibility check (#3688). |
 | `minimum_noise_contributors` | distributed only | How many honest clients' shares together carry the full noise; at most the secure-aggregation threshold. |
@@ -63,7 +63,7 @@ coordinate. Both are rounded up, never down.
 | --- | --- | --- | --- | --- | --- |
 | central, add-or-remove, Poisson `q` | 1.0 | 1.1 | 1.0 | 1.1 | `sampling_rate=q`, `clipping_norm=1.0`, `noise_multiplier=1.1` |
 | central, replace one | 1.0 | 1.1 | 2.0 | 2.2 | `clipping_norm=2.0`, `noise_multiplier=1.1` |
-| distributed | 1.0 | 1.1 | 1.0 plus codec inflation | the same, summed over shares | `sampling_rate=1`, `noise_multiplier` just below 1.1 |
+| distributed, add-or-remove | 1.0 | 1.1 | `ceil((1.0 + inflation) * 2**f) / 2**f` | 1.1 times that, summed over shares | `sampling_rate=1`, `noise_multiplier` just below 1.1 |
 
 Before it runs, the mechanism requires the manifest's per-round targets to
 hold for the unsampled mechanism. Central noise is checked with the exact
@@ -85,20 +85,31 @@ not the update stream (`release_only` in the compatibility check).
 ## Distributed noise
 
 Each client adds discrete Gaussian noise to its encoded update before
-masking. Each share has parameter `(z * D * 2**f)**2 / h`, where `f` is the
-codec's fractional bits and `h` is `minimum_noise_contributors`. The
-coordinator only ever sees the masked sum, which carries at least the full
-noise while `h` honest clients survive. The privacy loss of the summed shares
-follows Kairouz, Liu and Steinke (ICML 2021, Theorem 1). With `n = h` shares,
-the effective noise multiplier is `1 / epsilon` for
+masking. Encoded updates are integer vectors in grid units of `2**-f`, where
+`f` is the codec's fractional bits. Their L2 sensitivity is bounded by the
+integer `D2 = ceil(D * 2**f)`, and their L1 sensitivity by the integer
+`D1 = min(floor(sqrt(d) * D2), D2**2)`, which holds for every integer vector.
+Each share has parameter `s**2 = (z * D2)**2 / h` in grid units, where `h` is
+`minimum_noise_contributors`. The coordinator only ever sees the masked sum,
+which carries at least the full noise while `h` honest clients survive.
+
+The privacy loss of the summed shares follows Kairouz, Liu and Steinke
+(ICML 2021), arXiv:2102.06387v4, Proposition 14 eq. (19). It holds for
+add-or-remove adjacency and shares with `s >= 1/2` in grid units, so
+distributed noise refuses `replace_one` (`unsupported_adjacency`) and smaller
+shares (`share_parameter_too_small`). With `n = h` shares, the sum gives
+`epsilon**2 / 2`-concentrated DP, and the effective noise multiplier charged
+to the accountant is `1 / epsilon` for
 
 ```text
-epsilon = min(sqrt(D2**2 / (n s**2) + tau * D1 / 2), D2 / (sqrt(n) s) + tau * sqrt(d))
+epsilon = min(sqrt(D2**2 / (n s**2) + 2 tau d),
+              sqrt(D2**2 / (n s**2) + 2 (D1 / (sqrt(n) s)) tau + tau**2 d),
+              D2 / (sqrt(n) s) + tau sqrt(d))
 tau     = 10 * sum_{k=1}^{n-1} exp(-2 pi**2 s**2 k / (k + 1))
 ```
 
-Here `D2` is the integer sensitivity, `D1 <= min(sqrt(d) * D2, D2**2)`, and
-`s**2` is the share parameter. Shares must have `s**2 >= 1/4`.
+Every intermediate is rounded up, so the reported epsilon is never below the
+exact bound.
 
 ```python
 # On each client, with a mechanism built from the same verified records:
