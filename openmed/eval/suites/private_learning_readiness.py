@@ -523,6 +523,7 @@ def _valid_unsigned_entry(entry: Any) -> bool:
         and _digest_ref(entry["evidence"]) is not None
         and _matches(_SHA, entry["source_commit"])
         and _parse_timestamp(entry["generated_at"]) is not None
+        and type(entry["status"]) is str
         and entry["status"] in _EVIDENCE_STATUSES
     )
 
@@ -822,6 +823,8 @@ def _validate_manifest(
     if not _exact(release, _RELEASE_FIELDS) or not _matches(
         _SHA, release["git_commit"]
     ):
+        raise PrivateLearningReadinessError("manifest_invalid")
+    if type(release["release_id"]) is not str:
         raise PrivateLearningReadinessError("manifest_invalid")
     if release["release_id"] not in catalogs:
         raise PrivateLearningReadinessError("release_unsupported")

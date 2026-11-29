@@ -410,6 +410,29 @@ def test_each_evidence_failure_has_a_stable_reason(mutate, reason: str) -> None:
     assert packet["tag_decision"] == gate.BLOCKED
 
 
+def test_a_malformed_entry_fails_alone_instead_of_raising() -> None:
+    manifest = _manifest()
+    target = "site_lifecycle"
+    entries = [
+        {**entry, "status": [gate.PASSED]} if entry["item_id"] == target else entry
+        for entry in _evidence(manifest)
+    ]
+
+    packet = _evaluate(manifest, entries)
+
+    assert _item(packet, target)["reason_codes"] == ["evidence_invalid"]
+    assert packet["tag_decision"] == gate.BLOCKED
+
+
+def test_a_non_string_release_id_is_a_manifest_error() -> None:
+    manifest = _manifest()
+    manifest["release"]["release_id"] = [manifest["release"]["release_id"]]
+
+    with pytest.raises(gate.PrivateLearningReadinessError) as caught:
+        _evaluate(manifest, [])
+    assert str(caught.value) == "manifest_invalid"
+
+
 def test_wrong_release_commit_blocks_both_decisions() -> None:
     packet = _evaluate(_manifest(ga_open=False), source_commit=OTHER_COMMIT)
 
