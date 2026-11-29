@@ -68,6 +68,14 @@ The private-model promotion decision (#2880) supplies both pieces:
 `PrivateModelPromotionDecision` already has these attribute names, and
 `verify_private_model_promotion_decision` already has the verifier signature.
 
+`decision_id` is a digest of the decision's own content, so anyone can
+compute a matching one. Pass a verifier that also checks the
+decision-authority signature, for example #2880's verifier with its
+signature verifier bound
+(`functools.partial(verify_private_model_promotion_decision, verifier=...)`).
+Without that, the gate proves that a well-formed `promote` decision names
+this checkpoint, not who made it.
+
 ```python
 from openmed.core.hf_publish import publish_artifact
 
