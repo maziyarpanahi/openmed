@@ -111,6 +111,14 @@ On start-up the service fails closed, and refuses every request with
   with the ledger (`accountant_state_mismatch`), because the accountant
   restarted empty or the context is shared.
 
+An additive accountant such as `PrivacyBudgetLedger` is reconciled by its
+release count and summed epsilon and delta. A composing accountant, such as
+the Renyi adapter in `openmed.training.federated.rdp_adapters`, reports a
+composed epsilon that is not the sum of the per-release values, so it also
+reports `charges_digest`: the `disclosure_charges_digest` of the `(epsilon,
+delta)` pairs it was charged, in order. When that key is present the service
+compares the release count and that digest instead of summed epsilon and delta.
+
 A failed ledger write after the accountant was charged also fails closed
 (`ledger_write_failed`). Record `head_digest` when you stop the service and
 pass it back as `expected_head_digest`; pass `METRIC_DISCLOSURE_GENESIS_DIGEST`

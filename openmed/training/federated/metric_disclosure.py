@@ -32,6 +32,7 @@ performs no network request and makes no clinical decision.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -1004,41 +1005,52 @@ class FederatedMetricDisclosureService:
         counts = self._accountant_counts()
         if counts is None:
             return not private
-        release_count, spent_epsilon, spent_delta = counts
-        return (
-            release_count == len(private)
-            and math.isclose(
-                spent_epsilon,
-                math.fsum(receipt.epsilon or 0.0 for receipt in private),
-                rel_tol=_FLOAT_TOLERANCE,
-                abs_tol=_FLOAT_TOLERANCE,
+        release_count, spent_epsilon, spent_delta, charges_digest = counts
+        if release_count != len(private):
+            return False
+        if charges_digest is not None:
+            # A composing accountant reports its composed spend, which is not
+            # the sum of per-release epsilons; compare the exact charges.
+            expected = disclosure_charges_digest(
+                (receipt.epsilon or 0.0, receipt.delta or 0.0) for receipt in private
             )
-            and math.isclose(
-                spent_delta,
-                math.fsum(receipt.delta or 0.0 for receipt in private),
-                rel_tol=_FLOAT_TOLERANCE,
-                abs_tol=_FLOAT_TOLERANCE,
-            )
+            return hmac.compare_digest(charges_digest, expected)
+        return math.isclose(
+            spent_epsilon,
+            math.fsum(receipt.epsilon or 0.0 for receipt in private),
+            rel_tol=_FLOAT_TOLERANCE,
+            abs_tol=_FLOAT_TOLERANCE,
+        ) and math.isclose(
+            spent_delta,
+            math.fsum(receipt.delta or 0.0 for receipt in private),
+            rel_tol=_FLOAT_TOLERANCE,
+            abs_tol=_FLOAT_TOLERANCE,
         )
 
-    def _accountant_counts(self) -> tuple[int, float, float] | None:
+    def _accountant_counts(self) -> tuple[int, float, float, str | None] | None:
         assert self._accountant is not None
+        failed = (-1, math.nan, math.nan, None)
         try:
             rendered = self._accountant.render_counts_only()
             context = rendered["contexts"].get(self._policy.budget_context)
         except Exception:  # noqa: BLE001 - the accountant is a caller protocol.
-            return (-1, math.nan, math.nan)
+            return failed
         if context is None:
             return None
         try:
             release_count = context["release_count"]
             spent_epsilon = float(context["spent_epsilon"])
             spent_delta = float(context["spent_delta"])
-        except (KeyError, TypeError, ValueError):
-            return (-1, math.nan, math.nan)
+            charges_digest = context.get("charges_digest")
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return failed
         if type(release_count) is not int:
-            return (-1, math.nan, math.nan)
-        return release_count, spent_epsilon, spent_delta
+            return failed
+        if charges_digest is not None and (
+            type(charges_digest) is not str or _SHA256.fullmatch(charges_digest) is None
+        ):
+            return failed
+        return release_count, spent_epsilon, spent_delta, charges_digest
 
     # -- admission ---------------------------------------------------------
 
@@ -1506,6 +1518,41 @@ def _drift_cleared(report: DriftClearance | None, subject_digest: str) -> bool:
         return False
 
 
+def disclosure_charges_digest(charges: Iterable[tuple[float, float]]) -> str:
+    """Return the digest of an ordered list of private-release charges.
+
+    An accountant that composes releases, such as a Renyi accountant, reports
+    a composed epsilon rather than the sum of per-release epsilons, so the
+    service cannot reconcile it by summing. Such an accountant instead reports
+    this digest of the ``(epsilon, delta)`` pairs it was charged, in charge
+    order, as ``charges_digest`` in its counts-only rendering, and the service
+    compares it with the same digest of the ledger's private releases.
+
+    Args:
+        charges: ``(epsilon, delta)`` pairs in the order they were charged.
+
+    Returns:
+        A domain-separated ``sha256:`` digest.
+
+    Raises:
+        MetricDisclosureError: ``invalid_charge`` when a pair is malformed or
+            holds a non-finite number.
+    """
+
+    pairs: list[list[float]] = []
+    for charge in charges:
+        if type(charge) is not tuple or len(charge) != 2:
+            raise MetricDisclosureError("invalid_charge", "charges must be pairs")
+        epsilon, delta = charge
+        pairs.append(
+            [
+                _require_finite(epsilon, "invalid_charge"),
+                _require_finite(delta, "invalid_charge"),
+            ]
+        )
+    return _digest("accountant_charges", pairs)
+
+
 def _canonical_json(payload: Any) -> str:
     return json.dumps(
         payload,
@@ -1597,4 +1644,5 @@ __all__ = [
     "MetricDisclosureStore",
     "SiteAggregateProvider",
     "SiteMetricAggregate",
+    "disclosure_charges_digest",
 ]

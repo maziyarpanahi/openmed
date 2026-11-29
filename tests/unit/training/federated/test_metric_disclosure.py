@@ -798,3 +798,94 @@ def test_import_is_silent_and_first_construction_warns_once():
         assert not again
     finally:
         _reset_experimental_warnings()
+
+
+class _ComposingAccountant:
+    """Accountant double whose spend is not the sum of its charges."""
+
+    def __init__(self, charges=(), *, digest_override: Any = "computed") -> None:
+        self.charges = list(charges)
+        self.digest_override = digest_override
+
+    def check(self, context: str, epsilon: float, delta: float) -> Any:
+        return type("Decision", (), {"allowed": True})()
+
+    def record_release(self, context: str, epsilon: float, delta: float) -> None:
+        self.charges.append((float(epsilon), float(delta)))
+
+    def render_counts_only(self) -> dict[str, Any]:
+        digest = (
+            md.disclosure_charges_digest(self.charges)
+            if self.digest_override == "computed"
+            else self.digest_override
+        )
+        context = {
+            "release_count": len(self.charges),
+            # Composed spend: deliberately not the per-release sum.
+            "spent_epsilon": 0.1 * len(self.charges),
+            "spent_delta": 1e-6 if self.charges else 0.0,
+        }
+        if digest is not None:
+            context["charges_digest"] = digest
+        return {"contexts": {CONTEXT: context}}
+
+
+def test_composing_accountant_is_reconciled_by_charges_not_sums():
+    store = md.InMemoryMetricDisclosureStore()
+    accountant = _ComposingAccountant()
+    first = _service(store=store, accountant=accountant)
+    assert first.disclose(_query(epsilon=0.5)).approved
+    assert first.disclose(_query(slice_id="lang.de", epsilon=0.25)).approved
+    head = first.head_digest
+
+    restarted = _service(
+        store=store,
+        accountant=_ComposingAccountant(accountant.charges),
+        expected_head_digest=head,
+    )
+    assert restarted.failure_code is None
+    assert restarted.disclose(_query(slice_id="lang.fr", epsilon=0.5)).approved
+
+
+@pytest.mark.parametrize(
+    "charges, digest",
+    [
+        ("dropped", "computed"),
+        ("altered", "computed"),
+        ("same", "sha256:" + "0" * 64),
+        ("same", "not-a-digest"),
+        ("same", None),
+    ],
+)
+def test_composing_accountant_that_disagrees_fails_closed(charges, digest):
+    store = md.InMemoryMetricDisclosureStore()
+    accountant = _ComposingAccountant()
+    first = _service(store=store, accountant=accountant)
+    assert first.disclose(_query(epsilon=0.5)).approved
+    assert first.disclose(_query(slice_id="lang.de", epsilon=0.25)).approved
+    recorded = list(accountant.charges)
+    if charges == "dropped":
+        # Lose the second charge and record another one instead: the count
+        # still matches, the charges do not.
+        recorded = [recorded[0], (0.75, 0.0)]
+    elif charges == "altered":
+        recorded = [recorded[0], (recorded[1][0] * 2, recorded[1][1])]
+
+    restarted = _service(
+        store=store, accountant=_ComposingAccountant(recorded, digest_override=digest)
+    )
+
+    # Without a charges digest the summed check applies, and the composed
+    # spend does not match the per-release sum either.
+    assert restarted.failure_code == "accountant_state_mismatch"
+
+
+def test_charges_digest_is_order_sensitive_and_validates_pairs():
+    first = md.disclosure_charges_digest([(0.5, 0.0), (0.25, 1e-6)])
+    assert first == md.disclosure_charges_digest([(0.5, 0), (0.25, 1e-6)])
+    assert first != md.disclosure_charges_digest([(0.25, 1e-6), (0.5, 0.0)])
+    assert md.disclosure_charges_digest([]).startswith("sha256:")
+    for bad in ([(float("nan"), 0.0)], [(0.5,)], [[0.5, 0.0]], [(True, 0.0)]):
+        with pytest.raises(md.MetricDisclosureError) as caught:
+            md.disclosure_charges_digest(bad)
+        assert caught.value.code == "invalid_charge"
