@@ -81,3 +81,8 @@ manifests or raw proof source values.
 Merkle commitments establish pre-publication integrity and selective
 membership. They do not establish dataset quality, regulatory compliance, or
 an autonomous clinical decision guarantee.
+
+A site operator can run a sealed evaluation of a signed candidate against a
+local holdout manifest from the command line with
+[`openmed eval sealed`](../training/sealed-evaluation-cli.md), which writes only
+the signed aggregate result envelope.
