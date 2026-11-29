@@ -36,6 +36,12 @@ from typing import Any, Final
 
 from openmed.core.errors import LegacyRootedError
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 FEDERATED_DISTRIBUTED_NOISE_SCHEMA_VERSION: Final = (
     "openmed.training.federated_distributed_noise.v1"
 )
