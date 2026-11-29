@@ -904,6 +904,7 @@ classification:
   link_only:
     - release/v3.2.0.md
     - migration/3.1-to-3.2.md
+    - migration/v3.3-private-learning-schemas.md
     - privacy/clinical-preserve.md
     - benchmarks/golden.md
     - clinical-domains.md
@@ -933,6 +934,7 @@ classification:
     - status/open-benchmark-publication.md
     - status/trust-status-contract.md
     - training/federated-client-capabilities.md
+    - training/federated-compatibility-matrix.md
     - training/federated-protocol-profile.md
     - training/federated-round-manifests.md
     - training/synthetic/cda-documents.md
