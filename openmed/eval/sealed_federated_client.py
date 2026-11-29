@@ -41,6 +41,7 @@ from enum import Enum
 from statistics import NormalDist
 from typing import Any, Final, Protocol, runtime_checkable
 
+from openmed.core.errors import LegacyRootedError
 from openmed.training.federated_metrics import (
     DEFAULT_FEDERATED_METRIC_MINIMUM_GROUP_SIZE,
     FederatedMetricEnvelope,
@@ -146,8 +147,10 @@ class SealedEvaluationRefusal(str, Enum):
     SIGNING_FAILED = "signing_failed"
 
 
-class SealedEvaluationError(ValueError):
+class SealedEvaluationError(ValueError, LegacyRootedError):
     """Raised with a closed code when a sealed evaluation cannot proceed.
+
+    It is a :class:`ValueError` rooted under ``OpenMedError``.
 
     Attributes:
         code: Stable refusal code. The message is derived from the code only
@@ -158,16 +161,28 @@ class SealedEvaluationError(ValueError):
         self.code = code
         super().__init__(f"sealed evaluation refused: {code.value}")
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (type(self), (self.code,))
 
-class SealedEvaluationFormatError(ValueError):
-    """Raised when a sealed request or result payload is malformed."""
+
+class SealedEvaluationFormatError(ValueError, LegacyRootedError):
+    """Raised when a sealed request or result payload is malformed.
+
+    It is a :class:`ValueError` rooted under ``OpenMedError``.
+    """
 
 
-class SealedNetworkEgressError(ConnectionRefusedError):
-    """Raised inside the sealed run when code attempts network egress."""
+class SealedNetworkEgressError(ConnectionRefusedError, LegacyRootedError):
+    """Raised inside the sealed run when code attempts network egress.
+
+    It is a :class:`ConnectionRefusedError` rooted under ``OpenMedError``.
+    """
 
     def __init__(self) -> None:
         super().__init__("network egress is disabled during sealed evaluation")
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (type(self), ())
 
 
 @dataclass(frozen=True, slots=True)
