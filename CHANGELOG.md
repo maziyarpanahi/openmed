@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Mark the private-learning API experimental: `openmed.utils.stability` adds
+  `OpenMedExperimentalWarning` and an `@experimental(feature=..., since=...,
+  ga_target=...)` decorator for functions and classes (both also exported from
+  `openmed.utils`) that records read-only `__openmed_stability__` metadata and
+  warns once per feature per process, naming the feature and GA target but no
+  argument values. The new `openmed.training.federated` and
+  `openmed.compliance.governance` packages declare the module-level
+  `private_learning` marker with GA target 7.0, a structural test requires it
+  in every module under them, `openmed.training` exports
+  `PRIVATE_LEARNING_STABILITY`, and the API deprecation policy and SemVer pages
+  define the experimental level. Importing OpenMed or either package does not
+  warn, and the released `openmed/training/federated_*.py` contracts stay
+  stable (#5305).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
@@ -150,6 +163,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `scripts/release/check_public_api.py` now tracks experimental members: it captures `openmed.training.federated` and `openmed.compliance.governance` with their exporting submodules, reads the module-level `__openmed_stability__` declaration and `@experimental` decorators from source with `ast`, records `"stability": "experimental"` on those members in the baseline, and lists their changes under a separate "Experimental changes" heading that never fails the run. Changes to stable members still fail, the released `openmed/training/federated_*.py` contracts stay stable, and re-marking a baselined stable member experimental fails unless the new `experimental_reclassifications` table of `public_api_allowlist.json` names it (#5308).
 - Root every public `openmed.multimodal` exception under `OpenMedError` through `LegacyRootedError`; builtin bases, `args`, `str()`, pickling and transport mapping are unchanged, and each class gains a stable `code` (#5395).
 - Root every public `openmed.clinical` and `openmed.interop` exception under `OpenMedError` through `LegacyRootedError`; builtin bases, `args`, `str()`, pickling and transport mapping are unchanged, and each class gains a stable `code` (#5396).
 - Root every public `openmed.service`, `openmed.structured` and `openmed.agent` exception under `OpenMedError` through `LegacyRootedError`; builtin bases, `args`, `str()`, pickling, and REST, MCP and agent error envelopes are unchanged, and each class gains a stable `code` (#5397).
