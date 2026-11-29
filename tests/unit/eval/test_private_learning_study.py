@@ -574,3 +574,16 @@ def test_registration_rejects_malformed_documents(
     with pytest.raises(PrivateLearningProtocolError) as error:
         register_protocol(_protocol(document), registered_on="29 Nov 2026")
     assert error.value.code == "invalid_date"
+
+
+def test_protocol_error_is_rooted_and_keeps_code_and_location() -> None:
+    import pickle
+
+    from openmed.core.errors import OpenMedError
+
+    error = PrivateLearningProtocolError("invalid_fields", "result")
+    restored = pickle.loads(pickle.dumps(error))
+
+    assert isinstance(error, OpenMedError) and isinstance(error, ValueError)
+    assert (restored.code, restored.location) == ("invalid_fields", "result")
+    assert str(restored) == "result: invalid_fields"

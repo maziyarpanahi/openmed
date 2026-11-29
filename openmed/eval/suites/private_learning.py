@@ -34,6 +34,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
+
 PRIVATE_LEARNING_PROTOCOL_SCHEMA_VERSION: Final = (
     "openmed.eval.private_learning.protocol.v1"
 )
@@ -211,8 +213,10 @@ _RESULT_FIELDS: Final = frozenset(
 )
 
 
-class PrivateLearningProtocolError(ValueError):
+class PrivateLearningProtocolError(ValueError, LegacyRootedError):
     """Raised when a protocol, registration, or result is not acceptable.
+
+    It is a :class:`ValueError` rooted under ``OpenMedError``.
 
     Attributes:
         code: Stable machine-readable reason.
@@ -223,6 +227,9 @@ class PrivateLearningProtocolError(ValueError):
         self.code = code
         self.location = location
         super().__init__(f"{location}: {code}")
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (type(self), (self.code, self.location))
 
 
 def protocol_digest(protocol: Mapping[str, Any]) -> str:
