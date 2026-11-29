@@ -9,6 +9,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add experimental federated site identity and transport
+  (`openmed.training.federated.identity`, `openmed.training.federated.transport`):
+  participants hold local Ed25519 signing and X25519 agreement keys
+  (`FederatedKeyPair`) that are never serialized or logged; an
+  operator-controlled `FederatedIdentityAuthority` enrolls them from
+  proof-of-possession requests bound to their capability envelope and
+  protocol profile digests, and records renegotiation, rotation (signed by the
+  old and new key), revocation and offboarding in an append-only,
+  hash-chained `FederatedIdentityLedger` that keeps retired public keys as
+  audit evidence and never re-enrolls a key. Per-round
+  `FederatedRoundCredential`s give each participant an unlinkable `rp-`
+  pseudonym, and `FederatedEnvelopeVerifier` rejects unknown, revoked,
+  offboarded, rotated-out, expired, replayed and downgraded participants'
+  `FederatedEnvelope`s with value-free codes before update acceptance. The
+  injected `FederatedTransport` interface ships an in-memory
+  `LoopbackTransport` and a file-based `AirGapTransport` that carry identical
+  canonical bytes; there is no network transport, socket or TLS stack (#3210).
+- Add the experimental federated client capability envelope
+  (`openmed.training.federated.capabilities`): a frozen, versioned
+  `FederatedClientCapabilities` that reports supported protocol versions and
+  mechanisms, training backends, adapter formats, a coarse resource class, a
+  banded example count (`example_count_band()` runs on the site) and the
+  site's `FederatedPrivacyLimits`. It has a `sha256:` digest, rejects
+  missing, extra or identifying fields and self-contradicting privacy limits
+  with stable value-free error codes, and `require_profile_support()` checks
+  an envelope against a protocol profile (#2821).
+- Add the experimental federated protocol profile
+  (`openmed.training.federated.protocol`): a frozen, versioned
+  `FederatedProtocolProfile` that declares the protocol version, allowed
+  mechanisms, round phases, trust assumptions and threat identifiers, has a
+  domain-separated `sha256:` digest that later records reference, and is
+  checked with `verify_protocol_profile()`; downgraded, incomplete or tampered
+  profiles fail closed with value-free errors, and only the pinned `hashlib`
+  and `cryptography` primitives are approved. Publish the federated-learning
+  threat model as a draft for independent review, with a threat register
+  whose rows name assumptions, assets, residual risk and either a synthetic
+  test or the external review gate (#3209).
+- Mark the private-learning API experimental: `openmed.utils.stability` adds
+  `OpenMedExperimentalWarning` and an `@experimental(feature=..., since=...,
+  ga_target=...)` decorator for functions and classes (both also exported from
+  `openmed.utils`) that records read-only `__openmed_stability__` metadata and
+  warns once per feature per process, naming the feature and GA target but no
+  argument values. The new `openmed.training.federated` and
+  `openmed.compliance.governance` packages declare the module-level
+  `private_learning` marker with GA target 7.0, a structural test requires it
+  in every module under them, `openmed.training` exports
+  `PRIVATE_LEARNING_STABILITY`, and the API deprecation policy and SemVer pages
+  define the experimental level. Importing OpenMed or either package does not
+  warn, and the released `openmed/training/federated_*.py` contracts stay
+  stable (#5305).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
