@@ -42,6 +42,12 @@ from openmed.training.federated_metrics import (
     FederatedUncertaintyMethod,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 CROSS_SITE_DRIFT_POLICY_SCHEMA_VERSION: Final = (
     "openmed.eval.cross_site_drift.policy.v1"
 )
