@@ -87,6 +87,10 @@ local holdout manifest from the command line with
 [`openmed eval sealed`](../training/sealed-evaluation-cli.md), which writes only
 the signed aggregate result envelope.
 
+An independent site can evaluate a signed model against a committed holdout
+and release only signed aggregates; see
+[sealed evaluation at independent sites](sealed-federated-evaluation.md).
+
 ## Federated patient-level site holdouts
 
 Federated sites reuse the same commitment primitives to fix a patient-level
