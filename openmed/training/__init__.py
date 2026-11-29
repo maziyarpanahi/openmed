@@ -1,6 +1,7 @@
 """Standardized OpenMed training recipes."""
 
 from importlib import import_module
+from types import MappingProxyType
 from typing import Any
 
 __all__ = [
@@ -39,6 +40,7 @@ __all__ = [
     "JOURNEY_SPECIALIST_SCHEMA_VERSION",
     "JOURNEY_SPECIALIST_TASKS",
     "PRESET_BY_MODE",
+    "PRIVATE_LEARNING_STABILITY",
     "QLORA_CONFIG_SCHEMA_VERSION",
     "QLORA_SMOKE_PRESET",
     "QLORA_SMOKE_RESULT_SCHEMA_VERSION",
@@ -271,6 +273,13 @@ __all__ = [
 
 
 def __getattr__(name: str) -> Any:
+    if name == "PRIVATE_LEARNING_STABILITY":
+        # The experimental package's literal declaration is the single source;
+        # importing it loads no execution module and emits no warning.
+        federated = import_module(".federated", __name__)
+        stability = MappingProxyType(dict(federated.__openmed_stability__))
+        globals()[name] = stability
+        return stability
     if name in {
         "JOURNEY_SPECIALIST_ADAPTER_METHODS",
         "JOURNEY_SPECIALIST_ARCHITECTURES",

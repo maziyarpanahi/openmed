@@ -9,6 +9,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add property-based contract tests for the experimental Renyi accountant in
+  `tests/unit/training/federated/test_rdp_accountant_properties.py`: Hypothesis
+  strategies over bounded sampling rates, noise multipliers, round counts,
+  orders and delta targets check that adding a round never lowers epsilon,
+  composition is order-independent, a smaller delta never lowers epsilon, full
+  participation matches the unsampled bound, outputs stay finite and an
+  over-budget projected round is always refused, under a fixed no-deadline
+  profile with pinned regression seeds and a negative control that drops the
+  last round. Finite output across the full accepted parameter domain is
+  recorded as a strict expected failure (#5313).
+- Added an experimental round-aware Renyi privacy accountant
+  (`openmed.training.federated.rdp_accountant`) that composes per-round
+  sampling, clipping and noise mechanics into canonical epsilon/delta reports,
+  rejects duplicate or out-of-range rounds, and blocks a federated round before
+  it can exceed the federation policy (#2826).
+- Mark the private-learning API experimental: `openmed.utils.stability` adds
+  `OpenMedExperimentalWarning` and an `@experimental(feature=..., since=...,
+  ga_target=...)` decorator for functions and classes (both also exported from
+  `openmed.utils`) that records read-only `__openmed_stability__` metadata and
+  warns once per feature per process, naming the feature and GA target but no
+  argument values. The new `openmed.training.federated` and
+  `openmed.compliance.governance` packages declare the module-level
+  `private_learning` marker with GA target 7.0, a structural test requires it
+  in every module under them, `openmed.training` exports
+  `PRIVATE_LEARNING_STABILITY`, and the API deprecation policy and SemVer pages
+  define the experimental level. Importing OpenMed or either package does not
+  warn, and the released `openmed/training/federated_*.py` contracts stay
+  stable (#5305).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
