@@ -34,6 +34,8 @@ from dataclasses import InitVar, dataclass, field
 from enum import Enum
 from typing import Any, Final, NoReturn
 
+from openmed.core.errors import LegacyRootedError
+
 from .federated_schema_fingerprint import fingerprint_update_schema
 from .federated_update_metadata import (
     FederatedParameterMetadata,
@@ -101,7 +103,7 @@ class FederatedUpdateEncodingReason(str, Enum):
         return self.value
 
 
-class FederatedUpdateEncodingError(ValueError):
+class FederatedUpdateEncodingError(ValueError, LegacyRootedError):
     """Raised for a rejected update encoding with only a stable reason code.
 
     Args:
