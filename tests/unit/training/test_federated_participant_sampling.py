@@ -464,7 +464,9 @@ def test_operational_mode_refuses_seeded_or_non_cryptographic_randomness(
 
 
 @pytest.mark.parametrize(
-    "rng", [None, random.SystemRandom(), random.Random(3)], ids=str
+    "rng",
+    [None, random.SystemRandom(), random.Random(3)],
+    ids=["none", "system_random", "seeded_random"],
 )
 def test_test_mode_requires_an_explicitly_seeded_test_source(rng: object) -> None:
     with _raises(E.TEST_RANDOMNESS_REQUIRED):
