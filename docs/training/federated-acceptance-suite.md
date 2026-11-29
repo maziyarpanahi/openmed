@@ -55,10 +55,6 @@ These pieces are not in the tree or are, by design, outside OpenMed:
 - **Training backend.** The trainer ships no framework backend, so a
   pure-arithmetic session produces each delta. The clipping hook is
   suite-local because update clipping (#2825) is a contributor PR.
-- **Noise hook.** The trainer requires a float-domain hook for every
-  mechanism the manifest declares, while distributed noise is a discrete
-  share added after encoding. A pass-through hook fills the trainer's slot
-  and the site adds the real share right after encoding.
 - **Noise randomness.** Each site draws its share with the exact discrete
   Gaussian sampler (#4213) over the DP mechanism's seeded test randomness, so
   the run is reproducible and its evidence is marked `eligible: false` with

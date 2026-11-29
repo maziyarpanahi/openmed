@@ -135,6 +135,7 @@ from openmed.training.federated.local_trainer import (
 )
 from openmed.training.federated.mechanism_compatibility import (
     FederatedAggregationConfiguration,
+    FederatedDpPlacement,
     require_mechanism_compatibility,
 )
 from openmed.training.federated.protocol import (
@@ -387,23 +388,6 @@ class _ClipToNorm:
         )
 
 
-@dataclass(frozen=True)
-class _NoiseAfterEncoding:
-    """Fills the trainer's noise slot; the noise itself is added after encoding.
-
-    The local trainer (#2823) requires a float-domain hook for every mechanism
-    the manifest declares. Distributed noise from the DP mechanism (#3686) is a
-    discrete share added to the fixed-point residues, so this hook passes the
-    clipped delta through and the site adds the real share right after
-    encoding it.
-    """
-
-    mechanism: FederatedMechanism = FederatedMechanism.GAUSSIAN_DP_NOISE
-
-    def apply(self, delta: Any, *, context: Any) -> dict[str, FederatedAdapterTensor]:
-        return dict(delta)
-
-
 def _dense(delta: Mapping[str, FederatedAdapterTensor]) -> dict[str, Any]:
     return _unflatten(_flat(delta), FederatedDenseTensor)
 
@@ -452,9 +436,10 @@ def train_site_update(
         return (digest[0] - 128) / 256
 
     direction = [unit(f"direction/{position}") for position in range(_VECTOR_LENGTH)]
-    transforms: tuple[Any, ...] = (_ClipToNorm(),)
-    if manifest.privacy.noise_multiplier is not None:
-        transforms += (_NoiseAfterEncoding(),)
+    # Distributed noise (#3686) is a discrete share the site adds right after
+    # encoding, so the trainer gets no noise hook and reports the noise as
+    # deferred rather than applied.
+    noised = manifest.privacy.noise_multiplier is not None
     trainer = FederatedLocalAdapterTrainer(
         backend=_Backend(direction),
         config=FederatedLocalTrainingConfig(
@@ -466,7 +451,8 @@ def train_site_update(
             max_local_steps=100,
             seed=1_000 + index,
         ),
-        transforms=transforms,
+        transforms=(_ClipToNorm(),),
+        noise_placement=FederatedDpPlacement.DISTRIBUTED if noised else None,
     )
     collecting = FederatedRoundLifecycle(state=FederatedRoundState.COLLECTING)
     result = trainer.train(
@@ -475,7 +461,7 @@ def train_site_update(
         profile=PROFILE,
         lifecycle=collecting,
         now=manifest.schedule.update_submission_starts_at,
-        capabilities=_capabilities(noise=manifest.privacy.noise_multiplier is not None),
+        capabilities=_capabilities(noise=noised),
         examples=[f"synthetic note {index}-{n}" for n in range(120)],
     )
     report_digest = _digest(result.update.report.to_json())
