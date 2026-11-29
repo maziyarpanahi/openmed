@@ -1,6 +1,7 @@
 """Offline complete DAG ancestry, stage, cycle and privacy-boundary controls."""
 
 import json
+import re
 from dataclasses import FrozenInstanceError
 
 import pytest
@@ -148,3 +149,26 @@ def test_long_lineage_uses_iterative_traversal():
         nodes.append(CheckpointLineageNode(digest(i), kind, (digest(i - 1),)))
     graph = CheckpointLineageGraph(nodes)
     assert len(graph.ancestry(digest(1501))) == 1501
+
+
+def test_nodes_and_ancestry_digest_are_canonical():
+    nodes = chain() + [CheckpointLineageNode(digest(8), "base_model")]
+    graph = CheckpointLineageGraph(nodes)
+    shuffled = CheckpointLineageGraph(reversed(nodes))
+    assert graph.nodes == shuffled.nodes
+    assert [node.digest for node in graph.nodes] == sorted(n.digest for n in nodes)
+    value = graph.ancestry_digest(digest(4))
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", value)
+    assert value == shuffled.ancestry_digest(digest(4))
+    # An unrelated branch does not change the digest; a different target does.
+    assert value == CheckpointLineageGraph(chain()).ancestry_digest(digest(4))
+    assert value != graph.ancestry_digest(digest(1))
+    # Changing an ancestor edge changes the digest.
+    rerooted = chain()[:1] + [
+        CheckpointLineageNode(digest(8), "base_model"),
+        CheckpointLineageNode(digest(2), "round_manifest", (digest(1), digest(8))),
+        *chain()[2:],
+    ]
+    assert CheckpointLineageGraph(rerooted).ancestry_digest(digest(4)) != value
+    with pytest.raises(ValueError):
+        graph.ancestry_digest(digest(3))

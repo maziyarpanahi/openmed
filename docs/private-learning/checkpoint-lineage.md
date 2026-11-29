@@ -33,6 +33,10 @@ The graph snapshots at most 10,000 nodes with at most 32 parents per node. Nodes
 and ancestry tuples are immutable, and traversal is iterative rather than
 recursion-limited. Output ordering and JSON bytes are independent of input order.
 Only base-model or released-adapter nodes can be exported as checkpoints.
+`graph.ancestry_digest(checkpoint)` returns a domain-separated `sha256:` digest of
+that export, to record as the single lineage reference, for example on a model
+card. `graph.nodes` returns every validated node in digest order, for consumers
+that walk descendants, such as consent-withdrawal impact assessment.
 
 These are **declared metadata references**: the graph does not read artifact
 files, verify digests or signatures, establish training quality, prove that a

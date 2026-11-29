@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Iterable
@@ -24,6 +25,7 @@ _PARENTS = {
 }
 MAX_NODES = 10000
 MAX_PARENTS = 32
+_ANCESTRY_DOMAIN = b"openmed.training.federated.checkpoint_lineage.v1\0"
 
 
 def _digest(value: object) -> str:
@@ -141,6 +143,18 @@ class CheckpointLineageGraph:
             raise ValueError("cyclic checkpoint lineage")
         self._nodes = MappingProxyType(by_digest)
 
+    @property
+    def nodes(self) -> tuple[CheckpointLineageNode, ...]:
+        """Return every validated node in digest order.
+
+        Consumers that walk descendants rather than ancestors, such as a
+        consent-withdrawal impact assessment, take the whole graph from here.
+
+        Returns:
+            Immutable nodes sorted by digest, independent of input order.
+        """
+        return tuple(self._nodes[digest] for digest in sorted(self._nodes))
+
     def ancestry(self, checkpoint_digest: str) -> tuple[CheckpointLineageNode, ...]:
         """Return the selected checkpoint and every transitive ancestor, sorted.
 
@@ -191,6 +205,30 @@ class CheckpointLineageGraph:
             "checkpoint_digest": checkpoint_digest,
             "nodes": [node.to_dict() for node in self.ancestry(checkpoint_digest)],
         }
+
+    def ancestry_digest(self, checkpoint_digest: str) -> str:
+        """Return a domain-separated digest of one checkpoint's exported ancestry.
+
+        The digest covers the canonical JSON of :meth:`to_manifest`, so it
+        changes when any ancestor or edge changes and not when unrelated
+        branches do. Use it wherever a single lineage reference is recorded,
+        for example a model card's round-lineage digest.
+
+        Args:
+            checkpoint_digest: Declared base-model or released-adapter SHA-256.
+
+        Returns:
+            ``sha256:`` plus 64 lowercase hexadecimal characters.
+
+        Raises:
+            ValueError: As :meth:`ancestry`.
+        """
+        encoded = json.dumps(
+            self.to_manifest(checkpoint_digest),
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("ascii")
+        return "sha256:" + hashlib.sha256(_ANCESTRY_DOMAIN + encoded).hexdigest()
 
     def to_json(self, checkpoint_digest: str) -> str:
         """Serialize deterministic ancestry JSON with no caller-supplied labels.
