@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the experimental local-only federated adapter trainer
+  (`openmed.training.federated.local_trainer`). `FederatedLocalAdapterTrainer`
+  verifies the round manifest, round state, protocol profile and client
+  capability envelope before reading any example, enforces local example and
+  step limits and the cohort's example-count band, binds the base model by
+  digest, derives a private per-round seed, orders examples deterministically
+  and runs a pluggable `FederatedAdapterTrainingBackend` with network egress
+  blocked. Only the allowlisted adapter delta (`FederatedAdapterTensor`
+  values in a canonical safetensors layout) and a value-free
+  `FederatedLocalUpdateReport` with the released update metadata leave the
+  site. Clipping and differential-privacy noise plug in as
+  `FederatedUpdateTransform` hooks, and backend or hook failures surface as
+  value-free `FederatedLocalTrainingError` codes (#2823).
 - Apply accepted federated adapters transactionally to local model
   generations (`openmed.training.federated.adapter_materializer`).
   `FederatedAdapterMaterializer.apply()` installs an adapter only when the

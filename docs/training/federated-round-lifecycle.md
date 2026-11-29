@@ -137,6 +137,8 @@ availability:
 - [Federated adapter materialization](federated-adapter-materialization.md):
   transactional installation of an accepted adapter as a local model
   generation.
+- [Local federated adapter training](federated-local-adapter-training.md):
+  one site's local adapter training under a verified round manifest.
 
 ## Roster consistency before share release
 

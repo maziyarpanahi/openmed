@@ -979,6 +979,7 @@ classification:
     - training/federated-client-capabilities.md
     - training/federated-compatibility-matrix.md
     - training/federated-contribution-verification.md
+    - training/federated-local-adapter-training.md
     - training/federated-protocol-profile.md
     - training/federated-site-lifecycle.md
     - training/federated-round-manifests.md
