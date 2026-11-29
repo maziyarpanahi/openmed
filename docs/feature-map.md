@@ -129,7 +129,13 @@ model-quality or clinical readiness claim.
 
 ## Private Learning (experimental)
 
-This experimental area provides metadata contracts, not a training runtime.
+Private learning is experimental until general availability, targeted for
+OpenMed 7.0. The modules below are the metadata contracts released in v2.3 to
+v3.1: they describe rounds, updates, metrics and schemas, not a training
+runtime, and they are stable SemVer API. The experimental execution and
+governance APIs live in the `openmed.training.federated` and
+`openmed.compliance.governance` packages and follow the experimental rules in
+the [API deprecation policy](./compliance/api-deprecation-policy.md).
 
 | Area | Source module | Guide |
 | --- | --- | --- |
