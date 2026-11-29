@@ -25,6 +25,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
 from openmed.core.no_phi_telemetry import (
     FEDERATED_PHASE_LATENCY_NAME,
     FEDERATED_PHASE_VALUES,
@@ -42,7 +43,7 @@ FEDERATED_TELEMETRY_MINIMUM_GROUP_SIZE: Final = 5
 FEDERATED_PHASE_STATUS_VALUES: Final[tuple[str, ...]] = PIPELINE_STATUS_VALUES
 
 
-class FederatedTelemetryError(TelemetrySchemaError):
+class FederatedTelemetryError(TelemetrySchemaError, LegacyRootedError):
     """Raised when federated telemetry input cannot be recorded safely."""
 
 

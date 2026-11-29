@@ -302,3 +302,17 @@ def test_federated_vocabularies_track_the_training_contracts() -> None:
         == DEFAULT_FEDERATED_MINIMUM_GROUP_SIZE
         == 5
     )
+
+
+def test_federated_telemetry_errors_are_rooted_in_the_openmed_hierarchy() -> None:
+    from openmed.core.errors import OpenMedError
+    from openmed.core.federated_telemetry import (
+        FederatedTelemetryError,
+        UnapprovedFederatedValueError,
+    )
+    from openmed.core.no_phi_telemetry import TelemetrySchemaError
+
+    for error in (FederatedTelemetryError, UnapprovedFederatedValueError):
+        assert issubclass(error, TelemetrySchemaError)
+        assert issubclass(error, ValueError)
+        assert issubclass(error, OpenMedError)
