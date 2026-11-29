@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Project private-learning receipts onto the canonical `PolicyReceipt`
+  envelope in `openmed.compliance.assurance.private_learning_receipts`:
+  `FederatedRoundStatus` and `FederatedMetricEnvelope` map to value-free
+  receipts that reference the record and its aggregates through digest-kind
+  `EvidenceRef` values, and a conformance check fails on any `*Receipt` class
+  in `openmed.training.federated` or `openmed.compliance.governance` without a
+  projection (#5309).
 - Add the canonical value-free `PolicyReceipt` envelope and `EvidenceRef`
   record in `openmed.core.schemas`, with Draft 2020-12 schemas registered as
   `policy_receipt` and `evidence_ref`: RFC 8785 canonical bytes and digests,
