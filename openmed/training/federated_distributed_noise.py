@@ -34,6 +34,8 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
+
 FEDERATED_DISTRIBUTED_NOISE_SCHEMA_VERSION: Final = (
     "openmed.training.federated_distributed_noise.v1"
 )
@@ -98,7 +100,7 @@ _REFERENCES: Final = (
 )
 
 
-class DistributedNoiseError(ValueError):
+class DistributedNoiseError(ValueError, LegacyRootedError):
     """Raised with a fixed reason code and never with submitted values.
 
     Args:

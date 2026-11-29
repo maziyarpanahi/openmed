@@ -551,3 +551,15 @@ def test_sampler_round_limit_fails_closed(monkeypatch):
     with pytest.raises(DistributedNoiseError) as excinfo:
         sampler.sample(4)
     assert _code(excinfo) == "sampler_round_limit"
+
+
+def test_error_is_rooted_in_the_openmed_hierarchy() -> None:
+    from openmed.core.errors import LegacyRootedError, OpenMedError
+
+    error = DistributedNoiseError("survivors_below_threshold")
+
+    assert isinstance(error, ValueError)
+    assert isinstance(error, LegacyRootedError)
+    assert isinstance(error, OpenMedError)
+    assert error.code == "survivors_below_threshold"
+    assert error.args == ("survivors_below_threshold",)
