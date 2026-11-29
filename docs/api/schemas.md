@@ -46,6 +46,30 @@ the documentation site does not serve. They appear in the index with
 `published: false` and `reason: "id_host_not_served"`, and no copy is staged.
 They need an `$id` on `openmed.life` before they can be published.
 
+## Schema contract registry
+
+`openmed.core.schemas.contract_registry` records public schemas, packaged or
+emitted from code, as contracts with a stable name, `$id`, owner, stability
+(`stable`, `experimental` or `deprecated`), the version records declare and
+that version normalised to semver. Integer versions `N` and `.vN` labels
+normalise to `N.0.0`; semver versions are kept.
+
+```python
+from openmed.core.schemas.contract_registry import default_schema_contract_registry
+
+registry = default_schema_contract_registry()
+document = registry.to_dict()  # contracts plus counts by owner and stability
+findings = registry.check()  # value-free disagreements, empty when in step
+```
+
+Contracts never rename a released `$id`. An earlier id that should still
+resolve is listed in `legacy_ids`, and a registry refuses a name or id that is
+already taken. `check()` builds or reads each schema locally and reports
+`load_failed`, `schema_id_mismatch` or `declared_version_mismatch` by contract
+name only. Today the default registry holds the private-training catalog
+(owner `private-learning`); packaged schemas are not registered yet and keep
+the staging rules below.
+
 ## Staging rules
 
 `scripts/docs/stage_pages.py`, run by `make docs-build` and by the Pages

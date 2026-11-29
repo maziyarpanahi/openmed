@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Register the private-training schema catalog in a public schema contract
+  registry (`openmed.core.schemas.contract_registry`) with owner
+  `private-learning`, declared and semver versions and stability `stable`, and
+  as stored-record families in the record migration registry. The released
+  `urn:openmed:training:` ids and `render_private_training_schemas()` output are
+  unchanged, and a builder without a registration fails the agreement check
+  (#5312).
 - Build signed private-round evidence on the canonical receipt contract: each
   round is one `PolicyReceipt` (`private_learning.round_evidence`) whose six
   evidence entries are digest-kind `EvidenceRef` values, `PrivateRoundEvidence`

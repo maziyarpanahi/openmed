@@ -48,6 +48,51 @@ Each builder returns a fresh mapping. Mutating an export cannot affect later
 builds. Unknown names raise `PrivateTrainingSchemaError` listing the valid
 catalog names without echoing input.
 
+## Registry entries
+
+Every cataloged schema is registered once in the public schema contract
+registry (`openmed.core.schemas.contract_registry`) with owner
+`private-learning`, its declared and semver versions and its stability:
+
+| Name | `$id` | Declared version | Version | Stability |
+| --- | --- | --- | --- | --- |
+| `federated_round_lifecycle` | `urn:openmed:training:federated_round_lifecycle:openmed.training.federated_round.v1` | `openmed.training.federated_round.v1` | `1.0.0` | `stable` |
+| `federated_round_schedule` | `urn:openmed:training:federated_round_schedule:openmed.training.federated_schedule.v1` | `openmed.training.federated_schedule.v1` | `1.0.0` | `stable` |
+| `federated_round_status` | `urn:openmed:training:federated_round_status:openmed.training.federated_status.v1` | `openmed.training.federated_status.v1` | `1.0.0` | `stable` |
+| `federated_update_metadata` | `urn:openmed:training:federated_update_metadata:openmed.training.federated_update_metadata.v1` | `openmed.training.federated_update_metadata.v1` | `1.0.0` | `stable` |
+| `federated_aggregate_metric` | `urn:openmed:training:federated_aggregate_metric:openmed.training.federated_metric.v1` | `openmed.training.federated_metric.v1` | `1.0.0` | `stable` |
+
+```python
+from openmed.core.schemas.contract_registry import default_schema_contract_registry
+
+registry = default_schema_contract_registry()
+contract = registry.resolve(
+    "urn:openmed:training:federated_round_status:openmed.training.federated_status.v1"
+)
+assert contract.owner == "private-learning"
+assert registry.check() == ()  # every contract matches the schema it builds
+```
+
+The registrations live in `PRIVATE_TRAINING_SCHEMA_REGISTRATIONS`, next to the
+builders. They spell out each released `$id` and version instead of deriving
+them, so a builder without a registration, a registration without a builder,
+or a builder whose `$id` or version changes without its registration fails
+`register_schema_contracts()` or `registry.check()`. Registration does not
+change the schemas: `render_private_training_schemas()` stays byte-identical.
+
+The `urn:openmed:training:` ids are released and are not renamed in a minor
+release. When the schema-id form changes, the new id becomes the contract's
+`schema_id` and the released one is kept in `legacy_ids`, so both resolve to
+the same contract. Private-learning schemas added in v4.2 register with
+stability `experimental`.
+
+The same registrations add each schema as a stored-record family in the
+record migration registry (`openmed.core.record_migrations.default_registry()`),
+under its catalog name at its declared version. A record is identified by the
+family prefix of its `schema_version` label, so a later `v2` record is
+recognised as the same family and needs a registered migrator. No migration
+edges exist yet.
+
 ## Offline structural validation
 
 Reject non-finite JSON literals and overflowing floats at the parsing boundary.
