@@ -131,7 +131,7 @@ from openmed.training.federated.local_trainer import (
     FederatedAdapterTensor,
     FederatedLocalAdapterTrainer,
     FederatedLocalTrainingConfig,
-    adapter_delta_digest,
+    adapter_update_digest,
 )
 from openmed.training.federated.mechanism_compatibility import (
     FederatedAggregationConfiguration,
@@ -175,10 +175,12 @@ from openmed.training.federated_round import (
     FederatedRoundLifecycle,
     FederatedRoundState,
 )
+from openmed.training.federated_schema_fingerprint import fingerprint_update_schema
 from openmed.training.federated_status import (
     FEDERATED_ROUND_STATUS_SCHEMA_VERSION,
     build_federated_round_status,
 )
+from openmed.training.federated_update_encoding import admit_federated_update
 from openmed.training.federated_update_metadata import (
     FederatedParameterMetadata,
     FederatedUpdateMetadata,
@@ -426,6 +428,10 @@ def train_site_update(
 ) -> tuple[dict[str, FederatedAdapterTensor], FederatedUpdateMetadata, str]:
     """Run the real local trainer (#2823) for one synthetic site.
 
+    The sent bytes are admitted against the released metadata with the
+    canonical update encoding (#3850) before the delta is used, as a
+    coordinator does for a plaintext update.
+
     Returns:
         The clipped delta, its released metadata and the digest of the local
         update report, which serves as the clipping evidence.
@@ -464,8 +470,30 @@ def train_site_update(
         capabilities=_capabilities(noise=noised),
         examples=[f"synthetic note {index}-{n}" for n in range(120)],
     )
+    admit_federated_update(
+        result.update.metadata,
+        result.update.encode_delta(),
+        expected_schema_fingerprint=fingerprint_update_schema(
+            _policy_metadata(manifest)
+        ),
+    )
     report_digest = _digest(result.update.report.to_json())
     return dict(result.update.delta), result.update.metadata, report_digest
+
+
+def _policy_metadata(manifest: FederatedRoundManifest) -> FederatedUpdateMetadata:
+    """Return coordinator-side metadata whose schema fingerprint is trusted."""
+
+    policy = manifest.update_policy
+    return FederatedUpdateMetadata(
+        model_digest=policy.model_digest,
+        adapter_format=policy.adapter_format,
+        parameters=policy.parameters,
+        total_elements=sum(item.element_count for item in policy.parameters),
+        update_digest="sha256:" + "0" * 64,
+        clipped=True,
+        policy=policy,
+    )
 
 
 # -- Identity -------------------------------------------------------------------
@@ -1866,7 +1894,7 @@ def screen_plaintext_updates(seed: str = "openmed-chaos-v1") -> dict[str, Any]:
             adapter_format="dense",
             parameters=policy.parameters,
             total_elements=_VECTOR_LENGTH,
-            update_digest=adapter_delta_digest(changed),
+            update_digest=adapter_update_digest(changed),
             clipped=True,
             policy=policy,
         )

@@ -46,7 +46,7 @@ result = trainer.train(
     capabilities=capabilities,
     examples=local_examples,
 )
-payload = result.update.encode_delta()  # the only tensor bytes that leave
+payload = result.update.encode_delta()  # the only tensor bytes that leave (OMFU)
 report = result.update.report.to_json()  # value-free description
 ```
 
@@ -105,16 +105,30 @@ of the base model it loaded, and a different model fails with
   digests, the backend kind, the privacy mechanisms the trainer applied and
   those it left to a later stage (`deferred_mechanisms`), the banded example
   count, and the released [update metadata](federated-update-metadata.md),
-  whose `update_digest` is the SHA-256 of `encode_delta()`.
+  whose `update_digest` is the canonical update digest of `encode_delta()`.
 
 `result.local_steps` and `result.example_count` are for local records only.
 
-`encode_adapter_delta()` writes the canonical safetensors layout: an 8-byte
-little-endian header length, a compact JSON header with sorted keys padded to
-eight bytes, then the tensor bytes in name order. `decode_adapter_delta()`
-reads it back and requires it to match a trusted parameter allowlist exactly.
-`FederatedAdapterTensor` exposes `shape`, `dtype`, `nbytes` and
-`all_finite()`, so allowlist screening reads it without a numerical library.
+`encode_delta()` returns the update in the canonical
+[update encoding](federated-update-metadata.md#canonical-update-encoding-and-digest-binding) of
+`openmed.training.federated_update_encoding` (`OMFU` version 1: no metadata,
+no padding, entries in name order), the same bytes `encode_adapter_update()`
+writes. `update_digest` is that module's domain-separated digest of those
+bytes (`adapter_update_digest()`), so a coordinator binds the declaration to
+the payload with `admit_federated_update()` before aggregation.
+`decode_adapter_update()` reads received update bytes and requires them to
+match a trusted parameter allowlist exactly; any other layout is refused.
+
+`encode_adapter_delta()` writes the same tensors as a local safetensors
+adapter file, the file a site stores and loads (for example the
+`adapter_model.safetensors` that
+[adapter materialization](federated-adapter-materialization.md) stages): an
+8-byte little-endian header length, a compact JSON header with sorted keys
+padded to eight bytes, then the tensor bytes in name order.
+`decode_adapter_delta()` reads it back against the allowlist. This file never
+defines `update_digest`. `FederatedAdapterTensor` exposes `shape`, `dtype`,
+`nbytes` and `all_finite()`, so allowlist screening reads it without a
+numerical library.
 
 ## Hook points
 

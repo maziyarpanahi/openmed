@@ -21,6 +21,15 @@ of the round's update policy, together with a value-free
 :class:`FederatedLocalUpdateReport`. Examples, tokens, per-example gradients,
 losses, optimizer state, seeds and exact example counts never leave.
 
+The delta leaves in the canonical update encoding of
+:mod:`openmed.training.federated_update_encoding` (``OMFU`` version 1), and
+the released update metadata's ``update_digest`` is that module's
+domain-separated digest of those bytes, so a coordinator can bind the
+declaration to the payload with ``admit_federated_update``.
+:func:`encode_adapter_delta` writes the same tensors as a local safetensors
+adapter file, which is what a site stores and loads; that file never defines
+``update_digest``.
+
 Update clipping and differential-privacy noise are separate concerns. They
 plug in as :class:`FederatedUpdateTransform` hooks, and the trainer refuses a
 round whose privacy settings need a mechanism no hook provides. Noise that a
@@ -75,6 +84,12 @@ from openmed.training.federated.round_manifest import (
     verify_round_manifest,
 )
 from openmed.training.federated_round import FederatedRoundLifecycle
+from openmed.training.federated_update_encoding import (
+    FederatedUpdateEncodingError,
+    decode_federated_update,
+    digest_federated_update,
+    encode_federated_update,
+)
 from openmed.training.federated_update_metadata import (
     FederatedParameterMetadata,
     FederatedUpdateMetadata,
@@ -534,8 +549,8 @@ class FederatedLocalAdapterUpdate:
     """The only artifact that leaves the site after local training.
 
     Attributes:
-        report: Value-free report; its update metadata carries the digest of
-            :meth:`encode_delta`.
+        report: Value-free report; its update metadata's ``update_digest`` is
+            the canonical update digest of :meth:`encode_delta`.
         delta: Read-only mapping from allowlisted parameter name to tensor.
     """
 
@@ -549,9 +564,13 @@ class FederatedLocalAdapterUpdate:
         return self.report.update_metadata
 
     def encode_delta(self) -> bytes:
-        """Return the delta in the canonical safetensors layout."""
+        """Return the delta in the canonical update encoding that is sent.
 
-        return encode_adapter_delta(self.delta)
+        These are the ``OMFU`` bytes of :func:`encode_adapter_update`; the
+        update metadata's ``update_digest`` is their digest.
+        """
+
+        return encode_adapter_update(self.delta)
 
 
 @dataclass(frozen=True, slots=True)
@@ -738,13 +757,14 @@ class FederatedLocalAdapterTrainer:
             )
             delta = self._transform(delta, transforms, context_for(release_index))
         policy = manifest.update_policy
+        update_digest = adapter_update_digest(delta)
         try:
             metadata = FederatedUpdateMetadata(
                 model_digest=policy.model_digest,
                 adapter_format=policy.adapter_format,
                 parameters=policy.parameters,
                 total_elements=sum(item.element_count for item in delta.values()),
-                update_digest=adapter_delta_digest(delta),
+                update_digest=update_digest,
                 clipped=FederatedMechanism.L2_UPDATE_CLIPPING in transforms,
                 policy=policy,
             )
@@ -952,8 +972,118 @@ class FederatedLocalAdapterTrainer:
         return delta
 
 
+def encode_adapter_update(delta: Mapping[str, FederatedAdapterTensor]) -> bytes:
+    """Encode a delta in the canonical update encoding sent to the coordinator.
+
+    The bytes are the ``OMFU`` version 1 layout of
+    :func:`openmed.training.federated_update_encoding.encode_federated_update`:
+    no metadata, no padding, entries in name order. The same delta always
+    encodes to the same bytes.
+
+    Args:
+        delta: Mapping from parameter name to tensor.
+
+    Returns:
+        The canonical update bytes.
+
+    Raises:
+        FederatedLocalTrainingError: With ``invalid_adapter_delta`` if the
+            mapping is empty, holds anything but named tensors, or cannot be
+            encoded (for example a name the encoding does not accept).
+    """
+
+    _require_delta(delta)
+    failed = False
+    try:
+        encoded = encode_federated_update(
+            {
+                name: (tensor.dtype, tensor.shape, tensor.data)
+                for name, tensor in delta.items()
+            }
+        )
+    except FederatedUpdateEncodingError:
+        failed = True
+    if failed:
+        _fail("invalid_adapter_delta", "adapter delta cannot be encoded")
+    return encoded
+
+
+def adapter_update_digest(delta: Mapping[str, FederatedAdapterTensor]) -> str:
+    """Return the ``update_digest`` of a delta.
+
+    It is the domain-separated digest of :func:`encode_adapter_update` bytes
+    from :func:`openmed.training.federated_update_encoding.digest_federated_update`,
+    so ``admit_federated_update`` accepts the metadata with those bytes.
+
+    Args:
+        delta: Mapping from parameter name to tensor.
+
+    Returns:
+        ``sha256:`` followed by 64 lowercase hexadecimal digits.
+
+    Raises:
+        FederatedLocalTrainingError: With ``invalid_adapter_delta`` as
+            :func:`encode_adapter_update` does.
+    """
+
+    return digest_federated_update(encode_adapter_update(delta))
+
+
+def decode_adapter_update(
+    payload: bytes, *, parameters: Sequence[FederatedParameterMetadata]
+) -> Mapping[str, FederatedAdapterTensor]:
+    """Decode received update bytes and require them to match the allowlist.
+
+    Args:
+        payload: Bytes in the canonical update encoding written by
+            :func:`encode_adapter_update`. Any other layout, including the
+            safetensors file layout, is refused.
+        parameters: Trusted parameter allowlist, for example from the round
+            manifest's update policy.
+
+    Returns:
+        A read-only mapping from parameter name to tensor, in name order.
+
+    Raises:
+        FederatedLocalTrainingError: With ``invalid_adapter_delta`` for a
+            non-canonical encoding, ``undeclared_parameter``,
+            ``missing_parameter``, ``tensor_mismatch`` or
+            ``non_finite_update``. Messages never include names or values
+            from the payload.
+    """
+
+    expected = _allowlist(parameters)
+    if type(payload) is not bytes:
+        _fail("invalid_adapter_delta", "adapter update is malformed")
+    entries = None
+    try:
+        entries = decode_federated_update(payload)
+    except FederatedUpdateEncodingError:
+        pass
+    if entries is None:
+        _fail("invalid_adapter_delta", "adapter update is malformed")
+    if any(entry.name not in expected for entry in entries):
+        _fail("undeclared_parameter", "the update contains an undeclared parameter")
+    if len(entries) != len(expected):
+        _fail("missing_parameter", "the update is missing a declared parameter")
+    tensors: dict[str, FederatedAdapterTensor] = {}
+    for entry in entries:
+        parameter = expected[entry.name]
+        if entry.shape != parameter.shape or entry.dtype != parameter.dtype:
+            _fail("tensor_mismatch", "a tensor does not match the allowlist")
+        tensors[entry.name] = FederatedAdapterTensor(
+            parameter.shape, parameter.dtype, bytes(entry.data)
+        )
+    return _validated_delta(tensors, tuple(expected.values()))
+
+
 def encode_adapter_delta(delta: Mapping[str, FederatedAdapterTensor]) -> bytes:
-    """Encode a delta in the canonical safetensors layout.
+    """Encode a delta as a local safetensors adapter file.
+
+    This is the file a site stores and loads, for example the
+    ``adapter_model.safetensors`` that adapter materialization stages. The
+    bytes sent to the coordinator are :func:`encode_adapter_update`, and
+    ``update_digest`` is never computed over this layout.
 
     The layout is an 8-byte little-endian header length, a compact JSON
     header with sorted keys padded with spaces to a multiple of eight bytes,
@@ -965,12 +1095,7 @@ def encode_adapter_delta(delta: Mapping[str, FederatedAdapterTensor]) -> bytes:
             mapping is empty or holds anything but named tensors.
     """
 
-    if not isinstance(delta, Mapping) or not delta:
-        _fail("invalid_adapter_delta", "adapter delta must be a non-empty mapping")
-    if any(type(name) is not str for name in delta) or any(
-        type(tensor) is not FederatedAdapterTensor for tensor in delta.values()
-    ):
-        _fail("invalid_adapter_delta", "adapter delta must map names to tensors")
+    _require_delta(delta)
     names = sorted(delta)
     header: dict[str, Any] = {"__metadata__": dict(_DELTA_METADATA)}
     offset = 0
@@ -991,16 +1116,10 @@ def encode_adapter_delta(delta: Mapping[str, FederatedAdapterTensor]) -> bytes:
     )
 
 
-def adapter_delta_digest(delta: Mapping[str, FederatedAdapterTensor]) -> str:
-    """Return the ``sha256:`` digest of :func:`encode_adapter_delta` bytes."""
-
-    return "sha256:" + hashlib.sha256(encode_adapter_delta(delta)).hexdigest()
-
-
 def decode_adapter_delta(
     payload: bytes, *, parameters: Sequence[FederatedParameterMetadata]
 ) -> Mapping[str, FederatedAdapterTensor]:
-    """Decode a received delta and require it to match the allowlist exactly.
+    """Decode a local safetensors adapter file against the allowlist exactly.
 
     Args:
         payload: Bytes in the layout written by :func:`encode_adapter_delta`.
@@ -1063,6 +1182,15 @@ def decode_adapter_delta(
     if offset != len(body):
         _fail("invalid_adapter_delta", "adapter delta has trailing bytes")
     return _validated_delta(tensors, tuple(expected.values()))
+
+
+def _require_delta(delta: object) -> None:
+    if not isinstance(delta, Mapping) or not delta:
+        _fail("invalid_adapter_delta", "adapter delta must be a non-empty mapping")
+    if any(type(name) is not str for name in delta) or any(
+        type(tensor) is not FederatedAdapterTensor for tensor in delta.values()
+    ):
+        _fail("invalid_adapter_delta", "adapter delta must map names to tensors")
 
 
 def _default_network_guard() -> AbstractContextManager[object]:
@@ -1276,7 +1404,9 @@ __all__ = [
     "FederatedLocalUpdateReport",
     "FederatedUpdateTransform",
     "FederatedUpdateTransformContext",
-    "adapter_delta_digest",
+    "adapter_update_digest",
     "decode_adapter_delta",
+    "decode_adapter_update",
     "encode_adapter_delta",
+    "encode_adapter_update",
 ]

@@ -46,9 +46,11 @@ from openmed.training.federated.local_trainer import (
     FederatedLocalTrainingError,
     FederatedLocalTrainingPlan,
     FederatedUpdateTransformContext,
-    adapter_delta_digest,
+    adapter_update_digest,
     decode_adapter_delta,
+    decode_adapter_update,
     encode_adapter_delta,
+    encode_adapter_update,
 )
 from openmed.training.federated.mechanism_compatibility import FederatedDpPlacement
 from openmed.training.federated.protocol import (
@@ -65,6 +67,13 @@ from openmed.training.federated.round_manifest import (
 from openmed.training.federated_round import (
     FederatedRoundLifecycle,
     FederatedRoundState,
+)
+from openmed.training.federated_schema_fingerprint import fingerprint_update_schema
+from openmed.training.federated_update_encoding import (
+    FEDERATED_UPDATE_ENCODING_VERSION,
+    FederatedUpdateEncodingError,
+    admit_federated_update,
+    digest_federated_update,
 )
 from openmed.training.federated_update_metadata import (
     FederatedParameterMetadata,
@@ -91,6 +100,11 @@ COLLECTING = FederatedRoundLifecycle(state=FederatedRoundState.COLLECTING)
 GOLDEN_DELTA_DIGEST = (
     "sha256:0f7f1aa7a3cc788cf55e6e0f6ba9de721181e390fb08ee31403b4d2b233661e7"
 )
+"""Plain SHA-256 of the small delta's local safetensors file."""
+GOLDEN_UPDATE_DIGEST = (
+    "sha256:db99c30f00f124fe918606263e39e727c0d1ab9876fd9df20b65dee4c74055ed"
+)
+"""Canonical ``update_digest`` of the small delta's OMFU encoding."""
 _CLIP = FederatedMechanism.L2_UPDATE_CLIPPING
 _NOISE = FederatedMechanism.GAUSSIAN_DP_NOISE
 
@@ -365,19 +379,49 @@ def test_trains_and_emits_only_the_declared_delta_and_value_free_report() -> Non
     assert report["example_count_band"] == "100_to_999"
 
     payload = update.encode_delta()
-    assert update.metadata.update_digest == (
-        "sha256:" + hashlib.sha256(payload).hexdigest()
-    )
+    assert payload.startswith(b"OMFU")
+    assert update.metadata.update_digest == digest_federated_update(payload)
+    assert update.metadata.update_digest == adapter_update_digest(update.delta)
     assert update.metadata.clipped is True
     assert update.metadata.total_elements == 128
     reparsed = FederatedUpdateMetadata.from_json(
         update.metadata.to_json(), policy=policy
     )
     assert reparsed == update.metadata
-    assert decode_adapter_delta(payload, parameters=policy.parameters) == dict(
+    assert decode_adapter_update(payload, parameters=policy.parameters) == dict(
         update.delta
     )
     assert json.loads(update.report.to_json()) == report
+
+
+def test_the_sent_update_is_admitted_against_its_declared_metadata() -> None:
+    result = _train(_trainer(transforms=_transforms()))
+    update = result.update
+    fingerprint = fingerprint_update_schema(update.metadata)
+
+    admission = admit_federated_update(
+        update.metadata, update.encode_delta(), expected_schema_fingerprint=fingerprint
+    )
+    assert admission.update_digest == update.metadata.update_digest
+    assert admission.encoding_version == FEDERATED_UPDATE_ENCODING_VERSION
+    assert admission.total_elements == update.metadata.total_elements
+
+    # Negative controls: flipped tensor bytes and the local safetensors file
+    # are both refused against the same declaration.
+    tampered = bytearray(update.encode_delta())
+    tampered[-1] ^= 0x01
+    with pytest.raises(FederatedUpdateEncodingError) as caught:
+        admit_federated_update(
+            update.metadata, bytes(tampered), expected_schema_fingerprint=fingerprint
+        )
+    assert caught.value.reason_code.value == "update_digest_mismatch"
+    with pytest.raises(FederatedUpdateEncodingError) as caught:
+        admit_federated_update(
+            update.metadata,
+            encode_adapter_delta(update.delta),
+            expected_schema_fingerprint=fingerprint,
+        )
+    assert caught.value.reason_code.value == "invalid_magic"
 
 
 def test_backend_plan_comes_from_the_manifest_and_local_config() -> None:
@@ -1011,10 +1055,105 @@ def test_delta_encoding_is_canonical_safetensors_layout() -> None:
         },
     }
     assert len(payload) == 8 + size + 20
-    assert adapter_delta_digest(delta) == GOLDEN_DELTA_DIGEST
+    assert "sha256:" + hashlib.sha256(payload).hexdigest() == GOLDEN_DELTA_DIGEST
     decoded = decode_adapter_delta(payload, parameters=_small_parameters())
     assert list(decoded) == ["adapter.lora_A.weight", "adapter.lora_B.weight"]
     assert dict(decoded) == delta
+
+
+def test_update_encoding_is_the_canonical_omfu_layout() -> None:
+    delta = _small_delta()
+    encoded = encode_adapter_update(delta)
+
+    assert encoded == encode_adapter_update(dict(reversed(list(delta.items()))))
+    assert encoded == (
+        b"OMFU"
+        + struct.pack("<HH", 1, 2)
+        + struct.pack("<H", 21)
+        + b"adapter.lora_A.weight"
+        + struct.pack("<BB", 3, 2)
+        + struct.pack("<II", 2, 2)
+        + struct.pack("<Q", 16)
+        + delta["adapter.lora_A.weight"].data
+        + struct.pack("<H", 21)
+        + b"adapter.lora_B.weight"
+        + struct.pack("<BB", 2, 1)
+        + struct.pack("<I", 2)
+        + struct.pack("<Q", 4)
+        + delta["adapter.lora_B.weight"].data
+    )
+    domain = FEDERATED_UPDATE_ENCODING_VERSION.encode("ascii") + b"\0"
+    expected = "sha256:" + hashlib.sha256(domain + encoded).hexdigest()
+    assert adapter_update_digest(delta) == expected == GOLDEN_UPDATE_DIGEST
+    # The sent update and the local file never share a digest.
+    assert adapter_update_digest(delta) != GOLDEN_DELTA_DIGEST
+    decoded = decode_adapter_update(encoded, parameters=_small_parameters())
+    assert list(decoded) == ["adapter.lora_A.weight", "adapter.lora_B.weight"]
+    assert dict(decoded) == delta
+
+
+def _update(**changes: Any) -> bytes:
+    from openmed.training.federated_update_encoding import encode_federated_update
+
+    tensors: dict[str, Any] = {
+        name: (tensor.dtype, tensor.shape, tensor.data)
+        for name, tensor in _small_delta().items()
+    }
+    tensors.update(changes)
+    return encode_federated_update(
+        {name: value for name, value in tensors.items() if value is not None}
+    )
+
+
+@pytest.mark.parametrize(
+    ("payload", "code"),
+    [
+        (b"", "invalid_adapter_delta"),
+        (encode_adapter_update(_small_delta())[:-1], "invalid_adapter_delta"),
+        (encode_adapter_update(_small_delta()) + b"\x00", "invalid_adapter_delta"),
+        (encode_adapter_delta(_small_delta()), "invalid_adapter_delta"),
+        (bytearray(encode_adapter_update(_small_delta())), "invalid_adapter_delta"),
+        (
+            _update(**{"base.weight": ("float32", (1,), b"\x00" * 4)}),
+            "undeclared_parameter",
+        ),
+        (_update(**{"adapter.lora_B.weight": None}), "missing_parameter"),
+        (
+            _update(**{"adapter.lora_B.weight": ("float32", (2,), b"\x00" * 8)}),
+            "tensor_mismatch",
+        ),
+        (
+            _update(**{"adapter.lora_A.weight": ("float32", (4,), b"\x00" * 16)}),
+            "tensor_mismatch",
+        ),
+        (
+            _update(
+                **{
+                    "adapter.lora_A.weight": (
+                        "float32",
+                        (2, 2),
+                        struct.pack("<4f", 0.0, float("nan"), 0.0, 0.0),
+                    )
+                }
+            ),
+            "non_finite_update",
+        ),
+    ],
+)
+def test_update_decoding_fails_closed(payload, code) -> None:
+    _refusal(
+        lambda: decode_adapter_update(payload, parameters=_small_parameters()), code
+    )
+
+
+def test_update_encoding_refuses_what_the_canonical_layout_cannot_hold() -> None:
+    tensor = _small_delta()["adapter.lora_B.weight"]
+    for delta in ({}, {"adapter.lora_A.weight": [0.0]}, {"no spaces allowed": tensor}):
+        _refusal(
+            lambda delta=delta: encode_adapter_update(delta), "invalid_adapter_delta"
+        )
+    with pytest.raises(TypeError):
+        decode_adapter_update(encode_adapter_update(_small_delta()), parameters=())
 
 
 def _encoded(header: dict[str, Any], body: bytes, *, pad: bool = True) -> bytes:
