@@ -119,8 +119,87 @@ reads it back and requires it to match a trusted parameter allowlist exactly.
 | --- | --- |
 | `FederatedAdapterTrainingBackend` / `FederatedAdapterTrainingSession` | A framework backend, for example torch with PEFT from the `hf` extra, imported lazily by the backend itself. This module imports no framework. |
 | `FederatedUpdateTransform` | L2 update clipping (#2825) and Gaussian differential-privacy noise (#2826, #3686). Transforms run clipping first and their output is re-validated. The transform context never includes the training seed, so noise must come from a secure random source. |
+| `FederatedResumableTrainingSession`, `FederatedCheckpointCipher`, `FederatedCheckpointStore`, `FederatedPrivacyAccountant` | Resumable sessions, the site's key provider and local storage, and the privacy accountant (#2826), as described under [Resuming interrupted training](#resuming-interrupted-training). |
 
 The trainer marks the update `clipped` only when a clipping transform ran.
+
+## Resuming interrupted training
+
+Pass a `FederatedTrainingCheckpointer` from
+`openmed.training.federated.local_checkpoint` to resume an interrupted
+attempt instead of starting over. The backend's sessions must then implement
+`FederatedResumableTrainingSession`: `completed_steps`,
+`export_private_state()` and `restore_private_state()`.
+
+```python
+from openmed.training.federated.local_checkpoint import (
+    AesGcmCheckpointCipher,
+    FederatedTrainingCheckpointer,
+    LocalDirectoryCheckpointStore,
+)
+
+checkpointer = FederatedTrainingCheckpointer(
+    store=LocalDirectoryCheckpointStore("state/federated"),
+    cipher=AesGcmCheckpointCipher(key_from_site_keystore),
+    data_policy_digest=training_use_policy_digest,
+    dataset_digest=local_dataset_snapshot_digest,
+    accountant=privacy_accountant,  # required when the round adds noise
+    checkpoint_every_steps=50,
+)
+trainer = FederatedLocalAdapterTrainer(
+    backend=backend, config=config, transforms=(clipping, noise),
+    checkpointer=checkpointer,
+)
+result = trainer.train(...)  # resumes a compatible checkpoint if one exists
+submit(result.update)
+checkpointer.discard()  # after the update has been submitted
+```
+
+The trainer saves after every `checkpoint_every_steps` steps and before each
+release. A checkpoint is a digest-only header and a sealed body:
+
+- The header binds the base model, round manifest, training-use policy, local
+  dataset snapshot, optimizer and training plan (optimizer settings, LoRA
+  shape, backend kind, parameter allowlist, schedule, example count and step
+  count) and the accountant identity. The cipher authenticates it.
+- The sealed body holds a random attempt reference, a keyed commitment to the
+  private seed, the phase, the completed steps, the release index and the
+  backend's opaque state. It never holds example text or noise randomness.
+
+A checkpoint that differs in any bound identity is refused before a session
+opens, with `checkpoint_model_mismatch`, `checkpoint_round_mismatch`,
+`checkpoint_policy_mismatch`, `checkpoint_dataset_mismatch`,
+`checkpoint_optimizer_mismatch`, `checkpoint_accountant_mismatch` or
+`checkpoint_seed_mismatch`. A damaged or wrongly keyed checkpoint fails with
+`checkpoint_unreadable`. The checkpoint stays in place; discard it
+deliberately to start a fresh attempt. After a restore, the session must
+report the checkpoint's completed steps, and at the end the planned steps,
+or training fails with `checkpoint_step_mismatch`. Only the remaining steps
+run, in the same order as an uninterrupted run, so the outbound update is the
+same.
+
+### Releases and privacy expenditure
+
+Before update transforms run, the trainer checkpoints the release as pending
+and, for a noised round, charges the `FederatedPrivacyAccountant`
+(`charge_release`, idempotent per attempt and release index; the Renyi
+accountant of #2826 supplies the real one). Noise is drawn only after the
+charge succeeds, and a refused charge fails with `privacy_charge_refused`.
+
+A resumed attempt that finds a pending noised release cannot know whether
+that update left the site. With the default
+`FederatedUnknownExpenditurePolicy.ABORT` it fails with
+`privacy_expenditure_unknown` before training. With `ACCOUNT_CONSERVATIVELY`
+it charges the pending release again, then releases under the next
+`release_index` (passed to transforms in the context) with fresh noise.
+Noise randomness is never checkpointed or derived from the seed, so a retry
+cannot reuse it. A noiseless round simply releases the same update again.
+
+`AesGcmCheckpointCipher` uses AES-GCM from `cryptography`, imported on first
+use, with a fresh nonce for every seal. `LocalDirectoryCheckpointStore`
+writes owner-only files through a temporary file and an atomic rename. Both
+can be replaced by any object that implements `FederatedCheckpointCipher` or
+`FederatedCheckpointStore`, for example one backed by a platform keystore.
 
 ## Errors
 
@@ -134,5 +213,5 @@ error message or traceback.
 Run the offline checks with:
 
 ```sh
-uv run --frozen --extra dev python -m pytest tests/unit/training/federated/test_local_trainer.py -q
+uv run --frozen --extra dev python -m pytest tests/unit/training/federated/test_local_trainer.py tests/unit/training/federated/test_local_checkpoint.py -q
 ```
