@@ -16,6 +16,8 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
+
 from .federated_schema_fingerprint import fingerprint_update_schema
 from .federated_status import DEFAULT_FEDERATED_MINIMUM_GROUP_SIZE
 from .federated_update_metadata import (
@@ -34,7 +36,7 @@ MAX_BATCH_UPDATES: Final = 512
 _DIGEST: Final = re.compile(r"sha256:[0-9a-f]{64}\Z")
 
 
-class FederatedUpdateBatchError(ValueError):
+class FederatedUpdateBatchError(ValueError, LegacyRootedError):
     """Raised for invalid batch inputs without including submitted values."""
 
 
@@ -123,7 +125,7 @@ class FederatedUpdateBatchPolicy:
     def __post_init__(self) -> None:
         if type(self.update_policy) is not FederatedUpdatePolicy:
             raise FederatedUpdateBatchError(
-                "batch policy must be a FederatedUpdateBatchPolicy"
+                "update_policy must be a FederatedUpdatePolicy"
             )
         if self.expected_fingerprint is not None and (
             type(self.expected_fingerprint) is not str

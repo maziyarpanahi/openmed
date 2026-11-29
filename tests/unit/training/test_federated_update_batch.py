@@ -500,9 +500,17 @@ def test_policy_accepts_boundary_values() -> None:
 def test_policy_rejects_non_update_policy() -> None:
     with pytest.raises(
         FederatedUpdateBatchError,
-        match="batch policy must be a FederatedUpdateBatchPolicy",
+        match="update_policy must be a FederatedUpdatePolicy",
     ):
         FederatedUpdateBatchPolicy(update_policy=object())  # type: ignore[arg-type]
+
+
+def test_batch_error_is_rooted_in_the_openmed_hierarchy() -> None:
+    from openmed.core.errors import OpenMedError
+
+    assert issubclass(FederatedUpdateBatchError, ValueError)
+    assert issubclass(FederatedUpdateBatchError, OpenMedError)
+    assert FederatedUpdateBatchError.__mro__[1] is ValueError
 
 
 # --- record invariants ------------------------------------------------------
