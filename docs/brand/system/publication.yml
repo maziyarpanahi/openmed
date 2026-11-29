@@ -932,6 +932,7 @@ classification:
     - leaderboard/index.md
     - model-cards/registry/pii-small-mlx-fp-last-green.md
     - model-cards/registry/pii-small-mlx-fp-latest.md
+    - private-learning/rdp-accounting.md
     - security/dependency-policy.md
     - security/secret-handling.md
     - security/secret-scanning.md

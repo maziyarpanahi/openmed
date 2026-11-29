@@ -70,3 +70,8 @@ This is an accounting gate, not a compliance certification or clinical
 decision guarantee. It does not select a privacy mechanism, prove a claimed
 epsilon/delta value, or replace review of the release population and threat
 model.
+
+Federated training rounds compose privacy loss differently: the experimental
+[Renyi privacy accounting](../private-learning/rdp-accounting.md) composes
+per-round sampling and noise into an epsilon/delta guarantee and gates a
+candidate round before it runs.

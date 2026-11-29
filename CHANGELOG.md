@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added a round-aware Renyi privacy accountant that composes per-round
+  sampling, clipping and noise mechanics into canonical epsilon/delta reports,
+  rejects duplicate or out-of-range rounds, and blocks a federated round before
+  it can exceed the federation policy (#2826).
 - Added deterministic client-update clipping that scales dense adapter deltas to
   a trusted global or per-layer L2 norm bound, with a policy allowlist, frozen
   reason codes, content-free reports and canonical policy fingerprints (#2825).
