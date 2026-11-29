@@ -25,8 +25,11 @@ final class ContractGateReporterTests: XCTestCase {
         try write(["items": [["value": Self.sentinel], ["value": 2]] as [[String: Any]], "settings": [String: Any]()], to: "fx/beta.json")
         try write(["cases": [fixtureCase("g1")]], to: "fx/gamma.json")
         try write(["cases": [fixtureCase("d1")]], to: "fx/delta.json")
-        try FileManager.default.createDirectory(at: url("Tests"), withIntermediateDirectories: true)
-        for consumer in ["Tests/AlphaTests.swift", "Tests/BetaTests.swift", "Tests/OtherTests.swift"] {
+        // Consumers live under swift/, as in the real checkout. A top-level Tests/
+        // beside the manifest's tests/ only differs in case, and on the iOS
+        // Simulator creating tests/fixtures/... then fails with ENOTDIR.
+        try FileManager.default.createDirectory(at: url("swift/Tests"), withIntermediateDirectories: true)
+        for consumer in ["swift/Tests/AlphaTests.swift", "swift/Tests/BetaTests.swift", "swift/Tests/OtherTests.swift"] {
             try Data().write(to: url(consumer))
         }
         try writeManifest()
@@ -43,8 +46,8 @@ final class ContractGateReporterTests: XCTestCase {
         var ran = false
 
         reporter.testWillStart()
-        let data = try reporter.read(url("fx/alpha.json"), file: path("Tests/AlphaTests.swift"))
-        reporter.check("cases/a1", of: "alpha", file: path("Tests/AlphaTests.swift"), failureCount: 0) {
+        let data = try reporter.read(url("fx/alpha.json"), file: path("swift/Tests/AlphaTests.swift"))
+        reporter.check("cases/a1", of: "alpha", file: path("swift/Tests/AlphaTests.swift"), failureCount: 0) {
             ran = true
         }
         reporter.testDidFinish(failureCount: 0, skipped: false)
@@ -61,7 +64,7 @@ final class ContractGateReporterTests: XCTestCase {
         let manifest = try Data(contentsOf: url(ContractGateReporter.manifestPath))
 
         reporter.testWillStart()
-        let read = try reporter.read(url("fx/alpha.json"), file: path("Tests/AlphaTests.swift"))
+        let read = try reporter.read(url("fx/alpha.json"), file: path("swift/Tests/AlphaTests.swift"))
         reporter.testDidFinish(failureCount: 0, skipped: false)
         // A later change on disk must not replace the digest of the bytes read.
         try write(["version": 1, "cases": [fixtureCase("a1")]], to: "fx/alpha.json")
@@ -93,7 +96,7 @@ final class ContractGateReporterTests: XCTestCase {
         let failures = Failures()
 
         reporter.testWillStart()
-        _ = try reporter.read(url("fx/alpha.json"), file: path("Tests/AlphaTests.swift"))
+        _ = try reporter.read(url("fx/alpha.json"), file: path("swift/Tests/AlphaTests.swift"))
         scope(reporter, "cases/a1", failures) {}
         scope(reporter, "cases/a2", failures) { failures.count += 1 }
         reporter.testDidFinish(failureCount: failures.count, skipped: false)
@@ -114,7 +117,7 @@ final class ContractGateReporterTests: XCTestCase {
         let failures = Failures()
 
         reporter.testWillStart()
-        _ = try reporter.read(url("fx/alpha.json"), file: path("Tests/AlphaTests.swift"))
+        _ = try reporter.read(url("fx/alpha.json"), file: path("swift/Tests/AlphaTests.swift"))
         scope(reporter, "cases/a1", failures) {}
         failures.count += 1
         reporter.testDidFinish(failureCount: failures.count, skipped: false)
@@ -130,9 +133,9 @@ final class ContractGateReporterTests: XCTestCase {
         let failures = Failures()
 
         reporter.testWillStart()
-        _ = try reporter.read(url("fx/alpha.json"), file: path("Tests/AlphaTests.swift"))
+        _ = try reporter.read(url("fx/alpha.json"), file: path("swift/Tests/AlphaTests.swift"))
         XCTAssertThrowsError(
-            try reporter.check("cases/a1", of: "alpha", file: path("Tests/AlphaTests.swift"), failureCount: 0) {
+            try reporter.check("cases/a1", of: "alpha", file: path("swift/Tests/AlphaTests.swift"), failureCount: 0) {
                 throw SyntheticError()
             }
         ) { XCTAssertTrue($0 is SyntheticError) }
@@ -141,7 +144,7 @@ final class ContractGateReporterTests: XCTestCase {
 
         reporter.testWillStart()
         XCTAssertThrowsError(
-            try reporter.check("cases/a2", of: "alpha", file: path("Tests/AlphaTests.swift"), failureCount: 0) {
+            try reporter.check("cases/a2", of: "alpha", file: path("swift/Tests/AlphaTests.swift"), failureCount: 0) {
                 throw XCTSkip("synthetic")
             }
         ) { XCTAssertTrue($0 is XCTSkip) }
@@ -163,7 +166,7 @@ final class ContractGateReporterTests: XCTestCase {
         let failures = Failures()
 
         reporter.testWillStart()
-        _ = try reporter.read(url("fx/alpha.json"), file: path("Tests/AlphaTests.swift"))
+        _ = try reporter.read(url("fx/alpha.json"), file: path("swift/Tests/AlphaTests.swift"))
         reporter.testDidFinish(failureCount: 0, skipped: false)
         reporter.testWillStart()
         scope(reporter, "cases/a2", failures) { failures.count += 1 }
@@ -176,7 +179,7 @@ final class ContractGateReporterTests: XCTestCase {
 
     func testObjectAndIndexGroupsAndTheRealFailureCount() throws {
         let reporter = makeReporter()
-        let file = path("Tests/BetaTests.swift")
+        let file = path("swift/Tests/BetaTests.swift")
 
         reporter.testWillStart()
         _ = try reporter.read(url("fx/beta.json"), file: file)
@@ -197,11 +200,11 @@ final class ContractGateReporterTests: XCTestCase {
         let reporter = makeReporter()
 
         reporter.testWillStart()
-        _ = try reporter.read(url("fx/alpha.json"), file: path("Tests/OtherTests.swift"))
-        reporter.check("cases/a1", of: "alpha", file: path("Tests/OtherTests.swift"), failureCount: 0) {}
-        reporter.check("cases/g1", of: "gamma", file: path("Tests/AlphaTests.swift"), failureCount: 0) {}
+        _ = try reporter.read(url("fx/alpha.json"), file: path("swift/Tests/OtherTests.swift"))
+        reporter.check("cases/a1", of: "alpha", file: path("swift/Tests/OtherTests.swift"), failureCount: 0) {}
+        reporter.check("cases/g1", of: "gamma", file: path("swift/Tests/AlphaTests.swift"), failureCount: 0) {}
         reporter.testDidFinish(failureCount: 0, skipped: false)
-        _ = try reporter.read(url("fx/alpha.json"), file: path("Tests/AlphaTests.swift"))
+        _ = try reporter.read(url("fx/alpha.json"), file: path("swift/Tests/AlphaTests.swift"))
 
         let result = try XCTUnwrap(reporter.result())
         XCTAssertFalse(FileManager.default.fileExists(atPath: resultFile.path))
@@ -214,11 +217,11 @@ final class ContractGateReporterTests: XCTestCase {
         let reporter = makeReporter()
 
         reporter.testWillStart()
-        let first = try reporter.read(url("fx/alpha.json"), file: path("Tests/AlphaTests.swift"))
+        let first = try reporter.read(url("fx/alpha.json"), file: path("swift/Tests/AlphaTests.swift"))
         reporter.testDidFinish(failureCount: 0, skipped: false)
         try write(["version": 2, "cases": [fixtureCase("a1"), fixtureCase("a2"), fixtureCase("a3")]], to: "fx/alpha.json")
         reporter.testWillStart()
-        _ = try reporter.read(url("fx/alpha.json"), file: path("Tests/AlphaTests.swift"))
+        _ = try reporter.read(url("fx/alpha.json"), file: path("swift/Tests/AlphaTests.swift"))
         reporter.testDidFinish(failureCount: 0, skipped: false)
 
         let alpha = try fixture("alpha", in: XCTUnwrap(reporter.result()))
@@ -249,7 +252,7 @@ final class ContractGateReporterTests: XCTestCase {
 
         XCTAssertFalse(reporter.isEnabled)
         reporter.testWillStart()
-        _ = try reporter.read(url("fx/alpha.json"), file: path("Tests/AlphaTests.swift"))
+        _ = try reporter.read(url("fx/alpha.json"), file: path("swift/Tests/AlphaTests.swift"))
         reporter.testDidFinish(failureCount: 0, skipped: false)
         XCTAssertFalse(FileManager.default.fileExists(atPath: resultFile.path))
     }
@@ -261,10 +264,10 @@ final class ContractGateReporterTests: XCTestCase {
         let failures = Failures()
 
         reporter.testWillStart()
-        let read = try reporter.read(url("fx/beta.json"), file: path("Tests/BetaTests.swift"))
+        let read = try reporter.read(url("fx/beta.json"), file: path("swift/Tests/BetaTests.swift"))
         XCTAssertTrue(String(decoding: read, as: UTF8.self).contains(Self.sentinel))
         reporter.check(
-            "items/\(Self.sentinel)", of: "beta", file: path("Tests/BetaTests.swift"), failureCount: failures.count
+            "items/\(Self.sentinel)", of: "beta", file: path("swift/Tests/BetaTests.swift"), failureCount: failures.count
         ) { failures.count += 1 }
         reporter.testDidFinish(failureCount: failures.count, skipped: false)
 
@@ -356,7 +359,7 @@ final class ContractGateReporterTests: XCTestCase {
     private func scope(
         _ reporter: ContractGateReporter, _ caseID: String, _ failures: Failures, _ body: () -> Void
     ) {
-        reporter.check(caseID, of: "alpha", file: path("Tests/AlphaTests.swift"), failureCount: failures.count, body)
+        reporter.check(caseID, of: "alpha", file: path("swift/Tests/AlphaTests.swift"), failureCount: failures.count, body)
     }
 
     private func fixture(_ id: String, in result: ContractGateResult) throws -> ContractGateFixtureResult {
@@ -390,12 +393,12 @@ final class ContractGateReporterTests: XCTestCase {
             [
                 "id": "alpha", "path": "fx/alpha.json",
                 "case_groups": [["key": "cases", "id_field": "id"]],
-                "runtimes": ["python": cell(["tests/test_alpha.py"]), "swift": cell(["Tests/AlphaTests.swift"])],
+                "runtimes": ["python": cell(["tests/test_alpha.py"]), "swift": cell(["swift/Tests/AlphaTests.swift"])],
             ],
             [
                 "id": "beta", "path": "fx/beta.json",
                 "case_groups": [["key": "items"], ["key": "settings"]],
-                "runtimes": ["python": cell(["tests/test_beta.py"]), "swift": cell(["Tests/BetaTests.swift"])],
+                "runtimes": ["python": cell(["tests/test_beta.py"]), "swift": cell(["swift/Tests/BetaTests.swift"])],
             ],
             [
                 "id": "gamma", "path": "fx/gamma.json",
@@ -405,7 +408,7 @@ final class ContractGateReporterTests: XCTestCase {
             [
                 "id": "delta", "path": "fx/delta.json",
                 "case_groups": [["key": "cases", "id_field": "id"]],
-                "runtimes": ["python": cell(["tests/test_delta.py"]), "swift": cell(["Tests/MissingTests.swift"])],
+                "runtimes": ["python": cell(["tests/test_delta.py"]), "swift": cell(["swift/Tests/MissingTests.swift"])],
             ],
         ]
         try write(
