@@ -42,6 +42,12 @@ from openmed.core.audit import stable_hash
 from openmed.core.errors import LegacyRootedError
 from openmed.training.federated_update_metadata import FederatedUpdateMetadata
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 CONTRIBUTION_LEDGER_SCHEMA: Final = (
     "openmed.compliance.governance.contribution_ledger.v1"
 )
