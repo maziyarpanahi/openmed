@@ -920,6 +920,7 @@ classification:
     - compliance/waiver-ledger.md
     - compliance/eu-pseudonymisation-terms.md
     - compliance/governance/private-training-policies.md
+    - compliance/governance/consent-withdrawal.md
     - demo/browser-egress.md
     - integrations-llamaindex.md
     - i18n/glossary.md
