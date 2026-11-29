@@ -42,6 +42,9 @@ Release candidates such as `1.9.0rc1` are reserved for pre-stable cuts.
 - MAJOR: breaking API change, label-schema break, or migration that requires a
   downstream code change.
 
+These rules cover stable APIs. Experimental APIs follow the
+[Experimental APIs](#experimental-apis) rules below until they graduate.
+
 The sole approved security exception is the v3.1.0
 [privacy-remediation boundary](../compliance/api-deprecation-policy.md#v31-security-remediation-exception).
 Its two existing privacy fixes remain intentionally breaking and require the
@@ -74,6 +77,39 @@ Every breaking or deprecated change must also have a before/after entry in the
 relevant migration guide. Version-scoped tag builds compare the candidate
 against the release baseline and fail when the guide omits either kind of
 required change.
+
+## Experimental APIs
+
+An experimental API is outside the stable SemVer promise until its feature
+reaches general availability (GA). It is marked by a module-level
+`__openmed_stability__` declaration or by the `@experimental` decorator:
+
+```python
+from openmed.utils import experimental
+
+
+@experimental(feature="private_learning", since="4.2", ga_target="7.0")
+def experimental_entry_point() -> None:
+    """Entry point that may change in a minor release until GA."""
+```
+
+- MINOR: may rename, change, or remove an experimental API without a
+  deprecation cycle. Each breaking change has a `CHANGELOG.md` entry that
+  starts with `Experimental (<feature>):`.
+- PATCH: does not break an experimental API, except to fix a security or
+  privacy defect.
+- Graduation to stable is additive and can ship in a minor release. From then
+  on the API follows the stable rules and the deprecation policy above.
+
+The first use of an experimental feature emits one `OpenMedExperimentalWarning`
+(a `UserWarning`) per process; importing never warns. The private-learning
+packages `openmed.training.federated` and `openmed.compliance.governance` are
+experimental with a GA target of 7.0. The private-learning metadata contracts
+already released in `openmed/training/federated_*.py` stay stable.
+
+The [Experimental APIs policy](../compliance/api-deprecation-policy.md#experimental-apis)
+defines the level: what may change in a minor, the CHANGELOG rule, how to
+filter the warning, and how a feature graduates.
 
 ## Release Gates
 
