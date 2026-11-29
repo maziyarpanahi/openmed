@@ -287,6 +287,37 @@ def test_duplicate_round_and_round_index_reuse_are_refused() -> None:
     assert settled.refusal_code is SiteBudgetRefusalCode.DUPLICATE_ROUND
 
 
+def test_charged_round_index_cannot_be_reserved_again() -> None:
+    allocator = _allocator()
+    accountant = _AdditiveAccountant(per_round=0.5)
+
+    allocator.reserve(
+        round_ref=_round_ref(1), round_index=1, participants={SITE_A: accountant}
+    )
+    allocator.commit(_round_ref(1))
+    accountant.completed.add(1)
+    # The accountant composes rounds by index, so it would price a re-run of
+    # round 1 at zero; the allocator refuses the index instead.
+    rerun = _refusal(
+        allocator,
+        round_ref=_round_ref(1, "rerun"),
+        round_index=1,
+        participants={SITE_A: accountant},
+    )
+    assert rerun.entries[0].reason is SiteBudgetReason.ROUND_INDEX_REUSED
+
+    allocator.reserve(
+        round_ref=_round_ref(2), round_index=2, participants={SITE_A: accountant}
+    )
+    allocator.release(_round_ref(2))
+    retried = allocator.reserve(
+        round_ref=_round_ref(2, "retry"),
+        round_index=2,
+        participants={SITE_A: accountant},
+    )
+    assert retried.entries[0].epsilon == pytest.approx(0.5)
+
+
 def test_unknown_sites_expired_ceilings_and_empty_rounds_are_refused() -> None:
     allocator = _allocator(valid_until_round=10)
     accountant = _AdditiveAccountant(per_round=0.1)

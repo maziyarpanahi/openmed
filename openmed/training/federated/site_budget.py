@@ -437,6 +437,7 @@ class _SiteState:
     spent_delta: float = 0.0
     pending: dict[str, Decimal] = field(default_factory=dict)
     pending_rounds: dict[str, int] = field(default_factory=dict)
+    charged_rounds: set[int] = field(default_factory=set)
 
     @property
     def baseline(self) -> Decimal:
@@ -454,7 +455,16 @@ class SiteBudgetAllocator:
     Every reservation, commit, release, expiry and refusal appends a receipt.
     A reservation that is neither committed nor released by its deadline is
     charged in full on expiry, because the ledger cannot prove the round did
-    not run; record that round in the site's accountant too.
+    not run; record that round in the site's accountant too. A round index a
+    site was charged for cannot be reserved for that site again.
+
+    Each reservation records the increase over the site's consumed and pending
+    epsilon at the time it was made. Releasing a reservation while a later
+    one of the same site is still pending leaves the later amount computed
+    against the released round, so the ledger can under-report the site's
+    consumed epsilon until its next reservation refreshes the baseline from
+    the accountant. Admission is unaffected: every reservation is checked
+    against the accountant's joint projection.
     """
 
     def __init__(self, ceilings: Iterable[SiteBudgetCeiling]) -> None:
@@ -689,7 +699,13 @@ class SiteBudgetAllocator:
             and round_index > ceiling.valid_until_round
         ):
             return SiteBudgetReason.CEILING_EXPIRED
-        if round_index in state.pending_rounds.values():
+        if (
+            round_index in state.pending_rounds.values()
+            or round_index in state.charged_rounds
+        ):
+            # A charged round index is already part of the site's spend; an
+            # accountant that composes rounds by index would price a re-run
+            # of it at zero.
             return SiteBudgetReason.ROUND_INDEX_REUSED
         rounds = tuple(sorted({*state.pending_rounds.values(), round_index}))
         try:
@@ -747,6 +763,7 @@ class SiteBudgetAllocator:
                 state.pending.pop(round_ref, None)
                 state.pending_rounds.pop(round_ref, None)
                 if event is not SiteBudgetEvent.RELEASED:
+                    state.charged_rounds.add(reservation.round_index)
                     with localcontext() as context:
                         context.prec = _ACCOUNTING_PRECISION
                         state.consumed += amount

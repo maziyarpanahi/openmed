@@ -83,8 +83,18 @@ A reservation is refused per site for `unknown_site`, `ceiling_expired`,
 negative values), `accountant_non_monotonic` (projection below spend),
 `accountant_out_of_sync` (the accountant forgot rounds the ledger already
 charged), `delta_exceeds_ceiling` or `epsilon_exceeds_ceiling`. A round
-reference can be reserved only once (`duplicate_round`). Sums use exact decimal
-arithmetic, and all operations hold one lock.
+reference can be reserved only once (`duplicate_round`), and a round index is
+refused for a site that is already pending or was charged for it
+(`round_index_reused`). Sums use exact decimal arithmetic, and all operations
+hold one lock.
+
+Each reservation records the epsilon it adds over the site's consumed and
+pending budget when it is made. If you release a reservation while a later
+reservation of the same site is still pending, the later amount was computed
+with the released round included, so the ledger under-reports that site's
+consumed epsilon until its next reservation refreshes the baseline from the
+accountant. Admission never depends on these amounts: every reservation is
+checked against the accountant's joint projection of the site's rounds.
 
 ## Receipts and snapshots
 
