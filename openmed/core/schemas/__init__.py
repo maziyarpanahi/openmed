@@ -1,5 +1,16 @@
 """Versioned OpenMed schema records and JSON Schema loaders."""
 
+from .evidence_ref import EvidenceRef, EvidenceRefError
+from .policy_receipt import (
+    PolicyReceipt,
+    PolicyReceiptError,
+    PolicyReceiptVerification,
+    ReceiptPolicy,
+    ReceiptSignature,
+    project_policy_receipt,
+    register_policy_receipt_projection,
+    verify_policy_receipt,
+)
 from .span import (
     CURRENT_SCHEMA_VERSION,
     PACKAGED_SCHEMA_ROOT,
@@ -33,7 +44,14 @@ __all__ = [
     "PACKAGED_SCHEMA_ROOT",
     "PACKAGED_SCHEMA_SUFFIX",
     "SCHEMA_NAMES",
+    "EvidenceRef",
+    "EvidenceRefError",
     "OpenMedSpan",
+    "PolicyReceipt",
+    "PolicyReceiptError",
+    "PolicyReceiptVerification",
+    "ReceiptPolicy",
+    "ReceiptSignature",
     "SchemaDriftResult",
     "build_packaged_schema_snapshot",
     "build_schema_snapshot",
@@ -51,7 +69,10 @@ __all__ = [
     "load_schema_snapshot",
     "schema_aliases",
     "packaged_schema_paths",
+    "project_policy_receipt",
+    "register_policy_receipt_projection",
     "schema_fingerprint",
     "schema_version_bumped",
     "schema_version_of",
+    "verify_policy_receipt",
 ]

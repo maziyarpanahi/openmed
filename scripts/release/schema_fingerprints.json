@@ -1341,6 +1341,26 @@
     ],
     "schema_version": "1.0.0"
   },
+  "openmed/core/schemas/json/evidence_ref.schema.json": {
+    "fingerprint": "sha256:e48100c1a4c3efc239bf04ed00cb28887200f8cfe271ea314190c58f0d7bad76",
+    "properties": [
+      "digest",
+      "evidence_schema",
+      "evidence_type",
+      "kind",
+      "location",
+      "locator",
+      "media_type",
+      "schema_version"
+    ],
+    "required": [
+      "digest",
+      "evidence_type",
+      "kind",
+      "schema_version"
+    ],
+    "schema_version": 1
+  },
   "openmed/core/schemas/json/execution_constraints.schema.json": {
     "fingerprint": "sha256:c6d32cd1593b18606a53e0245d04bcb128a5f0dd33a618b7c80353065824df51",
     "properties": [
@@ -2720,6 +2740,42 @@
       "state"
     ],
     "schema_version": "1.0.0"
+  },
+  "openmed/core/schemas/json/policy_receipt.schema.json": {
+    "fingerprint": "sha256:d1d0b8111c555b4710dbc0e8d544fc45a881bb5d6d71cd58e12d2c2de6796c5d",
+    "properties": [
+      "count_bands",
+      "counts",
+      "decision",
+      "digests",
+      "evidence",
+      "flags",
+      "issued_at",
+      "labels",
+      "policy",
+      "reason_codes",
+      "receipt_type",
+      "schema_version",
+      "signature",
+      "source_schema"
+    ],
+    "required": [
+      "count_bands",
+      "counts",
+      "decision",
+      "digests",
+      "evidence",
+      "flags",
+      "issued_at",
+      "labels",
+      "policy",
+      "reason_codes",
+      "receipt_type",
+      "schema_version",
+      "signature",
+      "source_schema"
+    ],
+    "schema_version": 1
   },
   "openmed/core/schemas/json/portable_bundle.schema.json": {
     "fingerprint": "sha256:aba4203fc59c8da9cbfa470ae5e5285093d61fe551280e47f25ac2b7bacf4b7e",

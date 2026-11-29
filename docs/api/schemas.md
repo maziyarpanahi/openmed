@@ -5,6 +5,10 @@ site also publishes a copy of each packaged schema whose `$id` is on
 `openmed.life`, at the URL in its `$id`. That lets external validators and
 client generators resolve a schema from its identifier.
 
+The shared receipt and evidence records, `policy_receipt` and
+`evidence_ref`, are described in
+[Policy receipts and evidence references](policy-receipts.md).
+
 ## URL layout
 
 A schema whose `$id` is `https://openmed.life/schemas/<path>` is served at
