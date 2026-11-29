@@ -19,15 +19,22 @@ evidence a round produces into one signed record:
 ``final_checkpoint``
     The checkpoint the round produced.
 
+The wire shape is the canonical v4.0 contract, so shared receipt verifiers
+understand it and other evidence packets can cite it: each piece of evidence
+is a digest-kind :class:`~openmed.core.schemas.evidence_ref.EvidenceRef` and
+the round outcome is one :class:`~openmed.core.schemas.policy_receipt.PolicyReceipt`
+(``receipt_type`` ``private_learning.round_evidence``). No private-round
+schema of its own is registered. :class:`PrivateRoundEvidence` is a thin
+read-only view over that receipt.
+
 Producers are not imported. Each piece arrives as a :class:`RoundEvidenceItem`:
 a component name, the ``sha256:`` digest and schema identifier of the
-producer's artifact, and a controlled outcome. The record never holds client
-or site identities, per-client metrics, epsilon values, paths or other raw
+producer's artifact, and a controlled outcome. The receipt never holds client
+or site identities, per-site metrics, epsilon values, paths or other raw
 values, so it can leave the coordinator.
 
-Signing uses HMAC-SHA256 over the canonical JSON of the record (the same
-scheme as :meth:`openmed.core.audit.AuditReport.sign`) with a key from a
-caller-supplied :class:`openmed.core.key_provider.KeyProvider`. OpenMed ships
+Signing is the receipt's HMAC-SHA256 over its canonical bytes, with a key from
+a caller-supplied :class:`openmed.core.key_provider.KeyProvider`. OpenMed ships
 no key. Verification is offline and honours the provider's key lifecycle:
 after a rotation the previous key verifies older evidence (``decrypt_only``),
 while a retired or revoked key fails with a stable reason code.
@@ -35,8 +42,6 @@ while a retired or revoked key fails with a stable reason code.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -51,11 +56,23 @@ from openmed.core.key_provider import (
     require_decryption_key,
     require_encryption_key,
 )
-from openmed.core.portable_bundle import PortableBundleError, canonical_json_bytes
+from openmed.core.schemas.evidence_ref import (
+    EVIDENCE_REF_KIND_DIGEST,
+    EvidenceRef,
+    EvidenceRefError,
+)
+from openmed.core.schemas.policy_receipt import VERIFIED as RECEIPT_VERIFIED
+from openmed.core.schemas.policy_receipt import (
+    PolicyReceipt,
+    PolicyReceiptError,
+    ReceiptSignature,
+    verify_policy_receipt,
+)
 
 PRIVATE_ROUND_EVIDENCE_SCHEMA_VERSION: Final = (
-    "openmed.compliance.private_round_evidence.v1"
+    "openmed.compliance.private_round_evidence.v2"
 )
+PRIVATE_ROUND_EVIDENCE_RECEIPT_TYPE: Final = "private_learning.round_evidence"
 PRIVATE_ROUND_EVIDENCE_KEY_PURPOSE: Final = "private-round-evidence"
 SIGNATURE_ALGORITHM: Final = "HMAC-SHA256"
 
@@ -113,26 +130,7 @@ VERIFICATION_REASON_CODES: Final = (
 
 _DIGEST_RE: Final = re.compile(r"sha256:[0-9a-f]{64}")
 _SCHEMA_RE: Final = re.compile(r"[a-z][a-z0-9_.-]{0,127}")
-_TIMESTAMP_RE: Final = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
-)
-_KEY_ID_RE: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
-_SIGNATURE_VALUE_RE: Final = re.compile(r"[0-9a-f]{64}")
 _MAX_ROUND_INDEX: Final = 1_000_000_000
-
-_ITEM_FIELDS: Final = frozenset({"component", "digest", "outcome", "schema"})
-_SIGNATURE_FIELDS: Final = frozenset({"algorithm", "key_id", "value"})
-_RECORD_FIELDS: Final = frozenset(
-    {
-        "decision",
-        "issued_at",
-        "items",
-        "reason_codes",
-        "round_index",
-        "schema_version",
-        "signature",
-    }
-)
 
 
 class PrivateRoundEvidenceError(ValueError, LegacyRootedError):
@@ -178,99 +176,43 @@ class RoundEvidenceItem:
         if self.outcome not in COMPONENT_OUTCOMES[self.component]:
             raise PrivateRoundEvidenceError("outcome_invalid", "outcome")
 
-    def to_dict(self) -> dict[str, str]:
-        """Return the JSON object."""
+    def to_evidence_ref(self) -> EvidenceRef:
+        """Return the digest-kind reference for this item.
 
-        return {
-            "component": self.component,
-            "digest": self.digest,
-            "outcome": self.outcome,
-            "schema": self.schema,
-        }
+        The component is the ``evidence_type`` and the schema is the
+        ``evidence_schema``; the outcome is recorded on the receipt.
+        """
 
-    @classmethod
-    def from_dict(cls, payload: Mapping[str, Any]) -> "RoundEvidenceItem":
-        """Parse one strict item object."""
-
-        _exact(payload, _ITEM_FIELDS, "items")
-        return cls(
-            component=payload["component"],
-            digest=payload["digest"],
-            schema=payload["schema"],
-            outcome=payload["outcome"],
+        return EvidenceRef.for_digest(
+            self.component, self.digest, evidence_schema=self.schema
         )
-
-
-@dataclass(frozen=True, slots=True)
-class RoundEvidenceSignature:
-    """HMAC-SHA256 signature, shaped like ``AuditSignature``."""
-
-    key_id: str
-    value: str
-    algorithm: str = SIGNATURE_ALGORITHM
-
-    def __post_init__(self) -> None:
-        _require(_KEY_ID_RE, self.key_id, "signature.key_id", "key_id_invalid")
-        if self.algorithm != SIGNATURE_ALGORITHM:
-            raise PrivateRoundEvidenceError(
-                SIGNATURE_ALGORITHM_UNSUPPORTED, "signature"
-            )
-        _require(
-            _SIGNATURE_VALUE_RE, self.value, "signature.value", "signature_invalid"
-        )
-
-    def to_dict(self) -> dict[str, str]:
-        """Return the JSON object."""
-
-        return {"algorithm": self.algorithm, "key_id": self.key_id, "value": self.value}
 
 
 @dataclass(frozen=True, slots=True)
 class PrivateRoundEvidence:
-    """Signed evidence for one private training round.
+    """Read-only view over the signed round :class:`PolicyReceipt`.
 
-    Build it with :func:`build_private_round_evidence`, then sign it with
+    The receipt is the only wire shape: :meth:`to_dict` returns it and
+    :meth:`from_dict` parses it. Build evidence with
+    :func:`build_private_round_evidence`, then sign it with
     :func:`sign_private_round_evidence`.
 
     Attributes:
-        round_index: Non-negative round number within the training run.
-        items: Exactly one item per component, in canonical order.
-        decision: ``accepted`` when quorum was met, the privacy account stayed
-            within budget and tests passed; ``rejected`` otherwise.
-        reason_codes: Sorted codes for each failing outcome.
-        issued_at: Caller-supplied UTC time (``YYYY-MM-DDTHH:MM:SSZ``).
-        signature: HMAC signature, or ``None`` before signing.
-        schema_version: Record schema identifier.
+        receipt: The canonical round receipt.
     """
 
-    round_index: int
-    items: tuple[RoundEvidenceItem, ...]
-    decision: str
-    reason_codes: tuple[str, ...]
-    issued_at: str
-    signature: RoundEvidenceSignature | None = None
-    schema_version: str = PRIVATE_ROUND_EVIDENCE_SCHEMA_VERSION
+    receipt: PolicyReceipt
 
     def __post_init__(self) -> None:
-        if self.schema_version != PRIVATE_ROUND_EVIDENCE_SCHEMA_VERSION:
-            raise PrivateRoundEvidenceError(
-                "schema_version_unsupported", "schema_version"
-            )
-        if type(self.round_index) is not int or not (
-            0 <= self.round_index <= _MAX_ROUND_INDEX
-        ):
-            raise PrivateRoundEvidenceError("round_index_invalid", "round_index")
-        items = _canonical_items(self.items)
-        object.__setattr__(self, "items", items)
-        decision, reasons = _decide(items)
-        if self.decision != decision or tuple(self.reason_codes) != reasons:
-            raise PrivateRoundEvidenceError("decision_inconsistent", "decision")
-        object.__setattr__(self, "reason_codes", reasons)
-        _require(_TIMESTAMP_RE, self.issued_at, "issued_at", "timestamp_invalid")
-        if self.signature is not None and not isinstance(
-            self.signature, RoundEvidenceSignature
-        ):
-            raise PrivateRoundEvidenceError("signature_invalid", "signature")
+        if not isinstance(self.receipt, PolicyReceipt):
+            raise PrivateRoundEvidenceError("receipt_invalid", "receipt")
+        _items_from_receipt(self.receipt)
+
+    @property
+    def items(self) -> tuple[RoundEvidenceItem, ...]:
+        """The six items in canonical component order."""
+
+        return _items_from_receipt(self.receipt)
 
     def item(self, component: str) -> RoundEvidenceItem:
         """Return the item for ``component``."""
@@ -281,81 +223,90 @@ class PrivateRoundEvidence:
         raise PrivateRoundEvidenceError("component_unknown", "component")
 
     @property
+    def round_index(self) -> int:
+        """Non-negative round number within the training run."""
+
+        return self.receipt.counts["round_index"]
+
+    @property
+    def decision(self) -> str:
+        """``accepted`` or ``rejected``."""
+
+        return self.receipt.decision
+
+    @property
+    def reason_codes(self) -> tuple[str, ...]:
+        """Sorted codes for each failing outcome."""
+
+        return self.receipt.reason_codes
+
+    @property
+    def issued_at(self) -> str:
+        """Caller-supplied UTC time."""
+
+        return self.receipt.issued_at or ""
+
+    @property
+    def signature(self) -> ReceiptSignature | None:
+        """The receipt signature, or ``None`` before signing."""
+
+        return self.receipt.signature
+
+    @property
     def manifest_digest(self) -> str:
         """Digest of the round manifest the evidence is bound to."""
 
-        return self.item(ROUND_MANIFEST).digest
-
-    def unsigned_dict(self) -> dict[str, Any]:
-        """Return the signed payload: the record without ``signature``."""
-
-        return {
-            "decision": self.decision,
-            "issued_at": self.issued_at,
-            "items": [item.to_dict() for item in self.items],
-            "reason_codes": list(self.reason_codes),
-            "round_index": self.round_index,
-            "schema_version": self.schema_version,
-        }
-
-    def to_dict(self) -> dict[str, Any]:
-        """Return the complete JSON object; unsigned records carry ``null``."""
-
-        payload = self.unsigned_dict()
-        payload["signature"] = (
-            None if self.signature is None else self.signature.to_dict()
-        )
-        return payload
-
-    def to_json(self) -> str:
-        """Return canonical JSON text."""
-
-        return _canonical(self.to_dict()).decode("utf-8")
+        return self.receipt.digests[ROUND_MANIFEST]
 
     @property
     def evidence_digest(self) -> str:
-        """``sha256:`` digest of the unsigned canonical record."""
+        """Digest of the unsigned receipt, for citing this round elsewhere."""
 
-        return "sha256:" + hashlib.sha256(_canonical(self.unsigned_dict())).hexdigest()
+        return self.receipt.receipt_digest
+
+    def to_policy_receipt(self) -> PolicyReceipt:
+        """Return the canonical receipt (``SupportsPolicyReceipt``)."""
+
+        return self.receipt
+
+    def unsigned_dict(self) -> dict[str, Any]:
+        """Return the signed payload: the receipt without ``signature``."""
+
+        return self.receipt.unsigned_dict()
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the receipt JSON object; unsigned receipts carry ``null``."""
+
+        return self.receipt.to_dict()
+
+    def to_json(self) -> str:
+        """Return the receipt's canonical JSON text."""
+
+        return self.receipt.to_json()
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> "PrivateRoundEvidence":
-        """Parse one strict record mapping.
+        """Parse a round receipt strictly.
 
         Raises:
-            PrivateRoundEvidenceError: An unknown, missing or malformed member.
-                Messages name the field and reason, never the value.
+            PrivateRoundEvidenceError: The receipt does not parse against the
+                ``policy_receipt`` contract (``receipt_invalid``, or
+                ``signature_algorithm_unsupported``) or is not a well-formed
+                round receipt (``receipt_shape_invalid``).
         """
 
-        _exact(payload, _RECORD_FIELDS, None)
-        items, reasons, signature = (
-            payload["items"],
-            payload["reason_codes"],
-            payload["signature"],
-        )
-        if not isinstance(items, list) or not isinstance(reasons, list):
-            raise PrivateRoundEvidenceError("record_invalid")
-        parsed_items = tuple(RoundEvidenceItem.from_dict(item) for item in items)
-        if [item.to_dict() for item in parsed_items] != [
-            item.to_dict() for item in _canonical_items(parsed_items)
-        ]:
-            raise PrivateRoundEvidenceError("record_not_canonical", "items")
-        if signature is not None:
-            _exact(signature, _SIGNATURE_FIELDS, "signature")
-            signature = RoundEvidenceSignature(
-                key_id=signature["key_id"],
-                value=signature["value"],
-                algorithm=signature["algorithm"],
+        try:
+            receipt = PolicyReceipt.from_dict(payload)
+        except PolicyReceiptError as error:
+            code = (
+                SIGNATURE_ALGORITHM_UNSUPPORTED
+                if error.reason_code == SIGNATURE_ALGORITHM_UNSUPPORTED
+                else "receipt_invalid"
             )
-        return cls(
-            round_index=payload["round_index"],
-            items=parsed_items,
-            decision=payload["decision"],
-            reason_codes=tuple(reasons),
-            issued_at=payload["issued_at"],
-            signature=signature,
-            schema_version=payload["schema_version"],
-        )
+            raise PrivateRoundEvidenceError(code) from None
+        except (EvidenceRefError, TypeError, KeyError):
+            raise PrivateRoundEvidenceError("receipt_invalid") from None
+        return cls(receipt)
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,30 +333,43 @@ def build_private_round_evidence(
     round_index: int,
     issued_at: str,
 ) -> PrivateRoundEvidence:
-    """Assemble unsigned round evidence and derive its decision.
+    """Assemble the unsigned round receipt and derive its decision.
 
     Args:
         items: One :class:`RoundEvidenceItem` per component, in any order.
         round_index: Non-negative round number.
-        issued_at: Injected UTC time; the module never reads a clock.
+        issued_at: Injected UTC time (``YYYY-MM-DDTHH:MM:SSZ``); the module
+            never reads a clock.
 
     Returns:
         Unsigned evidence; sign it with :func:`sign_private_round_evidence`.
 
     Raises:
         PrivateRoundEvidenceError: ``component_missing`` or
-            ``component_duplicate`` for an incomplete item set.
+            ``component_duplicate`` for an incomplete item set,
+            ``round_index_invalid`` or ``timestamp_invalid``.
     """
 
     canonical = _canonical_items(items)
+    if type(round_index) is not int or not 0 <= round_index <= _MAX_ROUND_INDEX:
+        raise PrivateRoundEvidenceError("round_index_invalid", "round_index")
     decision, reasons = _decide(canonical)
-    return PrivateRoundEvidence(
-        round_index=round_index,
-        items=canonical,
-        decision=decision,
-        reason_codes=reasons,
-        issued_at=issued_at,
-    )
+    try:
+        receipt = PolicyReceipt(
+            receipt_type=PRIVATE_ROUND_EVIDENCE_RECEIPT_TYPE,
+            decision=decision,
+            source_schema=PRIVATE_ROUND_EVIDENCE_SCHEMA_VERSION,
+            reason_codes=reasons,
+            counts={"round_index": round_index},
+            digests={ROUND_MANIFEST: canonical[0].digest},
+            labels={item.component: item.outcome for item in canonical},
+            evidence=tuple(item.to_evidence_ref() for item in canonical),
+            issued_at=issued_at,
+        )
+    except PolicyReceiptError as error:
+        code = "timestamp_invalid" if error.field == "issued_at" else "receipt_invalid"
+        raise PrivateRoundEvidenceError(code, error.field) from None
+    return PrivateRoundEvidence(receipt)
 
 
 def sign_private_round_evidence(
@@ -414,12 +378,13 @@ def sign_private_round_evidence(
     *,
     purpose: str = PRIVATE_ROUND_EVIDENCE_KEY_PURPOSE,
 ) -> PrivateRoundEvidence:
-    """Sign evidence with the provider's active key for ``purpose``.
+    """Sign the round receipt with the provider's active key for ``purpose``.
 
     Raises:
         PrivateRoundEvidenceError: ``signing_key_unavailable``,
             ``signing_key_retired`` or ``signing_key_revoked`` when the
-            provider has no usable active key.
+            provider has no usable active key; ``key_id_invalid`` when the
+            key id does not fit the receipt signature grammar.
     """
 
     if not isinstance(evidence, PrivateRoundEvidence):
@@ -432,18 +397,11 @@ def sign_private_round_evidence(
         raise PrivateRoundEvidenceError("signing_key_retired") from None
     except (KeyProviderError, AttributeError, TypeError):
         raise PrivateRoundEvidenceError("signing_key_unavailable") from None
-    signature = RoundEvidenceSignature(
-        key_id=key.key_id,
-        value=_hmac(key.material, evidence.unsigned_dict()),
-    )
-    return PrivateRoundEvidence(
-        round_index=evidence.round_index,
-        items=evidence.items,
-        decision=evidence.decision,
-        reason_codes=evidence.reason_codes,
-        issued_at=evidence.issued_at,
-        signature=signature,
-    )
+    try:
+        signed = evidence.receipt.sign(key.material, key_id=key.key_id)
+    except PolicyReceiptError:
+        raise PrivateRoundEvidenceError("key_id_invalid") from None
+    return PrivateRoundEvidence(signed)
 
 
 def verify_private_round_evidence(
@@ -453,13 +411,13 @@ def verify_private_round_evidence(
     expected_manifest_digest: str | None = None,
     purpose: str = PRIVATE_ROUND_EVIDENCE_KEY_PURPOSE,
 ) -> RoundEvidenceVerification:
-    """Verify signed round evidence offline.
+    """Verify a signed round receipt offline.
 
     Args:
-        evidence: The record or its JSON object.
+        evidence: The view or the receipt's JSON object.
         key_provider: Caller-supplied provider that resolves the signing key
             id and reports its lifecycle state.
-        expected_manifest_digest: When given, the evidence must be bound to
+        expected_manifest_digest: When given, the receipt must be bound to
             this round-manifest digest.
         purpose: Key purpose the signing key must belong to.
 
@@ -469,16 +427,14 @@ def verify_private_round_evidence(
     """
 
     try:
-        record = (
-            PrivateRoundEvidence.from_dict(evidence.to_dict())
+        record = PrivateRoundEvidence.from_dict(
+            evidence.to_dict()
             if isinstance(evidence, PrivateRoundEvidence)
-            else PrivateRoundEvidence.from_dict(evidence)
+            else evidence
         )
     except PrivateRoundEvidenceError as error:
         if error.reason_code == SIGNATURE_ALGORITHM_UNSUPPORTED:
             return RoundEvidenceVerification(False, SIGNATURE_ALGORITHM_UNSUPPORTED)
-        return RoundEvidenceVerification(False, EVIDENCE_INVALID)
-    except (TypeError, KeyError):
         return RoundEvidenceVerification(False, EVIDENCE_INVALID)
     signature = record.signature
     if signature is None:
@@ -496,9 +452,8 @@ def verify_private_round_evidence(
         return RoundEvidenceVerification(False, KEY_RETIRED, key_id)
     except (KeyProviderError, AttributeError, TypeError):
         return RoundEvidenceVerification(False, KEY_UNAVAILABLE, key_id)
-    if not hmac.compare_digest(
-        _hmac(key.material, record.unsigned_dict()), signature.value
-    ):
+    result = verify_policy_receipt(record.receipt, key.material, key_id=key_id)
+    if result.reason_code != RECEIPT_VERIFIED:
         return RoundEvidenceVerification(False, SIGNATURE_MISMATCH, key_id)
     if (
         expected_manifest_digest is not None
@@ -538,31 +493,53 @@ def _decide(items: tuple[RoundEvidenceItem, ...]) -> tuple[str, tuple[str, ...]]
     return (REJECTED if reasons else ACCEPTED), tuple(reasons)
 
 
-def _canonical(payload: Any) -> bytes:
+def _items_from_receipt(receipt: PolicyReceipt) -> tuple[RoundEvidenceItem, ...]:
+    """Rebuild and check the items of a round receipt; fail closed."""
+
+    refs = {ref.evidence_type: ref for ref in receipt.evidence}
+    if (
+        receipt.receipt_type != PRIVATE_ROUND_EVIDENCE_RECEIPT_TYPE
+        or receipt.source_schema != PRIVATE_ROUND_EVIDENCE_SCHEMA_VERSION
+        or receipt.policy is not None
+        or receipt.issued_at is None
+        or set(receipt.counts) != {"round_index"}
+        or receipt.counts["round_index"] > _MAX_ROUND_INDEX
+        or receipt.count_bands
+        or receipt.flags
+        or len(receipt.evidence) != len(ROUND_EVIDENCE_COMPONENTS)
+        or set(refs) != set(ROUND_EVIDENCE_COMPONENTS)
+        or set(receipt.labels) != set(ROUND_EVIDENCE_COMPONENTS)
+        or any(
+            ref.kind != EVIDENCE_REF_KIND_DIGEST
+            or ref.media_type is not None
+            or ref.locator is not None
+            or ref.evidence_schema is None
+            for ref in refs.values()
+        )
+    ):
+        raise PrivateRoundEvidenceError("receipt_shape_invalid")
     try:
-        return canonical_json_bytes(payload)
-    except PortableBundleError:
-        raise PrivateRoundEvidenceError("record_not_canonical") from None
-
-
-def _hmac(material: bytes, payload: Mapping[str, Any]) -> str:
-    return hmac.new(material, _canonical(payload), hashlib.sha256).hexdigest()
+        items = tuple(
+            RoundEvidenceItem(
+                component=name,
+                digest=refs[name].digest,
+                schema=refs[name].evidence_schema or "",
+                outcome=receipt.labels[name],
+            )
+            for name in ROUND_EVIDENCE_COMPONENTS
+        )
+    except PrivateRoundEvidenceError:
+        raise PrivateRoundEvidenceError("receipt_shape_invalid") from None
+    if receipt.digests != {ROUND_MANIFEST: items[0].digest} or (
+        (receipt.decision, receipt.reason_codes) != _decide(items)
+    ):
+        raise PrivateRoundEvidenceError("receipt_shape_invalid")
+    return items
 
 
 def _require(pattern: re.Pattern[str], value: Any, name: str, code: str) -> None:
     if type(value) is not str or pattern.fullmatch(value) is None:
         raise PrivateRoundEvidenceError(code, name)
-
-
-def _exact(payload: Any, expected: frozenset[str], name: str | None) -> None:
-    if not isinstance(payload, Mapping):
-        raise PrivateRoundEvidenceError("record_invalid", name)
-    if any(not isinstance(key, str) or key not in expected for key in payload):
-        raise PrivateRoundEvidenceError("field_unknown", name)
-    for member in sorted(expected):
-        if member not in payload:
-            qualified = member if name is None else f"{name}.{member}"
-            raise PrivateRoundEvidenceError("field_missing", qualified)
 
 
 __all__ = [
@@ -579,6 +556,7 @@ __all__ = [
     "MANIFEST_MISMATCH",
     "PRIVACY_ACCOUNT",
     "PRIVATE_ROUND_EVIDENCE_KEY_PURPOSE",
+    "PRIVATE_ROUND_EVIDENCE_RECEIPT_TYPE",
     "PRIVATE_ROUND_EVIDENCE_SCHEMA_VERSION",
     "REJECTED",
     "ROUND_EVIDENCE_COMPONENTS",
@@ -592,7 +570,6 @@ __all__ = [
     "PrivateRoundEvidence",
     "PrivateRoundEvidenceError",
     "RoundEvidenceItem",
-    "RoundEvidenceSignature",
     "RoundEvidenceVerification",
     "build_private_round_evidence",
     "sign_private_round_evidence",
