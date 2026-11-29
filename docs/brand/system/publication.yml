@@ -958,6 +958,7 @@ classification:
     - evaluation/private-candidate-quant-gate.md
     - evaluation/private-learning-readiness.md
     - evaluation/sealed-federated-evaluation.md
+    - evaluation/cross-site-drift.md
     - integrations-llamaindex.md
     - evaluation/private-learning-study.md
     - i18n/glossary.md

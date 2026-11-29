@@ -117,6 +117,10 @@ Reason codes are `valid`, `invalid_result`, `result_digest_mismatch`,
 carrying fields such as `site_id`, `patient_count` or `examples` is rejected
 with a fixed message.
 
+To compare a candidate's signed results with each site's signed baseline
+without exposing slice values, see
+[private cross-site drift](cross-site-drift.md).
+
 ## Plug-in points
 
 The module defines small protocols so the federation's real components can
