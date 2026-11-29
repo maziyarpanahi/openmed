@@ -888,6 +888,7 @@ classification:
     - security/clinical-brief-threat-model.md
     - security/journey-threat-model.md
     - security/service-threat-model.md
+    - compliance/assurance/private-learning-threats.md
     - security/threat-model-multilingual-ingestion.md
     - security/threat-model-multimodal-ambient.md
     - security/openmedkit-threat-model.md

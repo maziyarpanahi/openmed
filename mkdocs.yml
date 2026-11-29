@@ -838,6 +838,7 @@ nav:
       - Clinical Brief Threat Model: security/clinical-brief-threat-model.md
       - V3 Journey Threat Model: security/journey-threat-model.md
       - V4.0 Service Threat Model: security/service-threat-model.md
+      - Private-learning Threat Reports: compliance/assurance/private-learning-threats.md
       - Multilingual Ingestion Threat Model: security/threat-model-multilingual-ingestion.md
       - Multimodal and Ambient Threat Model: security/threat-model-multimodal-ambient.md
       - OpenMedKit Portable-kit Threat Model: security/openmedkit-threat-model.md
