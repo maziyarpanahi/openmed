@@ -142,13 +142,16 @@ other round is accounted at `q = 1` with one or more stable reason codes:
 | `availability_driven_roster` | Clients that happened to be available |
 | `operator_chosen_roster` | Clients chosen by an operator |
 | `ledger_discloses_participation` | Contribution-ledger receipts reveal who took part |
-| `status_discloses_participation` | Round status releases participant counts |
+| `status_discloses_participation` | Round status is published for the round |
 | `seeded_test_randomness` | Selection used `SeededTestRandom` |
 
-`ParticipationDisclosure.for_round_status()` marks a built
-`FederatedRoundStatus` as disclosing when it releases a participant or
-completed-participant count; counts suppressed below the minimum group size do
-not disclose. No alternative amplification bound is supported.
+`ParticipationDisclosure.for_round_status()` marks every built
+`FederatedRoundStatus` as disclosing. Even with both counts suppressed below
+the minimum group size, a status carries the quorum outcome and the completion
+band, and the suppression itself shows the realized count is below the minimum.
+All of these depend on the realized roster, which the amplification bound
+assumes is never released. A round that publishes no status passes an explicit
+`ParticipationDisclosure`. No alternative amplification bound is supported.
 
 `require_accountant_rate()` rejects an accountant input whose `round_index` or
 `sampling_rate` differs from the declaration, and `require_accountant_rates()`

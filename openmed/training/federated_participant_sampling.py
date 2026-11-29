@@ -267,7 +267,8 @@ class ParticipationDisclosure:
         ledger_discloses_participation: True when contribution-ledger receipts
             or similar per-client records reveal who took part in the round.
         status_discloses_participation: True when round status records release
-            participant counts for the round.
+            anything derived from the round's realized participation, such as
+            participant counts, a quorum outcome or a completion band.
 
     Raises:
         ParticipantSamplingError: If either flag is not a ``bool``.
@@ -293,9 +294,14 @@ class ParticipationDisclosure:
     ) -> ParticipationDisclosure:
         """Derive disclosure from a built federated round status.
 
-        A status that releases an exact participant or completed-participant
-        count discloses per-round participation. Counts suppressed below the
-        minimum group size do not.
+        Every built status discloses per-round participation. Besides any
+        released participant count, it always carries the quorum outcome and
+        the completion band, and whether a count is suppressed depends on the
+        realized count, so all of them are functions of the realized roster.
+        Subsampling amplification assumes nothing about the sample is
+        released, so a round that publishes its status is accounted at
+        ``q = 1``. A round that publishes no status for the round should pass
+        an explicit :class:`ParticipationDisclosure` instead.
 
         Args:
             status: A status returned by ``build_federated_round_status``.
@@ -312,13 +318,9 @@ class ParticipationDisclosure:
 
         if type(status) is not FederatedRoundStatus:
             _fail(ParticipantSamplingErrorCode.INVALID_DISCLOSURE, "status")
-        released = (
-            status.participant_count is not None
-            or status.completed_participant_count is not None
-        )
         return cls(
             ledger_discloses_participation=ledger_discloses_participation,
-            status_discloses_participation=released,
+            status_discloses_participation=True,
         )
 
 
