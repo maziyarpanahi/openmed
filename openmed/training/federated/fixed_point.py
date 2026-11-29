@@ -171,14 +171,32 @@ class FixedPointRangePolicy(str, Enum):
 
 
 class FixedPointRandomSource(Protocol):
-    """Uniform random source for stochastic rounding.
+    """Uniform float source for stochastic rounding.
 
     ``random.SystemRandom()`` is the operational choice; a seeded
-    ``random.Random`` is for reproducible tests only.
+    ``random.Random`` is for reproducible tests only. A 53-bit float draw
+    rounds up with probability ``ceil(fraction * 2**53) / 2**53``, off from
+    the fractional part by less than ``2**-53``; pass a
+    :class:`FixedPointExactRandomSource` for exact probabilities.
     """
 
     def random(self) -> float:
         """Return a float in ``[0, 1)``."""
+
+
+class FixedPointExactRandomSource(Protocol):
+    """Uniform integer source for exactly unbiased stochastic rounding.
+
+    :class:`openmed.risk.discrete_sampling.DPRandomSource` satisfies it:
+    ``DPRandomSource()`` draws from the operating system and
+    ``DPRandomSource.for_testing(seed)`` is for reproducible tests only. The
+    fractional part of a scaled value is a dyadic rational ``p / 2**j``, so
+    rounding up when ``randbelow(2**j) < p`` happens with probability exactly
+    ``p / 2**j``.
+    """
+
+    def randbelow(self, upper: int) -> int:
+        """Return a uniform integer in ``[0, upper)``."""
 
 
 def _fail(code: str, message: str) -> NoReturn:
@@ -682,7 +700,10 @@ class FixedPointCodec:
 
     @experimental(feature="private_learning", since="4.2", ga_target="7.0")
     def encode(
-        self, values: object, *, rng: FixedPointRandomSource | None = None
+        self,
+        values: object,
+        *,
+        rng: FixedPointRandomSource | FixedPointExactRandomSource | None = None,
     ) -> tuple[int, ...]:
         """Encode a flat vector of ``vector_length`` values into ring residues.
 
@@ -690,7 +711,9 @@ class FixedPointCodec:
             values: Finite real numbers in layout order (row-major within each
                 parameter); a sequence or an object with ``tolist()``.
             rng: Random source, required for stochastic rounding and refused
-                otherwise.
+                otherwise. A source with ``randbelow()``, such as a
+                ``DPRandomSource``, rounds with exact probabilities; one with
+                only ``random()`` compares a float draw.
 
         Returns:
             Ring residues in ``[0, 2**modulus_bits)``, ready for
@@ -712,7 +735,7 @@ class FixedPointCodec:
         self,
         tensors: Mapping[str, object],
         *,
-        rng: FixedPointRandomSource | None = None,
+        rng: FixedPointRandomSource | FixedPointExactRandomSource | None = None,
     ) -> tuple[int, ...]:
         """Encode one value per layout parameter into a single residue vector.
 
@@ -742,13 +765,18 @@ class FixedPointCodec:
         return self._encode([_real(value) for value in flat], rng)
 
     def _encode(
-        self, values: list[float], rng: FixedPointRandomSource | None
+        self,
+        values: list[float],
+        rng: FixedPointRandomSource | FixedPointExactRandomSource | None,
     ) -> tuple[int, ...]:
         stochastic = self.rounding is FixedPointRounding.STOCHASTIC
         if stochastic and rng is None:
             _fail("rng_required", "stochastic rounding needs a random source")
         if not stochastic and rng is not None:
             _fail("rng_not_allowed", "deterministic rounding takes no random source")
+        exact = stochastic and callable(getattr(rng, "randbelow", None))
+        if stochastic and not exact and not callable(getattr(rng, "random", None)):
+            _fail("invalid_rng", "random source has no draw method")
         bound = self.coordinate_bound
         saturate = self.range_policy is FixedPointRangePolicy.SATURATE
         for value in values:
@@ -764,10 +792,18 @@ class FixedPointCodec:
                 value = min(max(value, -bound), bound)
             # Scaling by a power of two is exact for every finite value here.
             scaled = math.ldexp(value, bits)
-            if stochastic:
+            if exact:
+                low = math.floor(scaled)
+                # The fractional part is p / 2**j: an exact Bernoulli(p / 2**j).
+                fraction = Fraction(scaled) - low
+                count = rng.randbelow(fraction.denominator)  # type: ignore[union-attr]
+                if type(count) is not int or not 0 <= count < fraction.denominator:
+                    _fail("invalid_rng", "random source returned an invalid draw")
+                integer = low + 1 if count < fraction.numerator else low
+            elif stochastic:
                 assert rng is not None
                 low = math.floor(scaled)
-                draw = rng.random()
+                draw = rng.random()  # type: ignore[union-attr]
                 if type(draw) is not float or not 0.0 <= draw < 1.0:
                     _fail("invalid_rng", "random source returned an invalid draw")
                 # Exact rational comparison: no float rounding in the coin flip.
@@ -1057,6 +1093,7 @@ __all__ = [
     "DecodedAggregate",
     "FixedPointCodec",
     "FixedPointCodecError",
+    "FixedPointExactRandomSource",
     "FixedPointRandomSource",
     "FixedPointRangePolicy",
     "FixedPointRounding",

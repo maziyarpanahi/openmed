@@ -500,6 +500,73 @@ def test_stochastic_rounding_is_unbiased_on_a_synthetic_sample() -> None:
     assert abs(mean - 0.25) < 0.011
 
 
+class _CountingRandbelow:
+    """An integer source that returns a fixed draw and records each bound."""
+
+    def __init__(self, draw: object) -> None:
+        self.draw = draw
+        self.bounds: list[int] = []
+
+    def randbelow(self, upper: int) -> object:
+        self.bounds.append(upper)
+        return self.draw if self.draw is not None else upper - 1
+
+
+def test_integer_source_rounds_with_exact_dyadic_probabilities() -> None:
+    codec = _codec(rounding=FixedPointRounding.STOCHASTIC)
+    # A quarter quantum has fractional part 1/4: exactly one of the four
+    # equally likely draws rounds up.
+    ups = 0
+    for draw in range(4):
+        source = _CountingRandbelow(draw)
+        encoded = codec.encode([0.25 * QUANTUM] * 10, rng=source)
+        assert set(source.bounds) == {4}
+        ups += encoded == (1,) * 10
+        assert encoded in ((0,) * 10, (1,) * 10)
+    assert ups == 1
+    # A fractional part of 2**-60 is drawn against 2**60 outcomes; a 53-bit
+    # float draw cannot express that probability.
+    source = _CountingRandbelow(None)
+    assert codec.encode([2.0**-68] * 10, rng=source) == (0,) * 10
+    assert set(source.bounds) == {1 << 60}
+    assert codec.encode([2.0**-68] * 10, rng=_CountingRandbelow(0)) == (1,) * 10
+    # Values on the grid still consume one draw each and never move.
+    source = _CountingRandbelow(None)
+    assert (
+        codec.decode_signed(
+            codec.encode([3 * QUANTUM] * 10, rng=source), contributors=1
+        )
+        == (3,) * 10
+    )
+    assert source.bounds == [1] * 10
+    for draw in (-1, 4, 1.0, True, "1"):
+        with pytest.raises(FixedPointCodecError) as error:
+            codec.encode([0.25 * QUANTUM] * 10, rng=_CountingRandbelow(draw))
+        assert _code(error) == "invalid_rng"
+    with pytest.raises(FixedPointCodecError) as error:
+        codec.encode([0.25 * QUANTUM] * 10, rng=object())  # type: ignore[arg-type]
+    assert _code(error) == "invalid_rng"
+
+
+def test_dp_random_source_rounding_is_unbiased_on_a_synthetic_sample() -> None:
+    from openmed.risk.discrete_sampling import DPRandomSource
+
+    codec = _codec(rounding=FixedPointRounding.STOCHASTIC)
+    rng = DPRandomSource.for_testing(20261129)
+    total = 0
+    trials = 4000
+    for _ in range(trials):
+        total += sum(
+            codec.decode_signed(
+                codec.encode([0.25 * QUANTUM] * 10, rng=rng), contributors=1
+            )
+        )
+    # Binomial(40000, 0.25): five standard deviations is about 0.011.
+    assert abs(total / (10 * trials) - 0.25) < 0.011
+    operational = codec.encode([0.5 * QUANTUM] * 10, rng=DPRandomSource())
+    assert set(operational) <= {0, 1}
+
+
 def test_deterministic_rounding_is_reproducible() -> None:
     codec = _codec()
     values = [random.Random(index).uniform(-1, 1) for index in range(10)]

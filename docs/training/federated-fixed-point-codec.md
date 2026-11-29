@@ -83,7 +83,7 @@ distributed noise this way.
 | Rounding | Per-coordinate error | Notes |
 | --- | --- | --- |
 | `nearest_even` | at most `2**-(fractional_bits + 1)` | Deterministic. Ties round to the even integer: `0.5` and `-0.5` quanta to `0`, `1.5` and `2.5` quanta to `2`. |
-| `stochastic` | below `2**-fractional_bits` | Unbiased. Pass a random source with `random()`, for example `random.SystemRandom()`; a seeded `random.Random` is for tests only. The coin flip compares the draw with the exact fractional part. |
+| `stochastic` | below `2**-fractional_bits` | Unbiased. Pass a source with `randbelow()`, for example `openmed.risk.discrete_sampling.DPRandomSource()`: the fractional part is a dyadic rational `p / 2**j`, and the value rounds up when `randbelow(2**j) < p`, with probability exactly `p / 2**j`. A source with only `random()`, for example `random.SystemRandom()`, compares a 53-bit float draw with the exact fractional part, so the probability is off by less than `2**-53`. Seeded sources (`DPRandomSource.for_testing(seed)`, `random.Random`) are for tests only. |
 
 `aggregate_error_bound(n)` bounds the decoded sum of `n` contributions against
 the exact sum of their inputs: `n` times the per-coordinate error, plus the
@@ -104,7 +104,7 @@ never increases the L2 norm.
 | `parameters_mismatch` | The codec, parameters, manifest or aggregate belong to different rounds. |
 | `length_mismatch`, `shape_mismatch`, `missing_parameter`, `unexpected_parameter` | The update does not match the layout. |
 | `invalid_value`, `non_finite_value`, `value_out_of_range` | A value is not a real number, is NaN or infinite, or exceeds the bound under `reject`. Non-finite values are rejected even under `saturate`. |
-| `rng_required`, `rng_not_allowed`, `invalid_rng` | A random source is missing for stochastic rounding, passed for deterministic rounding, or returned a draw outside `[0, 1)`. |
+| `rng_required`, `rng_not_allowed`, `invalid_rng` | A random source is missing for stochastic rounding, passed for deterministic rounding, has neither `randbelow()` nor `random()`, or returned a draw outside its range. |
 | `invalid_residues`, `contributor_count_out_of_range`, `aggregate_out_of_range` | A residue vector, contributor count or decoded magnitude is impossible. |
 
 Every rejection raises `FixedPointCodecError`, a `ValueError` rooted under
