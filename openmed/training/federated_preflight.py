@@ -21,6 +21,12 @@ from .federated_update_metadata import (
     FederatedUpdatePolicy,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 FEDERATED_PREFLIGHT_SCHEMA_VERSION = "openmed.training.federated_preflight.v1"
 _SHA256_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 # Check names and reason codes are closed code tokens, so a caller cannot route

@@ -53,6 +53,10 @@ Digest references use the canonical form:
 
 ## Scope
 
+This module is part of the experimental private-learning surface: it may
+change in a minor release until private learning reaches general
+availability.
+
 This module only produces the preflight report.
 
 It does not:
