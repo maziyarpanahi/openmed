@@ -968,11 +968,13 @@ classification:
     - model-cards/registry/pii-small-mlx-fp-latest.md
     - private-learning/rdp-accounting.md
     - security/dependency-policy.md
+    - security/federated-learning-threat-model.md
     - security/secret-handling.md
     - security/secret-scanning.md
     - status/index.md
     - status/open-benchmark-publication.md
     - status/trust-status-contract.md
+    - training/federated-protocol-profile.md
     - training/synthetic/cda-documents.md
     - training/sealed-evaluation-cli.md
     - training/private-artifact-guard.md

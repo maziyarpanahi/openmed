@@ -128,6 +128,11 @@ There are two markers, and an experimental package uses both:
 |---|---|---|---|
 | `private_learning` | `openmed.training.federated`, `openmed.compliance.governance` | 7.0 | Sealed evaluation at independent sites, a pre-registered differential-privacy utility study, and a reviewed threat model |
 
+Private learning runs under the versioned
+[federated protocol profile](../training/federated-protocol-profile.md). Its
+[threat model](../security/federated-learning-threat-model.md) is published as
+a draft for the independent review that the GA criteria require.
+
 `openmed.training.PRIVATE_LEARNING_STABILITY` is the private-learning
 declaration as a read-only mapping. The structural test in
 `tests/unit/utils/test_stability.py` discovers every module under both packages
