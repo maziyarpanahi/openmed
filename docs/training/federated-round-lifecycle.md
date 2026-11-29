@@ -123,3 +123,7 @@ availability:
 - [Federated update allowlists](federated-update-allowlists.md): screening of
   received updates against the manifest's parameter allowlist before
   aggregation.
+
+To bind a finished round's manifest, quorum, privacy account, aggregate
+commitment, tests and checkpoint into one signed record, see
+[signed private-round evidence](../compliance/assurance/private-round-evidence.md).
