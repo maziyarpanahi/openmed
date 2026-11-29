@@ -44,10 +44,11 @@ registry, so `openmed.core.schemas.project_policy_receipt(record)` works too.
 
 `discover_receipt_classes()` imports every module of `openmed.training.federated`
 and `openmed.compliance.governance` and returns the public classes whose name
-ends in `Receipt`. `missing_receipt_projections()` names each one that has
-neither a registered projection nor a `to_policy_receipt()` method, and
-`tests/unit/compliance/assurance/test_private_learning_receipts.py` fails on
-any of them. A package that is not installed is skipped.
+ends in `Receipt`, skipping `typing.Protocol` interfaces that only describe a
+receipt another module supplies. `missing_receipt_projections()` names each one
+that has neither a registered projection nor a `to_policy_receipt()` method,
+and `tests/unit/compliance/assurance/test_private_learning_receipts.py` fails
+on any of them. A package that is not installed is skipped.
 
 A new receipt class therefore lands with its projection: add a projection
 function to this module, register it with

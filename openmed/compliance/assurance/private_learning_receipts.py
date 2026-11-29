@@ -107,8 +107,10 @@ def discover_receipt_classes(
     """Import every module of ``packages`` and return their receipt classes.
 
     A receipt class is a public class defined in the module whose name ends
-    in ``Receipt``. A package that is not installed is skipped; an import
-    error inside an installed package propagates so it cannot hide a class.
+    in ``Receipt``. ``typing.Protocol`` classes are interfaces that describe a
+    receipt another module supplies, not receipts, and are skipped. A package
+    that is not installed is skipped; an import error inside an installed
+    package propagates so it cannot hide a class.
 
     Args:
         packages: Dotted package names to scan.
@@ -126,6 +128,7 @@ def discover_receipt_classes(
                     and value.__module__ == module.__name__
                     and name.endswith(RECEIPT_CLASS_SUFFIX)
                     and not name.startswith("_")
+                    and not getattr(value, "_is_protocol", False)
                 ):
                     found[(value.__module__, value.__qualname__)] = value
     return tuple(found[key] for key in sorted(found))

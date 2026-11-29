@@ -146,7 +146,16 @@ def test_missing_projection_names_the_class(tmp_path, monkeypatch) -> None:
     (package / "ledger.py").write_text(
         textwrap.dedent(
             '''
+            from typing import Protocol
+
             from openmed.core.schemas.policy_receipt import PolicyReceipt
+
+
+            class SuppliedEvidenceReceipt(Protocol):
+                """An interface for a receipt another module supplies."""
+
+                @property
+                def decision(self) -> str: ...
 
 
             class OrphanReceipt:
