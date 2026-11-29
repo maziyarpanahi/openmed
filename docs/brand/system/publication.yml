@@ -976,6 +976,7 @@ classification:
     - status/trust-status-contract.md
     - training/federated-client-capabilities.md
     - training/federated-protocol-profile.md
+    - training/federated-site-lifecycle.md
     - training/synthetic/cda-documents.md
     - training/sealed-evaluation-cli.md
     - training/private-artifact-guard.md
