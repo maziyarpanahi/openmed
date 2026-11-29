@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added deterministic client-update clipping that scales dense adapter deltas to
+  a trusted global or per-layer L2 norm bound, with a policy allowlist, frozen
+  reason codes, content-free reports and canonical policy fingerprints (#2825).
 - Added immutable, versioned privacy budget policy contracts with bounded
   numeric fields, closed accountant/composition/scope/exhaustion enums, and
   value-free rejection reports (#3096).
