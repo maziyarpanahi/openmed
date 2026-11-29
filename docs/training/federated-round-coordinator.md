@@ -143,6 +143,34 @@ The operator commands (#3698) drive a coordinator through their own
 coordinator port; an adapter maps `advance-coordinator`, `hold` and `abort`
 onto `advance()`, `hold()` and `abort()`, and reads `lifecycle.json`.
 
+## Port adapters
+
+`openmed.training.federated.coordinator_ports` binds two ports to existing
+components:
+
+- `CheckpointedAccountingPort` is the `accounting` port, backed by a durable
+  [accountant checkpoint](federated-accountant-checkpoints.md).
+  `CheckpointedAccountingPort.for_manifest(accountant, manifest,
+  sampling_rate=...)` records the round as `subsampled_gaussian` with the
+  manifest's clipping norm and noise multiplier, for the Renyi checkpoint
+  accountant. The round is reserved, and charged, once per manifest; a replay
+  with the same operation id after a crash returns the stored reservation
+  instead of charging again. Participant references never reach the
+  accountant. A definite refusal (`budget_exceeded`,
+  `uncertain_spend_unreconciled`, `history_limit_reached`) aborts the round;
+  an unknown store outcome raises, so the round is suspended. Call
+  `settle_finished_round(coordinator.status())` once the round is promoted or
+  aborted: the checkpoint refuses the next round until the previous one is
+  settled.
+- `PurgeGatedPromotionPort(inner, purge)` wraps the `promotion` port so it
+  authorises only after the round's coordinator
+  [artifact purge](../security/deletion-plans.md#federated-round-purges)
+  completed under the `commitment_recorded` trigger. The coordinator makes one promotion attempt
+  per round, so promote through `promote_after_purge(coordinator, purge,
+  decision_ref)`, which applies `finalize_federated_round` to the round's
+  lifecycle before the attempt is journaled and raises
+  `FederatedPurgeBlockedError` while the purge is pending.
+
 ## Errors and privacy
 
 Refusals raise `FederatedCoordinatorError`, a `RuntimeError` rooted under
