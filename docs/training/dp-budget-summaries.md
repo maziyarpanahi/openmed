@@ -53,11 +53,20 @@ A cell whose consumption count is below the configured cell floor is reported
 as suppressed instead of being counted exactly. The floor defaults to
 `MIN_CELL_SIZE` (5) and accepts values from 2 through 1,000.
 
-- A suppressed cell hides `epsilon_total`, `epsilon_max`, `delta_total` and
-  `delta_max` entirely.
+- A suppressed cell hides its `consumption_count` (reported as `null` with
+  `count_bucket: "<min_cell_size"`) and `epsilon_total`, `epsilon_max`,
+  `delta_total` and `delta_max` entirely.
 - An individual outcome count below the floor is replaced by the bucket label
   `<min_cell_size` rather than a number.
 - An individual epsilon bucket count below the floor is replaced the same way.
+- Complementary suppression: a reported cell publishes its count, so whenever
+  the suppressed entries of its outcome or bucket table would add up to a
+  small non-zero number, the smallest reported entry is suppressed as well
+  (ties broken by label order). No suppressed count can be recovered by
+  subtracting the reported ones.
+- The summary-level `consumption_count` (Markdown: "reported consumptions")
+  counts only records in reported cells, so it cannot be differenced against
+  the reported cells to recover a suppressed cell.
 
 Epsilon values are additionally reported through fixed inclusive buckets:
 

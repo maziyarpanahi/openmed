@@ -7,6 +7,8 @@ aggregates already-validated consumption metadata into deterministic summaries:
 
 * identifying and value-bearing fields are rejected before aggregation,
 * counts below the configured cell floor are suppressed rather than reported,
+  together with any complementary count that would let a suppressed count be
+  recovered by subtraction,
 * epsilon values are additionally reported through fixed buckets, and
 * the input order never changes the output.
 
@@ -179,11 +181,15 @@ class DpBudgetConsumption:
 
 @dataclass(frozen=True, slots=True)
 class DpBudgetCell:
-    """One suppressed-or-reported ``(model_family, composition)`` cell."""
+    """One suppressed-or-reported ``(model_family, composition)`` cell.
+
+    A suppressed cell carries ``None`` for its consumption count, so neither
+    the object nor its payload reveals how many records fell below the floor.
+    """
 
     model_family: str
     composition: str
-    consumption_count: int
+    consumption_count: int | None
     suppressed: bool
     outcomes: Mapping[str, Mapping[str, Any]]
     epsilon_buckets: Mapping[str, Mapping[str, Any]]
@@ -195,7 +201,7 @@ class DpBudgetCell:
     def to_dict(self) -> dict[str, Any]:
         """Return the deterministic cell payload."""
 
-        return {
+        payload: dict[str, Any] = {
             "composition": self.composition,
             "consumption_count": self.consumption_count,
             "delta_max": self.delta_max,
@@ -209,11 +215,19 @@ class DpBudgetCell:
             "outcomes": {outcome: dict(self.outcomes[outcome]) for outcome in OUTCOMES},
             "suppressed": self.suppressed,
         }
+        if self.suppressed:
+            payload["count_bucket"] = SUPPRESSED_COUNT_BUCKET
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
 class DpBudgetSummary:
-    """Deterministic, bounded summary of privacy-budget consumption."""
+    """Deterministic, bounded summary of privacy-budget consumption.
+
+    ``consumption_count`` counts only the records in reported cells: an exact
+    total over all records would reveal a suppressed cell's count by
+    subtraction.
+    """
 
     cells: tuple[DpBudgetCell, ...]
     consumption_count: int
@@ -249,7 +263,7 @@ class DpBudgetSummary:
             "# Differential-privacy budget summary",
             "",
             f"- schema: {self.schema_version}",
-            f"- consumptions: {self.consumption_count}",
+            f"- reported consumptions: {self.consumption_count}",
             f"- cells: {len(self.cells)}",
             f"- suppressed cells: {self.suppressed_cells}",
             f"- minimum reported cell: {self.min_cell_size}",
@@ -340,7 +354,9 @@ def build_dp_budget_summary(
     cells = tuple(_cell(key, groups[key], floor) for key in sorted(groups))
     return DpBudgetSummary(
         cells=cells,
-        consumption_count=len(records),
+        consumption_count=sum(
+            cell.consumption_count or 0 for cell in cells if not cell.suppressed
+        ),
         min_cell_size=floor,
     )
 
@@ -370,16 +386,20 @@ def _cell(
     return DpBudgetCell(
         model_family=family,
         composition=composition,
-        consumption_count=count,
+        consumption_count=None if suppressed else count,
         suppressed=suppressed,
-        outcomes={
-            outcome: _count_payload(outcome_counts.get(outcome, 0), floor)
-            for outcome in OUTCOMES
-        },
-        epsilon_buckets={
-            label: _count_payload(bucket_counts.get(label, 0), floor)
-            for label in _bucket_labels()
-        },
+        outcomes=_count_payloads(
+            {outcome: outcome_counts.get(outcome, 0) for outcome in OUTCOMES},
+            total=count,
+            floor=floor,
+            suppress_all=suppressed,
+        ),
+        epsilon_buckets=_count_payloads(
+            {label: bucket_counts.get(label, 0) for label in _bucket_labels()},
+            total=count,
+            floor=floor,
+            suppress_all=suppressed,
+        ),
         epsilon_total=None if suppressed else _rounded(fsum(epsilons)),
         epsilon_max=None if suppressed else (epsilons[-1] if epsilons else 0.0),
         delta_total=None if suppressed else _rounded(fsum(deltas)),
@@ -387,14 +407,46 @@ def _cell(
     )
 
 
-def _count_payload(count: int, floor: int) -> dict[str, Any]:
-    if count < floor:
-        return {
-            "count": None,
-            "count_bucket": SUPPRESSED_COUNT_BUCKET,
-            "suppressed": True,
-        }
-    return {"count": count, "suppressed": False}
+def _count_payloads(
+    counts: Mapping[str, int],
+    *,
+    total: int,
+    floor: int,
+    suppress_all: bool,
+) -> dict[str, dict[str, Any]]:
+    """Suppress small counts plus complements that would reveal them.
+
+    The cell total is published, so the suppressed entries sum to
+    ``total - reported``. While that remainder is a small non-zero count, the
+    smallest reported entry is suppressed too (ties broken by label order), so
+    no suppressed count can be recovered by subtraction.
+    """
+
+    suppressed = {
+        label for label, count in counts.items() if suppress_all or count < floor
+    }
+    while True:
+        remainder = total - sum(
+            count for label, count in counts.items() if label not in suppressed
+        )
+        if not 0 < remainder < floor:
+            break
+        reported = [label for label in counts if label not in suppressed]
+        if not reported:
+            break
+        suppressed.add(min(reported, key=lambda label: counts[label]))
+    return {
+        label: (
+            {
+                "count": None,
+                "count_bucket": SUPPRESSED_COUNT_BUCKET,
+                "suppressed": True,
+            }
+            if label in suppressed
+            else {"count": count, "suppressed": False}
+        )
+        for label, count in counts.items()
+    }
 
 
 def _bucket_labels() -> tuple[str, ...]:

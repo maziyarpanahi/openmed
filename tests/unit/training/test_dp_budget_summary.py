@@ -29,7 +29,7 @@ from tests.fixtures.private_learning_forbidden import FORBIDDEN_FIELD_CASES
 _GOLDEN_MARKDOWN = """# Differential-privacy budget summary
 
 - schema: openmed.training.dp_budget_summary.v1
-- consumptions: 7
+- reported consumptions: 6
 - cells: 2
 - suppressed cells: 1
 - minimum reported cell: 5
@@ -42,7 +42,7 @@ Suppressed: fewer than the minimum reported cell of 5 consumptions.
 
 | outcome | count |
 | --- | --- |
-| allowed | 5 |
+| allowed | suppressed (<min_cell_size) |
 | denied | suppressed (<min_cell_size) |
 | exhausted | suppressed (<min_cell_size) |
 
@@ -61,9 +61,9 @@ Suppressed: fewer than the minimum reported cell of 5 consumptions.
 | delta total | 0.021 |
 | delta max | 0.006 |"""
 
-_GOLDEN_JSON_SHA256 = "e76c78f2956858381933e933f9c1c13675dd3d9ea0b03766220479578e90f1f5"
+_GOLDEN_JSON_SHA256 = "d70a8424d8d201086ceed1cee1c060955997f7ec1f8c738005f7e9e931ac137f"
 _GOLDEN_MARKDOWN_SHA256 = (
-    "65e2980ad09605a2ff4a8a26da0d69cd996653e8f1d7db7320dba4013f00c3c9"
+    "0f870d3e92c2fa553ed9d188e4b2ff0156e9e96e6222d6ae9534329eae98e8f1"
 )
 
 _CASE_IDS = [case.reason_code for case in FORBIDDEN_FIELD_CASES]
@@ -144,7 +144,9 @@ def test_single_round_cell_is_suppressed() -> None:
     (cell,) = summary.cells
 
     assert cell.suppressed is True
-    assert cell.consumption_count == 1
+    assert cell.consumption_count is None
+    assert cell.to_dict()["consumption_count"] is None
+    assert cell.to_dict()["count_bucket"] == SUPPRESSED_COUNT_BUCKET
     assert cell.epsilon_total is None
     assert cell.epsilon_max is None
     assert cell.delta_total is None
@@ -164,7 +166,8 @@ def test_reported_cell_counts_totals_and_buckets() -> None:
     assert (reported.model_family, reported.composition) == ("clinical-ner", "basic")
     assert reported.suppressed is False
     assert reported.consumption_count == 6
-    assert reported.outcomes["allowed"]["count"] == 5
+    # 5 allowed + 1 denied: reporting 5 of 6 would reveal the single denial.
+    assert reported.outcomes["allowed"]["suppressed"] is True
     assert reported.outcomes["denied"]["suppressed"] is True
     assert reported.outcomes["exhausted"]["suppressed"] is True
     assert reported.epsilon_buckets["le_0.5"]["count"] == 6
@@ -289,9 +292,48 @@ def test_outcomes_are_counted_from_aggregate_labels_only() -> None:
     summary = build_dp_budget_summary_from_dicts(records)
     outcomes = summary.cells[0].outcomes
 
-    assert outcomes["allowed"]["count"] == 5
+    assert outcomes["allowed"]["suppressed"] is True
     assert outcomes["denied"]["suppressed"] is True
     assert outcomes["exhausted"]["suppressed"] is True
+
+
+def test_reported_outcomes_never_reveal_a_suppressed_count() -> None:
+    records = [_record(index) for index in range(1, 11)] + [
+        _record(11, outcome="denied"),
+    ]
+    payload = build_dp_budget_summary_from_dicts(records).to_dict()
+    cell = payload["cells"][0]
+    reported = sum(
+        entry["count"] for entry in cell["outcomes"].values() if entry["count"]
+    )
+
+    assert cell["consumption_count"] == 11
+    assert cell["outcomes"]["denied"]["suppressed"] is True
+    assert not 0 < cell["consumption_count"] - reported < MIN_CELL_SIZE
+
+
+def test_zero_remainder_keeps_large_counts_reported() -> None:
+    summary = build_dp_budget_summary_from_dicts(
+        [_record(index) for index in range(1, 7)]
+    )
+    outcomes = summary.cells[0].outcomes
+
+    assert outcomes["allowed"] == {"count": 6, "suppressed": False}
+    assert outcomes["denied"]["suppressed"] is True
+
+
+def test_summary_total_does_not_reveal_suppressed_cells() -> None:
+    records = [_record(index) for index in range(1, 7)] + [
+        _record(1, model_family="small-family"),
+    ]
+    summary = build_dp_budget_summary_from_dicts(records)
+
+    assert summary.suppressed_cells == 1
+    assert summary.consumption_count == 6
+    assert (
+        sum(cell.consumption_count for cell in summary.cells if not cell.suppressed)
+        == summary.consumption_count
+    )
 
 
 @pytest.mark.parametrize("case", FORBIDDEN_FIELD_CASES, ids=_CASE_IDS)
@@ -474,5 +516,5 @@ def test_dataclass_input_is_accepted() -> None:
     )
     summary = build_dp_budget_summary([consumption])
 
-    assert summary.consumption_count == 1
+    assert summary.consumption_count == 0
     assert summary.cells[0].suppressed is True
