@@ -784,11 +784,19 @@ def _private_learning_block(
             text = source.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        if "private_learning" not in text:
+        try:
+            payload = json.loads(text)
+        except (ValueError, RecursionError):
+            # A file that is not JSON is refused only when it mentions the
+            # block, so unrelated provenance files publish as before.
+            if "private_learning" in text:
+                _refuse_private_learning("private_learning_provenance_invalid")
             continue
         try:
-            block = private_learning_provenance(json.loads(text))
-        except (ValueError, ReproducibilityVerificationError):
+            # Parse before looking for the key: a JSON escape such as
+            # ``private\u005flearning`` must not hide the block.
+            block = private_learning_provenance(payload)
+        except ReproducibilityVerificationError:
             _refuse_private_learning("private_learning_provenance_invalid")
         if block is not None:
             blocks.append(block)

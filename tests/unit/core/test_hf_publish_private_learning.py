@@ -346,6 +346,23 @@ def test_unparseable_provenance_naming_the_block_fails_closed(tmp_path: Path) ->
     assert _refusal(caught) == "private_learning_provenance_invalid"
 
 
+def test_a_json_escaped_block_key_is_still_detected(tmp_path: Path) -> None:
+    artifact = _artifact(tmp_path, _block())
+    path = artifact / "training_provenance.json"
+    escaped = json.dumps(json.loads(path.read_text(encoding="utf-8"))).replace(
+        '"private_learning"', '"private\\u005flearning"'
+    )
+    path.write_text(escaped, encoding="utf-8")
+    assert "private_learning" not in path.read_text(encoding="utf-8")
+    api = FakeApi()
+
+    with pytest.raises(HfPublishError) as caught:
+        _publish(artifact, api)
+
+    assert _refusal(caught) == "private_learning_decision_required"
+    assert api.calls == []
+
+
 def test_conflicting_blocks_are_refused(tmp_path: Path) -> None:
     artifact = _artifact(tmp_path, _block())
     explicit = write_training_provenance(
