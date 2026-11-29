@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Emit signed evidence for private training rounds in
+  `openmed.compliance.assurance.private_round_evidence`: one record binds
+  digest-only items for the round manifest, client quorum, privacy account,
+  aggregate commitment, test results and final checkpoint, is signed with
+  HMAC-SHA256 using a caller-supplied `KeyProvider` key, and verifies offline
+  with rotation, retired and revoked keys and a wrong manifest digest
+  reported as stable reason codes (#2875).
 - Reference private-learning release-gate evidence through digest-kind
   `EvidenceRef` values: manifest items declare `required_evidence` and
   evidence entries carry the same reference, the packet decision is a signed

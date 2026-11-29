@@ -951,6 +951,7 @@ classification:
     - compliance/waiver-ledger.md
     - compliance/eu-pseudonymisation-terms.md
     - compliance/assurance/private-learning-receipts.md
+    - compliance/assurance/private-round-evidence.md
     - demo/browser-egress.md
     - evaluation/private-candidate-quant-gate.md
     - evaluation/private-learning-readiness.md

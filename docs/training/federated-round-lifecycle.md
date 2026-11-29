@@ -106,6 +106,10 @@ Deserialization rejects unknown fields, schema versions, and state values.
 Errors are categorical and do not echo the rejected value, so accidentally
 supplied participant metadata is not copied into routine diagnostics.
 
+To bind a finished round's manifest, quorum, privacy account, aggregate
+commitment, tests and checkpoint into one signed record, see
+[signed private-round evidence](../compliance/assurance/private-round-evidence.md).
+
 ## Roster consistency before share release
 
 Pairwise masking and dropout recovery assume the coordinator shows every
