@@ -9,6 +9,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 _CODE = re.compile(r"[a-z][a-z0-9_-]{0,63}\Z")
 _ROLES = frozenset({"participant", "coordinator", "reviewer", "incident_responder"})
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
