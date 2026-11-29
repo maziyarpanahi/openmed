@@ -96,3 +96,9 @@ The builder accepts only aggregate inputs. It immediately removes a value when
 the participant minimum is not met and never stores the exact participant
 count. This envelope does not aggregate client values, compute differential
 privacy noise, choose privacy budgets, or decide release and promotion gates.
+
+To publish cross-site metrics without letting repeated or overlapping queries
+isolate a site or a small group, use the experimental
+[federated metric disclosure](federated-metric-disclosure.md) service. It
+builds these envelopes, charges differential-privacy releases to an
+accountant and keeps a durable ledger of approved releases.
