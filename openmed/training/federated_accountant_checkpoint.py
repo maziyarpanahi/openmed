@@ -36,6 +36,12 @@ from typing import Any, Final, Protocol, runtime_checkable
 from openmed.core.errors import LegacyRootedError
 from openmed.risk import budget_migration as _budget_migration
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 __all__ = [
     "ACCOUNTANT_CHECKPOINT_REASON_CODES",
     "FEDERATED_ACCOUNTANT_CHECKPOINT_SCHEMA_VERSION",

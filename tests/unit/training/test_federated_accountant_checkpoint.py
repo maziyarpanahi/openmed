@@ -956,3 +956,25 @@ def test_error_is_rooted_in_the_openmed_hierarchy():
     assert isinstance(error, OpenMedError)
     assert error.code == "stale_checkpoint"
     assert error.args == ("stale_checkpoint: generation",)
+
+
+def test_module_declares_the_experimental_private_learning_literal():
+    import ast
+    from pathlib import Path
+
+    import openmed.training.federated_accountant_checkpoint as module
+
+    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+    declared = [
+        ast.literal_eval(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "__openmed_stability__"
+            for target in node.targets
+        )
+    ]
+
+    assert declared == [
+        {"level": "experimental", "feature": "private_learning", "ga_target": "7.0"}
+    ]
