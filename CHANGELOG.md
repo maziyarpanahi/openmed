@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the multi-node synthetic federation acceptance and chaos suite
+  (`tests/integration/training/test_federated_round_chaos.py`,
+  `scripts/run_federated_acceptance.py`): six synthetic sites and the durable
+  round coordinator run one seeded round through the real site identity,
+  consent and training-use policy, compatibility matrix, local trainer,
+  fixed-point codec, distributed DP noise shares, pairwise masking, dropout
+  recovery, site budgets, Renyi accounting, aggregate commitments, sealed
+  evaluation with drift, signed round evidence and promotion review. Retries,
+  reordering, dropouts, a coordinator crash, malicious updates, consent
+  withdrawal, revocation, budget exhaustion, schema mismatches, unsafe
+  mechanism combinations and tampering all fail closed with value-free codes,
+  recovery never double-counts an update or a privacy charge, and the pinned
+  aggregate and evidence commitments are compared on every CI platform
+  (#3211).
 - Add an experimental durable federated round coordinator
   (`openmed.training.federated.coordinator`): `FederatedRoundCoordinator`
   drives one round from its verified manifest through the released lifecycle

@@ -943,6 +943,7 @@ classification:
     - status/open-benchmark-publication.md
     - status/trust-status-contract.md
     - training/federated-aggregate-commitments.md
+    - training/federated-acceptance-suite.md
     - training/federated-client-capabilities.md
     - training/federated-dropout-recovery.md
     - training/federated-local-adapter-training.md
