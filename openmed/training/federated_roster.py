@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Final, NoReturn, Protocol
 
+from openmed.core.errors import LegacyRootedError
+
 FEDERATED_ROSTER_SCHEMA_VERSION = "openmed.training.federated_roster.v1"
 FEDERATED_ROSTER_EVIDENCE_SCHEMA_VERSION = (
     "openmed.training.federated_roster_evidence.v1"
@@ -82,7 +84,7 @@ class FederatedMaskShareKind(str, Enum):
         return self.value
 
 
-class FederatedRosterError(ValueError):
+class FederatedRosterError(ValueError, LegacyRootedError):
     """Raised with a fixed message when a roster check refuses an action.
 
     Attributes:
