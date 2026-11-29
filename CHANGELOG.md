@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add dropout-aware distributed discrete Gaussian noise shares for secure
+  aggregation, calibrated to the recovery threshold with exact CSPRNG sampling,
+  a below-quorum abort, a modulus wraparound check and a value-free mechanism
+  record (#3860).
 - Add a federated weighting-sensitivity guard that derives exact client-level
   sensitivity from clip norm, capped band weights and a fixed denominator,
   rejects count-proportional weights, exact count inputs, floors above the cap,

@@ -467,6 +467,7 @@ classification:
     - private-learning/air-gapped-rounds.md
     - private-learning/site-weighting.md
     - training/federated-weighting-sensitivity.md
+    - training/federated-distributed-noise.md
     - private-learning/checkpoint-lineage.md
     - private-learning/non-iid-simulation.md
     - training/dp-budget-policies.md
