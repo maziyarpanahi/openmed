@@ -43,6 +43,12 @@ from openmed.risk.deletion_plan import (
 
 from .federated_round import FederatedRoundLifecycle, FederatedRoundState
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 FEDERATED_ARTIFACT_PURGE_SCHEMA_VERSION: Final = (
     "openmed.training.federated_artifact_purge.v1"
 )
