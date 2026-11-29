@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added a bounded, content-free federated capability compatibility preflight that
+  compares one anonymous client capability envelope with one round requirement,
+  fails closed on undeclared mandatory capabilities, separates optional
+  capability differences from hard incompatibilities, and renders byte-stable
+  JSON reports with offline golden tests (#2982).
 - Added a bounded, content-free federated update batch preflight that reuses the
   per-envelope update contract, groups accepted schemas, suppresses groups below
   the shared federated floor, withholds update digests unless disclosure is

@@ -391,6 +391,7 @@ nav:
           - Federated Update Metadata: training/federated-update-metadata.md
           - Federated Update Batch Preflight: training/federated-update-batches.md
           - Federated Schema Fingerprints: training/federated-schema-fingerprints.md
+          - Federated Capability Compatibility: training/federated-compatibility.md
           - Federated Aggregate Metrics: training/federated-metrics.md
           - Federated Round Status: training/federated-round-status.md
           - Federated Preflight: training/federated-preflight.md

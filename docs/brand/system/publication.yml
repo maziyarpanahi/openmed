@@ -455,6 +455,7 @@ classification:
     - training/federated-update-metadata.md
     - training/federated-update-batches.md
     - training/federated-schema-fingerprints.md
+    - training/federated-compatibility.md
     - training/federated-metrics.md
     - training/federated-round-status.md
     - training/federated-preflight.md
