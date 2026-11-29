@@ -261,3 +261,31 @@ def test_valid_format_wrong_fingerprint_fails_golden_oracle_independently(monkey
     assert [item.name for item in report.checks if not item.passed] == ["fingerprint"]
     assert len(report.checks) == 7
     assert report.passed is False
+
+
+def test_training_group_is_shared_whatever_the_registration_order():
+    import argparse
+
+    cli = importlib.import_module("openmed.cli.private_learning_check")
+
+    def other_training_leaf(subparsers):
+        group = cli._training_group(subparsers)
+        group.add_parser("round", help="Synthetic sibling leaf.")
+
+    for registrars in (
+        (cli.add_private_learning_check_command, other_training_leaf),
+        (other_training_leaf, cli.add_private_learning_check_command),
+    ):
+        parser = argparse.ArgumentParser(prog="openmed")
+        subparsers = parser.add_subparsers(dest="command")
+        for registrar in registrars:
+            registrar(subparsers)
+        training = subparsers.choices["training"]
+        leaves = next(
+            action
+            for action in training._actions
+            if isinstance(action, argparse._SubParsersAction)
+        )
+        assert sorted(leaves.choices) == ["round", "self-check"]
+        args = parser.parse_args(["training", "self-check", "--json"])
+        assert args.json_output is True
