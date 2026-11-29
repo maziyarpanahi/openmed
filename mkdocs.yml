@@ -391,6 +391,7 @@ nav:
           - Secure Aggregation Count Preflight: training/secure-aggregation-preflight.md
           - Federated Update Metadata: training/federated-update-metadata.md
           - Federated Update Batch Preflight: training/federated-update-batches.md
+          - Federated Contribution Floors: training/federated-contribution-floors.md
           - Federated Schema Fingerprints: training/federated-schema-fingerprints.md
           - Federated Capability Compatibility: training/federated-compatibility.md
           - Federated Aggregate Metrics: training/federated-metrics.md

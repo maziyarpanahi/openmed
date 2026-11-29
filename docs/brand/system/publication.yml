@@ -455,6 +455,7 @@ classification:
     - training/secure-aggregation-preflight.md
     - training/federated-update-metadata.md
     - training/federated-update-batches.md
+    - training/federated-contribution-floors.md
     - training/federated-schema-fingerprints.md
     - training/federated-compatibility.md
     - training/federated-metrics.md

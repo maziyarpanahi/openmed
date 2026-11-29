@@ -15,6 +15,12 @@ from openmed.training.federated.update_clipping import (
     FederatedClippingPolicy,
     FederatedUpdateClippingError,
 )
+from openmed.training.federated_contribution_floors import (
+    FederatedContributionDeclaration,
+    FederatedContributionError,
+    FederatedContributionFloorPolicy,
+    seal_federated_contribution,
+)
 from openmed.training.federated_metrics import (
     FederatedMetricEnvelope,
     FederatedMetricError,
@@ -114,6 +120,20 @@ def _clipping_policy_payload() -> dict[str, Any]:
     return FederatedClippingPolicy(
         global_norm_bound=1.0,
         per_layer_bounds=(("adapter.lora_A.weight", 0.5),),
+    ).to_dict()
+
+
+def _contribution_policy_payload() -> dict[str, Any]:
+    return FederatedContributionFloorPolicy().to_dict()
+
+
+def _contribution_payload() -> dict[str, Any]:
+    return seal_federated_contribution(
+        FederatedContributionFloorPolicy(),
+        update_digest=_UPDATE,
+        local_examples=300,
+        local_steps=10,
+        effective_batch_size=40,
     ).to_dict()
 
 
@@ -226,6 +246,30 @@ SURFACES: dict[str, Surface] = {
         FederatedUpdateClippingError,
         "invalid clipping policy fields",
         ("per_layer_bounds", 0),
+    ),
+    "contribution-floor-policy-dict": Surface(
+        _contribution_policy_payload,
+        FederatedContributionFloorPolicy.from_dict,
+        FederatedContributionError,
+        "invalid contribution fields",
+    ),
+    "contribution-floor-policy-json": Surface(
+        _contribution_policy_payload,
+        _as_json(FederatedContributionFloorPolicy.from_json),
+        FederatedContributionError,
+        "invalid contribution fields",
+    ),
+    "contribution-declaration-dict": Surface(
+        _contribution_payload,
+        FederatedContributionDeclaration.from_dict,
+        FederatedContributionError,
+        "invalid contribution fields",
+    ),
+    "contribution-declaration-json": Surface(
+        _contribution_payload,
+        _as_json(FederatedContributionDeclaration.from_json),
+        FederatedContributionError,
+        "invalid contribution fields",
     ),
 }
 
