@@ -22,6 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the parameters and the roster; dropouts abort unless recovered masking
   seeds are supplied to `unmask_aggregate()`, and ephemeral seeds and
   received updates are erased (best effort) after use (#2828).
+- Add experimental commitments for federated aggregates
+  (`openmed.training.federated.aggregate_commitment`):
+  `AggregateCommitmentTree` sorts the accepted masked-update digests under
+  blinded participant keys into an RFC 9162 style Merkle tree, and
+  `AggregateCommitment` binds its root to the secure-aggregation parameters,
+  the roster and the aggregate digest. `AggregateInclusionReceipt` and
+  `AggregateExclusionReceipt` let a participant confirm that its update is,
+  or is not, in the accepted set without revealing tensor values, pseudonyms
+  or site identity, and `verify_aggregate_commitment()` lets an auditor
+  recompute the whole commitment. It needs `hashlib` only (#2830).
 - Add immutable federated round manifests
   (`openmed.training.federated.round_manifest`): a frozen, versioned
   `FederatedRoundManifest` that records the base model and adapter
