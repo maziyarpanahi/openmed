@@ -25,6 +25,7 @@ OPTIONAL_EXTRAS = {
     "onnx": "onnxruntime",
     "hf": "transformers",
     "multimodal": "PIL",
+    "federated": "cryptography",
 }
 
 # Known architecture mappings for validation
@@ -438,6 +439,10 @@ def _check_optional_dependencies(checks: list[dict[str, Any]]) -> None:
         "onnx": "Install with: pip install onnxruntime",
         "hf": "Install with: pip install transformers",
         "multimodal": "Install with: pip install pillow",
+        "federated": (
+            'Install with: pip install "openmed[federated]" '
+            "(experimental private-learning extra)"
+        ),
     }
 
     for name, module_name in OPTIONAL_EXTRAS.items():
