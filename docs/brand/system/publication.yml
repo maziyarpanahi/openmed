@@ -984,6 +984,7 @@ classification:
     - training/federated-site-lifecycle.md
     - training/federated-round-manifests.md
     - training/federated-update-allowlists.md
+    - training/federated-secure-aggregation.md
     - training/synthetic/cda-documents.md
     - training/sealed-evaluation-cli.md
     - training/private-artifact-guard.md
