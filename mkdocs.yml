@@ -12,6 +12,7 @@ nav:
   - Overview:
       - Welcome: index.md
       - Feature Map: feature-map.md
+      - OpenMed 4.2.0 Release Notes (Draft): release/v4.2.0.md
       - OpenMed 3.3.0 Release Notes: release/v3.3.0.md
       - Migrate from 3.2 to 3.3: migration/3.2-to-3.3.md
       - OpenMed 4.0.0 Upgrade Guide: migration/3.3-to-4.0.md

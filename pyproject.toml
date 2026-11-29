@@ -111,6 +111,14 @@ integrity = [
   "cryptography>=50,<51",
 ]
 
+# Experimental private learning. cryptography backs Ed25519 transfer
+# signatures, federated site identity and authenticated pairwise masks. This
+# extra installs no training framework, Flower or model weights; local adapter
+# training additionally needs the hf extra (openmed[federated,hf]).
+federated = [
+  "cryptography>=50,<51",
+]
+
 mcp = [
   "mcp>=1.30,<2",
 ]
