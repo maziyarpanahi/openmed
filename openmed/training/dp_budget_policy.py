@@ -24,6 +24,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
+
 DP_BUDGET_POLICY_SCHEMA_VERSION = "openmed.training.dp_budget_policy.v1"
 
 __all__ = [
@@ -130,7 +132,7 @@ _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _FINGERPRINT_DOMAIN: Final = b"openmed.training.dp_budget_policy.v1\0"
 
 
-class DPBudgetPolicyError(ValueError):
+class DPBudgetPolicyError(ValueError, LegacyRootedError):
     """Raised when a policy payload or report violates the contract."""
 
 
@@ -148,6 +150,11 @@ class DPBudgetPolicyRejected(DPBudgetPolicyError):
         super().__init__(
             f"privacy budget policy rejected with {len(report.findings)} finding(s)"
         )
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        """Pickle through the report, the only constructor argument."""
+
+        return (type(self), (self.report,))
 
 
 class DPAccountant(str, Enum):

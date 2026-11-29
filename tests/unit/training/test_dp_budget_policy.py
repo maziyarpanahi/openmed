@@ -713,3 +713,20 @@ def test_enum_aliases_keep_the_module_contract_stable() -> None:
     assert P is DPComposition.BASIC
     assert U is DPExhaustion.FAIL_CLOSED
     assert S is DPBudgetScope.TOTAL
+
+
+def test_policy_errors_are_rooted_in_the_openmed_hierarchy() -> None:
+    import pickle
+
+    from openmed.core.errors import OpenMedError
+
+    assert issubclass(DPBudgetPolicyError, ValueError)
+    assert issubclass(DPBudgetPolicyError, OpenMedError)
+    assert DPBudgetPolicyError.__mro__[1] is ValueError
+    assert issubclass(DPBudgetPolicyRejected, OpenMedError)
+
+    with pytest.raises(DPBudgetPolicyRejected) as excinfo:
+        build_dp_budget_policy(**_payload(max_epsilon=-1.0))
+    restored = pickle.loads(pickle.dumps(excinfo.value))
+    assert str(restored) == str(excinfo.value)
+    assert restored.report == excinfo.value.report
