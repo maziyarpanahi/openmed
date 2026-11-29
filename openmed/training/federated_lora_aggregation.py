@@ -41,6 +41,8 @@ from fractions import Fraction
 from types import MappingProxyType
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
+
 LORA_UPDATE_SCHEMA_VERSION: Final = "openmed.training.federated_lora_update.v1"
 LORA_ROUND_SCHEMA_VERSION: Final = "openmed.training.federated_lora_round.v1"
 LORA_AGGREGATION_EVIDENCE_SCHEMA_VERSION: Final = (
@@ -122,7 +124,7 @@ Matrix = tuple[tuple[float, ...], ...]
 _IntMatrix = list[list[int]]
 
 
-class LoraAggregationError(ValueError):
+class LoraAggregationError(ValueError, LegacyRootedError):
     """Fail-closed refusal carrying one stable reason code.
 
     The message is exactly the reason code. Submitted values, module names,
