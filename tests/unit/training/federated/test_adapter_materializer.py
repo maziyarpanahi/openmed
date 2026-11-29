@@ -1,7 +1,8 @@
 """Offline tests for transactional federated adapter materialization.
 
 Adapters are tiny synthetic tensors in a JSON test encoding, decisions are
-protocol-shaped fakes, and every digest is a placeholder.
+protocol-shaped fakes naming the canonical candidate digest, and every other
+digest is a placeholder. One test runs the real trainer encodings.
 """
 
 from __future__ import annotations
@@ -28,6 +29,11 @@ from openmed.training.federated.adapter_materializer import (
     FederatedAdapterMaterializer,
     FederatedMaterializationOutcome,
     FederatedModelGeneration,
+)
+from openmed.training.federated.candidate_digest import (
+    CANDIDATE_ADAPTER_FILENAME,
+    adapter_candidate_digest,
+    candidate_digest,
 )
 from openmed.training.federated.update_allowlist import FederatedDenseTensor
 from openmed.utils import stability
@@ -64,7 +70,7 @@ class Decision:
 
 
 def _digest(payload: bytes) -> str:
-    return "sha256:" + hashlib.sha256(payload).hexdigest()
+    return adapter_candidate_digest(payload)
 
 
 def _adapter(scale: float = 1.0, **overrides: Any) -> bytes:
@@ -366,6 +372,76 @@ def test_stale_approval_cannot_activate_different_bytes(tmp_path: Path) -> None:
     )
 
 
+def test_the_staged_candidate_has_the_canonical_digest(tmp_path: Path) -> None:
+    from openmed.core.hf_publish import private_learning_candidate_digest
+
+    payload = _adapter()
+    receipt = _apply(_materializer(tmp_path / "site"), payload)
+    staged = _materializer(tmp_path / "site").active_generation().adapter_path
+
+    assert staged.name == CANDIDATE_ADAPTER_FILENAME
+    assert receipt.candidate_digest == candidate_digest(staged)
+    # A published checkpoint holding the same adapter, with its card and
+    # provenance, names the same candidate, so one decision covers both.
+    checkpoint = tmp_path / "checkpoint"
+    checkpoint.mkdir()
+    (checkpoint / CANDIDATE_ADAPTER_FILENAME).write_bytes(payload)
+    (checkpoint / "README.md").write_text("synthetic card")
+    (checkpoint / "training_provenance.json").write_text("{}")
+    assert private_learning_candidate_digest(checkpoint) == receipt.candidate_digest
+
+
+def test_a_plain_sha256_of_the_bytes_is_not_the_candidate_digest(
+    tmp_path: Path,
+) -> None:
+    payload = _adapter()
+    plain = Decision("sha256:" + hashlib.sha256(payload).hexdigest())
+    _refusal(
+        lambda: _apply(_materializer(tmp_path), payload, decision=plain),
+        "candidate_digest_mismatch",
+    )
+    assert not (tmp_path / "generations").exists()
+
+
+def test_an_update_encoded_aggregate_is_staged_as_its_safetensors_file(
+    tmp_path: Path,
+) -> None:
+    from openmed.training.federated.local_trainer import (
+        FederatedAdapterTensor,
+        decode_adapter_delta,
+        decode_adapter_update,
+        encode_adapter_delta,
+        encode_adapter_update,
+    )
+
+    parameters = MANIFEST.update_policy.parameters
+    aggregate = {
+        item.name: FederatedAdapterTensor.from_values(
+            item.shape,
+            item.dtype,
+            [index / 64 for index in range(item.element_count)],
+        )
+        for item in parameters
+    }
+    received = encode_adapter_update(aggregate)
+    adapter_file = encode_adapter_delta(
+        decode_adapter_update(received, parameters=parameters)
+    )
+    materializer = _materializer(tmp_path, reader=decode_adapter_delta)
+
+    receipt = _apply(materializer, adapter_file)
+    active = materializer.active_generation()
+    assert active.adapter_path.read_bytes() == adapter_file
+    assert receipt.candidate_digest == adapter_candidate_digest(adapter_file)
+    # The update bytes are not a safetensors file and never stage.
+    _refusal(
+        lambda: _apply(
+            _materializer(tmp_path / "raw", reader=decode_adapter_delta), received
+        ),
+        "adapter_unreadable",
+    )
+
+
 def test_wrong_base_model_is_refused(tmp_path: Path) -> None:
     accepted = _apply(_materializer(tmp_path), _adapter())
     other_base = _materializer(tmp_path, base_model_digest="sha256:" + "e" * 64)
@@ -585,8 +661,6 @@ def test_check_errors_are_value_free(tmp_path: Path, check, code) -> None:
         {"reader": None},
         {"checks": RecordingCheck()},
         {"checks": (object(),)},
-        {"adapter_filename": "../escape"},
-        {"adapter_filename": "generation.json"},
         {"network_guard": "off"},
     ],
 )

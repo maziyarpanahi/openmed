@@ -7,12 +7,16 @@ ever leaving the site without a usable model.
 
 :class:`FederatedAdapterMaterializer` applies an adapter only when the
 promotion decision's outcome is ``promote`` and its candidate digest matches
-the SHA-256 of the exact adapter bytes, so a stale approval cannot activate
-different bytes. It requires the round manifest's base-model digest to match
-the local base model, decodes the adapter with an injected reader, and
-screens every tensor against the round's parameter allowlist. It then writes
-a new, inactive generation directory (write to a staging directory, flush,
-rename into place), runs the site's local checks on it, and finally swaps the
+the canonical candidate digest of the staged adapter, so a stale approval
+cannot activate different bytes. The adapter is staged under the canonical
+name ``adapter_model.safetensors``, and its candidate digest is
+:func:`~openmed.training.federated.candidate_digest.adapter_candidate_digest`:
+the same digest the Hub publication gate computes for a checkpoint that holds
+this adapter. It requires the round manifest's base-model digest to match the
+local base model, decodes the adapter with an injected reader, and screens
+every tensor against the round's parameter allowlist. It then writes a new,
+inactive generation directory (write to a staging directory, flush, rename
+into place), runs the site's local checks on it, and finally swaps the
 ``ACTIVE`` pointer with one atomic rename. A wrong base, a tensor mismatch, a
 partial write or an interrupted activation leaves the previous generation
 active. The previous generation is kept for :meth:`rollback`.
@@ -41,6 +45,11 @@ from pathlib import Path
 from typing import Any, Final, NoReturn, Protocol
 
 from openmed.core.errors import LegacyRootedError
+from openmed.training.federated.candidate_digest import (
+    CANDIDATE_ADAPTER_FILENAME,
+    adapter_candidate_digest,
+    candidate_digest,
+)
 from openmed.training.federated.round_manifest import FederatedRoundManifest
 from openmed.training.federated.update_allowlist import FederatedUpdateAllowlist
 from openmed.training.federated_update_metadata import FederatedParameterMetadata
@@ -89,7 +98,6 @@ FEDERATED_MATERIALIZATION_ERROR_CODES: Final = frozenset(
 _DIGEST: Final = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _GENERATION_ID: Final = re.compile(r"[0-9a-f]{64}\Z")
 _REASON: Final = re.compile(r"[a-z][a-z0-9_]{0,63}\Z")
-_FILENAME: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 _GENERATION_DOMAIN: Final = b"openmed.training.federated.model_generation.v1\0"
 _ACTIVE: Final = "ACTIVE"
 _RECORD: Final = "generation.json"
@@ -161,7 +169,7 @@ class FederatedPromotionDecision(Protocol):
 
     @property
     def candidate_digest(self) -> str:
-        """Return the ``sha256:`` digest of the accepted adapter bytes."""
+        """Return the canonical candidate digest of the accepted adapter."""
 
     @property
     def outcome(self) -> str:
@@ -173,10 +181,13 @@ class FederatedPromotionDecision(Protocol):
 
 
 class FederatedAdapterReader(Protocol):
-    """Decode adapter bytes into tensors for allowlist screening.
+    """Decode the adapter file bytes into tensors for allowlist screening.
 
-    The local adapter trainer's ``decode_adapter_delta()`` has this
-    signature and reads the canonical safetensors layout.
+    The bytes are staged verbatim as ``adapter_model.safetensors``. The local
+    adapter trainer's ``decode_adapter_delta()`` has this signature and reads
+    its canonical safetensors file. An aggregate received in the canonical
+    update encoding is converted first:
+    ``encode_adapter_delta(decode_adapter_update(update, parameters=...))``.
     """
 
     def __call__(
@@ -194,7 +205,7 @@ class FederatedModelGeneration:
             candidate digests.
         base_model_digest: Local base-model digest.
         round_manifest_digest: Round the adapter was trained in.
-        candidate_digest: SHA-256 of the adapter bytes.
+        candidate_digest: Canonical candidate digest of the staged adapter.
         decision_id: Promotion decision that accepted it.
         parameter_count: Allowlisted parameters in the adapter.
         total_elements: Total adapter elements.
@@ -300,7 +311,6 @@ class FederatedAdapterMaterializer:
             model.
         reader: Decoder for adapter bytes.
         checks: Required local checks, run in order before activation.
-        adapter_filename: File name of the adapter in each generation.
         network_guard: Factory for a context manager that blocks network
             egress while the reader and checks run. Defaults to
             ``block_network_egress`` from :mod:`openmed.training.recipe`.
@@ -316,7 +326,6 @@ class FederatedAdapterMaterializer:
         base_model_digest: str,
         reader: FederatedAdapterReader,
         checks: Sequence[FederatedGenerationCheck] = (),
-        adapter_filename: str = "adapter_model.safetensors",
         network_guard: Callable[[], AbstractContextManager[object]] | None = None,
     ) -> None:
         if type(base_model_digest) is not str or not _DIGEST.fullmatch(
@@ -329,19 +338,13 @@ class FederatedAdapterMaterializer:
             _fail("invalid_materializer", "checks must be a sequence")
         if not all(callable(check) for check in checks):
             _fail("invalid_materializer", "every check must be callable")
-        if (
-            type(adapter_filename) is not str
-            or not _FILENAME.fullmatch(adapter_filename)
-            or adapter_filename in {_RECORD, _ACTIVE}
-        ):
-            _fail("invalid_materializer", "invalid adapter file name")
         if network_guard is not None and not callable(network_guard):
             _fail("invalid_materializer", "network guard must be callable")
         self._root = Path(root)
         self._base_model_digest = base_model_digest
         self._reader = reader
         self._checks = tuple(checks)
-        self._filename = adapter_filename
+        self._filename = CANDIDATE_ADAPTER_FILENAME
         self._network_guard = network_guard or _default_network_guard
 
     def __repr__(self) -> str:
@@ -357,7 +360,9 @@ class FederatedAdapterMaterializer:
         """Install an accepted adapter and make it the active generation.
 
         Args:
-            adapter_payload: Exact adapter bytes the decision accepted.
+            adapter_payload: Exact adapter file bytes the decision accepted;
+                its ``adapter_candidate_digest`` must be the decision's
+                candidate digest.
             manifest: Round manifest, verified with ``verify_round_manifest``.
             decision: Verified promotion decision for the adapter.
 
@@ -373,9 +378,9 @@ class FederatedAdapterMaterializer:
             _fail("invalid_request", "adapter payload must be non-empty bytes")
         if type(manifest) is not FederatedRoundManifest:
             _fail("invalid_request", "manifest must be FederatedRoundManifest")
-        decision_id, candidate_digest = _accepted(decision)
-        payload_digest = _sha256(adapter_payload)
-        if not hmac.compare_digest(payload_digest, candidate_digest):
+        decision_id, accepted_digest = _accepted(decision)
+        payload_digest = adapter_candidate_digest(adapter_payload)
+        if not hmac.compare_digest(payload_digest, accepted_digest):
             _fail("candidate_digest_mismatch", "decision accepted different bytes")
         if not hmac.compare_digest(
             manifest.update_policy.model_digest, self._base_model_digest
@@ -384,14 +389,14 @@ class FederatedAdapterMaterializer:
         parameters = manifest.update_policy.parameters
         self._screen(adapter_payload, manifest)
         generation_id = _generation_id(
-            self._base_model_digest, manifest.digest, candidate_digest
+            self._base_model_digest, manifest.digest, accepted_digest
         )
         record = {
             "schema_version": FEDERATED_GENERATION_SCHEMA_VERSION,
             "generation_id": generation_id,
             "base_model_digest": self._base_model_digest,
             "round_manifest_digest": manifest.digest,
-            "candidate_digest": candidate_digest,
+            "candidate_digest": accepted_digest,
             "decision_id": decision_id,
             "adapter_filename": self._filename,
             "parameter_count": len(parameters),
@@ -571,7 +576,7 @@ class FederatedAdapterMaterializer:
         ):
             _fail("generation_corrupt", "the generation is missing or damaged")
         adapter = directory / self._filename
-        digest = _filesystem(lambda: _file_sha256(adapter))
+        digest = _staged_digest(adapter)
         if digest is None or not hmac.compare_digest(
             digest, record["candidate_digest"]
         ):
@@ -705,15 +710,15 @@ def _accepted(decision: object) -> tuple[str, str]:
         ),
         "invalid_decision",
     )
-    decision_id, candidate_digest, outcome = values
+    decision_id, accepted_digest, outcome = values
     if not all(
         type(value) is str and _DIGEST.fullmatch(value)
-        for value in (decision_id, candidate_digest)
+        for value in (decision_id, accepted_digest)
     ) or not isinstance(outcome, str):
         _fail("invalid_decision", "the promotion decision is malformed")
     if outcome != "promote":
         _fail("decision_not_promoted", "the promotion decision did not promote")
-    return decision_id, candidate_digest
+    return decision_id, accepted_digest
 
 
 def _reason_codes(reasons: object) -> tuple[str, ...]:
@@ -769,16 +774,13 @@ def _generation_id(base: str, manifest: str, candidate: str) -> str:
     return hashlib.sha256(_GENERATION_DOMAIN + canonical.encode("ascii")).hexdigest()
 
 
-def _sha256(payload: bytes) -> str:
-    return "sha256:" + hashlib.sha256(payload).hexdigest()
-
-
-def _file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return "sha256:" + digest.hexdigest()
+def _staged_digest(adapter: Path) -> str | None:
+    # The staged adapter is hashed as a checkpoint holding only that file, so
+    # the generation record next to it never enters the candidate digest.
+    try:
+        return candidate_digest(adapter)
+    except ValueError:
+        return None
 
 
 def _canonical(value: Mapping[str, Any]) -> bytes:

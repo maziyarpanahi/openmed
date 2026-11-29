@@ -23,11 +23,22 @@ from openmed.training.federated.adapter_materializer import (
     FederatedAdapterMaterializer,
 )
 
+from openmed.training.federated.local_trainer import (
+    decode_adapter_delta,
+    decode_adapter_update,
+    encode_adapter_delta,
+)
+
 materializer = FederatedAdapterMaterializer(
     root="models/generations",
     base_model_digest=local_base_model_digest,
-    reader=decode_adapter,  # for example the local trainer's decode_adapter_delta
+    reader=decode_adapter_delta,  # reads the safetensors adapter file
     checks=(smoke_test,),  # required local checks, run with the network blocked
+)
+# An aggregate received in the canonical update encoding becomes the local
+# adapter file first.
+adapter_bytes = encode_adapter_delta(
+    decode_adapter_update(received_update, parameters=parameters)
 )
 receipt = materializer.apply(
     adapter_bytes,
@@ -41,9 +52,15 @@ active = materializer.active_generation()  # verified; use active.adapter_path
 
 1. The decision's `outcome` is `promote`. A `hold` or `reject` fails with
    `decision_not_promoted`.
-2. The decision's `candidate_digest` equals the SHA-256 of the exact adapter
-   bytes, so a stale or reused approval cannot activate different bytes
-   (`candidate_digest_mismatch`).
+2. The decision's `candidate_digest` equals the canonical candidate digest of
+   the adapter as it will be staged,
+   `adapter_candidate_digest(adapter_bytes)` from
+   `openmed.training.federated.candidate_digest`, so a stale or reused
+   approval cannot activate different bytes (`candidate_digest_mismatch`).
+   It is the digest the [publication gate](private-learning-publication.md)
+   computes for a checkpoint that holds this adapter as
+   `adapter_model.safetensors`, so one promotion decision covers both. A
+   plain SHA-256 of the bytes is a different value and is refused.
 3. The manifest's base-model digest equals the local base model
    (`base_model_mismatch`).
 4. The reader decodes the adapter, and the round's
@@ -66,9 +83,13 @@ Each site keeps its generations for one base model under `root`:
 root/
   ACTIVE                        # {"generation_id", "previous_generation_id"}
   generations/<generation_id>/
-    adapter_model.safetensors   # the exact accepted bytes
+    adapter_model.safetensors   # the exact accepted bytes, canonical name
     generation.json             # value-free generation record
 ```
+
+The adapter file name is fixed. The candidate digest covers the staged
+adapter file alone (`candidate_digest(active.adapter_path)`), never
+`generation.json`, which records it.
 
 The generation identifier is derived from the base-model, round-manifest and
 candidate digests. `apply()` writes the adapter and its record into a staging
