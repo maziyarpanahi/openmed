@@ -405,6 +405,7 @@ nav:
           - Transparent Coarse Site Weighting: private-learning/site-weighting.md
           - Federated Weighting Sensitivity: training/federated-weighting-sensitivity.md
           - Federated Distributed Noise: training/federated-distributed-noise.md
+          - Federated Accountant Checkpoints: training/federated-accountant-checkpoints.md
           - Federated Checkpoint Ancestry: private-learning/checkpoint-lineage.md
           - Synthetic Non-IID Partitions: private-learning/non-iid-simulation.md
           - Privacy Budget Policies: training/dp-budget-policies.md
