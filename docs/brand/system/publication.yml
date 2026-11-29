@@ -934,6 +934,7 @@ classification:
     - status/trust-status-contract.md
     - training/federated-client-capabilities.md
     - training/federated-protocol-profile.md
+    - training/federated-round-manifests.md
     - training/synthetic/cda-documents.md
   excluded:
     - _hooks.py
