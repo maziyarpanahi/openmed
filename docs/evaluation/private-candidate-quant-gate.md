@@ -90,6 +90,11 @@ evidence = evaluate_private_candidate_quant_evidence(
     holdout=holdout,
     reference_predictor=full_precision_merge,
     format_predictors={"int8": degraded_int8, "int4": full_precision_merge},
+    # Digests of the deployed INT8 and INT4 artifacts the providers run.
+    format_artifact_digests={
+        "int8": "sha256:" + "8" * 64,
+        "int4": "sha256:" + "4" * 64,
+    },
 )
 assert evidence.failed_formats == ("int8",)
 assert evidence.format_results[1].reason_codes == ("recall_delta_exceeds_limit",)
@@ -102,12 +107,14 @@ assert evidence.format_results[2].passed
 | --- | --- |
 | `recall_delta_exceeds_limit` | A direct-identifier label lost at least the existing per-format limit. |
 | `missing_recall_evidence` | No prediction provider was supplied for a quantized format. |
+| `missing_artifact_digest` | No digest of the deployed artifact was supplied for a quantized format. |
 | `prediction_failed` | The format's provider raised or returned a malformed span. |
 | `base_precision_incompatible` | A quantized training base differs from the deployment precision and no matching declaration exists. |
 
 Invalid inputs raise `PrivateCandidateQuantGateError` with a stable `code`,
 such as `invalid_digest`, `invalid_precision`, `invalid_deployment_format`,
 `duplicate_deployment_format`, `undeclared_format_predictor`,
+`undeclared_format_artifact`, `invalid_artifact_digest`,
 `invalid_holdout` or `reference_prediction_failed`, and the name of the
 offending field. Messages never echo submitted values, and provider exceptions
 are suppressed rather than chained.
@@ -116,7 +123,10 @@ are suppressed rather than chained.
 
 Every format result binds the candidate, base and harness digests and the
 format, and carries an `evidence_digest` over all of its fields, including the
-verdict. The candidate-level `evidence_digest` covers the bound digests, the
+verdict. A quantized format result also binds `artifact_digest`, the digest of
+the deployed artifact its prediction provider ran, from
+`format_artifact_digests`; evidence for one INT8 build therefore cannot be
+reused for another. The candidate-level `evidence_digest` covers the bound digests, the
 training base precision, the verdict and each format's evidence digest.
 
 Holdout text is passed only to the prediction callables. Results contain

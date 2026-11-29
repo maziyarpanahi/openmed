@@ -36,6 +36,7 @@ PRIVATE_CANDIDATE_QUANT_SCHEMA_VERSION: Final = (
 )
 
 REASON_BASE_PRECISION_INCOMPATIBLE: Final = "base_precision_incompatible"
+REASON_MISSING_ARTIFACT_DIGEST: Final = "missing_artifact_digest"
 REASON_MISSING_RECALL_EVIDENCE: Final = "missing_recall_evidence"
 REASON_PREDICTION_FAILED: Final = "prediction_failed"
 REASON_RECALL_DELTA_EXCEEDS_LIMIT: Final = "recall_delta_exceeds_limit"
@@ -129,6 +130,8 @@ class PrivateCandidateFormatResult:
         base_digest: Bound deployment base digest.
         harness_digest: Bound evaluation harness digest.
         compatibility_digest: Evidence digest of the applied declaration.
+        artifact_digest: Digest of the measured deployment artifact for a
+            quantized format; ``None`` for a full-precision format.
         evidence_digest: Digest over every other field of this result.
     """
 
@@ -149,6 +152,7 @@ class PrivateCandidateFormatResult:
     base_digest: str
     harness_digest: str
     compatibility_digest: str | None = None
+    artifact_digest: str | None = None
     evidence_digest: str = ""
     schema_version: str = field(default=PRIVATE_CANDIDATE_QUANT_SCHEMA_VERSION)
 
@@ -187,6 +191,7 @@ class PrivateCandidateFormatResult:
             "base_digest": self.base_digest,
             "harness_digest": self.harness_digest,
             "compatibility_digest": self.compatibility_digest,
+            "artifact_digest": self.artifact_digest,
             "evidence_digest": self.evidence_digest,
         }
 
@@ -253,6 +258,7 @@ def evaluate_private_candidate_quant_evidence(
     reference_predictor: Predictor,
     format_predictors: Mapping[str, Predictor],
     compatibility_declarations: Sequence[PrecisionCompatibilityDeclaration] = (),
+    format_artifact_digests: Mapping[str, str] | None = None,
 ) -> PrivateCandidateQuantEvidence:
     """Produce per-format recall-delta evidence for a merged private candidate.
 
@@ -282,6 +288,10 @@ def evaluate_private_candidate_quant_evidence(
             declared format. A missing provider fails that format closed.
         compatibility_declarations: Explicit training/deployment precision
             compatibility declarations.
+        format_artifact_digests: ``sha256:`` digest of the deployed artifact
+            each quantized format's predictor runs, keyed by declared format.
+            The digest is bound into that format's result; a quantized format
+            without one fails closed with ``missing_artifact_digest``.
 
     Returns:
         Separate, non-compensable per-format evidence bound to the candidate,
@@ -297,6 +307,7 @@ def evaluate_private_candidate_quant_evidence(
     _require_precision(training_base_precision, "training_base_precision")
     formats = _deployment_formats(deployment_formats)
     predictors = _format_predictors(format_predictors, formats)
+    artifacts = _format_artifact_digests(format_artifact_digests, formats)
     if not callable(reference_predictor):
         raise PrivateCandidateQuantGateError("invalid_predictor", "reference_predictor")
     cases, support = _holdout_cases(holdout)
@@ -314,6 +325,7 @@ def evaluate_private_candidate_quant_evidence(
             format_name=format_name,
             training_precision=training_base_precision,
             predictor=predictors.get(format_name),
+            artifact_digest=artifacts.get(format_name),
             cases=cases,
             support=support,
             reference_recall=reference_recall,
@@ -349,6 +361,7 @@ def _format_result(
     format_name: str,
     training_precision: str,
     predictor: Predictor | None,
+    artifact_digest: str | None,
     cases: Sequence[tuple[str, frozenset[tuple[str, int, int]]]],
     support: Mapping[str, int],
     reference_recall: Mapping[str, float],
@@ -367,6 +380,10 @@ def _format_result(
     )
     if compatibility == COMPATIBILITY_UNDECLARED:
         reasons.add(REASON_BASE_PRECISION_INCOMPATIBLE)
+    if precision not in QUANTIZED_PRECISIONS:
+        artifact_digest = None
+    elif artifact_digest is None:
+        reasons.add(REASON_MISSING_ARTIFACT_DIGEST)
 
     quant = _quant_result(
         format_name=format_name,
@@ -397,6 +414,7 @@ def _format_result(
         base_digest=base_digest,
         harness_digest=harness_digest,
         compatibility_digest=compatibility_digest,
+        artifact_digest=artifact_digest,
     )
     return replace(result, evidence_digest=result.computed_digest())
 
@@ -590,6 +608,24 @@ def _format_predictors(
     return predictors
 
 
+def _format_artifact_digests(values: Any, formats: Sequence[str]) -> dict[str, str]:
+    if values is None:
+        return {}
+    if not isinstance(values, Mapping):
+        raise PrivateCandidateQuantGateError(
+            "invalid_artifact_digest", "format_artifact_digests"
+        )
+    digests: dict[str, str] = {}
+    for key, value in values.items():
+        if key not in formats:
+            raise PrivateCandidateQuantGateError(
+                "undeclared_format_artifact", "format_artifact_digests"
+            )
+        _require_digest(value, "format_artifact_digests")
+        digests[key] = value
+    return digests
+
+
 def _declarations(values: Any) -> tuple[PrecisionCompatibilityDeclaration, ...]:
     if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
         raise PrivateCandidateQuantGateError(
@@ -646,6 +682,7 @@ __all__ = [
     "PrivateCandidateQuantGateError",
     "QUANTIZED_PRECISIONS",
     "REASON_BASE_PRECISION_INCOMPATIBLE",
+    "REASON_MISSING_ARTIFACT_DIGEST",
     "REASON_MISSING_RECALL_EVIDENCE",
     "REASON_PREDICTION_FAILED",
     "REASON_RECALL_DELTA_EXCEEDS_LIMIT",
