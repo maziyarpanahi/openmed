@@ -11,6 +11,7 @@ from tests.fixtures.private_learning import (
     generate_private_learning_fixture,
     render_private_learning_fixture,
 )
+from tests.fixtures.private_learning_forbidden import FORBIDDEN_FIELD_CASES
 
 
 def test_reproducibility_and_seed_separation():
@@ -108,7 +109,7 @@ def test_output_contains_no_forbidden_client_or_payload_fields():
         "endpoint",
         "path",
         "local_metrics",
-    }
+    } | {case.field for case in FORBIDDEN_FIELD_CASES}
 
     def visit(value):
         if isinstance(value, dict):
