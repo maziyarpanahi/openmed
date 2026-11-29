@@ -450,6 +450,7 @@ classification:
     - reference/chat-schema.md
     - reference/training-schemas.md
     - private-learning/index.md
+    - training/private-learning-stability.md
     - training/federated-round-lifecycle.md
     - training/federated-scheduling.md
     - training/secure-aggregation-preflight.md

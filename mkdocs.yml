@@ -386,6 +386,7 @@ nav:
       - Training Schema Registry: reference/training-schemas.md
       - Private Learning:
           - Private Learning Overview: private-learning/index.md
+          - Private-Learning Stability: training/private-learning-stability.md
           - Federated Round Lifecycle: training/federated-round-lifecycle.md
           - Federated Round Scheduling: training/federated-scheduling.md
           - Secure Aggregation Count Preflight: training/secure-aggregation-preflight.md
