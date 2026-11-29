@@ -710,6 +710,7 @@ nav:
       - Offline Artifact Inventory: interop/artifact-inventory.md
       - Compliance Posture: compliance.md
       - EU Evidence Index: compliance/eu-evidence.md
+      - Federation Charters: compliance/governance/federation-charters.md
       - Audit-envelope Metadata: compliance/audit-envelopes.md
       - Privacy Report Cardinality Budgets: compliance/report-cardinality.md
       - Privacy Report Field Linting: compliance/report-lint.md

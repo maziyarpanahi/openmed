@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Validate version-bound federation charters with retained amendments, anonymous round gates and controlled hold reasons (#2871).
 - Check anonymous federated-round quorum, recovery, dropout and aggregation
   group relationships with bounded arithmetic and stable pre-enrollment
   accept, review or reject metadata (#3098).

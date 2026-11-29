@@ -762,6 +762,7 @@ classification:
     - interop/artifact-inventory.md
     - compliance.md
     - compliance/eu-evidence.md
+    - compliance/governance/federation-charters.md
     - compliance/audit-envelopes.md
     - compliance/report-cardinality.md
     - compliance/report-lint.md
