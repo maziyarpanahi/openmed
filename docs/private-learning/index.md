@@ -46,7 +46,10 @@ issue adds compatibility, privacy, and release-gate evidence.
 
 ## What these contracts do not claim
 
-These pages describe validation of declared metadata. They do not:
+The metadata contracts in the round-flow table describe validation of declared
+metadata. Experimental execution pages added to this section later (for
+example update clipping or privacy accounting) state their own scope and
+limits. The metadata contracts do not:
 
 - transport updates, aggregate tensors, or verify tensor bytes against a
   declared digest;
@@ -63,13 +66,17 @@ round was private, safe, or useful.
 ## Adding private-learning pages
 
 New private-learning pages live under `docs/private-learning/`, for example
-`docs/private-learning/update-clipping.md`. When adding a page:
+`docs/private-learning/update-clipping.md`. A page is either navigated or
+link-only:
 
-1. Add it to the **Private Learning** section in `mkdocs.yml`.
-2. Add the same path, in the same position, to the `navigated` list in
+1. A navigated page goes in the **Private Learning** section in `mkdocs.yml`,
+   and the same path, in the same position, in the `navigated` list in
    `docs/brand/system/publication.yml`.
-3. Link it from the round-flow table above when it attaches to a lifecycle
-   state.
+2. A link-only reference page goes in the `link_only` list in
+   `docs/brand/system/publication.yml` and is linked from a page in this
+   section, so it stays reachable from the navigation.
+3. Either way, link it from the round-flow table above when it attaches to a
+   lifecycle state.
 
 The pages under `docs/training/federated-*.md` keep their existing paths so
 inbound links continue to resolve.
