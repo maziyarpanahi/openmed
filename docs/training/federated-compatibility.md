@@ -1,157 +1,181 @@
 # Federated capability compatibility
 
-A round manifest describes what a round requires; a capability envelope
-describes what one anonymous client can offer. `check_federated_compatibility()`
-compares the two before enrollment and returns a deterministic, metadata-only
-report with one finding per compared field, so undeclared capabilities fail
-closed instead of being assumed satisfied.
+!!! note "Experimental"
+    `openmed.training.federated_compatibility` is part of experimental private
+    learning. It may change in a minor release until general availability,
+    targeted for OpenMed 7.0. See
+    [Experimental APIs](../compliance/api-deprecation-policy.md#experimental-apis).
+
+A round publishes a `FederatedRoundRequirement`, and a site describes itself
+with its [capability envelope](federated-client-capabilities.md)
+(`FederatedClientCapabilities`). `check_federated_compatibility()` compares the
+two before enrollment and returns a deterministic, metadata-only report: one
+outcome per compared field, a stable reason code for each, and a verdict of
+`compatible`, `review_required` or `incompatible`.
 
 ```python
-from openmed.training.federated_compatibility import (
-    FederatedClientCapabilityEnvelope,
+from openmed.training.federated.capabilities import (
+    FederatedAdapterFormat,
+    FederatedClientCapabilities,
+    FederatedExampleCountBand,
+    FederatedPrivacyLimits,
     FederatedResourceClass,
-    FederatedRoundRequirement,
-    FederatedSecureAggregationMode,
     FederatedTrainingBackend,
+)
+from openmed.training.federated.protocol import FederatedMechanism
+from openmed.training.federated_compatibility import (
+    FederatedKernelRequirement,
+    FederatedRoundRequirement,
     check_federated_compatibility,
 )
-from openmed.training.federated_metrics import FederatedPrivacyMechanism
 
 requirement = FederatedRoundRequirement(
-    protocol_version=3,
-    training_backend=FederatedTrainingBackend.TORCH,
-    model_format="safetensors",
-    adapter_format="lora",
-    resource_class=FederatedResourceClass.MEDIUM,
-    privacy_mechanism=FederatedPrivacyMechanism.GAUSSIAN,
-    secure_aggregation=FederatedSecureAggregationMode.SHAMIR,
-)
-capability = FederatedClientCapabilityEnvelope(
+    protocol_version="v1",
+    mechanisms=tuple(FederatedMechanism),
     training_backends=(FederatedTrainingBackend.TORCH,),
-    model_formats=("safetensors",),
-    adapter_formats=("lora",),
-    privacy_mechanisms=(FederatedPrivacyMechanism.GAUSSIAN,),
-    secure_aggregation_modes=(FederatedSecureAggregationMode.SHAMIR,),
-    minimum_protocol_version=1,
-    maximum_protocol_version=5,
+    adapter_format=FederatedAdapterFormat.DENSE,
     resource_class=FederatedResourceClass.MEDIUM,
+    deterministic_kernels=FederatedKernelRequirement.PREFERRED,
+)
+capabilities = FederatedClientCapabilities(
+    protocol_versions=("v1",),
+    mechanisms=tuple(FederatedMechanism),
+    training_backends=(FederatedTrainingBackend.TORCH, FederatedTrainingBackend.MLX),
+    adapter_formats=(FederatedAdapterFormat.DENSE,),
+    resource_class=FederatedResourceClass.LARGE,
     deterministic_kernels=True,
+    example_count_band=FederatedExampleCountBand.FROM_1000_TO_9999,
+    privacy_limits=FederatedPrivacyLimits(
+        minimum_group_size=10,
+        requires_clipping=True,
+        requires_dp_noise=True,
+        max_epsilon=8.0,
+        max_delta=1e-5,
+    ),
 )
 
-report = check_federated_compatibility(requirement, capability)
-print(report.verdict, report.ok, report.incompatible_fields, report.review_fields)
+report = check_federated_compatibility(requirement, capabilities)
+print(report.verdict, report.additional_fields)
+# compatible ('training_backends', 'resource_class')
 ```
 
-Findings are returned in the fixed field order
-(`protocol_version`, `training_backend`, `model_format`, `adapter_format`,
-`quantization_format`, `resource_class`, `deterministic_kernels`,
-`privacy_mechanism`, `secure_aggregation`), and `incompatible_fields` and
-`review_fields` follow that same order.
+The preflight has no client envelope of its own: it reads the v4.2 envelope
+and its enums from `openmed.training.federated.capabilities`, and mechanisms
+from the [protocol profile](federated-protocol-profile.md).
 
-## Verdicts
+## The round requirement
 
-| Verdict | Meaning |
+| Field | Meaning |
 | --- | --- |
-| `compatible` | Every compared field was declared and supported. |
-| `review_required` | No hard mismatch, but at least one optional capability difference needs a human decision. |
-| `incompatible` | At least one mandatory field was undeclared, unsupported, or too small. |
+| `protocol_version` | Protocol version the round runs, such as `v1`; the round's profile version. |
+| `mechanisms` | Protocol mechanisms every client must support. As in the profile, they include `sha256_digest`, `ed25519_signature`, `parameter_allowlist` and `minimum_group_threshold`, and `gaussian_dp_noise` needs `l2_update_clipping`. |
+| `training_backends` | Backends the round accepts; a client needs at least one. |
+| `adapter_format` | Adapter update format every update uses. |
+| `resource_class` | Smallest coarse compute class the round accepts. |
+| `deterministic_kernels` | `required`, `preferred` or `not_required`. |
+| `schema_version` | `openmed.training.federated_compatibility.v1`. |
 
-`report.ok` is true only for `compatible`. A report is inconsistent if its
-verdict does not match its findings, so a hand-built `FederatedCompatibilityReport`
-with a mismatched verdict is rejected.
+Set-valued fields are sorted on construction and duplicates are refused.
+`to_json()` is byte-stable, and `digest` is the domain-separated `sha256:`
+reference of the canonical record. A [round manifest](federated-round-manifests.md)
+binds that digest as `capability_requirements_digest`.
 
-## Reason codes
+## Binding to a round manifest
 
-| Reason code | Verdict | Meaning |
+A client that receives the requirement from an untrusted channel verifies it
+against the manifest it already trusts:
+
+```python
+from openmed.training.federated.round_manifest import verify_round_manifest
+from openmed.training.federated_compatibility import verify_round_requirement
+
+manifest = verify_round_manifest(manifest_json, expected_digest=trusted_digest)
+requirement = verify_round_requirement(
+    requirement_json, expected_digest=manifest.capability_requirements_digest
+)
+report = check_federated_compatibility(requirement, capabilities, manifest=manifest)
+```
+
+`verify_round_requirement()` raises `digest_mismatch` for any other record.
+Given a `manifest`, `check_federated_compatibility()` raises
+`requirement_not_bound` unless the manifest binds the requirement, records the
+manifest digest in the report, and also compares the client's example-count
+band with the cohort's `minimum_example_count_band`. Without a manifest the
+report has no `example_count_band` finding and `round_manifest_digest` is
+`null`.
+
+## Comparison
+
+Findings follow the field order `protocol_version`, `mechanisms`,
+`privacy_limits`, `training_backends`, `adapter_format`, `resource_class`,
+`deterministic_kernels`, `example_count_band`. Every field has exactly one
+outcome finding.
+
+| Field | Compatible | Not met |
 | --- | --- | --- |
-| `protocol_version_supported` | compatible | The requirement version is inside the declared client range. |
-| `protocol_version_below_minimum` | incompatible | The requirement version is below the client minimum. |
-| `protocol_version_above_maximum` | incompatible | The requirement version is above the client maximum. |
-| `protocol_version_unknown` | incompatible | The client declared no protocol range. |
-| `training_backend_supported` | compatible | The required backend is declared. |
-| `training_backend_unsupported` | incompatible | The required backend is not declared. |
-| `model_format_supported` | compatible | The required model format is declared. |
-| `model_format_unsupported` | incompatible | The required model format is not declared. |
-| `adapter_format_supported` | compatible | The required adapter format is declared. |
-| `adapter_format_unsupported` | incompatible | The required adapter format is not declared. |
-| `quantization_supported` | compatible | The required quantization format is declared. |
-| `quantization_unsupported` | incompatible | The required quantization format is not declared. |
-| `resource_class_sufficient` | compatible | The declared class is at or above the required class. |
-| `resource_class_insufficient` | incompatible | The declared class is below the required class. |
-| `deterministic_kernels_supported` | compatible | The declared kernels satisfy the requirement. |
-| `deterministic_kernels_missing` | incompatible | The round required deterministic kernels and the client does not declare them. |
-| `privacy_mechanism_supported` | compatible | The required mechanism is declared. |
-| `privacy_mechanism_unsupported` | incompatible | The required mechanism is not declared. |
-| `secure_aggregation_supported` | compatible | The required mode is declared. |
-| `secure_aggregation_unsupported` | incompatible | The required mode is not declared. |
-| `capability_unknown` | incompatible | A mandatory declaration is missing, so the field cannot be satisfied. |
-| `optional_capability_difference` | review_required | A declared capability is narrower or wider than the requirement without a hard mismatch. |
+| `protocol_version` | `protocol_version_supported`: the client lists the round's version. | `protocol_version_unsupported` |
+| `mechanisms` | `mechanisms_supported`: the client supports every required mechanism. | `mechanism_unsupported` |
+| `privacy_limits` | `privacy_limits_covered`: the round uses the clipping and noise the client's limits require. | `privacy_limits_not_covered` |
+| `training_backends` | `training_backend_supported`: the client runs an accepted backend. | `training_backend_unsupported` |
+| `adapter_format` | `adapter_format_supported`: the client submits the round's format. | `adapter_format_unsupported` |
+| `resource_class` | `resource_class_sufficient`: the client's class is at or above the round's. | `resource_class_insufficient` |
+| `deterministic_kernels` | `deterministic_kernels_satisfied`: the client runs them, or the round does not require them. | `deterministic_kernels_missing` when required; `deterministic_kernels_preferred` when preferred |
+| `example_count_band` | `example_count_band_sufficient`: the band is at or above the cohort minimum. | `example_count_band_insufficient` |
 
-`FEDERATED_COMPATIBILITY_REASON_CODES` exposes the closed set in reason-code
-order, and every reason maps to exactly one verdict.
+Every unmet mandatory field is `incompatible`. The only `review_required`
+outcome is `deterministic_kernels_preferred`: the round prefers deterministic
+kernels and the client cannot run them, so a reviewer decides. The verdict is
+`incompatible` if any finding is, else `review_required` if any finding is,
+else `compatible`; `report.ok` is true only for `compatible`.
 
-## Mandatory declarations and fail-closed behavior
+A client that offers more than the round needs stays `compatible`. Another
+protocol version, more mechanisms or backends, a higher resource class, or
+deterministic kernels for a round that does not require them add an
+informational `additional_capability` finding right after the field's outcome,
+and the field is listed in `additional_fields`. An unmet field never carries
+one, and the example-count band never does.
 
-An empty tuple or a `null` scalar means "not declared", not "not needed", for
-every mandatory field. A missing mandatory declaration reports
-`capability_unknown` and yields `incompatible`; the validator never assumes a
-default capability. When a field is declared but does not contain the required
-value, the field reports its unsupported reason instead.
+`privacy_limits` only checks that the round's mechanisms include the clipping
+and noise the client requires. Group-size and budget limits are compared with
+the manifest's privacy settings by
+[`check_enrollment_compatibility()`](federated-compatibility-matrix.md) and by
+the local trainer.
 
-A round with no quantization requirement does not compare quantization as a
-mandatory field: a client that declares quantization formats is only flagged with
-`optional_capability_difference`, and a client that declares none produces no
-finding at all.
+## The report
 
-Wider declarations are reported separately from mismatches. A client that
-declares more than one supported value for a compared field, a resource class
-above the requirement, or deterministic kernels for a round that does not require
-them keeps its supported finding and additionally produces a non-required
-`optional_capability_difference` finding, which makes the verdict
-`review_required` rather than `incompatible`. `required=False` is set exactly for
-that reason code, and a finding whose `required` flag disagrees with its reason is
-rejected.
+`FederatedRequirementReport.to_dict()` holds `schema_version`,
+`requirement_digest`, `round_manifest_digest`, `verdict`, `findings` (each a
+`field` and a `reason`), `incompatible_fields`, `review_fields` and
+`additional_fields`. The verdict and the three field lists are derived from the
+findings, so a report cannot contradict itself, and a hand-built report with a
+missing, repeated or out-of-order field fails with `invalid_report`.
 
-## Protocol versions
+The report never echoes a client-declared value and has no field for a client
+identifier, site name, hardware detail, path, endpoint, patient count, local
+metric or training example. It names only compared fields, reason codes and the
+two record digests, so it can be shared with a coordinator.
 
-`MIN_PROTOCOL_VERSION` and `MAX_PROTOCOL_VERSION` bound every declared protocol
-version on both sides. A client must declare `minimum_protocol_version` and
-`maximum_protocol_version` together and in ascending order, and only a declared
-range is compared: undeclared bounds are not treated as unbounded, they are
-`protocol_version_unknown`.
+## Rejections
 
-## Canonicalization and limits
+Every rejection raises `FederatedRequirementError`, a `ValueError` rooted under
+`OpenMedError`, with a stable `code` from `FEDERATED_REQUIREMENT_ERROR_CODES`
+and a message that never contains submitted values. Wrong argument types raise
+`TypeError`.
 
-Capability collections are canonicalized on construction: duplicates are removed
-and entries are sorted, enum collections by their value and token collections
-lexicographically. A single envelope accepts at most
-`DEFAULT_MAX_DECLARED_CAPABILITIES` entries per collection (32 by default, 128
-hard ceiling). Token values are lowercase identifiers and are never echoed back
-in an error message.
-
-## Privacy
-
-The report retains no client identifier, site name, hardware serial, path,
-endpoint, patient count, local metric or training example, and it never echoes
-client-declared values: findings carry only the compared field, a stable reason
-code and the required flag. `FederatedClientCapabilityEnvelope` holds capability
-metadata only, so a report can be shared with a coordinator without disclosing
-which client produced it.
-
-## Determinism
-
-`to_json()` renders sorted-key indented JSON with a trailing newline, and both the
-requirement and the capability envelope round-trip through `to_dict()`/`to_json()`
-and `from_dict()`/`from_json()`; enum-valued fields accept either the enum member
-or its serialized value. The same input produces the same report bytes, and a
-golden digest in the focused tests pins that output.
+`FederatedRoundRequirement.from_dict()` takes exactly the requirement fields:
+a missing, extra or identifying field fails with `invalid_fields`, and an
+unknown mechanism, backend, format, resource class or kernel policy fails with
+its field's code, so an unknown mandatory requirement never passes.
+`from_json()` limits input to 16 KiB and four levels of nesting, and rejects
+duplicate keys and every number (a requirement has no numeric field), all with
+`invalid_json`.
 
 ## Not in scope
 
-Enrollment, client registration, scheduling, aggregation, secure-aggregation
-implementation, tensor transport and any judgment about the truthfulness of a
-declared capability are out of scope. A `compatible` verdict says nothing about
-whether a client will train deterministically or whether a round should run.
+Enrollment, scheduling, aggregation and any judgment about the truthfulness of
+a declared capability are out of scope. A `compatible` verdict says nothing
+about whether a client will train deterministically or whether a round should
+run.
 
 Run the offline checks with:
 

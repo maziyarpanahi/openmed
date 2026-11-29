@@ -1,106 +1,135 @@
-"""Offline tests for anonymous federated capability/requirement comparison."""
+"""Offline tests for the federated capability-compatibility preflight (#2982)."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import pickle
 import socket
+from pathlib import Path
+from typing import Any
 
 import pytest
 
+import openmed.training as training
+from openmed.core.errors import OpenMedError
 from openmed.training import federated_compatibility as compat_module
-from openmed.training.federated_compatibility import (
-    DEFAULT_MAX_DECLARED_CAPABILITIES,
-    FEDERATED_COMPATIBILITY_FIELDS,
-    FEDERATED_COMPATIBILITY_REASON_CODES,
-    FEDERATED_COMPATIBILITY_SCHEMA_VERSION,
-    MAX_DECLARED_CAPABILITIES,
-    MAX_PROTOCOL_VERSION,
-    MIN_PROTOCOL_VERSION,
-    FederatedClientCapabilityEnvelope,
-    FederatedCompatibilityError,
-    FederatedCompatibilityFinding,
-    FederatedCompatibilityReasonCode,
-    FederatedCompatibilityReport,
-    FederatedCompatibilityVerdict,
+from openmed.training.federated.capabilities import (
+    FederatedAdapterFormat,
+    FederatedClientCapabilities,
+    FederatedExampleCountBand,
+    FederatedPrivacyLimits,
     FederatedResourceClass,
-    FederatedRoundRequirement,
-    FederatedSecureAggregationMode,
     FederatedTrainingBackend,
-    check_federated_compatibility,
 )
-from openmed.training.federated_metrics import FederatedPrivacyMechanism
+from openmed.training.federated.protocol import (
+    REQUIRED_FEDERATED_MECHANISMS,
+    FederatedMechanism,
+)
+from openmed.training.federated.round_manifest import verify_round_manifest
+from openmed.training.federated_compatibility import (
+    FEDERATED_COMPATIBILITY_SCHEMA_VERSION,
+    FEDERATED_REQUIREMENT_ERROR_CODES,
+    FEDERATED_REQUIREMENT_FIELDS,
+    FEDERATED_REQUIREMENT_REASON_CODES,
+    FederatedKernelRequirement,
+    FederatedRequirementError,
+    FederatedRequirementFinding,
+    FederatedRequirementReasonCode,
+    FederatedRequirementReport,
+    FederatedRequirementVerdict,
+    FederatedRoundRequirement,
+    check_federated_compatibility,
+    verify_round_requirement,
+)
+from openmed.utils.stability import read_module_stability
+from tests.fixtures.federated_round_manifests import synthetic_round_manifest
 from tests.fixtures.private_learning_forbidden import FORBIDDEN_FIELD_CASES
 
+Reason = FederatedRequirementReasonCode
+Verdict = FederatedRequirementVerdict
+
 SENTINEL = "synthetic_private_sentinel_2982"
+BASE_MECHANISMS = tuple(sorted(REQUIRED_FEDERATED_MECHANISMS, key=lambda m: m.value))
+NOISE_MECHANISMS = (
+    *BASE_MECHANISMS,
+    FederatedMechanism.L2_UPDATE_CLIPPING,
+    FederatedMechanism.GAUSSIAN_DP_NOISE,
+)
+_GOLDEN_REQUIREMENT_DIGEST = (
+    "sha256:5d05c01608a5ebe14cc57d7b0ba3524c186c3e6c4f370c0f8a6a4ea1cf77f9fa"
+)
 _GOLDEN_REPORT_SHA256 = (
-    "25afd6aad5224cf0fd5cf5fc0cf552872cde2fd637bd2c6311b3d41f0b984f8d"
+    "4bc15fb9a3330092d1fec2571c6ba1c7b01abdabfd54d8b84026ee93174f1fdd"
 )
 
-_SUPPORTED_REASONS = {
-    "protocol_version": FederatedCompatibilityReasonCode.PROTOCOL_VERSION_SUPPORTED,
-    "training_backend": FederatedCompatibilityReasonCode.TRAINING_BACKEND_SUPPORTED,
-    "model_format": FederatedCompatibilityReasonCode.MODEL_FORMAT_SUPPORTED,
-    "adapter_format": FederatedCompatibilityReasonCode.ADAPTER_FORMAT_SUPPORTED,
-    "quantization_format": FederatedCompatibilityReasonCode.QUANTIZATION_SUPPORTED,
-    "resource_class": FederatedCompatibilityReasonCode.RESOURCE_CLASS_SUFFICIENT,
-    "deterministic_kernels": (
-        FederatedCompatibilityReasonCode.DETERMINISTIC_KERNELS_SUPPORTED
-    ),
-    "privacy_mechanism": FederatedCompatibilityReasonCode.PRIVACY_MECHANISM_SUPPORTED,
-    "secure_aggregation": FederatedCompatibilityReasonCode.SECURE_AGGREGATION_SUPPORTED,
-}
 
-
-def _requirement(**overrides: object) -> FederatedRoundRequirement:
-    values: dict[str, object] = {
-        "protocol_version": 2,
-        "training_backend": FederatedTrainingBackend.TORCH,
-        "model_format": "safetensors",
-        "adapter_format": "dense",
-        "quantization_format": None,
-        "resource_class": FederatedResourceClass.MEDIUM,
-        "deterministic_kernels": False,
-        "privacy_mechanism": FederatedPrivacyMechanism.GAUSSIAN,
-        "secure_aggregation": FederatedSecureAggregationMode.PAIRWISE_MASKING,
-    }
-    values.update(overrides)
-    return FederatedRoundRequirement(**values)  # type: ignore[arg-type]
-
-
-def _capability(**overrides: object) -> FederatedClientCapabilityEnvelope:
-    values: dict[str, object] = {
+def _requirement(**changes: Any) -> FederatedRoundRequirement:
+    values: dict[str, Any] = {
+        "protocol_version": "v1",
+        "mechanisms": NOISE_MECHANISMS,
         "training_backends": (FederatedTrainingBackend.TORCH,),
-        "model_formats": ("safetensors",),
-        "adapter_formats": ("dense",),
-        "privacy_mechanisms": (FederatedPrivacyMechanism.GAUSSIAN,),
-        "secure_aggregation_modes": (FederatedSecureAggregationMode.PAIRWISE_MASKING,),
-        "quantization_formats": (),
-        "minimum_protocol_version": 1,
-        "maximum_protocol_version": 3,
+        "adapter_format": FederatedAdapterFormat.DENSE,
+        "resource_class": FederatedResourceClass.MEDIUM,
+        "deterministic_kernels": FederatedKernelRequirement.NOT_REQUIRED,
+    }
+    values.update(changes)
+    return FederatedRoundRequirement(**values)
+
+
+def _limits(**changes: Any) -> FederatedPrivacyLimits:
+    values: dict[str, Any] = {
+        "minimum_group_size": 10,
+        "requires_clipping": True,
+        "requires_dp_noise": True,
+        "max_epsilon": 8.0,
+        "max_delta": 1e-5,
+    }
+    values.update(changes)
+    return FederatedPrivacyLimits(**values)
+
+
+def _capabilities(**changes: Any) -> FederatedClientCapabilities:
+    values: dict[str, Any] = {
+        "protocol_versions": ("v1",),
+        "mechanisms": NOISE_MECHANISMS,
+        "training_backends": (FederatedTrainingBackend.TORCH,),
+        "adapter_formats": (FederatedAdapterFormat.DENSE,),
         "resource_class": FederatedResourceClass.MEDIUM,
         "deterministic_kernels": False,
+        "example_count_band": FederatedExampleCountBand.FROM_1000_TO_9999,
+        "privacy_limits": _limits(),
     }
-    values.update(overrides)
-    return FederatedClientCapabilityEnvelope(**values)  # type: ignore[arg-type]
+    values.update(changes)
+    return FederatedClientCapabilities(**values)
 
 
-def _required_reason(
-    report: FederatedCompatibilityReport, field: str
-) -> FederatedCompatibilityReasonCode | None:
-    for finding in report.findings:
-        if finding.field == field and finding.required:
-            return finding.reason
-    return None
+def _no_limits() -> FederatedPrivacyLimits:
+    return _limits(
+        requires_clipping=False,
+        requires_dp_noise=False,
+        max_epsilon=None,
+        max_delta=None,
+    )
 
 
-def _optional_fields(report: FederatedCompatibilityReport) -> list[str]:
-    return [
-        finding.field
-        for finding in report.findings
-        if finding.reason
-        is (FederatedCompatibilityReasonCode.OPTIONAL_CAPABILITY_DIFFERENCE)
+def _outcome(report: FederatedRequirementReport, field: str) -> Reason:
+    (reason,) = [
+        item.reason
+        for item in report.findings
+        if item.field == field and not item.informational
     ]
+    return reason
+
+
+def _error(call: Any, *args: Any, **kwargs: Any) -> FederatedRequirementError:
+    with pytest.raises(FederatedRequirementError) as caught:
+        call(*args, **kwargs)
+    error = caught.value
+    assert error.code in FEDERATED_REQUIREMENT_ERROR_CODES
+    message = str(error).replace("JSON", "json")
+    assert message == message.lower()
+    return error
 
 
 def _cannot_reach_network(*args: object, **kwargs: object) -> None:
@@ -110,539 +139,227 @@ def _cannot_reach_network(*args: object, **kwargs: object) -> None:
 # --- constants --------------------------------------------------------------
 
 
-def test_schema_version_constant() -> None:
+def test_schema_version_and_closed_vocabularies() -> None:
     assert (
         FEDERATED_COMPATIBILITY_SCHEMA_VERSION
         == "openmed.training.federated_compatibility.v1"
     )
-
-
-def test_reason_codes_are_a_sorted_closed_set() -> None:
-    assert FEDERATED_COMPATIBILITY_REASON_CODES == tuple(
-        sorted(FederatedCompatibilityReasonCode, key=lambda code: code.value)
+    assert FEDERATED_REQUIREMENT_REASON_CODES == tuple(
+        sorted(Reason, key=lambda code: code.value)
     )
-    assert len(FEDERATED_COMPATIBILITY_REASON_CODES) == 22
-    assert len(set(FEDERATED_COMPATIBILITY_REASON_CODES)) == 22
-    for code in FEDERATED_COMPATIBILITY_REASON_CODES:
-        assert isinstance(code, str)
-        assert code.value == code.value.lower()
-
-
-def test_declared_capability_caps_and_protocol_bounds() -> None:
-    assert DEFAULT_MAX_DECLARED_CAPABILITIES < MAX_DECLARED_CAPABILITIES
-    assert MAX_DECLARED_CAPABILITIES == 128
-    assert MIN_PROTOCOL_VERSION == 1
-    assert MAX_PROTOCOL_VERSION == 10_000
-
-
-def test_fields_are_ordered_and_closed() -> None:
-    assert FEDERATED_COMPATIBILITY_FIELDS == (
+    assert len(set(FEDERATED_REQUIREMENT_REASON_CODES)) == len(Reason) == 18
+    assert FEDERATED_REQUIREMENT_FIELDS == (
         "protocol_version",
-        "training_backend",
-        "model_format",
+        "mechanisms",
+        "privacy_limits",
+        "training_backends",
         "adapter_format",
-        "quantization_format",
         "resource_class",
         "deterministic_kernels",
-        "privacy_mechanism",
-        "secure_aggregation",
+        "example_count_band",
     )
-
-
-def test_verdicts_and_backends_are_string_enums() -> None:
-    assert [entry.value for entry in FederatedCompatibilityVerdict] == [
+    assert {str(item) for item in Verdict} == {
         "compatible",
         "review_required",
         "incompatible",
-    ]
-    assert [entry.value for entry in FederatedTrainingBackend] == [
-        "torch",
-        "mlx",
-        "onnx",
-        "coreml",
-    ]
-    assert [entry.value for entry in FederatedResourceClass] == [
-        "small",
-        "medium",
-        "large",
-        "xlarge",
-    ]
-    assert [entry.value for entry in FederatedSecureAggregationMode] == [
-        "disabled",
-        "pairwise_masking",
-        "shamir",
-    ]
-    assert [entry.value for entry in FederatedPrivacyMechanism] == [
-        "threshold_only",
-        "laplace",
-        "gaussian",
+    }
+    assert [str(item) for item in FederatedKernelRequirement] == [
+        "required",
+        "preferred",
+        "not_required",
     ]
 
 
-# --- comparison behaviour ---------------------------------------------------
-
-
-def test_baseline_is_compatible() -> None:
-    report = check_federated_compatibility(_requirement(), _capability())
-    assert report.verdict is FederatedCompatibilityVerdict.COMPATIBLE
-    assert report.ok is True
-    assert report.incompatible_fields == ()
-    assert report.review_fields == ()
-    assert [finding.field for finding in report.findings] == [
-        field
-        for field in FEDERATED_COMPATIBILITY_FIELDS
-        if field != "quantization_format"
-    ]
-    for finding in report.findings:
-        assert finding.reason is _SUPPORTED_REASONS[finding.field]
-        assert finding.required is True
-
-
-@pytest.mark.parametrize(
-    ("required_version", "minimum", "maximum", "reason"),
-    [
-        (2, 2, 2, "protocol_version_supported"),
-        (1, 1, 3, "protocol_version_supported"),
-        (3, 1, 3, "protocol_version_supported"),
-        (1, 2, 4, "protocol_version_below_minimum"),
-        (5, 2, 4, "protocol_version_above_maximum"),
-        (1, None, None, "protocol_version_unknown"),
-    ],
-)
-def test_protocol_version_table(
-    required_version: int, minimum: int | None, maximum: int | None, reason: str
-) -> None:
-    report = check_federated_compatibility(
-        _requirement(protocol_version=required_version),
-        _capability(minimum_protocol_version=minimum, maximum_protocol_version=maximum),
-    )
-    assert _required_reason(report, "protocol_version") is (
-        FederatedCompatibilityReasonCode(reason)
-    )
-    expected_verdict = (
-        FederatedCompatibilityVerdict.COMPATIBLE
-        if reason == "protocol_version_supported"
-        else FederatedCompatibilityVerdict.INCOMPATIBLE
-    )
-    assert report.verdict is expected_verdict
-
-
-def test_declared_protocol_range_flag() -> None:
-    assert _capability().declares_protocol_range() is True
-    undeclared = _capability(
-        minimum_protocol_version=None, maximum_protocol_version=None
-    )
-    assert undeclared.declares_protocol_range() is False
-
-
-@pytest.mark.parametrize(
-    ("field", "override", "reason"),
-    [
-        (
-            "training_backend",
-            {"training_backends": (FederatedTrainingBackend.MLX,)},
-            "training_backend_unsupported",
-        ),
-        (
-            "model_format",
-            {"model_formats": ("onnx",)},
-            "model_format_unsupported",
-        ),
-        (
-            "adapter_format",
-            {"adapter_formats": ("lora",)},
-            "adapter_format_unsupported",
-        ),
-    ],
-)
-def test_backend_and_format_mismatch_table(
-    field: str, override: dict[str, object], reason: str
-) -> None:
-    report = check_federated_compatibility(_requirement(), _capability(**override))
-    assert report.verdict is FederatedCompatibilityVerdict.INCOMPATIBLE
-    assert report.incompatible_fields == (field,)
-    assert _required_reason(report, field) is FederatedCompatibilityReasonCode(reason)
-
-
-def test_unsupported_backend_and_adapter_mismatch() -> None:
-    backend = check_federated_compatibility(
-        _requirement(training_backend=FederatedTrainingBackend.COREML),
-        _capability(training_backends=(FederatedTrainingBackend.ONNX,)),
-    )
-    assert backend.verdict is FederatedCompatibilityVerdict.INCOMPATIBLE
-    assert _required_reason(backend, "training_backend") is (
-        FederatedCompatibilityReasonCode.TRAINING_BACKEND_UNSUPPORTED
-    )
-    adapter = check_federated_compatibility(
-        _requirement(adapter_format="qlora"),
-        _capability(adapter_formats=("lora",)),
-    )
-    assert adapter.verdict is FederatedCompatibilityVerdict.INCOMPATIBLE
-    assert _required_reason(adapter, "adapter_format") is (
-        FederatedCompatibilityReasonCode.ADAPTER_FORMAT_UNSUPPORTED
-    )
-
-
-def test_missing_mandatory_declarations_fail_closed() -> None:
-    report = check_federated_compatibility(
-        _requirement(),
-        _capability(
-            training_backends=(),
-            model_formats=(),
-            adapter_formats=(),
-            privacy_mechanisms=(),
-            secure_aggregation_modes=(),
-            resource_class=None,
-            deterministic_kernels=None,
-        ),
-    )
-    assert report.verdict is FederatedCompatibilityVerdict.INCOMPATIBLE
-    assert report.incompatible_fields == (
-        "training_backend",
-        "model_format",
-        "adapter_format",
-        "resource_class",
-        "deterministic_kernels",
-        "privacy_mechanism",
-        "secure_aggregation",
-    )
-    assert report.review_fields == ()
-    for finding in report.findings:
-        assert finding.required is True
-        if finding.field == "protocol_version":
-            assert (
-                finding.reason
-                is FederatedCompatibilityReasonCode.PROTOCOL_VERSION_SUPPORTED
-            )
-        else:
-            assert finding.reason is FederatedCompatibilityReasonCode.CAPABILITY_UNKNOWN
-
-
-def test_optional_capability_differences_require_review() -> None:
-    report = check_federated_compatibility(
-        _requirement(),
-        _capability(
-            training_backends=(
-                FederatedTrainingBackend.TORCH,
-                FederatedTrainingBackend.MLX,
-            ),
-            model_formats=("safetensors", "mlx"),
-            adapter_formats=("dense", "lora"),
-            quantization_formats=("int8",),
-            resource_class=FederatedResourceClass.XLARGE,
-            deterministic_kernels=True,
-            privacy_mechanisms=(
-                FederatedPrivacyMechanism.GAUSSIAN,
-                FederatedPrivacyMechanism.LAPLACE,
-            ),
-            secure_aggregation_modes=(
-                FederatedSecureAggregationMode.PAIRWISE_MASKING,
-                FederatedSecureAggregationMode.SHAMIR,
-            ),
-        ),
-    )
-    assert report.verdict is FederatedCompatibilityVerdict.REVIEW_REQUIRED
-    assert report.ok is False
-    assert report.incompatible_fields == ()
-    assert report.review_fields == (
-        "training_backend",
-        "model_format",
-        "adapter_format",
-        "quantization_format",
-        "resource_class",
-        "deterministic_kernels",
-        "privacy_mechanism",
-        "secure_aggregation",
-    )
-    assert _optional_fields(report) == list(report.review_fields)
-    for finding in report.findings:
-        if finding.field in report.review_fields and not finding.required:
-            assert finding.reason in {
-                FederatedCompatibilityReasonCode.OPTIONAL_CAPABILITY_DIFFERENCE,
-                FederatedCompatibilityReasonCode.RESOURCE_CLASS_SUFFICIENT,
-            }
-
-
-def test_optional_difference_keeps_the_supported_reason() -> None:
-    report = check_federated_compatibility(
-        _requirement(), _capability(resource_class=FederatedResourceClass.LARGE)
-    )
-    fields = [(finding.field, finding.reason) for finding in report.findings]
-    assert (
-        "resource_class",
-        FederatedCompatibilityReasonCode.RESOURCE_CLASS_SUFFICIENT,
-    ) in fields
-    assert (
-        "resource_class",
-        FederatedCompatibilityReasonCode.OPTIONAL_CAPABILITY_DIFFERENCE,
-    ) in fields
-    assert report.review_fields == ("resource_class",)
-
-
-@pytest.mark.parametrize(
-    ("required_quantization", "declared", "reason", "review"),
-    [
-        (None, (), "quantization_supported", False),
-        (None, ("int8",), None, True),
-        ("int8", ("int8",), "quantization_supported", False),
-        ("int8", ("int8", "int4"), "quantization_supported", True),
-        ("int8", ("int4",), "quantization_unsupported", False),
-        ("int8", (), "capability_unknown", False),
-    ],
-)
-def test_quantization_table(
-    required_quantization: str | None,
-    declared: tuple[str, ...],
-    reason: str | None,
-    review: bool,
-) -> None:
-    report = check_federated_compatibility(
-        _requirement(quantization_format=required_quantization),
-        _capability(quantization_formats=declared),
-    )
-    if required_quantization is None:
-        assert _required_reason(report, "quantization_format") is None
-        assert _optional_fields(report) == (["quantization_format"] if declared else [])
-        expected = (
-            FederatedCompatibilityVerdict.REVIEW_REQUIRED
-            if declared
-            else FederatedCompatibilityVerdict.COMPATIBLE
+def test_every_reason_maps_to_one_verdict() -> None:
+    for reason in Reason:
+        field = next(
+            field for field in FEDERATED_REQUIREMENT_FIELDS if _fits(field, reason)
         )
-        assert report.verdict is expected
-        return
-    assert _required_reason(report, "quantization_format") is (
-        FederatedCompatibilityReasonCode(reason)
-    )
-    assert _optional_fields(report) == (["quantization_format"] if review else [])
-    if review:
-        assert report.verdict is FederatedCompatibilityVerdict.REVIEW_REQUIRED
-    elif reason == "quantization_supported":
-        assert report.verdict is FederatedCompatibilityVerdict.COMPATIBLE
-    else:
-        assert report.verdict is FederatedCompatibilityVerdict.INCOMPATIBLE
+        assert FederatedRequirementFinding(field, reason).verdict in set(Verdict)
 
 
-def test_resource_class_insufficient_is_incompatible() -> None:
-    report = check_federated_compatibility(
-        _requirement(resource_class=FederatedResourceClass.LARGE),
-        _capability(resource_class=FederatedResourceClass.SMALL),
-    )
-    assert report.verdict is FederatedCompatibilityVerdict.INCOMPATIBLE
-    assert report.incompatible_fields == ("resource_class",)
-    assert _required_reason(report, "resource_class") is (
-        FederatedCompatibilityReasonCode.RESOURCE_CLASS_INSUFFICIENT
-    )
+def _fits(field: str, reason: Reason) -> bool:
+    try:
+        FederatedRequirementFinding(field, reason)
+    except FederatedRequirementError:
+        return False
+    return True
 
 
-def test_deterministic_kernels_table() -> None:
-    required = check_federated_compatibility(
-        _requirement(deterministic_kernels=True),
-        _capability(deterministic_kernels=True),
-    )
-    assert required.verdict is FederatedCompatibilityVerdict.COMPATIBLE
-    missing = check_federated_compatibility(
-        _requirement(deterministic_kernels=True),
-        _capability(deterministic_kernels=False),
-    )
-    assert missing.verdict is FederatedCompatibilityVerdict.INCOMPATIBLE
-    assert _required_reason(missing, "deterministic_kernels") is (
-        FederatedCompatibilityReasonCode.DETERMINISTIC_KERNELS_MISSING
-    )
-    extra = check_federated_compatibility(
-        _requirement(), _capability(deterministic_kernels=True)
-    )
-    assert extra.verdict is FederatedCompatibilityVerdict.REVIEW_REQUIRED
-    assert _optional_fields(extra) == ["deterministic_kernels"]
+# --- requirement record -----------------------------------------------------
 
 
-def test_privacy_mechanism_and_secure_aggregation_table() -> None:
-    privacy = check_federated_compatibility(
-        _requirement(privacy_mechanism=FederatedPrivacyMechanism.LAPLACE),
-        _capability(),
-    )
-    assert privacy.verdict is FederatedCompatibilityVerdict.INCOMPATIBLE
-    assert _required_reason(privacy, "privacy_mechanism") is (
-        FederatedCompatibilityReasonCode.PRIVACY_MECHANISM_UNSUPPORTED
-    )
-    aggregation = check_federated_compatibility(
-        _requirement(secure_aggregation=FederatedSecureAggregationMode.SHAMIR),
-        _capability(),
-    )
-    assert aggregation.verdict is FederatedCompatibilityVerdict.INCOMPATIBLE
-    assert _required_reason(aggregation, "secure_aggregation") is (
-        FederatedCompatibilityReasonCode.SECURE_AGGREGATION_UNSUPPORTED
-    )
-
-
-def test_mixed_report_is_ordered_and_fail_closed() -> None:
-    report = check_federated_compatibility(
-        _requirement(protocol_version=9, adapter_format="qlora"),
-        _capability(
-            adapter_formats=("lora",),
-            resource_class=FederatedResourceClass.XLARGE,
-        ),
-    )
-    assert report.verdict is FederatedCompatibilityVerdict.INCOMPATIBLE
-    assert report.incompatible_fields == ("protocol_version", "adapter_format")
-    assert report.review_fields == ("resource_class",)
-    assert [finding.field for finding in report.findings] == [
-        "protocol_version",
-        "training_backend",
-        "model_format",
-        "adapter_format",
-        "resource_class",
-        "resource_class",
-        "deterministic_kernels",
-        "privacy_mechanism",
-        "secure_aggregation",
-    ]
-
-
-def test_requirement_fields_drop_optional_quantization() -> None:
-    assert _requirement().fields() == (
-        "protocol_version",
-        "training_backend",
-        "model_format",
-        "adapter_format",
-        "resource_class",
-        "deterministic_kernels",
-        "privacy_mechanism",
-        "secure_aggregation",
-    )
-    assert _requirement(quantization_format="int8").fields() == tuple(
-        FEDERATED_COMPATIBILITY_FIELDS
-    )
-
-
-def test_finding_required_flag_matches_the_reason_code() -> None:
-    report = check_federated_compatibility(
-        _requirement(quantization_format="int8"),
-        _capability(quantization_formats=("int8",), deterministic_kernels=True),
-    )
-    for finding in report.findings:
-        optional = (
-            finding.reason
-            is FederatedCompatibilityReasonCode.OPTIONAL_CAPABILITY_DIFFERENCE
-        )
-        assert finding.required is not optional
-
-
-# --- rendering --------------------------------------------------------------
-
-
-def test_report_json_is_byte_stable() -> None:
-    first = check_federated_compatibility(_requirement(), _capability())
-    second = check_federated_compatibility(_requirement(), _capability())
-    assert first.to_json() == second.to_json()
-    assert first.to_json().endswith("}\n")
-    assert json.loads(first.to_json())["schema_version"] == (
-        FEDERATED_COMPATIBILITY_SCHEMA_VERSION
-    )
-
-
-def test_golden_report_digest() -> None:
-    report = check_federated_compatibility(
-        _requirement(quantization_format="int8"),
-        _capability(quantization_formats=("int8",)),
-    )
-    digest = hashlib.sha256(report.to_json().encode("utf-8")).hexdigest()
-    assert digest == _GOLDEN_REPORT_SHA256
-
-
-def test_report_key_order() -> None:
-    report = check_federated_compatibility(_requirement(), _capability())
-    assert list(report.to_dict()) == [
-        "verdict",
-        "findings",
-        "incompatible_fields",
-        "review_fields",
-        "schema_version",
-    ]
-    assert list(report.findings[0].to_dict()) == ["field", "reason", "required"]
-    assert "ok" not in report.to_dict()
-
-
-def test_requirement_key_order() -> None:
-    assert list(_requirement().to_dict()) == [
-        "protocol_version",
-        "training_backend",
-        "model_format",
-        "adapter_format",
-        "quantization_format",
-        "resource_class",
-        "deterministic_kernels",
-        "privacy_mechanism",
-        "secure_aggregation",
-        "schema_version",
-    ]
-
-
-def test_capability_key_order() -> None:
-    assert list(_capability().to_dict()) == [
-        "training_backends",
-        "model_formats",
-        "adapter_formats",
-        "privacy_mechanisms",
-        "secure_aggregation_modes",
-        "quantization_formats",
-        "minimum_protocol_version",
-        "maximum_protocol_version",
-        "resource_class",
-        "deterministic_kernels",
-        "schema_version",
-    ]
-
-
-def test_capability_declarations_are_canonicalized() -> None:
-    envelope = FederatedClientCapabilityEnvelope(
+def test_requirement_normalizes_member_order() -> None:
+    shuffled = _requirement(
+        mechanisms=tuple(reversed(NOISE_MECHANISMS)),
         training_backends=(
-            FederatedTrainingBackend.MLX,
             FederatedTrainingBackend.TORCH,
             FederatedTrainingBackend.MLX,
         ),
-        model_formats=("onnx", "safetensors", "onnx"),
-        adapter_formats=("lora", "dense"),
-        privacy_mechanisms=(
-            FederatedPrivacyMechanism.LAPLACE,
-            FederatedPrivacyMechanism.GAUSSIAN,
-        ),
-        secure_aggregation_modes=(
-            FederatedSecureAggregationMode.SHAMIR,
-            FederatedSecureAggregationMode.DISABLED,
-        ),
-        quantization_formats=("int4", "int8"),
-        minimum_protocol_version=2,
-        maximum_protocol_version=2,
-        resource_class=FederatedResourceClass.LARGE,
-        deterministic_kernels=True,
     )
-    assert envelope.training_backends == (
+    assert list(shuffled.mechanisms) == sorted(
+        NOISE_MECHANISMS, key=lambda member: member.value
+    )
+    assert shuffled.training_backends == (
         FederatedTrainingBackend.MLX,
         FederatedTrainingBackend.TORCH,
     )
-    assert envelope.model_formats == ("onnx", "safetensors")
-    assert envelope.adapter_formats == ("dense", "lora")
-    assert envelope.privacy_mechanisms == (
-        FederatedPrivacyMechanism.GAUSSIAN,
-        FederatedPrivacyMechanism.LAPLACE,
+    assert (
+        shuffled.digest
+        == _requirement(
+            training_backends=(
+                FederatedTrainingBackend.MLX,
+                FederatedTrainingBackend.TORCH,
+            )
+        ).digest
     )
-    assert envelope.secure_aggregation_modes == (
-        FederatedSecureAggregationMode.DISABLED,
-        FederatedSecureAggregationMode.SHAMIR,
+
+
+@pytest.mark.parametrize(
+    ("changes", "code"),
+    [
+        (
+            {"schema_version": "openmed.training.federated_compatibility.v2"},
+            "unsupported_schema",
+        ),
+        ({"protocol_version": 1}, "invalid_protocol_version"),
+        ({"protocol_version": "v0"}, "invalid_protocol_version"),
+        ({"protocol_version": "1"}, "invalid_protocol_version"),
+        ({"protocol_version": "v1\n"}, "invalid_protocol_version"),
+        ({"mechanisms": ()}, "invalid_mechanisms"),
+        ({"mechanisms": list(NOISE_MECHANISMS)}, "invalid_mechanisms"),
+        ({"mechanisms": (*BASE_MECHANISMS, BASE_MECHANISMS[0])}, "invalid_mechanisms"),
+        ({"mechanisms": ("sha256_digest",)}, "invalid_mechanisms"),
+        ({"mechanisms": BASE_MECHANISMS[1:]}, "missing_required_mechanism"),
+        (
+            {"mechanisms": (*BASE_MECHANISMS, FederatedMechanism.GAUSSIAN_DP_NOISE)},
+            "missing_mechanism_prerequisite",
+        ),
+        ({"training_backends": ()}, "invalid_training_backends"),
+        ({"training_backends": ("torch",)}, "invalid_training_backends"),
+        (
+            {
+                "training_backends": (
+                    FederatedTrainingBackend.TORCH,
+                    FederatedTrainingBackend.TORCH,
+                )
+            },
+            "invalid_training_backends",
+        ),
+        ({"adapter_format": "dense"}, "invalid_adapter_format"),
+        ({"resource_class": "medium"}, "invalid_resource_class"),
+        ({"deterministic_kernels": True}, "invalid_deterministic_kernels"),
+        ({"deterministic_kernels": "required"}, "invalid_deterministic_kernels"),
+    ],
+)
+def test_requirement_rejects_malformed_fields(
+    changes: dict[str, Any], code: str
+) -> None:
+    error = _error(_requirement, **changes)
+    assert error.code == code
+
+
+def test_requirement_without_noise_is_valid() -> None:
+    requirement = _requirement(mechanisms=BASE_MECHANISMS)
+    assert FederatedMechanism.GAUSSIAN_DP_NOISE not in requirement.mechanisms
+
+
+def test_requirement_digest_is_domain_separated_and_pinned() -> None:
+    requirement = _requirement()
+    canonical = json.dumps(
+        requirement.to_dict(), sort_keys=True, separators=(",", ":")
+    ).encode("ascii")
+    assert requirement.digest != "sha256:" + hashlib.sha256(canonical).hexdigest()
+    assert requirement.digest == _GOLDEN_REQUIREMENT_DIGEST
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"protocol_version": "v2"},
+        {"mechanisms": BASE_MECHANISMS},
+        {"training_backends": (FederatedTrainingBackend.MLX,)},
+        {"resource_class": FederatedResourceClass.LARGE},
+        {"deterministic_kernels": FederatedKernelRequirement.REQUIRED},
+    ],
+)
+def test_requirement_digest_changes_with_every_field(changes: dict[str, Any]) -> None:
+    assert _requirement(**changes).digest != _requirement().digest
+
+
+def test_requirement_round_trips_through_dict_and_json() -> None:
+    requirement = _requirement(
+        deterministic_kernels=FederatedKernelRequirement.PREFERRED
     )
-    assert envelope.to_dict() == envelope.to_dict()
+    assert FederatedRoundRequirement.from_dict(requirement.to_dict()) == requirement
+    text = requirement.to_json()
+    assert text.endswith("}\n")
+    assert text == requirement.to_json()
+    assert FederatedRoundRequirement.from_json(text) == requirement
+    assert list(json.loads(text)) == sorted(requirement.to_dict())
 
 
-# --- privacy ----------------------------------------------------------------
+# --- strict parsing ---------------------------------------------------------
 
 
-def test_report_never_echoes_declared_values() -> None:
-    report = check_federated_compatibility(
-        _requirement(), _capability(model_formats=(SENTINEL,))
-    )
-    text = report.to_json()
-    assert SENTINEL not in text
-    assert SENTINEL not in json.dumps(report.to_dict())
+@pytest.mark.parametrize(
+    ("mutate", "code"),
+    [
+        (lambda payload: payload.pop("mechanisms"), "invalid_fields"),
+        (lambda payload: payload.update(site_name=SENTINEL), "invalid_fields"),
+        (
+            lambda payload: payload.update(mechanisms=["unknown_mechanism"]),
+            "invalid_mechanisms",
+        ),
+        (
+            lambda payload: payload.update(mechanisms="sha256_digest"),
+            "invalid_mechanisms",
+        ),
+        (lambda payload: payload.update(mechanisms=[]), "invalid_mechanisms"),
+        (
+            lambda payload: payload.update(training_backends=["tensorflow"]),
+            "invalid_training_backends",
+        ),
+        (
+            lambda payload: payload.update(adapter_format="lora_factors"),
+            "invalid_adapter_format",
+        ),
+        (
+            lambda payload: payload.update(resource_class="huge"),
+            "invalid_resource_class",
+        ),
+        (
+            lambda payload: payload.update(deterministic_kernels=True),
+            "invalid_deterministic_kernels",
+        ),
+        (
+            lambda payload: payload.update(deterministic_kernels="optional"),
+            "invalid_deterministic_kernels",
+        ),
+        (
+            lambda payload: payload.update(
+                deterministic_kernels=FederatedKernelRequirement.REQUIRED
+            ),
+            "invalid_deterministic_kernels",
+        ),
+        (
+            lambda payload: payload.update(protocol_version=1),
+            "invalid_protocol_version",
+        ),
+        (lambda payload: payload.update(schema_version=None), "unsupported_schema"),
+    ],
+)
+def test_unknown_or_malformed_requirements_fail_closed(mutate: Any, code: str) -> None:
+    payload = _requirement().to_dict()
+    mutate(payload)
+    error = _error(FederatedRoundRequirement.from_dict, payload)
+    assert error.code == code
+    assert SENTINEL not in str(error)
+
+
+@pytest.mark.parametrize("payload", [None, [], "{}", {1: "v1"}])
+def test_from_dict_rejects_non_mappings(payload: object) -> None:
+    assert _error(FederatedRoundRequirement.from_dict, payload).code == "invalid_fields"
 
 
 @pytest.mark.parametrize(
@@ -650,366 +367,686 @@ def test_report_never_echoes_declared_values() -> None:
     FORBIDDEN_FIELD_CASES,
     ids=[case.reason_code for case in FORBIDDEN_FIELD_CASES],
 )
-def test_forbidden_field_is_rejected_without_echo(case) -> None:
-    requirement_payload = _requirement().to_dict()
-    requirement_payload[case.field] = case.value
-    with pytest.raises(FederatedCompatibilityError) as requirement_error:
-        FederatedRoundRequirement.from_dict(requirement_payload)
-    assert case.field not in str(requirement_error.value)
-    assert str(case.value) not in str(requirement_error.value)
-
-    capability_payload = _capability().to_dict()
-    capability_payload[case.field] = case.value
-    with pytest.raises(FederatedCompatibilityError) as capability_error:
-        FederatedClientCapabilityEnvelope.from_dict(capability_payload)
-    assert case.field not in str(capability_error.value)
-    assert str(case.value) not in str(capability_error.value)
-    assert str(requirement_error.value).islower()
-
-
-def test_capability_from_json_rejects_payloads_without_echo() -> None:
-    payload = json.loads(_capability().to_json())
-    payload["site_id"] = SENTINEL
-    with pytest.raises(FederatedCompatibilityError) as error:
-        FederatedClientCapabilityEnvelope.from_json(json.dumps(payload))
-    assert SENTINEL not in str(error.value)
-    assert "site_id" not in str(error.value)
-
-
-def test_compatibility_check_is_offline(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(socket, "socket", _cannot_reach_network)
-    monkeypatch.setattr(socket, "create_connection", _cannot_reach_network)
-    report = check_federated_compatibility(_requirement(), _capability())
-    assert report.ok is True
-    assert report.to_json().endswith("}\n")
-
-
-# --- round trips ------------------------------------------------------------
-
-
-def test_requirement_round_trip() -> None:
-    requirement = _requirement(quantization_format="int8")
-    assert FederatedRoundRequirement.from_dict(requirement.to_dict()) == requirement
-    assert FederatedRoundRequirement.from_json(requirement.to_json()) == requirement
-
-
-def test_capability_round_trip() -> None:
-    envelope = _capability(
-        minimum_protocol_version=None,
-        maximum_protocol_version=None,
-        resource_class=None,
-        deterministic_kernels=None,
-    )
-    assert FederatedClientCapabilityEnvelope.from_dict(envelope.to_dict()) == envelope
-    assert FederatedClientCapabilityEnvelope.from_json(envelope.to_json()) == envelope
-
-
-def test_requirement_from_dict_coerces_enum_names() -> None:
+def test_forbidden_field_is_rejected_without_echo(case: Any) -> None:
     payload = _requirement().to_dict()
-    payload["training_backend"] = "coreml"
-    payload["resource_class"] = "large"
-    payload["privacy_mechanism"] = "laplace"
-    payload["secure_aggregation"] = "disabled"
-    loaded = FederatedRoundRequirement.from_dict(payload)
-    assert loaded.training_backend is FederatedTrainingBackend.COREML
-    assert loaded.resource_class is FederatedResourceClass.LARGE
-    assert loaded.privacy_mechanism is FederatedPrivacyMechanism.LAPLACE
-    assert loaded.secure_aggregation is FederatedSecureAggregationMode.DISABLED
+    payload[case.field] = case.value
+    error = _error(FederatedRoundRequirement.from_dict, payload)
+    assert error.code == "invalid_fields"
+    assert case.field not in str(error)
+    if case.marker is not None:
+        assert case.marker not in str(error)
 
 
-def test_capability_from_dict_coerces_enum_names() -> None:
-    payload = _capability().to_dict()
-    payload["training_backends"] = ["coreml", "torch"]
-    payload["privacy_mechanisms"] = ["gaussian"]
-    payload["secure_aggregation_modes"] = ["disabled"]
-    payload["resource_class"] = "large"
-    loaded = FederatedClientCapabilityEnvelope.from_dict(payload)
-    assert loaded.training_backends == (
-        FederatedTrainingBackend.COREML,
-        FederatedTrainingBackend.TORCH,
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "not json",
+        "[]",
+        "{" + " " * (16 * 1024) + "}",
+        "[" * 5 + "]" * 5,
+        '{"a": [[[["deep"]]]]}',
+        "[" * 5000,
+        '{"protocol_version": 1}',
+        '{"protocol_version": 1.5}',
+        '{"protocol_version": NaN}',
+        '{"protocol_version": Infinity}',
+        '{"protocol_version": ' + "9" * 5000 + "}",
+        '{"schema_version": "a", "schema_version": "b"}',
+    ],
+)
+def test_from_json_is_bounded_and_strict(text: str) -> None:
+    error = _error(FederatedRoundRequirement.from_json, text)
+    assert error.code in {"invalid_json", "invalid_fields"}
+    assert "9999" not in str(error)
+
+
+def test_from_json_rejects_duplicate_keys_of_a_valid_requirement() -> None:
+    text = _requirement().to_json()
+    duplicated = text.replace(
+        '"resource_class"', '"resource_class": "small",\n  "resource_class"'
     )
-    assert loaded.privacy_mechanisms == (FederatedPrivacyMechanism.GAUSSIAN,)
-    assert loaded.secure_aggregation_modes == (FederatedSecureAggregationMode.DISABLED,)
-    assert loaded.resource_class is FederatedResourceClass.LARGE
+    assert (
+        _error(FederatedRoundRequirement.from_json, duplicated).code == "invalid_json"
+    )
 
 
-# --- validation -------------------------------------------------------------
+def test_from_json_depth_check_ignores_brackets_inside_strings() -> None:
+    payload = _requirement().to_dict()
+    payload["protocol_version"] = '[[[[[[[[\\"{{{{'
+    error = _error(FederatedRoundRequirement.from_json, json.dumps(payload))
+    assert error.code == "invalid_protocol_version"
+
+
+@pytest.mark.parametrize("payload", [None, b"{}", 1, {}])
+def test_from_json_requires_text(payload: object) -> None:
+    assert _error(FederatedRoundRequirement.from_json, payload).code == "invalid_json"
+
+
+# --- digest binding ---------------------------------------------------------
+
+
+def test_verify_round_requirement_accepts_the_bound_record() -> None:
+    requirement = _requirement()
+    manifest = synthetic_round_manifest(
+        capability_requirements_digest=requirement.digest
+    )
+    trusted = verify_round_manifest(manifest.to_json(), expected_digest=manifest.digest)
+    verified = verify_round_requirement(
+        requirement.to_json(),
+        expected_digest=trusted.capability_requirements_digest,
+    )
+    assert verified == requirement
+
+
+def test_verify_round_requirement_refuses_another_record() -> None:
+    requirement = _requirement()
+    manifest = synthetic_round_manifest(
+        capability_requirements_digest=requirement.digest
+    )
+    weaker = _requirement(resource_class=FederatedResourceClass.SMALL)
+    error = _error(
+        verify_round_requirement,
+        weaker.to_json(),
+        expected_digest=manifest.capability_requirements_digest,
+    )
+    assert error.code == "digest_mismatch"
+    assert requirement.digest not in str(error)
+    assert weaker.digest not in str(error)
 
 
 @pytest.mark.parametrize(
-    "payload",
-    [
-        None,
-        [],
-        "requirement",
-        3,
-        {"protocol_version": 1},
-        {**_requirement().to_dict(), "site_id": SENTINEL},
-        {**_requirement().to_dict(), "protocol_version": True},
-        {**_requirement().to_dict(), "protocol_version": 0},
-        {**_requirement().to_dict(), "protocol_version": MAX_PROTOCOL_VERSION + 1},
-        {**_requirement().to_dict(), "model_format": "Safetensors"},
-        {**_requirement().to_dict(), "adapter_format": "dense lora"},
-        {**_requirement().to_dict(), "quantization_format": "INT8"},
-        {**_requirement().to_dict(), "deterministic_kernels": "yes"},
-        {**_requirement().to_dict(), "schema_version": "v0"},
-    ],
+    "digest", [None, "", "sha256:" + "A" * 64, "sha256:" + "a" * 63, "md5:" + "a" * 32]
 )
-def test_requirement_rejects_invalid_payloads(payload: object) -> None:
-    with pytest.raises(FederatedCompatibilityError):
-        FederatedRoundRequirement.from_dict(payload)
+def test_verify_round_requirement_needs_a_digest_reference(digest: object) -> None:
+    error = _error(
+        verify_round_requirement, _requirement().to_json(), expected_digest=digest
+    )
+    assert error.code == "invalid_digest"
+
+
+def test_manifest_digest_covers_the_requirement_binding() -> None:
+    first = synthetic_round_manifest(
+        capability_requirements_digest=_requirement().digest
+    )
+    second = synthetic_round_manifest(
+        capability_requirements_digest=_requirement(
+            resource_class=FederatedResourceClass.LARGE
+        ).digest
+    )
+    assert first.digest != second.digest
+
+
+def test_check_with_manifest_binds_the_report() -> None:
+    requirement = _requirement()
+    manifest = synthetic_round_manifest(
+        capability_requirements_digest=requirement.digest
+    )
+    report = check_federated_compatibility(
+        requirement, _capabilities(), manifest=manifest
+    )
+    assert report.ok
+    assert report.requirement_digest == requirement.digest
+    assert report.round_manifest_digest == manifest.digest
+    assert [item.field for item in report.findings][-1] == "example_count_band"
+    assert (
+        _outcome(report, "example_count_band") is Reason.EXAMPLE_COUNT_BAND_SUFFICIENT
+    )
+
+
+def test_check_refuses_a_requirement_the_manifest_does_not_bind() -> None:
+    manifest = synthetic_round_manifest()
+    error = _error(
+        check_federated_compatibility,
+        _requirement(),
+        _capabilities(),
+        manifest=manifest,
+    )
+    assert error.code == "requirement_not_bound"
+    assert manifest.capability_requirements_digest not in str(error)
+
+
+def test_check_without_manifest_skips_the_cohort_band() -> None:
+    report = check_federated_compatibility(_requirement(), _capabilities())
+    assert report.round_manifest_digest is None
+    assert "example_count_band" not in {item.field for item in report.findings}
+
+
+def test_band_below_the_cohort_minimum_is_incompatible() -> None:
+    requirement = _requirement()
+    manifest = synthetic_round_manifest(
+        capability_requirements_digest=requirement.digest
+    )
+    report = check_federated_compatibility(
+        requirement,
+        _capabilities(example_count_band=FederatedExampleCountBand.BELOW_100),
+        manifest=manifest,
+    )
+    assert report.verdict is Verdict.INCOMPATIBLE
+    assert report.incompatible_fields == ("example_count_band",)
+
+
+# --- comparison table -------------------------------------------------------
+
+
+def test_exact_match_is_compatible_without_informational_findings() -> None:
+    report = check_federated_compatibility(_requirement(), _capabilities())
+    assert report.verdict is Verdict.COMPATIBLE
+    assert report.ok is True
+    assert report.additional_fields == ()
+    assert [item.field for item in report.findings] == list(
+        FEDERATED_REQUIREMENT_FIELDS[:-1]
+    )
 
 
 @pytest.mark.parametrize(
-    "bad",
-    ["{}", "nope", "[]", "{,}"],
-)
-def test_requirement_from_json_rejects_invalid_text(bad: str) -> None:
-    with pytest.raises(FederatedCompatibilityError):
-        FederatedRoundRequirement.from_json(bad)
-    with pytest.raises(FederatedCompatibilityError):
-        FederatedRoundRequirement.from_json({"protocol_version": 1})
-
-
-@pytest.mark.parametrize(
-    "overrides",
-    [
-        {"training_backends": [FederatedTrainingBackend.TORCH]},
-        {"model_formats": ["safetensors"]},
-        {"adapter_formats": ["dense"]},
-        {"privacy_mechanisms": ["gaussian"]},
-        {"secure_aggregation_modes": ["shamir"]},
-        {"quantization_formats": ["int8"]},
-        {"model_formats": (1,)},
-        {"training_backends": ("torch",)},
-        {"deterministic_kernels": "yes"},
-        {"resource_class": "medium"},
-        {"minimum_protocol_version": "1"},
-        {"minimum_protocol_version": 1, "maximum_protocol_version": None},
-        {"minimum_protocol_version": 4, "maximum_protocol_version": 2},
-        {"minimum_protocol_version": 0},
-        {"maximum_protocol_version": MAX_PROTOCOL_VERSION + 1},
-        {
-            "model_formats": tuple(
-                f"fmt{index}" for index in range(MAX_DECLARED_CAPABILITIES + 1)
-            )
-        },
-    ],
-)
-def test_capability_rejects_invalid_declarations(overrides: dict[str, object]) -> None:
-    with pytest.raises(FederatedCompatibilityError):
-        _capability(**overrides)
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        None,
-        "capability",
-        7,
-        {"training_backends": []},
-        {"model_formats": []},
-        {**_capability().to_dict(), "site_id": SENTINEL},
-        {**_capability().to_dict(), "training_backends": ["nccl"]},
-        {**_capability().to_dict(), "minimum_protocol_version": True},
-    ],
-)
-def test_capability_rejects_invalid_payloads(payload: object) -> None:
-    with pytest.raises(FederatedCompatibilityError):
-        FederatedClientCapabilityEnvelope.from_dict(payload)
-
-
-def test_capability_from_json_rejects_invalid_text() -> None:
-    with pytest.raises(FederatedCompatibilityError):
-        FederatedClientCapabilityEnvelope.from_json("{")
-    with pytest.raises(FederatedCompatibilityError):
-        FederatedClientCapabilityEnvelope.from_json([1, 2])
-
-
-@pytest.mark.parametrize("field", [None, "site_id", "protocol_version_extra", 3])
-def test_finding_rejects_unknown_fields(field: object) -> None:
-    with pytest.raises(FederatedCompatibilityError):
-        FederatedCompatibilityFinding(
-            field=field,  # type: ignore[arg-type]
-            reason=FederatedCompatibilityReasonCode.CAPABILITY_UNKNOWN,
-        )
-
-
-@pytest.mark.parametrize("reason", [None, "capability_unknown", "unknown", 3])
-def test_finding_rejects_unknown_reasons(reason: object) -> None:
-    with pytest.raises(FederatedCompatibilityError):
-        FederatedCompatibilityFinding(
-            field="protocol_version",
-            reason=reason,  # type: ignore[arg-type]
-        )
-
-
-@pytest.mark.parametrize(
-    ("reason", "required"),
+    ("requirement", "capabilities", "field", "reason"),
     [
         (
-            FederatedCompatibilityReasonCode.OPTIONAL_CAPABILITY_DIFFERENCE,
+            {"protocol_version": "v2"},
+            {"protocol_versions": ("v1",)},
+            "protocol_version",
+            Reason.PROTOCOL_VERSION_UNSUPPORTED,
+        ),
+        (
+            {"protocol_version": "v2"},
+            {"protocol_versions": ("v1", "v2", "v3")},
+            "protocol_version",
+            Reason.PROTOCOL_VERSION_SUPPORTED,
+        ),
+        (
+            {},
+            {"mechanisms": BASE_MECHANISMS, "privacy_limits": _no_limits()},
+            "mechanisms",
+            Reason.MECHANISM_UNSUPPORTED,
+        ),
+        (
+            {"mechanisms": BASE_MECHANISMS},
+            {},
+            "privacy_limits",
+            Reason.PRIVACY_LIMITS_NOT_COVERED,
+        ),
+        (
+            {"mechanisms": (*BASE_MECHANISMS, FederatedMechanism.L2_UPDATE_CLIPPING)},
+            {},
+            "privacy_limits",
+            Reason.PRIVACY_LIMITS_NOT_COVERED,
+        ),
+        (
+            {"mechanisms": (*BASE_MECHANISMS, FederatedMechanism.L2_UPDATE_CLIPPING)},
+            {
+                "privacy_limits": _limits(
+                    requires_dp_noise=False, max_epsilon=None, max_delta=None
+                )
+            },
+            "privacy_limits",
+            Reason.PRIVACY_LIMITS_COVERED,
+        ),
+        (
+            {"mechanisms": BASE_MECHANISMS},
+            {"privacy_limits": _no_limits()},
+            "privacy_limits",
+            Reason.PRIVACY_LIMITS_COVERED,
+        ),
+        (
+            {"training_backends": (FederatedTrainingBackend.MLX,)},
+            {},
+            "training_backends",
+            Reason.TRAINING_BACKEND_UNSUPPORTED,
+        ),
+        (
+            {
+                "training_backends": (
+                    FederatedTrainingBackend.MLX,
+                    FederatedTrainingBackend.TORCH,
+                )
+            },
+            {},
+            "training_backends",
+            Reason.TRAINING_BACKEND_SUPPORTED,
+        ),
+        (
+            {"resource_class": FederatedResourceClass.LARGE},
+            {"resource_class": FederatedResourceClass.MEDIUM},
+            "resource_class",
+            Reason.RESOURCE_CLASS_INSUFFICIENT,
+        ),
+        (
+            {"resource_class": FederatedResourceClass.SMALL},
+            {"resource_class": FederatedResourceClass.SMALL},
+            "resource_class",
+            Reason.RESOURCE_CLASS_SUFFICIENT,
+        ),
+    ],
+)
+def test_field_comparison_table(
+    requirement: dict[str, Any],
+    capabilities: dict[str, Any],
+    field: str,
+    reason: Reason,
+) -> None:
+    report = check_federated_compatibility(
+        _requirement(**requirement), _capabilities(**capabilities)
+    )
+    assert _outcome(report, field) is reason
+    expected = FederatedRequirementFinding(field, reason).verdict
+    assert report.verdict is expected
+    if expected is Verdict.INCOMPATIBLE:
+        assert report.incompatible_fields == (field,)
+        assert field not in report.additional_fields
+
+
+def test_adapter_format_mismatch_is_incompatible() -> None:
+    # #5857 defines one adapter format today, so a mismatch is driven through
+    # an envelope whose adapter list is emptied after validation; the check
+    # must still fail closed instead of assuming the format.
+    capabilities = _capabilities()
+    object.__setattr__(capabilities, "adapter_formats", ())
+    report = check_federated_compatibility(_requirement(), capabilities)
+    assert _outcome(report, "adapter_format") is Reason.ADAPTER_FORMAT_UNSUPPORTED
+    assert report.verdict is Verdict.INCOMPATIBLE
+    assert report.incompatible_fields == ("adapter_format",)
+
+
+@pytest.mark.parametrize(
+    ("policy", "offered", "reason", "additional"),
+    [
+        (
+            FederatedKernelRequirement.REQUIRED,
+            True,
+            Reason.DETERMINISTIC_KERNELS_SATISFIED,
+            False,
+        ),
+        (
+            FederatedKernelRequirement.REQUIRED,
+            False,
+            Reason.DETERMINISTIC_KERNELS_MISSING,
+            False,
+        ),
+        (
+            FederatedKernelRequirement.PREFERRED,
+            True,
+            Reason.DETERMINISTIC_KERNELS_SATISFIED,
+            False,
+        ),
+        (
+            FederatedKernelRequirement.PREFERRED,
+            False,
+            Reason.DETERMINISTIC_KERNELS_PREFERRED,
+            False,
+        ),
+        (
+            FederatedKernelRequirement.NOT_REQUIRED,
+            True,
+            Reason.DETERMINISTIC_KERNELS_SATISFIED,
             True,
         ),
-        (FederatedCompatibilityReasonCode.PROTOCOL_VERSION_SUPPORTED, False),
-        (FederatedCompatibilityReasonCode.CAPABILITY_UNKNOWN, False),
-        (FederatedCompatibilityReasonCode.PROTOCOL_VERSION_SUPPORTED, 1),
-        (FederatedCompatibilityReasonCode.PROTOCOL_VERSION_SUPPORTED, None),
+        (
+            FederatedKernelRequirement.NOT_REQUIRED,
+            False,
+            Reason.DETERMINISTIC_KERNELS_SATISFIED,
+            False,
+        ),
     ],
 )
-def test_finding_rejects_required_flag_mismatch(
-    reason: FederatedCompatibilityReasonCode, required: object
+def test_deterministic_kernel_table(
+    policy: FederatedKernelRequirement,
+    offered: bool,
+    reason: Reason,
+    additional: bool,
 ) -> None:
-    with pytest.raises(FederatedCompatibilityError):
-        FederatedCompatibilityFinding(
-            field="protocol_version",
-            reason=reason,
-            required=required,  # type: ignore[arg-type]
+    report = check_federated_compatibility(
+        _requirement(deterministic_kernels=policy),
+        _capabilities(deterministic_kernels=offered),
+    )
+    assert _outcome(report, "deterministic_kernels") is reason
+    assert ("deterministic_kernels" in report.additional_fields) is additional
+    assert (
+        report.verdict
+        is FederatedRequirementFinding("deterministic_kernels", reason).verdict
+    )
+
+
+def test_preferred_kernels_are_the_only_review_path() -> None:
+    report = check_federated_compatibility(
+        _requirement(deterministic_kernels=FederatedKernelRequirement.PREFERRED),
+        _capabilities(deterministic_kernels=False),
+    )
+    assert report.verdict is Verdict.REVIEW_REQUIRED
+    assert report.ok is False
+    assert report.review_fields == ("deterministic_kernels",)
+    assert report.incompatible_fields == ()
+
+
+def test_superset_client_is_compatible_with_informational_findings() -> None:
+    capabilities = _capabilities(
+        protocol_versions=("v1", "v2"),
+        mechanisms=tuple(FederatedMechanism),
+        training_backends=(
+            FederatedTrainingBackend.MLX,
+            FederatedTrainingBackend.TORCH,
+        ),
+        resource_class=FederatedResourceClass.XLARGE,
+        deterministic_kernels=True,
+    )
+    report = check_federated_compatibility(
+        _requirement(mechanisms=BASE_MECHANISMS), capabilities
+    )
+    # The client requires clipping and noise the round does not use, so pair
+    # it with a client that does not: only the superset differences remain.
+    assert report.incompatible_fields == ("privacy_limits",)
+    relaxed = check_federated_compatibility(
+        _requirement(mechanisms=BASE_MECHANISMS),
+        _capabilities(
+            protocol_versions=("v1", "v2"),
+            mechanisms=tuple(FederatedMechanism),
+            training_backends=(
+                FederatedTrainingBackend.MLX,
+                FederatedTrainingBackend.TORCH,
+            ),
+            resource_class=FederatedResourceClass.XLARGE,
+            deterministic_kernels=True,
+            privacy_limits=_no_limits(),
+        ),
+    )
+    assert relaxed.verdict is Verdict.COMPATIBLE
+    assert relaxed.ok is True
+    assert relaxed.review_fields == ()
+    assert relaxed.additional_fields == (
+        "protocol_version",
+        "mechanisms",
+        "training_backends",
+        "resource_class",
+        "deterministic_kernels",
+    )
+    for item in relaxed.findings:
+        if item.informational:
+            assert item.reason is Reason.ADDITIONAL_CAPABILITY
+            assert item.verdict is Verdict.COMPATIBLE
+
+
+def test_unmet_fields_never_report_additional_capabilities() -> None:
+    report = check_federated_compatibility(
+        _requirement(
+            protocol_version="v3", resource_class=FederatedResourceClass.XLARGE
+        ),
+        _capabilities(protocol_versions=("v1", "v2")),
+    )
+    assert report.incompatible_fields == ("protocol_version", "resource_class")
+    assert report.additional_fields == ()
+
+
+def test_mixed_report_lists_every_failure_in_field_order() -> None:
+    report = check_federated_compatibility(
+        _requirement(
+            protocol_version="v2",
+            training_backends=(FederatedTrainingBackend.COREML,),
+            resource_class=FederatedResourceClass.XLARGE,
+            deterministic_kernels=FederatedKernelRequirement.REQUIRED,
+        ),
+        _capabilities(),
+    )
+    assert report.verdict is Verdict.INCOMPATIBLE
+    assert report.incompatible_fields == (
+        "protocol_version",
+        "training_backends",
+        "resource_class",
+        "deterministic_kernels",
+    )
+
+
+def test_check_rejects_wrong_argument_types() -> None:
+    requirement = _requirement()
+    capabilities = _capabilities()
+    with pytest.raises(TypeError):
+        check_federated_compatibility(requirement.to_dict(), capabilities)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        check_federated_compatibility(requirement, capabilities.to_dict())  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        check_federated_compatibility(
+            requirement,
+            capabilities,
+            manifest=synthetic_round_manifest().to_dict(),  # type: ignore[arg-type]
         )
+
+
+# --- report -----------------------------------------------------------------
+
+
+def _mixed_requirement() -> FederatedRoundRequirement:
+    return _requirement(
+        resource_class=FederatedResourceClass.LARGE,
+        deterministic_kernels=FederatedKernelRequirement.PREFERRED,
+    )
+
+
+def _mixed_report() -> FederatedRequirementReport:
+    # Unbound on purpose: the golden must not depend on the manifest fixture.
+    return check_federated_compatibility(
+        _mixed_requirement(), _capabilities(protocol_versions=("v1", "v2"))
+    )
+
+
+def _bound_report() -> FederatedRequirementReport:
+    requirement = _mixed_requirement()
+    manifest = synthetic_round_manifest(
+        capability_requirements_digest=requirement.digest
+    )
+    return check_federated_compatibility(
+        requirement,
+        _capabilities(protocol_versions=("v1", "v2")),
+        manifest=manifest,
+    )
+
+
+def test_report_json_is_byte_stable_and_pinned() -> None:
+    report = _mixed_report()
+    text = report.to_json()
+    assert text == _mixed_report().to_json()
+    assert text.endswith("}\n")
+    assert list(json.loads(text)) == sorted(report.to_dict())
+    assert hashlib.sha256(text.encode("utf-8")).hexdigest() == _GOLDEN_REPORT_SHA256
+
+
+def test_report_keys_are_closed_and_value_free() -> None:
+    report = _bound_report()
+    assert set(report.to_dict()) == {
+        "schema_version",
+        "requirement_digest",
+        "round_manifest_digest",
+        "verdict",
+        "findings",
+        "incompatible_fields",
+        "review_fields",
+        "additional_fields",
+    }
+    for item in report.to_dict()["findings"]:
+        assert set(item) == {"field", "reason"}
+
+
+def test_report_never_echoes_declared_values() -> None:
+    report = check_federated_compatibility(
+        _requirement(), _capabilities(protocol_versions=("v1", "v9999"))
+    )
+    text = report.to_json()
+    assert "v9999" not in text
+    assert "medium" not in text
+    assert "torch" not in text
+
+
+def _findings(report: FederatedRequirementReport) -> list[FederatedRequirementFinding]:
+    return list(report.findings)
 
 
 @pytest.mark.parametrize(
-    ("verdict", "findings", "incompatible_fields", "review_fields"),
+    "mutate",
     [
-        (
-            "compatible",
-            (),
-            (),
-            (),
-        ),
-        (
-            FederatedCompatibilityVerdict.COMPATIBLE,
-            (object(),),
-            (),
-            (),
-        ),
-        (
-            FederatedCompatibilityVerdict.INCOMPATIBLE,
-            (
-                FederatedCompatibilityFinding(
-                    field="adapter_format",
-                    reason=FederatedCompatibilityReasonCode.ADAPTER_FORMAT_UNSUPPORTED,
-                ),
-                FederatedCompatibilityFinding(
-                    field="protocol_version",
-                    reason=FederatedCompatibilityReasonCode.PROTOCOL_VERSION_UNKNOWN,
-                ),
+        lambda items: items.pop(0),
+        lambda items: items.reverse(),
+        lambda items: items.append(items[0]),
+        lambda items: items.insert(
+            0,
+            FederatedRequirementFinding(
+                "protocol_version", Reason.ADDITIONAL_CAPABILITY
             ),
-            ("protocol_version", "adapter_format"),
-            (),
         ),
-        (
-            FederatedCompatibilityVerdict.INCOMPATIBLE,
-            (
-                FederatedCompatibilityFinding(
-                    field="protocol_version",
-                    reason=FederatedCompatibilityReasonCode.PROTOCOL_VERSION_UNKNOWN,
-                ),
-            ),
-            (),
-            (),
-        ),
-        (
-            FederatedCompatibilityVerdict.COMPATIBLE,
-            (
-                FederatedCompatibilityFinding(
-                    field="protocol_version",
-                    reason=FederatedCompatibilityReasonCode.PROTOCOL_VERSION_UNKNOWN,
-                ),
-            ),
-            ("protocol_version",),
-            (),
-        ),
-        (
-            FederatedCompatibilityVerdict.REVIEW_REQUIRED,
-            (),
-            (),
-            ("protocol_version",),
+        lambda items: items.append(
+            FederatedRequirementFinding(
+                "example_count_band", Reason.EXAMPLE_COUNT_BAND_SUFFICIENT
+            )
         ),
     ],
 )
-def test_report_rejects_inconsistent_records(
-    verdict: object,
-    findings: object,
-    incompatible_fields: object,
-    review_fields: object,
+def test_report_rejects_incomplete_or_disordered_findings(mutate: Any) -> None:
+    report = check_federated_compatibility(_requirement(), _capabilities())
+    items = _findings(report)
+    mutate(items)
+    error = _error(
+        FederatedRequirementReport,
+        requirement_digest=report.requirement_digest,
+        findings=tuple(items),
+    )
+    assert error.code == "invalid_report"
+
+
+def test_report_rejects_additional_capability_on_an_unmet_field() -> None:
+    report = check_federated_compatibility(
+        _requirement(protocol_version="v2"), _capabilities()
+    )
+    items = _findings(report)
+    items.insert(
+        1, FederatedRequirementFinding("protocol_version", Reason.ADDITIONAL_CAPABILITY)
+    )
+    error = _error(
+        FederatedRequirementReport,
+        requirement_digest=report.requirement_digest,
+        findings=tuple(items),
+    )
+    assert error.code == "invalid_report"
+
+
+def test_report_needs_the_band_exactly_when_bound_to_a_manifest() -> None:
+    unbound = check_federated_compatibility(_requirement(), _capabilities())
+    error = _error(
+        FederatedRequirementReport,
+        requirement_digest=unbound.requirement_digest,
+        findings=unbound.findings,
+        round_manifest_digest="sha256:" + "d" * 64,
+    )
+    assert error.code == "invalid_report"
+    bound = _bound_report()
+    error = _error(
+        FederatedRequirementReport,
+        requirement_digest=bound.requirement_digest,
+        findings=bound.findings,
+    )
+    assert error.code == "invalid_report"
+
+
+@pytest.mark.parametrize(
+    ("changes", "code"),
+    [
+        ({"requirement_digest": "sha256:" + "z" * 64}, "invalid_report"),
+        ({"requirement_digest": None}, "invalid_report"),
+        ({"findings": []}, "invalid_report"),
+        ({"findings": ({"field": "protocol_version"},)}, "invalid_report"),
+        (
+            {"schema_version": "openmed.training.federated_compatibility.v0"},
+            "unsupported_schema",
+        ),
+    ],
+)
+def test_report_rejects_malformed_records(changes: dict[str, Any], code: str) -> None:
+    report = check_federated_compatibility(_requirement(), _capabilities())
+    values: dict[str, Any] = {
+        "requirement_digest": report.requirement_digest,
+        "findings": report.findings,
+    }
+    values.update(changes)
+    assert _error(FederatedRequirementReport, **values).code == code
+
+
+@pytest.mark.parametrize(
+    ("field", "reason"),
+    [
+        ("site_id", Reason.PROTOCOL_VERSION_SUPPORTED),
+        (None, Reason.PROTOCOL_VERSION_SUPPORTED),
+        ("protocol_version", "protocol_version_supported"),
+        ("protocol_version", Reason.RESOURCE_CLASS_SUFFICIENT),
+        ("privacy_limits", Reason.ADDITIONAL_CAPABILITY),
+        ("example_count_band", Reason.ADDITIONAL_CAPABILITY),
+    ],
+)
+def test_finding_rejects_unknown_or_mismatched_pairs(
+    field: object, reason: object
 ) -> None:
-    with pytest.raises(FederatedCompatibilityError):
-        FederatedCompatibilityReport(
-            verdict=verdict,  # type: ignore[arg-type]
-            findings=findings,  # type: ignore[arg-type]
-            incompatible_fields=incompatible_fields,  # type: ignore[arg-type]
-            review_fields=review_fields,  # type: ignore[arg-type]
-        )
+    error = _error(FederatedRequirementFinding, field, reason)
+    assert error.code == "invalid_finding"
 
 
-def test_report_rejects_unsupported_schema_version() -> None:
-    with pytest.raises(FederatedCompatibilityError):
-        FederatedCompatibilityReport(
-            verdict=FederatedCompatibilityVerdict.COMPATIBLE,
-            findings=(),
-            incompatible_fields=(),
-            review_fields=(),
-            schema_version="openmed.training.federated_compatibility.v0",
-        )
+# --- privacy, determinism and wiring ----------------------------------------
 
 
-def test_check_rejects_non_records() -> None:
-    with pytest.raises(FederatedCompatibilityError):
-        check_federated_compatibility(object(), _capability())  # type: ignore[arg-type]
-    with pytest.raises(FederatedCompatibilityError):
-        check_federated_compatibility(_requirement(), object())  # type: ignore[arg-type]
-    with pytest.raises(FederatedCompatibilityError):
-        check_federated_compatibility(None, None)  # type: ignore[arg-type]
+def test_check_is_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(socket, "socket", _cannot_reach_network)
+    monkeypatch.setattr(socket, "create_connection", _cannot_reach_network)
+    report = check_federated_compatibility(_requirement(), _capabilities())
+    assert report.ok is True
 
 
-def test_baseline_error_messages_stay_lowercase() -> None:
-    with pytest.raises(FederatedCompatibilityError) as error:
-        _requirement(model_format="Safetensors")
-    message = str(error.value)
-    assert message == message.lower()
-    assert "Safetensors" not in message
+def test_error_is_rooted_and_keeps_its_code_when_pickled() -> None:
+    assert issubclass(FederatedRequirementError, ValueError)
+    assert issubclass(FederatedRequirementError, OpenMedError)
+    error = _error(_requirement, protocol_version="v0")
+    restored = pickle.loads(pickle.dumps(error))
+    assert type(restored) is FederatedRequirementError
+    assert restored.code == "invalid_protocol_version"
+    assert str(restored) == str(error)
 
 
-# --- package wiring ---------------------------------------------------------
+def test_module_declares_the_experimental_marker() -> None:
+    path = Path(compat_module.__file__)
+    assert read_module_stability(path) == {
+        "level": "experimental",
+        "feature": "private_learning",
+        "ga_target": "7.0",
+    }
 
 
 def test_module_all_is_complete() -> None:
-    assert frozenset(compat_module.__all__) == frozenset(
-        {
-            "DEFAULT_MAX_DECLARED_CAPABILITIES",
-            "FEDERATED_COMPATIBILITY_FIELDS",
-            "FEDERATED_COMPATIBILITY_REASON_CODES",
-            "FEDERATED_COMPATIBILITY_SCHEMA_VERSION",
-            "MAX_PROTOCOL_VERSION",
-            "MIN_PROTOCOL_VERSION",
-            "FederatedClientCapabilityEnvelope",
-            "FederatedCompatibilityError",
-            "FederatedCompatibilityFinding",
-            "FederatedCompatibilityReasonCode",
-            "FederatedCompatibilityReport",
-            "FederatedCompatibilityVerdict",
-            "FederatedResourceClass",
-            "FederatedRoundRequirement",
-            "FederatedSecureAggregationMode",
-            "FederatedTrainingBackend",
-            "check_federated_compatibility",
-        }
-    )
+    assert set(compat_module.__all__) == {
+        "FEDERATED_COMPATIBILITY_SCHEMA_VERSION",
+        "FEDERATED_REQUIREMENT_ERROR_CODES",
+        "FEDERATED_REQUIREMENT_FIELDS",
+        "FEDERATED_REQUIREMENT_REASON_CODES",
+        "FederatedKernelRequirement",
+        "FederatedRequirementError",
+        "FederatedRequirementFinding",
+        "FederatedRequirementReasonCode",
+        "FederatedRequirementReport",
+        "FederatedRequirementVerdict",
+        "FederatedRoundRequirement",
+        "check_federated_compatibility",
+        "verify_round_requirement",
+    }
     for name in compat_module.__all__:
         assert hasattr(compat_module, name)
 
 
 def test_preflight_is_not_reexported_from_openmed_training() -> None:
-    import openmed.training as training
-
     for name in compat_module.__all__:
         assert name not in training.__all__
+    for name in ("FederatedRoundRequirement", "FederatedClientCapabilityEnvelope"):
+        with pytest.raises(AttributeError):
+            getattr(training, name)
 
 
-def test_compatibility_error_is_rooted_in_the_openmed_hierarchy() -> None:
-    from openmed.core.errors import OpenMedError
-
-    assert issubclass(FederatedCompatibilityError, ValueError)
-    assert issubclass(FederatedCompatibilityError, OpenMedError)
-    assert FederatedCompatibilityError.__mro__[1] is ValueError
+def test_capability_enums_come_from_the_v42_envelope() -> None:
+    # One client capability contract: the preflight defines no envelope or
+    # enum of its own and compares the #5857 envelope directly.
+    assert not hasattr(compat_module, "FederatedClientCapabilityEnvelope")
+    assert not hasattr(compat_module, "FederatedSecureAggregationMode")
+    requirement = _requirement()
+    assert type(requirement.training_backends[0]) is FederatedTrainingBackend
+    assert type(requirement.resource_class) is FederatedResourceClass
+    assert type(requirement.adapter_format) is FederatedAdapterFormat

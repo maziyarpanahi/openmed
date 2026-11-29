@@ -1,51 +1,162 @@
-"""Deterministic compatibility checks between federated clients and round requirements.
+"""Capability-compatibility preflight for experimental federated rounds.
 
-A round manifest describes what a round needs (protocol version, training backend,
-model and adapter format, quantization, resource class, deterministic kernels,
-privacy mechanism and secure-aggregation mode). A client capability envelope
-describes what one anonymous client can offer. ``check_federated_compatibility``
-compares the two before enrollment and returns a metadata-only report with stable
-field-level reason codes: compatible, review-required or incompatible.
+A round publishes a :class:`FederatedRoundRequirement`: the protocol version it
+runs, the protocol mechanisms every client must support, the training backends
+and adapter format it accepts, the smallest resource class it needs and its
+deterministic-kernel policy. A site describes itself with the v4.2 capability
+envelope,
+:class:`~openmed.training.federated.capabilities.FederatedClientCapabilities`.
+:func:`check_federated_compatibility` compares the two before enrollment and
+returns a deterministic, metadata-only :class:`FederatedRequirementReport`
+whose verdict is ``compatible``, ``review_required`` or ``incompatible``, with
+a stable reason code for every compared field. A client that offers more than
+the round needs stays ``compatible``; the extra capability is reported as an
+informational ``additional_capability`` finding.
 
-The report never carries client identifiers, site names, hardware serials, paths,
-endpoints, patient counts, local metrics or training examples, and it never
-echoes client-declared values. Unknown mandatory declarations fail closed.
+A requirement is identified by its domain-separated ``sha256:``
+:attr:`FederatedRoundRequirement.digest`, which a round manifest binds as
+``capability_requirements_digest``. :func:`verify_round_requirement` parses a
+requirement received from an untrusted channel and requires that digest, and
+:func:`check_federated_compatibility` refuses a requirement that the given
+manifest does not bind.
+
+Reports carry field names, reason codes and record digests only. They never
+echo a client-declared value and have no field for a client identifier, site
+name, hardware detail, path, endpoint, count, metric or example. Every
+rejection raises :class:`FederatedRequirementError` with a stable ``code`` and
+a value-free message. See ``docs/training/federated-compatibility.md``.
 """
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Final, Mapping
+from types import MappingProxyType
+from typing import Any, Final, NoReturn, TypeVar
 
 from openmed.core.errors import LegacyRootedError
+from openmed.training.federated.capabilities import (
+    FederatedAdapterFormat,
+    FederatedClientCapabilities,
+    FederatedExampleCountBand,
+    FederatedResourceClass,
+    FederatedTrainingBackend,
+)
+from openmed.training.federated.protocol import (
+    REQUIRED_FEDERATED_MECHANISMS,
+    FederatedMechanism,
+)
+from openmed.training.federated.round_manifest import FederatedRoundManifest
+from openmed.utils.stability import experimental
 
-from .federated_metrics import FederatedPrivacyMechanism
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
 
-FEDERATED_COMPATIBILITY_SCHEMA_VERSION = "openmed.training.federated_compatibility.v1"
-DEFAULT_MAX_DECLARED_CAPABILITIES: Final = 32
-MAX_DECLARED_CAPABILITIES: Final = 128
-MIN_PROTOCOL_VERSION: Final = 1
-MAX_PROTOCOL_VERSION: Final = 10_000
+FEDERATED_COMPATIBILITY_SCHEMA_VERSION: Final = (
+    "openmed.training.federated_compatibility.v1"
+)
+"""Schema identifier shared by round requirements and their reports."""
 
-_TOKEN = re.compile(r"[a-z][a-z0-9_.-]{0,63}\Z")
-
-FEDERATED_COMPATIBILITY_FIELDS: Final[tuple[str, ...]] = (
+FEDERATED_REQUIREMENT_FIELDS: Final[tuple[str, ...]] = (
     "protocol_version",
-    "training_backend",
-    "model_format",
+    "mechanisms",
+    "privacy_limits",
+    "training_backends",
     "adapter_format",
-    "quantization_format",
     "resource_class",
     "deterministic_kernels",
-    "privacy_mechanism",
-    "secure_aggregation",
+    "example_count_band",
 )
+"""Compared fields, in report order. ``example_count_band`` needs a manifest."""
+
+FEDERATED_REQUIREMENT_ERROR_CODES: Final = frozenset(
+    {
+        "invalid_fields",
+        "invalid_json",
+        "unsupported_schema",
+        "invalid_protocol_version",
+        "invalid_mechanisms",
+        "missing_required_mechanism",
+        "missing_mechanism_prerequisite",
+        "invalid_training_backends",
+        "invalid_adapter_format",
+        "invalid_resource_class",
+        "invalid_deterministic_kernels",
+        "invalid_digest",
+        "digest_mismatch",
+        "requirement_not_bound",
+        "invalid_finding",
+        "invalid_report",
+    }
+)
+"""Closed set of stable rejection codes."""
+
+_DOMAIN: Final = b"openmed.training.federated_compatibility.v1\0"
+_DIGEST: Final = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_PROTOCOL_VERSION: Final = re.compile(r"v[1-9][0-9]{0,3}\Z")
+_MAX_JSON_CHARACTERS: Final = 16 * 1024
+_MAX_JSON_DEPTH: Final = 4
+_REQUIREMENT_FIELDS: Final = frozenset(
+    {
+        "schema_version",
+        "protocol_version",
+        "mechanisms",
+        "training_backends",
+        "adapter_format",
+        "resource_class",
+        "deterministic_kernels",
+    }
+)
+_MECHANISM_PREREQUISITES: Final = MappingProxyType(
+    {FederatedMechanism.GAUSSIAN_DP_NOISE: FederatedMechanism.L2_UPDATE_CLIPPING}
+)
+_RESOURCE_ORDER: Final = tuple(FederatedResourceClass)
+_BAND_ORDER: Final = tuple(FederatedExampleCountBand)
+
+_Member = TypeVar("_Member", bound=Enum)
 
 
-class FederatedCompatibilityVerdict(str, Enum):
+class FederatedRequirementError(ValueError, LegacyRootedError):
+    """Raised for an invalid requirement or report without echoing its values.
+
+    It is a :class:`ValueError` rooted under ``OpenMedError``.
+
+    Attributes:
+        code: Stable rejection code from
+            :data:`FEDERATED_REQUIREMENT_ERROR_CODES`.
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (type(self), (self.code, str(self)))
+
+
+class FederatedKernelRequirement(str, Enum):
+    """How strongly a round asks for deterministic kernels.
+
+    ``required`` refuses a client without them, ``preferred`` sends such a
+    client to review, and ``not_required`` accepts any client.
+    """
+
+    REQUIRED = "required"
+    PREFERRED = "preferred"
+    NOT_REQUIRED = "not_required"
+
+    def __str__(self) -> str:
+        return self.value
+
+
+class FederatedRequirementVerdict(str, Enum):
     """Closed enrollment verdicts for one client and one round."""
 
     COMPATIBLE = "compatible"
@@ -53,976 +164,764 @@ class FederatedCompatibilityVerdict(str, Enum):
     INCOMPATIBLE = "incompatible"
 
     def __str__(self) -> str:
-        """Return the serialized verdict value."""
         return self.value
 
 
-class FederatedTrainingBackend(str, Enum):
-    """Closed training backends a round can require."""
-
-    TORCH = "torch"
-    MLX = "mlx"
-    ONNX = "onnx"
-    COREML = "coreml"
-
-    def __str__(self) -> str:
-        """Return the serialized backend value."""
-        return self.value
-
-
-class FederatedResourceClass(str, Enum):
-    """Ordered resource classes a client can declare."""
-
-    SMALL = "small"
-    MEDIUM = "medium"
-    LARGE = "large"
-    XLARGE = "xlarge"
-
-    def __str__(self) -> str:
-        """Return the serialized resource-class value."""
-        return self.value
-
-
-class FederatedSecureAggregationMode(str, Enum):
-    """Closed secure-aggregation modes a round can require."""
-
-    DISABLED = "disabled"
-    PAIRWISE_MASKING = "pairwise_masking"
-    SHAMIR = "shamir"
-
-    def __str__(self) -> str:
-        """Return the serialized secure-aggregation value."""
-        return self.value
-
-
-class FederatedCompatibilityReasonCode(str, Enum):
+class FederatedRequirementReasonCode(str, Enum):
     """Stable field-level reason codes emitted by the comparison."""
 
     PROTOCOL_VERSION_SUPPORTED = "protocol_version_supported"
-    PROTOCOL_VERSION_BELOW_MINIMUM = "protocol_version_below_minimum"
-    PROTOCOL_VERSION_ABOVE_MAXIMUM = "protocol_version_above_maximum"
-    PROTOCOL_VERSION_UNKNOWN = "protocol_version_unknown"
+    PROTOCOL_VERSION_UNSUPPORTED = "protocol_version_unsupported"
+    MECHANISMS_SUPPORTED = "mechanisms_supported"
+    MECHANISM_UNSUPPORTED = "mechanism_unsupported"
+    PRIVACY_LIMITS_COVERED = "privacy_limits_covered"
+    PRIVACY_LIMITS_NOT_COVERED = "privacy_limits_not_covered"
     TRAINING_BACKEND_SUPPORTED = "training_backend_supported"
     TRAINING_BACKEND_UNSUPPORTED = "training_backend_unsupported"
-    MODEL_FORMAT_SUPPORTED = "model_format_supported"
-    MODEL_FORMAT_UNSUPPORTED = "model_format_unsupported"
     ADAPTER_FORMAT_SUPPORTED = "adapter_format_supported"
     ADAPTER_FORMAT_UNSUPPORTED = "adapter_format_unsupported"
-    QUANTIZATION_SUPPORTED = "quantization_supported"
-    QUANTIZATION_UNSUPPORTED = "quantization_unsupported"
     RESOURCE_CLASS_SUFFICIENT = "resource_class_sufficient"
     RESOURCE_CLASS_INSUFFICIENT = "resource_class_insufficient"
-    DETERMINISTIC_KERNELS_SUPPORTED = "deterministic_kernels_supported"
+    DETERMINISTIC_KERNELS_SATISFIED = "deterministic_kernels_satisfied"
     DETERMINISTIC_KERNELS_MISSING = "deterministic_kernels_missing"
-    PRIVACY_MECHANISM_SUPPORTED = "privacy_mechanism_supported"
-    PRIVACY_MECHANISM_UNSUPPORTED = "privacy_mechanism_unsupported"
-    SECURE_AGGREGATION_SUPPORTED = "secure_aggregation_supported"
-    SECURE_AGGREGATION_UNSUPPORTED = "secure_aggregation_unsupported"
-    CAPABILITY_UNKNOWN = "capability_unknown"
-    OPTIONAL_CAPABILITY_DIFFERENCE = "optional_capability_difference"
+    DETERMINISTIC_KERNELS_PREFERRED = "deterministic_kernels_preferred"
+    EXAMPLE_COUNT_BAND_SUFFICIENT = "example_count_band_sufficient"
+    EXAMPLE_COUNT_BAND_INSUFFICIENT = "example_count_band_insufficient"
+    ADDITIONAL_CAPABILITY = "additional_capability"
 
     def __str__(self) -> str:
-        """Return the serialized reason-code value."""
         return self.value
 
 
-FEDERATED_COMPATIBILITY_REASON_CODES: Final[
-    tuple[FederatedCompatibilityReasonCode, ...]
-] = tuple(sorted(FederatedCompatibilityReasonCode, key=lambda code: code.value))
+_Reason = FederatedRequirementReasonCode
+_Verdict = FederatedRequirementVerdict
 
-_VERDICT_BY_REASON: Final[
-    dict[FederatedCompatibilityReasonCode, FederatedCompatibilityVerdict]
-] = {
-    FederatedCompatibilityReasonCode.PROTOCOL_VERSION_SUPPORTED: FederatedCompatibilityVerdict.COMPATIBLE,
-    FederatedCompatibilityReasonCode.PROTOCOL_VERSION_BELOW_MINIMUM: FederatedCompatibilityVerdict.INCOMPATIBLE,
-    FederatedCompatibilityReasonCode.PROTOCOL_VERSION_ABOVE_MAXIMUM: FederatedCompatibilityVerdict.INCOMPATIBLE,
-    FederatedCompatibilityReasonCode.PROTOCOL_VERSION_UNKNOWN: FederatedCompatibilityVerdict.INCOMPATIBLE,
-    FederatedCompatibilityReasonCode.TRAINING_BACKEND_SUPPORTED: FederatedCompatibilityVerdict.COMPATIBLE,
-    FederatedCompatibilityReasonCode.TRAINING_BACKEND_UNSUPPORTED: FederatedCompatibilityVerdict.INCOMPATIBLE,
-    FederatedCompatibilityReasonCode.MODEL_FORMAT_SUPPORTED: FederatedCompatibilityVerdict.COMPATIBLE,
-    FederatedCompatibilityReasonCode.MODEL_FORMAT_UNSUPPORTED: FederatedCompatibilityVerdict.INCOMPATIBLE,
-    FederatedCompatibilityReasonCode.ADAPTER_FORMAT_SUPPORTED: FederatedCompatibilityVerdict.COMPATIBLE,
-    FederatedCompatibilityReasonCode.ADAPTER_FORMAT_UNSUPPORTED: FederatedCompatibilityVerdict.INCOMPATIBLE,
-    FederatedCompatibilityReasonCode.QUANTIZATION_SUPPORTED: FederatedCompatibilityVerdict.COMPATIBLE,
-    FederatedCompatibilityReasonCode.QUANTIZATION_UNSUPPORTED: FederatedCompatibilityVerdict.INCOMPATIBLE,
-    FederatedCompatibilityReasonCode.RESOURCE_CLASS_SUFFICIENT: FederatedCompatibilityVerdict.COMPATIBLE,
-    FederatedCompatibilityReasonCode.RESOURCE_CLASS_INSUFFICIENT: FederatedCompatibilityVerdict.INCOMPATIBLE,
-    FederatedCompatibilityReasonCode.DETERMINISTIC_KERNELS_SUPPORTED: FederatedCompatibilityVerdict.COMPATIBLE,
-    FederatedCompatibilityReasonCode.DETERMINISTIC_KERNELS_MISSING: FederatedCompatibilityVerdict.INCOMPATIBLE,
-    FederatedCompatibilityReasonCode.PRIVACY_MECHANISM_SUPPORTED: FederatedCompatibilityVerdict.COMPATIBLE,
-    FederatedCompatibilityReasonCode.PRIVACY_MECHANISM_UNSUPPORTED: FederatedCompatibilityVerdict.INCOMPATIBLE,
-    FederatedCompatibilityReasonCode.SECURE_AGGREGATION_SUPPORTED: FederatedCompatibilityVerdict.COMPATIBLE,
-    FederatedCompatibilityReasonCode.SECURE_AGGREGATION_UNSUPPORTED: FederatedCompatibilityVerdict.INCOMPATIBLE,
-    FederatedCompatibilityReasonCode.CAPABILITY_UNKNOWN: FederatedCompatibilityVerdict.INCOMPATIBLE,
-    FederatedCompatibilityReasonCode.OPTIONAL_CAPABILITY_DIFFERENCE: FederatedCompatibilityVerdict.REVIEW_REQUIRED,
-}
+FEDERATED_REQUIREMENT_REASON_CODES: Final[tuple[_Reason, ...]] = tuple(
+    sorted(_Reason, key=lambda code: code.value)
+)
+"""Every reason code, in value order."""
 
-_RESOURCE_CLASS_ORDER: Final[dict[FederatedResourceClass, int]] = {
-    FederatedResourceClass.SMALL: 1,
-    FederatedResourceClass.MEDIUM: 2,
-    FederatedResourceClass.LARGE: 3,
-    FederatedResourceClass.XLARGE: 4,
-}
-
-_REQUIREMENT_FIELDS: Final[frozenset[str]] = frozenset(
+_VERDICTS: Final[MappingProxyType[_Reason, _Verdict]] = MappingProxyType(
     {
-        "adapter_format",
-        "deterministic_kernels",
-        "model_format",
-        "privacy_mechanism",
+        _Reason.PROTOCOL_VERSION_SUPPORTED: _Verdict.COMPATIBLE,
+        _Reason.PROTOCOL_VERSION_UNSUPPORTED: _Verdict.INCOMPATIBLE,
+        _Reason.MECHANISMS_SUPPORTED: _Verdict.COMPATIBLE,
+        _Reason.MECHANISM_UNSUPPORTED: _Verdict.INCOMPATIBLE,
+        _Reason.PRIVACY_LIMITS_COVERED: _Verdict.COMPATIBLE,
+        _Reason.PRIVACY_LIMITS_NOT_COVERED: _Verdict.INCOMPATIBLE,
+        _Reason.TRAINING_BACKEND_SUPPORTED: _Verdict.COMPATIBLE,
+        _Reason.TRAINING_BACKEND_UNSUPPORTED: _Verdict.INCOMPATIBLE,
+        _Reason.ADAPTER_FORMAT_SUPPORTED: _Verdict.COMPATIBLE,
+        _Reason.ADAPTER_FORMAT_UNSUPPORTED: _Verdict.INCOMPATIBLE,
+        _Reason.RESOURCE_CLASS_SUFFICIENT: _Verdict.COMPATIBLE,
+        _Reason.RESOURCE_CLASS_INSUFFICIENT: _Verdict.INCOMPATIBLE,
+        _Reason.DETERMINISTIC_KERNELS_SATISFIED: _Verdict.COMPATIBLE,
+        _Reason.DETERMINISTIC_KERNELS_MISSING: _Verdict.INCOMPATIBLE,
+        _Reason.DETERMINISTIC_KERNELS_PREFERRED: _Verdict.REVIEW_REQUIRED,
+        _Reason.EXAMPLE_COUNT_BAND_SUFFICIENT: _Verdict.COMPATIBLE,
+        _Reason.EXAMPLE_COUNT_BAND_INSUFFICIENT: _Verdict.INCOMPATIBLE,
+        _Reason.ADDITIONAL_CAPABILITY: _Verdict.COMPATIBLE,
+    }
+)
+
+# The outcome reasons each compared field may carry. A field has exactly one
+# outcome finding and, where listed in _ADDITIONAL_FIELDS, at most one
+# informational ``additional_capability`` finding after it.
+_FIELD_OUTCOMES: Final[MappingProxyType[str, frozenset[_Reason]]] = MappingProxyType(
+    {
+        "protocol_version": frozenset(
+            {_Reason.PROTOCOL_VERSION_SUPPORTED, _Reason.PROTOCOL_VERSION_UNSUPPORTED}
+        ),
+        "mechanisms": frozenset(
+            {_Reason.MECHANISMS_SUPPORTED, _Reason.MECHANISM_UNSUPPORTED}
+        ),
+        "privacy_limits": frozenset(
+            {_Reason.PRIVACY_LIMITS_COVERED, _Reason.PRIVACY_LIMITS_NOT_COVERED}
+        ),
+        "training_backends": frozenset(
+            {_Reason.TRAINING_BACKEND_SUPPORTED, _Reason.TRAINING_BACKEND_UNSUPPORTED}
+        ),
+        "adapter_format": frozenset(
+            {_Reason.ADAPTER_FORMAT_SUPPORTED, _Reason.ADAPTER_FORMAT_UNSUPPORTED}
+        ),
+        "resource_class": frozenset(
+            {_Reason.RESOURCE_CLASS_SUFFICIENT, _Reason.RESOURCE_CLASS_INSUFFICIENT}
+        ),
+        "deterministic_kernels": frozenset(
+            {
+                _Reason.DETERMINISTIC_KERNELS_SATISFIED,
+                _Reason.DETERMINISTIC_KERNELS_MISSING,
+                _Reason.DETERMINISTIC_KERNELS_PREFERRED,
+            }
+        ),
+        "example_count_band": frozenset(
+            {
+                _Reason.EXAMPLE_COUNT_BAND_SUFFICIENT,
+                _Reason.EXAMPLE_COUNT_BAND_INSUFFICIENT,
+            }
+        ),
+    }
+)
+_ADDITIONAL_FIELDS: Final = frozenset(
+    {
         "protocol_version",
-        "quantization_format",
-        "resource_class",
-        "schema_version",
-        "secure_aggregation",
-        "training_backend",
-    }
-)
-
-_CAPABILITY_FIELDS: Final[frozenset[str]] = frozenset(
-    {
-        "adapter_formats",
-        "deterministic_kernels",
-        "maximum_protocol_version",
-        "minimum_protocol_version",
-        "model_formats",
-        "privacy_mechanisms",
-        "quantization_formats",
-        "resource_class",
-        "schema_version",
-        "secure_aggregation_modes",
+        "mechanisms",
         "training_backends",
+        "adapter_format",
+        "resource_class",
+        "deterministic_kernels",
     }
+)
+# Fields every report compares; the band needs a manifest.
+_ALWAYS_COMPARED: Final = tuple(
+    field for field in FEDERATED_REQUIREMENT_FIELDS if field != "example_count_band"
 )
 
 
-class FederatedCompatibilityError(ValueError, LegacyRootedError):
-    """Raised when a requirement, capability envelope or report is invalid."""
-
-
-def _require_bool(value: object, field: str) -> None:
-    if type(value) is not bool:
-        raise FederatedCompatibilityError(f"{field} must be a boolean")
-
-
-def _require_optional_bool(value: object, field: str) -> None:
-    if value is not None and type(value) is not bool:
-        raise FederatedCompatibilityError(f"{field} must be a boolean or null")
-
-
-def _require_bounded_int(value: object, minimum: int, maximum: int, field: str) -> None:
-    if type(value) is not int or not minimum <= value <= maximum:
-        raise FederatedCompatibilityError(
-            f"{field} must be an integer between {minimum} and {maximum}"
-        )
-
-
-def _require_token(value: object, field: str) -> None:
-    if type(value) is not str or _TOKEN.match(value) is None:
-        raise FederatedCompatibilityError(
-            f"{field} must be a lowercase token such as 'safetensors' or 'dense'"
-        )
-
-
-def _require_enum(value: object, enum_type: type[Enum], field: str) -> None:
-    if not isinstance(value, enum_type):
-        raise FederatedCompatibilityError(f"{field} must be a {enum_type.__name__}")
-
-
-def _require_schema_version(value: object) -> None:
-    if value != FEDERATED_COMPATIBILITY_SCHEMA_VERSION:
-        raise FederatedCompatibilityError("unsupported federated compatibility schema")
-
-
-def _canonical_enums(
-    value: object,
-    enum_type: type[Enum],
-    field: str,
-    maximum: int,
-) -> tuple[Any, ...]:
-    if type(value) is not tuple:
-        raise FederatedCompatibilityError(
-            f"{field} must be a tuple of {enum_type.__name__}"
-        )
-    if len(value) > maximum:
-        raise FederatedCompatibilityError(
-            f"{field} must not declare more than {maximum} entries"
-        )
-    for entry in value:
-        _require_enum(entry, enum_type, field)
-    return tuple(sorted(set(value), key=lambda entry: entry.value))
-
-
-def _canonical_tokens(value: object, field: str, maximum: int) -> tuple[str, ...]:
-    if type(value) is not tuple:
-        raise FederatedCompatibilityError(f"{field} must be a tuple of tokens")
-    if len(value) > maximum:
-        raise FederatedCompatibilityError(
-            f"{field} must not declare more than {maximum} entries"
-        )
-    for entry in value:
-        _require_token(entry, field)
-    return tuple(sorted(set(value)))
-
-
-def _mapping(payload: object, field: str) -> Mapping[Any, Any]:
-    if not isinstance(payload, Mapping):
-        raise FederatedCompatibilityError(f"{field} payload must be a mapping")
-    return payload
-
-
-def _strict_keys(
-    payload: Mapping[Any, Any], expected: frozenset[str], field: str
-) -> None:
-    if set(payload) != expected:
-        raise FederatedCompatibilityError(f"{field} payload keys are not supported")
-
-
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class FederatedRoundRequirement:
-    """What one federated round requires from an enrolling client."""
+    """What one federated round requires from an enrolling client.
 
-    protocol_version: int
-    training_backend: FederatedTrainingBackend
-    model_format: str
-    adapter_format: str
-    resource_class: FederatedResourceClass
-    privacy_mechanism: FederatedPrivacyMechanism
-    secure_aggregation: FederatedSecureAggregationMode
-    quantization_format: str | None = None
-    deterministic_kernels: bool = False
-    schema_version: str = FEDERATED_COMPATIBILITY_SCHEMA_VERSION
+    Set-valued fields are normalized to sorted order, so the digest does not
+    depend on the order in which a caller lists members.
 
-    def __post_init__(self) -> None:
-        """Validate the round requirement in place."""
-        _require_bounded_int(
-            self.protocol_version,
-            MIN_PROTOCOL_VERSION,
-            MAX_PROTOCOL_VERSION,
-            "protocol_version",
-        )
-        _require_enum(
-            self.training_backend, FederatedTrainingBackend, "training_backend"
-        )
-        _require_token(self.model_format, "model_format")
-        _require_token(self.adapter_format, "adapter_format")
-        _require_enum(self.resource_class, FederatedResourceClass, "resource_class")
-        _require_enum(
-            self.privacy_mechanism, FederatedPrivacyMechanism, "privacy_mechanism"
-        )
-        _require_enum(
-            self.secure_aggregation,
-            FederatedSecureAggregationMode,
-            "secure_aggregation",
-        )
-        if self.quantization_format is not None:
-            _require_token(self.quantization_format, "quantization_format")
-        _require_bool(self.deterministic_kernels, "deterministic_kernels")
-        _require_schema_version(self.schema_version)
+    Args:
+        protocol_version: Protocol version the round runs, such as ``v1``; it
+            is the round's protocol-profile version.
+        mechanisms: Protocol mechanisms every client must support. They must
+            include :data:`REQUIRED_FEDERATED_MECHANISMS`, and Gaussian noise
+            requires L2 update clipping, as in the protocol profile.
+        training_backends: Backends the round accepts; a client needs one.
+        adapter_format: Adapter update format every update uses.
+        resource_class: Smallest compute class the round accepts.
+        deterministic_kernels: Whether deterministic kernels are required,
+            preferred or not required.
+        schema_version: Exact supported requirement schema identifier.
 
-    def fields(self) -> tuple[str, ...]:
-        """Return the required fields compared against a capability envelope."""
-        required = [
-            "protocol_version",
-            "training_backend",
-            "model_format",
-            "adapter_format",
-            "quantization_format",
-            "resource_class",
-            "deterministic_kernels",
-            "privacy_mechanism",
-            "secure_aggregation",
-        ]
-        if self.quantization_format is None:
-            required.remove("quantization_format")
-        return tuple(required)
-
-    def to_dict(self) -> dict[str, Any]:
-        """Return a JSON-friendly payload without client metadata."""
-        return {
-            "protocol_version": self.protocol_version,
-            "training_backend": self.training_backend.value,
-            "model_format": self.model_format,
-            "adapter_format": self.adapter_format,
-            "quantization_format": self.quantization_format,
-            "resource_class": self.resource_class.value,
-            "deterministic_kernels": self.deterministic_kernels,
-            "privacy_mechanism": self.privacy_mechanism.value,
-            "secure_aggregation": self.secure_aggregation.value,
-            "schema_version": self.schema_version,
-        }
-
-    def to_json(self) -> str:
-        """Return the canonical JSON representation of the requirement."""
-        return json.dumps(self.to_dict(), indent=2, sort_keys=True) + "\n"
-
-    @classmethod
-    def from_dict(cls, payload: object) -> FederatedRoundRequirement:
-        """Validate and load a round requirement from a mapping."""
-        mapping = _mapping(payload, "requirement")
-        _strict_keys(mapping, _REQUIREMENT_FIELDS, "requirement")
-        return cls(
-            protocol_version=mapping["protocol_version"],
-            training_backend=_coerce_enum(
-                mapping["training_backend"],
-                FederatedTrainingBackend,
-                "training_backend",
-            ),
-            model_format=mapping["model_format"],
-            adapter_format=mapping["adapter_format"],
-            resource_class=_coerce_enum(
-                mapping["resource_class"],
-                FederatedResourceClass,
-                "resource_class",
-            ),
-            privacy_mechanism=_coerce_enum(
-                mapping["privacy_mechanism"],
-                FederatedPrivacyMechanism,
-                "privacy_mechanism",
-            ),
-            secure_aggregation=_coerce_enum(
-                mapping["secure_aggregation"],
-                FederatedSecureAggregationMode,
-                "secure_aggregation",
-            ),
-            quantization_format=mapping["quantization_format"],
-            deterministic_kernels=mapping["deterministic_kernels"],
-            schema_version=mapping["schema_version"],
-        )
-
-    @classmethod
-    def from_json(cls, payload: object) -> FederatedRoundRequirement:
-        """Validate and load a round requirement from JSON text."""
-        return cls.from_dict(_json_payload(payload, "requirement"))
-
-
-@dataclass(frozen=True, slots=True)
-class FederatedClientCapabilityEnvelope:
-    """Anonymous metadata describing what one client can offer.
-
-    Undeclared values are ``null`` for scalars and empty tuples for collections.
-    An undeclared mandatory capability fails closed instead of being assumed
-    satisfied.
+    Raises:
+        FederatedRequirementError: If a field is malformed or incomplete.
     """
 
-    training_backends: tuple[FederatedTrainingBackend, ...] = ()
-    model_formats: tuple[str, ...] = ()
-    adapter_formats: tuple[str, ...] = ()
-    privacy_mechanisms: tuple[FederatedPrivacyMechanism, ...] = ()
-    secure_aggregation_modes: tuple[FederatedSecureAggregationMode, ...] = ()
-    quantization_formats: tuple[str, ...] = ()
-    minimum_protocol_version: int | None = None
-    maximum_protocol_version: int | None = None
-    resource_class: FederatedResourceClass | None = None
-    deterministic_kernels: bool | None = None
+    protocol_version: str
+    mechanisms: tuple[FederatedMechanism, ...]
+    training_backends: tuple[FederatedTrainingBackend, ...]
+    adapter_format: FederatedAdapterFormat
+    resource_class: FederatedResourceClass
+    deterministic_kernels: FederatedKernelRequirement
     schema_version: str = FEDERATED_COMPATIBILITY_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        """Validate and canonicalize the capability envelope in place."""
-        object.__setattr__(
-            self,
-            "training_backends",
-            _canonical_enums(
-                self.training_backends,
-                FederatedTrainingBackend,
-                "training_backends",
-                DEFAULT_MAX_DECLARED_CAPABILITIES,
-            ),
-        )
-        object.__setattr__(
-            self,
-            "model_formats",
-            _canonical_tokens(
-                self.model_formats,
-                "model_formats",
-                DEFAULT_MAX_DECLARED_CAPABILITIES,
-            ),
-        )
-        object.__setattr__(
-            self,
-            "adapter_formats",
-            _canonical_tokens(
-                self.adapter_formats,
-                "adapter_formats",
-                DEFAULT_MAX_DECLARED_CAPABILITIES,
-            ),
-        )
-        object.__setattr__(
-            self,
-            "privacy_mechanisms",
-            _canonical_enums(
-                self.privacy_mechanisms,
-                FederatedPrivacyMechanism,
-                "privacy_mechanisms",
-                DEFAULT_MAX_DECLARED_CAPABILITIES,
-            ),
-        )
-        object.__setattr__(
-            self,
-            "secure_aggregation_modes",
-            _canonical_enums(
-                self.secure_aggregation_modes,
-                FederatedSecureAggregationMode,
-                "secure_aggregation_modes",
-                DEFAULT_MAX_DECLARED_CAPABILITIES,
-            ),
-        )
-        object.__setattr__(
-            self,
-            "quantization_formats",
-            _canonical_tokens(
-                self.quantization_formats,
-                "quantization_formats",
-                DEFAULT_MAX_DECLARED_CAPABILITIES,
-            ),
-        )
-        _require_optional_protocol_bound(
-            self.minimum_protocol_version,
-            "minimum_protocol_version",
-        )
-        _require_optional_protocol_bound(
-            self.maximum_protocol_version,
-            "maximum_protocol_version",
-        )
-        if (self.minimum_protocol_version is None) != (
-            self.maximum_protocol_version is None
-        ):
-            raise FederatedCompatibilityError(
-                "protocol version bounds must be declared together"
-            )
+        _require_schema(self.schema_version)
         if (
-            self.minimum_protocol_version is not None
-            and self.maximum_protocol_version is not None
-            and self.minimum_protocol_version > self.maximum_protocol_version
+            type(self.protocol_version) is not str
+            or _PROTOCOL_VERSION.fullmatch(self.protocol_version) is None
         ):
-            raise FederatedCompatibilityError(
-                "minimum_protocol_version must not exceed maximum_protocol_version"
-            )
-        if self.resource_class is not None:
-            _require_enum(self.resource_class, FederatedResourceClass, "resource_class")
-        _require_optional_bool(self.deterministic_kernels, "deterministic_kernels")
-        _require_schema_version(self.schema_version)
+            _fail("invalid_protocol_version", "invalid protocol version")
+        mechanisms = _members(
+            self.mechanisms, FederatedMechanism, "invalid_mechanisms", "mechanisms"
+        )
+        if not REQUIRED_FEDERATED_MECHANISMS <= set(mechanisms):
+            _fail("missing_required_mechanism", "a required mechanism is missing")
+        for mechanism, prerequisite in _MECHANISM_PREREQUISITES.items():
+            if mechanism in mechanisms and prerequisite not in mechanisms:
+                _fail(
+                    "missing_mechanism_prerequisite",
+                    "a mechanism prerequisite is missing",
+                )
+        backends = _members(
+            self.training_backends,
+            FederatedTrainingBackend,
+            "invalid_training_backends",
+            "training backends",
+        )
+        if type(self.adapter_format) is not FederatedAdapterFormat:
+            _fail("invalid_adapter_format", "invalid adapter format")
+        if type(self.resource_class) is not FederatedResourceClass:
+            _fail("invalid_resource_class", "invalid resource class")
+        if type(self.deterministic_kernels) is not FederatedKernelRequirement:
+            _fail("invalid_deterministic_kernels", "invalid deterministic kernels")
+        object.__setattr__(self, "mechanisms", mechanisms)
+        object.__setattr__(self, "training_backends", backends)
 
-    def declares_protocol_range(self) -> bool:
-        """Return whether the client declared a protocol version range."""
-        return self.minimum_protocol_version is not None
+    @property
+    def digest(self) -> str:
+        """Return the domain-separated ``sha256:`` reference of the requirement.
+
+        A round manifest binds this value as ``capability_requirements_digest``.
+        """
+
+        canonical = json.dumps(
+            self.to_dict(), sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode("ascii")
+        return "sha256:" + hashlib.sha256(_DOMAIN + canonical).hexdigest()
 
     def to_dict(self) -> dict[str, Any]:
-        """Return a JSON-friendly payload without any client identity."""
+        """Return a fresh, versioned mapping in canonical member order."""
+
         return {
-            "training_backends": [entry.value for entry in self.training_backends],
-            "model_formats": list(self.model_formats),
-            "adapter_formats": list(self.adapter_formats),
-            "privacy_mechanisms": [entry.value for entry in self.privacy_mechanisms],
-            "secure_aggregation_modes": [
-                entry.value for entry in self.secure_aggregation_modes
-            ],
-            "quantization_formats": list(self.quantization_formats),
-            "minimum_protocol_version": self.minimum_protocol_version,
-            "maximum_protocol_version": self.maximum_protocol_version,
-            "resource_class": (
-                self.resource_class.value if self.resource_class is not None else None
-            ),
-            "deterministic_kernels": self.deterministic_kernels,
             "schema_version": self.schema_version,
+            "protocol_version": self.protocol_version,
+            "mechanisms": [member.value for member in self.mechanisms],
+            "training_backends": [member.value for member in self.training_backends],
+            "adapter_format": self.adapter_format.value,
+            "resource_class": self.resource_class.value,
+            "deterministic_kernels": self.deterministic_kernels.value,
         }
 
     def to_json(self) -> str:
-        """Return the canonical JSON representation of the capability envelope."""
-        return json.dumps(self.to_dict(), indent=2, sort_keys=True) + "\n"
+        """Return byte-stable JSON with sorted keys and a trailing newline."""
 
-    @classmethod
-    def from_dict(cls, payload: object) -> FederatedClientCapabilityEnvelope:
-        """Validate and load a capability envelope from a mapping."""
-        mapping = _mapping(payload, "capability")
-        _strict_keys(mapping, _CAPABILITY_FIELDS, "capability")
-        resource_class = mapping["resource_class"]
-        if resource_class is not None:
-            resource_class = _coerce_enum(
-                resource_class,
-                FederatedResourceClass,
-                "resource_class",
-            )
-        return cls(
-            training_backends=_coerce_enum_tuple(
-                mapping["training_backends"],
-                FederatedTrainingBackend,
-                "training_backends",
-            ),
-            model_formats=_coerce_token_tuple(
-                mapping["model_formats"], "model_formats"
-            ),
-            adapter_formats=_coerce_token_tuple(
-                mapping["adapter_formats"],
-                "adapter_formats",
-            ),
-            privacy_mechanisms=_coerce_enum_tuple(
-                mapping["privacy_mechanisms"],
-                FederatedPrivacyMechanism,
-                "privacy_mechanisms",
-            ),
-            secure_aggregation_modes=_coerce_enum_tuple(
-                mapping["secure_aggregation_modes"],
-                FederatedSecureAggregationMode,
-                "secure_aggregation_modes",
-            ),
-            quantization_formats=_coerce_token_tuple(
-                mapping["quantization_formats"],
-                "quantization_formats",
-            ),
-            minimum_protocol_version=mapping["minimum_protocol_version"],
-            maximum_protocol_version=mapping["maximum_protocol_version"],
-            resource_class=resource_class,
-            deterministic_kernels=mapping["deterministic_kernels"],
-            schema_version=mapping["schema_version"],
+        return (
+            json.dumps(self.to_dict(), indent=2, sort_keys=True, allow_nan=False) + "\n"
         )
 
     @classmethod
-    def from_json(cls, payload: object) -> FederatedClientCapabilityEnvelope:
-        """Validate and load a capability envelope from JSON text."""
-        return cls.from_dict(_json_payload(payload, "capability"))
+    @experimental(feature="private_learning", since="4.2", ga_target="7.0")
+    def from_dict(cls, payload: object) -> FederatedRoundRequirement:
+        """Validate a JSON-style mapping with exactly the requirement fields.
+
+        Args:
+            payload: Built-in dictionary whose enum fields hold member values.
+
+        Returns:
+            A validated requirement in canonical order.
+
+        Raises:
+            FederatedRequirementError: With ``invalid_fields`` for any missing
+                or extra field, including identifying ones, or the code of the
+                first malformed field.
+        """
+
+        if (
+            type(payload) is not dict
+            or any(type(key) is not str for key in payload)
+            or payload.keys() != _REQUIREMENT_FIELDS
+        ):
+            _fail("invalid_fields", "invalid round requirement fields")
+        return cls(
+            schema_version=payload["schema_version"],
+            protocol_version=payload["protocol_version"],
+            mechanisms=_parse(
+                payload["mechanisms"], FederatedMechanism, "invalid_mechanisms"
+            ),
+            training_backends=_parse(
+                payload["training_backends"],
+                FederatedTrainingBackend,
+                "invalid_training_backends",
+            ),
+            adapter_format=_parse_one(
+                payload["adapter_format"],
+                FederatedAdapterFormat,
+                "invalid_adapter_format",
+            ),
+            resource_class=_parse_one(
+                payload["resource_class"],
+                FederatedResourceClass,
+                "invalid_resource_class",
+            ),
+            deterministic_kernels=_parse_one(
+                payload["deterministic_kernels"],
+                FederatedKernelRequirement,
+                "invalid_deterministic_kernels",
+            ),
+        )
+
+    @classmethod
+    @experimental(feature="private_learning", since="4.2", ga_target="7.0")
+    def from_json(cls, payload: str) -> FederatedRoundRequirement:
+        """Parse bounded, strict JSON into a requirement.
+
+        The text may hold at most 16 KiB and four levels of nesting. Duplicate
+        keys and every number are rejected: a requirement has no numeric
+        field.
+
+        Raises:
+            FederatedRequirementError: With ``invalid_json`` for oversized,
+                too deeply nested, duplicate-key or malformed text, or a
+                field code for an invalid requirement. Errors never include
+                submitted keys, values or parser excerpts.
+        """
+
+        if (
+            type(payload) is not str
+            or len(payload) > _MAX_JSON_CHARACTERS
+            or _exceeds_depth(payload, _MAX_JSON_DEPTH)
+        ):
+            _fail("invalid_json", "invalid round requirement JSON")
+        try:
+            decoded = json.loads(
+                payload,
+                object_pairs_hook=_strict_object,
+                parse_int=_reject_number,
+                parse_float=_reject_number,
+                parse_constant=_reject_number,
+            )
+        except FederatedRequirementError as error:
+            raise FederatedRequirementError(error.code, str(error)) from None
+        except (ValueError, RecursionError):
+            raise FederatedRequirementError(
+                "invalid_json", "invalid round requirement JSON"
+            ) from None
+        return cls.from_dict(decoded)
 
 
 @dataclass(frozen=True, slots=True)
-class FederatedCompatibilityFinding:
-    """One field-level outcome of the comparison."""
+class FederatedRequirementFinding:
+    """One field-level outcome of the comparison.
+
+    Args:
+        field: Compared field from :data:`FEDERATED_REQUIREMENT_FIELDS`.
+        reason: Stable reason code; it must be one this field can carry.
+
+    Raises:
+        FederatedRequirementError: With ``invalid_finding`` if the field or
+            reason is unknown or the two do not belong together.
+    """
 
     field: str
-    reason: FederatedCompatibilityReasonCode
-    required: bool = True
+    reason: FederatedRequirementReasonCode
 
     def __post_init__(self) -> None:
-        """Validate the finding against the closed field and reason sets."""
-        if (
-            type(self.field) is not str
-            or self.field not in FEDERATED_COMPATIBILITY_FIELDS
-        ):
-            raise FederatedCompatibilityError("finding field is not a compared field")
-        if not isinstance(self.reason, FederatedCompatibilityReasonCode):
-            raise FederatedCompatibilityError(
-                "finding reason must be a FederatedCompatibilityReasonCode"
-            )
-        _require_bool(self.required, "required")
-        optional = (
-            self.reason
-            is FederatedCompatibilityReasonCode.OPTIONAL_CAPABILITY_DIFFERENCE
-        )
-        if self.required is optional:
-            raise FederatedCompatibilityError(
-                "finding required flag does not match the reason code"
-            )
+        if type(self.field) is not str or self.field not in _FIELD_OUTCOMES:
+            _fail("invalid_finding", "finding field is not a compared field")
+        if type(self.reason) is not FederatedRequirementReasonCode:
+            _fail("invalid_finding", "finding reason is not a reason code")
+        if self.reason is _Reason.ADDITIONAL_CAPABILITY:
+            if self.field not in _ADDITIONAL_FIELDS:
+                _fail("invalid_finding", "finding reason does not fit the field")
+        elif self.reason not in _FIELD_OUTCOMES[self.field]:
+            _fail("invalid_finding", "finding reason does not fit the field")
+
+    @property
+    def verdict(self) -> FederatedRequirementVerdict:
+        """Return the verdict this finding contributes."""
+
+        return _VERDICTS[self.reason]
+
+    @property
+    def informational(self) -> bool:
+        """Return whether the finding only reports an extra client capability."""
+
+        return self.reason is _Reason.ADDITIONAL_CAPABILITY
 
     def to_dict(self) -> dict[str, Any]:
-        """Return a JSON-friendly payload for the finding."""
-        return {
-            "field": self.field,
-            "reason": self.reason.value,
-            "required": self.required,
-        }
+        """Return a fresh mapping of the finding."""
+
+        return {"field": self.field, "reason": self.reason.value}
 
 
-@dataclass(frozen=True, slots=True)
-class FederatedCompatibilityReport:
-    """Deterministic, metadata-only enrollment verdict for one client."""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FederatedRequirementReport:
+    """Deterministic, metadata-only enrollment verdict for one client.
 
-    verdict: FederatedCompatibilityVerdict
-    findings: tuple[FederatedCompatibilityFinding, ...]
-    incompatible_fields: tuple[str, ...]
-    review_fields: tuple[str, ...]
+    The verdict and the field lists are derived from the findings, so a report
+    cannot contradict itself.
+
+    Args:
+        requirement_digest: Digest of the requirement the client was checked
+            against.
+        findings: One outcome finding per compared field, in
+            :data:`FEDERATED_REQUIREMENT_FIELDS` order, each optionally
+            followed by an ``additional_capability`` finding.
+        round_manifest_digest: Digest of the manifest that binds the
+            requirement, or ``None`` when no manifest was checked. Exactly
+            then the findings include ``example_count_band``.
+        schema_version: Exact supported report schema identifier.
+
+    Raises:
+        FederatedRequirementError: With ``invalid_report`` if the findings
+            are not a complete, ordered comparison or a digest is malformed.
+    """
+
+    requirement_digest: str
+    findings: tuple[FederatedRequirementFinding, ...]
+    round_manifest_digest: str | None = None
     schema_version: str = FEDERATED_COMPATIBILITY_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        """Validate that the report is internally consistent."""
-        _require_schema_version(self.schema_version)
-        if not isinstance(self.verdict, FederatedCompatibilityVerdict):
-            raise FederatedCompatibilityError(
-                "verdict must be a FederatedCompatibilityVerdict"
-            )
-        if type(self.findings) is not tuple or any(
-            not isinstance(finding, FederatedCompatibilityFinding)
-            for finding in self.findings
+        _require_schema(self.schema_version)
+        _require_report_digest(self.requirement_digest)
+        if self.round_manifest_digest is not None:
+            _require_report_digest(self.round_manifest_digest)
+        findings = self.findings
+        if type(findings) is not tuple or any(
+            type(item) is not FederatedRequirementFinding for item in findings
         ):
-            raise FederatedCompatibilityError(
-                "findings must be a tuple of FederatedCompatibilityFinding"
-            )
-        indexes = [
-            FEDERATED_COMPATIBILITY_FIELDS.index(finding.field)
-            for finding in self.findings
-        ]
-        if indexes != sorted(indexes):
-            raise FederatedCompatibilityError("findings must be ordered by field")
-        if _incompatible_fields(self.findings) != self.incompatible_fields:
-            raise FederatedCompatibilityError(
-                "incompatible fields do not match the findings"
-            )
-        if _review_fields(self.findings) != self.review_fields:
-            raise FederatedCompatibilityError("review fields do not match the findings")
-        if _derive_verdict(self.findings) is not self.verdict:
-            raise FederatedCompatibilityError("verdict does not match the findings")
+            _fail("invalid_report", "invalid report findings")
+        compared = (
+            _ALWAYS_COMPARED
+            if self.round_manifest_digest is None
+            else FEDERATED_REQUIREMENT_FIELDS
+        )
+        if findings != _canonical_findings(findings) or tuple(
+            item.field for item in findings if not item.informational
+        ) != tuple(compared):
+            _fail("invalid_report", "report findings are not a complete comparison")
+        # An extra capability is only reported next to a satisfied field.
+        for previous, item in zip(findings, findings[1:]):
+            if item.informational and previous.verdict is not _Verdict.COMPATIBLE:
+                _fail("invalid_report", "additional capability on an unmet field")
+
+    @property
+    def verdict(self) -> FederatedRequirementVerdict:
+        """Return ``incompatible``, else ``review_required``, else ``compatible``."""
+
+        verdicts = {item.verdict for item in self.findings}
+        for verdict in (_Verdict.INCOMPATIBLE, _Verdict.REVIEW_REQUIRED):
+            if verdict in verdicts:
+                return verdict
+        return _Verdict.COMPATIBLE
 
     @property
     def ok(self) -> bool:
         """Return whether the client is compatible without review."""
-        return self.verdict is FederatedCompatibilityVerdict.COMPATIBLE
+
+        return self.verdict is _Verdict.COMPATIBLE
+
+    @property
+    def incompatible_fields(self) -> tuple[str, ...]:
+        """Return the fields with a hard incompatibility, in field order."""
+
+        return _fields_with(self.findings, _Verdict.INCOMPATIBLE)
+
+    @property
+    def review_fields(self) -> tuple[str, ...]:
+        """Return the fields that need a reviewer's decision, in field order."""
+
+        return _fields_with(self.findings, _Verdict.REVIEW_REQUIRED)
+
+    @property
+    def additional_fields(self) -> tuple[str, ...]:
+        """Return the fields where the client offers more than required."""
+
+        return tuple(item.field for item in self.findings if item.informational)
 
     def to_dict(self) -> dict[str, Any]:
-        """Return a JSON-friendly payload that carries no client metadata."""
+        """Return a fresh mapping that carries no client metadata."""
+
         return {
+            "schema_version": self.schema_version,
+            "requirement_digest": self.requirement_digest,
+            "round_manifest_digest": self.round_manifest_digest,
             "verdict": self.verdict.value,
-            "findings": [finding.to_dict() for finding in self.findings],
+            "findings": [item.to_dict() for item in self.findings],
             "incompatible_fields": list(self.incompatible_fields),
             "review_fields": list(self.review_fields),
-            "schema_version": self.schema_version,
+            "additional_fields": list(self.additional_fields),
         }
 
     def to_json(self) -> str:
-        """Return the canonical JSON representation of the report."""
-        return json.dumps(self.to_dict(), indent=2, sort_keys=True) + "\n"
+        """Return byte-stable JSON with sorted keys and a trailing newline."""
+
+        return (
+            json.dumps(self.to_dict(), indent=2, sort_keys=True, allow_nan=False) + "\n"
+        )
 
 
+@experimental(feature="private_learning", since="4.2", ga_target="7.0")
+def verify_round_requirement(
+    payload: str, *, expected_digest: str
+) -> FederatedRoundRequirement:
+    """Parse a requirement and require it to match a trusted digest reference.
+
+    Args:
+        payload: Requirement JSON received from an untrusted channel.
+        expected_digest: Trusted ``sha256:`` reference, normally the
+            ``capability_requirements_digest`` of a verified round manifest.
+
+    Returns:
+        The verified requirement.
+
+    Raises:
+        FederatedRequirementError: With ``invalid_digest``, ``digest_mismatch``
+            or a parsing code. No digest or value is included in the message.
+    """
+
+    if type(expected_digest) is not str or _DIGEST.fullmatch(expected_digest) is None:
+        _fail("invalid_digest", "invalid sha256 digest reference")
+    requirement = FederatedRoundRequirement.from_json(payload)
+    if not hmac.compare_digest(requirement.digest, expected_digest):
+        _fail("digest_mismatch", "round requirement digest does not match")
+    return requirement
+
+
+@experimental(feature="private_learning", since="4.2", ga_target="7.0")
 def check_federated_compatibility(
     requirement: FederatedRoundRequirement,
-    capability: FederatedClientCapabilityEnvelope,
-) -> FederatedCompatibilityReport:
-    """Compare one anonymous capability envelope with one round requirement.
+    capabilities: FederatedClientCapabilities,
+    *,
+    manifest: FederatedRoundManifest | None = None,
+) -> FederatedRequirementReport:
+    """Compare one client capability envelope with one round requirement.
 
-    Unknown mandatory declarations fail closed, optional capability differences
-    are reported separately from hard incompatibilities, and the returned report
-    contains no client identity, declared values or local data characteristics.
+    Every requirement field is mandatory and fails closed: a missing protocol
+    version, mechanism, backend or adapter format, or a smaller resource class,
+    is ``incompatible``. A client whose privacy limits need clipping or noise
+    the round does not use is ``incompatible`` too; group-size and budget
+    limits are compared with the manifest's privacy settings at enrollment and
+    by the local trainer. Preferred deterministic kernels a client lacks give
+    ``review_required``. Capabilities beyond the requirement keep the client
+    ``compatible`` and add an ``additional_capability`` finding.
+
+    Args:
+        requirement: The round's requirement record.
+        capabilities: The client's validated capability envelope.
+        manifest: The round's verified manifest. When given, it must bind
+            ``requirement`` through ``capability_requirements_digest``, and
+            the client's example-count band is compared with the cohort
+            minimum.
+
+    Returns:
+        A value-free report bound to the requirement digest, and to the
+        manifest digest when a manifest was given.
+
+    Raises:
+        FederatedRequirementError: With ``requirement_not_bound`` if the
+            manifest binds a different requirement.
+        TypeError: If an argument has the wrong type.
     """
+
     if type(requirement) is not FederatedRoundRequirement:
-        raise FederatedCompatibilityError(
-            "requirement must be a FederatedRoundRequirement"
-        )
-    if type(capability) is not FederatedClientCapabilityEnvelope:
-        raise FederatedCompatibilityError(
-            "capability must be a FederatedClientCapabilityEnvelope"
-        )
+        raise TypeError("requirement must be FederatedRoundRequirement")
+    if type(capabilities) is not FederatedClientCapabilities:
+        raise TypeError("capabilities must be FederatedClientCapabilities")
+    if manifest is not None and type(manifest) is not FederatedRoundManifest:
+        raise TypeError("manifest must be FederatedRoundManifest or None")
+    requirement_digest = requirement.digest
+    if manifest is not None and not hmac.compare_digest(
+        requirement_digest, manifest.capability_requirements_digest
+    ):
+        _fail("requirement_not_bound", "manifest binds a different requirement")
 
-    findings: list[FederatedCompatibilityFinding] = []
-    findings.extend(_protocol_findings(requirement, capability))
-    findings.extend(
-        _declared_findings(
-            "training_backend",
-            requirement.training_backend,
-            capability.training_backends,
-            FederatedCompatibilityReasonCode.TRAINING_BACKEND_SUPPORTED,
-            FederatedCompatibilityReasonCode.TRAINING_BACKEND_UNSUPPORTED,
-        )
+    findings: list[FederatedRequirementFinding] = []
+    _compare(
+        findings,
+        "protocol_version",
+        requirement.protocol_version in capabilities.protocol_versions,
+        _Reason.PROTOCOL_VERSION_SUPPORTED,
+        _Reason.PROTOCOL_VERSION_UNSUPPORTED,
+        additional=set(capabilities.protocol_versions) - {requirement.protocol_version},
     )
-    findings.extend(
-        _declared_findings(
-            "model_format",
-            requirement.model_format,
-            capability.model_formats,
-            FederatedCompatibilityReasonCode.MODEL_FORMAT_SUPPORTED,
-            FederatedCompatibilityReasonCode.MODEL_FORMAT_UNSUPPORTED,
-        )
+    _compare(
+        findings,
+        "mechanisms",
+        set(requirement.mechanisms) <= set(capabilities.mechanisms),
+        _Reason.MECHANISMS_SUPPORTED,
+        _Reason.MECHANISM_UNSUPPORTED,
+        additional=set(capabilities.mechanisms) - set(requirement.mechanisms),
     )
-    findings.extend(
-        _declared_findings(
-            "adapter_format",
-            requirement.adapter_format,
-            capability.adapter_formats,
-            FederatedCompatibilityReasonCode.ADAPTER_FORMAT_SUPPORTED,
-            FederatedCompatibilityReasonCode.ADAPTER_FORMAT_UNSUPPORTED,
-        )
+    _compare(
+        findings,
+        "privacy_limits",
+        _client_limits(capabilities) <= set(requirement.mechanisms),
+        _Reason.PRIVACY_LIMITS_COVERED,
+        _Reason.PRIVACY_LIMITS_NOT_COVERED,
     )
-    findings.extend(_quantization_findings(requirement, capability))
-    findings.extend(_resource_class_findings(requirement, capability))
-    findings.extend(_kernel_findings(requirement, capability))
-    findings.extend(
-        _declared_findings(
-            "privacy_mechanism",
-            requirement.privacy_mechanism,
-            capability.privacy_mechanisms,
-            FederatedCompatibilityReasonCode.PRIVACY_MECHANISM_SUPPORTED,
-            FederatedCompatibilityReasonCode.PRIVACY_MECHANISM_UNSUPPORTED,
-        )
+    _compare(
+        findings,
+        "training_backends",
+        bool(set(requirement.training_backends) & set(capabilities.training_backends)),
+        _Reason.TRAINING_BACKEND_SUPPORTED,
+        _Reason.TRAINING_BACKEND_UNSUPPORTED,
+        additional=set(capabilities.training_backends)
+        - set(requirement.training_backends),
     )
-    findings.extend(
-        _declared_findings(
-            "secure_aggregation",
-            requirement.secure_aggregation,
-            capability.secure_aggregation_modes,
-            FederatedCompatibilityReasonCode.SECURE_AGGREGATION_SUPPORTED,
-            FederatedCompatibilityReasonCode.SECURE_AGGREGATION_UNSUPPORTED,
-        )
+    _compare(
+        findings,
+        "adapter_format",
+        requirement.adapter_format in capabilities.adapter_formats,
+        _Reason.ADAPTER_FORMAT_SUPPORTED,
+        _Reason.ADAPTER_FORMAT_UNSUPPORTED,
+        additional=set(capabilities.adapter_formats) - {requirement.adapter_format},
     )
-
-    ordered = tuple(findings)
-    return FederatedCompatibilityReport(
-        verdict=_derive_verdict(ordered),
-        findings=ordered,
-        incompatible_fields=_incompatible_fields(ordered),
-        review_fields=_review_fields(ordered),
+    offered = _RESOURCE_ORDER.index(capabilities.resource_class)
+    needed = _RESOURCE_ORDER.index(requirement.resource_class)
+    _compare(
+        findings,
+        "resource_class",
+        offered >= needed,
+        _Reason.RESOURCE_CLASS_SUFFICIENT,
+        _Reason.RESOURCE_CLASS_INSUFFICIENT,
+        additional=offered > needed,
     )
-
-
-def _protocol_findings(
-    requirement: FederatedRoundRequirement,
-    capability: FederatedClientCapabilityEnvelope,
-) -> list[FederatedCompatibilityFinding]:
-    if not capability.declares_protocol_range():
-        return [
-            _finding(
-                "protocol_version",
-                FederatedCompatibilityReasonCode.PROTOCOL_VERSION_UNKNOWN,
-            )
-        ]
-    minimum = capability.minimum_protocol_version
-    maximum = capability.maximum_protocol_version
-    if minimum is not None and requirement.protocol_version < minimum:
-        return [
-            _finding(
-                "protocol_version",
-                FederatedCompatibilityReasonCode.PROTOCOL_VERSION_BELOW_MINIMUM,
-            )
-        ]
-    if maximum is not None and requirement.protocol_version > maximum:
-        return [
-            _finding(
-                "protocol_version",
-                FederatedCompatibilityReasonCode.PROTOCOL_VERSION_ABOVE_MAXIMUM,
-            )
-        ]
-    return [
-        _finding(
-            "protocol_version",
-            FederatedCompatibilityReasonCode.PROTOCOL_VERSION_SUPPORTED,
+    findings.extend(_kernel_findings(requirement, capabilities))
+    if manifest is not None:
+        minimum = manifest.cohort.minimum_example_count_band
+        _compare(
+            findings,
+            "example_count_band",
+            _BAND_ORDER.index(capabilities.example_count_band)
+            >= _BAND_ORDER.index(minimum),
+            _Reason.EXAMPLE_COUNT_BAND_SUFFICIENT,
+            _Reason.EXAMPLE_COUNT_BAND_INSUFFICIENT,
         )
-    ]
+    return FederatedRequirementReport(
+        requirement_digest=requirement_digest,
+        findings=tuple(findings),
+        round_manifest_digest=None if manifest is None else manifest.digest,
+    )
 
 
-def _declared_findings(
+def _compare(
+    findings: list[FederatedRequirementFinding],
     field: str,
-    required: Any,
-    declared: tuple[Any, ...],
-    supported: FederatedCompatibilityReasonCode,
-    unsupported: FederatedCompatibilityReasonCode,
-) -> list[FederatedCompatibilityFinding]:
-    if not declared:
-        return [_finding(field, FederatedCompatibilityReasonCode.CAPABILITY_UNKNOWN)]
-    if required not in declared:
-        return [_finding(field, unsupported)]
-    findings = [_finding(field, supported)]
-    if len(declared) > 1:
-        findings.append(_optional(field))
-    return findings
-
-
-def _quantization_findings(
-    requirement: FederatedRoundRequirement,
-    capability: FederatedClientCapabilityEnvelope,
-) -> list[FederatedCompatibilityFinding]:
-    if requirement.quantization_format is None:
-        if capability.quantization_formats:
-            return [_optional("quantization_format")]
-        return []
-    if not capability.quantization_formats:
-        return [
-            _finding(
-                "quantization_format",
-                FederatedCompatibilityReasonCode.CAPABILITY_UNKNOWN,
-            )
-        ]
-    if requirement.quantization_format not in capability.quantization_formats:
-        return [
-            _finding(
-                "quantization_format",
-                FederatedCompatibilityReasonCode.QUANTIZATION_UNSUPPORTED,
-            )
-        ]
-    findings = [
-        _finding(
-            "quantization_format",
-            FederatedCompatibilityReasonCode.QUANTIZATION_SUPPORTED,
+    satisfied: bool,
+    supported: FederatedRequirementReasonCode,
+    unsupported: FederatedRequirementReasonCode,
+    *,
+    additional: object = False,
+) -> None:
+    findings.append(
+        FederatedRequirementFinding(field, supported if satisfied else unsupported)
+    )
+    if satisfied and additional:
+        findings.append(
+            FederatedRequirementFinding(field, _Reason.ADDITIONAL_CAPABILITY)
         )
-    ]
-    if len(capability.quantization_formats) > 1:
-        findings.append(_optional("quantization_format"))
-    return findings
-
-
-def _resource_class_findings(
-    requirement: FederatedRoundRequirement,
-    capability: FederatedClientCapabilityEnvelope,
-) -> list[FederatedCompatibilityFinding]:
-    if capability.resource_class is None:
-        return [
-            _finding(
-                "resource_class", FederatedCompatibilityReasonCode.CAPABILITY_UNKNOWN
-            )
-        ]
-    client_rank = _RESOURCE_CLASS_ORDER[capability.resource_class]
-    required_rank = _RESOURCE_CLASS_ORDER[requirement.resource_class]
-    if client_rank < required_rank:
-        return [
-            _finding(
-                "resource_class",
-                FederatedCompatibilityReasonCode.RESOURCE_CLASS_INSUFFICIENT,
-            )
-        ]
-    findings = [
-        _finding(
-            "resource_class", FederatedCompatibilityReasonCode.RESOURCE_CLASS_SUFFICIENT
-        )
-    ]
-    if client_rank > required_rank:
-        findings.append(_optional("resource_class"))
-    return findings
 
 
 def _kernel_findings(
     requirement: FederatedRoundRequirement,
-    capability: FederatedClientCapabilityEnvelope,
-) -> list[FederatedCompatibilityFinding]:
-    declared = capability.deterministic_kernels
-    if declared is None:
-        return [
-            _finding(
-                "deterministic_kernels",
-                FederatedCompatibilityReasonCode.CAPABILITY_UNKNOWN,
+    capabilities: FederatedClientCapabilities,
+) -> list[FederatedRequirementFinding]:
+    policy = requirement.deterministic_kernels
+    offered = capabilities.deterministic_kernels
+    if offered or policy is FederatedKernelRequirement.NOT_REQUIRED:
+        reason = _Reason.DETERMINISTIC_KERNELS_SATISFIED
+    elif policy is FederatedKernelRequirement.PREFERRED:
+        reason = _Reason.DETERMINISTIC_KERNELS_PREFERRED
+    else:
+        reason = _Reason.DETERMINISTIC_KERNELS_MISSING
+    findings = [FederatedRequirementFinding("deterministic_kernels", reason)]
+    if offered and policy is FederatedKernelRequirement.NOT_REQUIRED:
+        findings.append(
+            FederatedRequirementFinding(
+                "deterministic_kernels", _Reason.ADDITIONAL_CAPABILITY
             )
-        ]
-    if requirement.deterministic_kernels and not declared:
-        return [
-            _finding(
-                "deterministic_kernels",
-                FederatedCompatibilityReasonCode.DETERMINISTIC_KERNELS_MISSING,
-            )
-        ]
-    findings = [
-        _finding(
-            "deterministic_kernels",
-            FederatedCompatibilityReasonCode.DETERMINISTIC_KERNELS_SUPPORTED,
         )
-    ]
-    if declared and not requirement.deterministic_kernels:
-        findings.append(_optional("deterministic_kernels"))
     return findings
 
 
-def _finding(
-    field: str,
-    reason: FederatedCompatibilityReasonCode,
-) -> FederatedCompatibilityFinding:
-    return FederatedCompatibilityFinding(field=field, reason=reason, required=True)
+def _client_limits(
+    capabilities: FederatedClientCapabilities,
+) -> set[FederatedMechanism]:
+    limits = capabilities.privacy_limits
+    required = set()
+    if limits.requires_clipping:
+        required.add(FederatedMechanism.L2_UPDATE_CLIPPING)
+    if limits.requires_dp_noise:
+        required.add(FederatedMechanism.GAUSSIAN_DP_NOISE)
+    return required
 
 
-def _optional(field: str) -> FederatedCompatibilityFinding:
-    return FederatedCompatibilityFinding(
-        field=field,
-        reason=FederatedCompatibilityReasonCode.OPTIONAL_CAPABILITY_DIFFERENCE,
-        required=False,
-    )
-
-
-def _derive_verdict(
-    findings: tuple[FederatedCompatibilityFinding, ...],
-) -> FederatedCompatibilityVerdict:
-    verdicts = {_VERDICT_BY_REASON[finding.reason] for finding in findings}
-    if FederatedCompatibilityVerdict.INCOMPATIBLE in verdicts:
-        return FederatedCompatibilityVerdict.INCOMPATIBLE
-    if FederatedCompatibilityVerdict.REVIEW_REQUIRED in verdicts:
-        return FederatedCompatibilityVerdict.REVIEW_REQUIRED
-    return FederatedCompatibilityVerdict.COMPATIBLE
-
-
-def _ordered_fields(fields: set[str]) -> tuple[str, ...]:
-    return tuple(field for field in FEDERATED_COMPATIBILITY_FIELDS if field in fields)
-
-
-def _incompatible_fields(
-    findings: tuple[FederatedCompatibilityFinding, ...],
-) -> tuple[str, ...]:
-    return _ordered_fields(
-        {
-            finding.field
-            for finding in findings
-            if _VERDICT_BY_REASON[finding.reason]
-            is FederatedCompatibilityVerdict.INCOMPATIBLE
-        }
-    )
-
-
-def _review_fields(
-    findings: tuple[FederatedCompatibilityFinding, ...],
-) -> tuple[str, ...]:
-    return _ordered_fields(
-        {
-            finding.field
-            for finding in findings
-            if _VERDICT_BY_REASON[finding.reason]
-            is FederatedCompatibilityVerdict.REVIEW_REQUIRED
-        }
-    )
-
-
-def _coerce_enum(value: object, enum_type: type[Enum], field: str) -> Any:
-    if isinstance(value, enum_type):
-        return value
-    if type(value) is str:
-        try:
-            return enum_type(value)
-        except ValueError:
-            raise FederatedCompatibilityError(
-                f"{field} must be a documented {enum_type.__name__} value"
-            ) from None
-    raise FederatedCompatibilityError(f"{field} must be a {enum_type.__name__}")
-
-
-def _coerce_enum_tuple(
-    value: object,
-    enum_type: type[Enum],
-    field: str,
-) -> tuple[Any, ...]:
-    if type(value) is not list:
-        raise FederatedCompatibilityError(
-            f"{field} must be a list of {enum_type.__name__}"
+def _canonical_findings(
+    findings: tuple[FederatedRequirementFinding, ...],
+) -> tuple[FederatedRequirementFinding, ...]:
+    order = {field: index for index, field in enumerate(FEDERATED_REQUIREMENT_FIELDS)}
+    unique = {(item.field, item.reason): item for item in findings}
+    return tuple(
+        sorted(
+            unique.values(),
+            key=lambda item: (order[item.field], item.informational),
         )
-    return tuple(_coerce_enum(entry, enum_type, field) for entry in value)
+    )
 
 
-def _coerce_token_tuple(value: object, field: str) -> tuple[str, ...]:
-    if type(value) is not list:
-        raise FederatedCompatibilityError(f"{field} must be a list of tokens")
-    return tuple(value)
+def _fields_with(
+    findings: tuple[FederatedRequirementFinding, ...],
+    verdict: FederatedRequirementVerdict,
+) -> tuple[str, ...]:
+    return tuple(item.field for item in findings if item.verdict is verdict)
 
 
-def _json_payload(payload: object, field: str) -> object:
-    if type(payload) is not str:
-        raise FederatedCompatibilityError(f"{field} payload must be JSON text")
-    try:
-        return json.loads(payload)
-    except json.JSONDecodeError:
-        raise FederatedCompatibilityError(
-            f"{field} payload is not valid JSON"
-        ) from None
+def _fail(code: str, message: str) -> NoReturn:
+    raise FederatedRequirementError(code, message)
 
 
-def _require_optional_protocol_bound(value: object, field: str) -> None:
-    if value is None:
-        return
-    _require_bounded_int(value, MIN_PROTOCOL_VERSION, MAX_PROTOCOL_VERSION, field)
+def _require_schema(value: object) -> None:
+    if type(value) is not str or value != FEDERATED_COMPATIBILITY_SCHEMA_VERSION:
+        _fail("unsupported_schema", "unsupported federated compatibility schema")
+
+
+def _require_report_digest(value: object) -> None:
+    if type(value) is not str or _DIGEST.fullmatch(value) is None:
+        _fail("invalid_report", "invalid report digest reference")
+
+
+def _members(
+    value: object, kind: type[_Member], code: str, field: str
+) -> tuple[_Member, ...]:
+    if (
+        type(value) is not tuple
+        or not value
+        or any(type(member) is not kind for member in value)
+        or len(set(value)) != len(value)
+    ):
+        _fail(code, f"invalid {field}")
+    return tuple(sorted(value, key=lambda member: member.value))
+
+
+def _parse(value: object, kind: type[_Member], code: str) -> tuple[_Member, ...]:
+    if type(value) is not list or not 1 <= len(value) <= len(kind):
+        _fail(code, "invalid requirement list")
+    return tuple(_parse_one(item, kind, code) for item in value)
+
+
+def _parse_one(value: object, kind: type[_Member], code: str) -> _Member:
+    known = {member.value: member for member in kind}
+    if type(value) is not str or value not in known:
+        _fail(code, "unknown requirement value")
+    return known[value]
+
+
+def _exceeds_depth(text: str, limit: int) -> bool:
+    depth = 0
+    in_string = False
+    escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > limit:
+                return True
+        elif char in "]}":
+            depth -= 1
+    return False
+
+
+def _strict_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            _fail("invalid_json", "duplicate round requirement fields")
+        result[key] = value
+    return result
+
+
+def _reject_number(value: str) -> NoReturn:
+    _fail("invalid_json", "unexpected round requirement number")
 
 
 __all__ = [
-    "DEFAULT_MAX_DECLARED_CAPABILITIES",
-    "FEDERATED_COMPATIBILITY_FIELDS",
-    "FEDERATED_COMPATIBILITY_REASON_CODES",
     "FEDERATED_COMPATIBILITY_SCHEMA_VERSION",
-    "MAX_PROTOCOL_VERSION",
-    "MIN_PROTOCOL_VERSION",
-    "FederatedClientCapabilityEnvelope",
-    "FederatedCompatibilityError",
-    "FederatedCompatibilityFinding",
-    "FederatedCompatibilityReasonCode",
-    "FederatedCompatibilityReport",
-    "FederatedCompatibilityVerdict",
-    "FederatedResourceClass",
+    "FEDERATED_REQUIREMENT_ERROR_CODES",
+    "FEDERATED_REQUIREMENT_FIELDS",
+    "FEDERATED_REQUIREMENT_REASON_CODES",
+    "FederatedKernelRequirement",
+    "FederatedRequirementError",
+    "FederatedRequirementFinding",
+    "FederatedRequirementReasonCode",
+    "FederatedRequirementReport",
+    "FederatedRequirementVerdict",
     "FederatedRoundRequirement",
-    "FederatedSecureAggregationMode",
-    "FederatedTrainingBackend",
     "check_federated_compatibility",
+    "verify_round_requirement",
 ]
