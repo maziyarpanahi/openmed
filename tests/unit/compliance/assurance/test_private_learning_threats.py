@@ -934,12 +934,15 @@ def test_report_generation_performs_no_network_call(monkeypatch) -> None:
 
 def test_module_is_stdlib_only_and_ascii() -> None:
     source = _MODULE.read_text(encoding="utf-8")
+    # The only in-package import is the error root, which ``openmed`` itself
+    # already loads; everything else is the standard library.
     allowed = {
         "__future__",
         "collections.abc",
         "dataclasses",
         "hashlib",
         "json",
+        "openmed.core.errors",
         "types",
         "typing",
     }
@@ -968,3 +971,15 @@ def test_documentation_covers_every_threat_and_control() -> None:
     for section, fields in DECLARATION_SCHEMA.items():
         for field in fields:
             assert f"`{section}.{field}`" in text
+
+
+def test_error_is_rooted_in_the_openmed_hierarchy() -> None:
+    from openmed.core.errors import LegacyRootedError, OpenMedError
+
+    error = PrivateLearningThreatError("declaration: unknown_field")
+
+    assert isinstance(error, ValueError)
+    assert isinstance(error, LegacyRootedError)
+    assert isinstance(error, OpenMedError)
+    assert error.args == ("declaration: unknown_field",)
+    assert error.code == "private_learning_threat_error"

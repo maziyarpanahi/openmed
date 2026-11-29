@@ -28,6 +28,8 @@ from dataclasses import InitVar, dataclass, field
 from types import MappingProxyType
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
+
 PRIVATE_LEARNING_THREAT_REPORT_SCHEMA_VERSION: Final = (
     "openmed.compliance.private_learning_threat_report.v1"
 )
@@ -363,7 +365,7 @@ REASON_CODES: Final = frozenset(
 )
 
 
-class PrivateLearningThreatError(ValueError):
+class PrivateLearningThreatError(ValueError, LegacyRootedError):
     """Raised with a fixed ``field: code`` message for an invalid declaration.
 
     Messages name only schema-defined sections or fields and never echo a
