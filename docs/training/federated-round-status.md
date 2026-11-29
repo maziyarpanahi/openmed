@@ -75,6 +75,9 @@ A checkpoint trained through such rounds is published only with a verified
 promotion decision; see
 [publishing private-learning checkpoints](private-learning-publication.md).
 
+The experimental [federated round coordinator](federated-round-coordinator.md)
+builds this status from its journaled round with `round_status()`.
+
 ## Label coverage
 
 Sites often annotate different subsets of a round's labels. When a site trains

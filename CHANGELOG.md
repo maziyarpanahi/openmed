@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add an experimental durable federated round coordinator
+  (`openmed.training.federated.coordinator`): `FederatedRoundCoordinator`
+  drives one round from its verified manifest through the released lifecycle
+  and schedule windows, with an append-only, hash-chained, `fsync`-ed journal
+  in a caller-supplied directory, an atomically replaced `lifecycle.json`,
+  deterministic operation ids and fencing epochs for every port call,
+  restart reconciliation that replays unfinished calls before new work,
+  stale-writer fencing, bounded collection with one accepted contribution per
+  participant, deadline handling, and explicit operator hold, release, abort
+  and promote controls. Enrollment, transport, training dispatch, dropout
+  recovery, site budgets, privacy accounting, aggregation, commitments,
+  evaluation, evidence and promotion are injected `Protocol` ports; an
+  unknown committed outcome suspends the round and never refunds privacy
+  expenditure or promotes a model (#3685).
 - Add an experimental differential-privacy mechanism for federated model
   updates (`openmed.training.federated.dp_mechanism`): a versioned
   `FederatedDpDeclaration` states the privacy unit (client level only;

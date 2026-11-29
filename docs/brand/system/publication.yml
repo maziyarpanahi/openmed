@@ -991,6 +991,7 @@ classification:
     - training/federated-update-allowlists.md
     - training/federated-round-replay.md
     - training/federated-secure-aggregation.md
+    - training/federated-round-coordinator.md
     - training/synthetic/cda-documents.md
     - training/sealed-evaluation-cli.md
     - training/private-artifact-guard.md
