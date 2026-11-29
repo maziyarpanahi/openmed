@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `openmed eval sealed`, an offline CLI binding that runs an injected
+  sealed-evaluation service on a signed candidate and writes only the
+  aggregate result envelope (#3879).
 - Add an offline private-learning metadata self-check library and CLI with
   independently checked synthetic contracts and sanitized reports (#3057).
 - Simulate exact-quota non-IID synthetic federation partitions with recorded skews, seeds and achieved statistics (#2833).
