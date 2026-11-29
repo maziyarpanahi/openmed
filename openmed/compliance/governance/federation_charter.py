@@ -61,6 +61,26 @@ class FederationCharter:
     Roles and task codes are local metadata vocabulary. Privacy ceilings are
     declared budgets, not evidence of a privacy mechanism or certification.
     Amendments take effect at an integer round sequence, without wall clocks.
+
+    Attributes:
+        version: Positive charter version; amendments increase it by one.
+        effective_round: First round sequence this version governs.
+        permitted_tasks: Lowercase task codes a round may declare.
+        permitted_roles: Anonymous roles a round may declare; must include
+            ``participant`` and ``reviewer``.
+        decision_quorum: Minimum decision votes a round needs.
+        minimum_reviewers: Minimum reviewer votes, at most ``decision_quorum``.
+        epsilon_ceiling: Largest declared per-round epsilon, as a ``Decimal``.
+        delta_ceiling: Largest declared per-round delta, as a ``Decimal``.
+        incident_response: Incident policy; only ``hold_pending_review``.
+        appeals: Appeal policy, ``independent_review`` or ``joint_review``.
+        termination: Termination disposition, ``archive_metadata`` or
+            ``erase_round_artifacts``.
+        maximum_round: Last round sequence this version permits.
+
+    Raises:
+        ValueError: ``federation_charter_invalid_contract`` when any field is
+            malformed or out of bounds; the message never contains the value.
     """
 
     version: int
@@ -109,7 +129,12 @@ class FederationCharter:
         object.__setattr__(self, "permitted_roles", roles)
 
     def to_dict(self) -> dict[str, object]:
-        """Return canonical declared policy, with no membership identities."""
+        """Return canonical declared policy, with no membership identities.
+
+        Returns:
+            A fresh JSON-compatible mapping with sorted code lists and
+            canonical decimal strings for the privacy ceilings.
+        """
         return {
             "schema_version": 1,
             "version": self.version,
@@ -128,7 +153,12 @@ class FederationCharter:
 
     @property
     def digest(self) -> str:
-        """Bind all policy fields to a domain-separated canonical digest."""
+        """Bind all policy fields to a domain-separated canonical digest.
+
+        Returns:
+            ``sha256:`` plus the hex SHA-256 of the domain tag and the
+            canonical JSON of :meth:`to_dict`.
+        """
         encoded = json.dumps(
             self.to_dict(), sort_keys=True, separators=(",", ":")
         ).encode()
@@ -139,7 +169,20 @@ class FederationCharter:
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, object]) -> FederationCharter:
-        """Read a closed versioned JSON object, with bounded decimal strings."""
+        """Read a closed versioned JSON object, with bounded decimal strings.
+
+        Args:
+            payload: Mapping produced by :meth:`to_dict`; no other keys are
+                accepted.
+
+        Returns:
+            The validated charter.
+
+        Raises:
+            ValueError: ``federation_charter_invalid_contract`` for an
+                unknown or missing key, an unsupported schema version or an
+                invalid field.
+        """
         fields = set(cls.__dataclass_fields__)
         if not isinstance(payload, Mapping) or set(payload) != fields | {
             "schema_version"
@@ -160,7 +203,17 @@ class FederationCharter:
 
 @dataclass(frozen=True, slots=True)
 class CharterHistory:
-    """Append-only sequential amendments with deterministic activation."""
+    """Append-only sequential amendments with deterministic activation.
+
+    Attributes:
+        amendments: One to 128 charters. The first has version 1 and
+            effective round 0; each later one has the next version and a
+            strictly later effective round.
+
+    Raises:
+        ValueError: ``federation_charter_invalid_contract`` when the
+            amendments are not sequential.
+    """
 
     amendments: tuple[FederationCharter, ...]
 
@@ -183,18 +236,46 @@ class CharterHistory:
         object.__setattr__(self, "amendments", items)
 
     def append(self, charter: FederationCharter) -> CharterHistory:
-        """Return a new validated history, retaining every previous policy."""
+        """Return a new validated history, retaining every previous policy.
+
+        Args:
+            charter: The next amendment.
+
+        Returns:
+            A new history; this one is unchanged.
+
+        Raises:
+            ValueError: ``federation_charter_invalid_contract`` when the
+                amendment is not the next sequential version.
+        """
         return CharterHistory((*self.amendments, charter))
 
     def active(self, round_sequence: int) -> FederationCharter:
-        """Resolve exactly the latest amendment effective for this round."""
+        """Resolve exactly the latest amendment effective for this round.
+
+        Args:
+            round_sequence: Non-negative round sequence.
+
+        Returns:
+            The charter with the largest effective round not after
+            ``round_sequence``.
+
+        Raises:
+            ValueError: ``federation_charter_invalid_contract`` for an
+                invalid round sequence.
+        """
         _count(round_sequence)
         return next(
             c for c in reversed(self.amendments) if c.effective_round <= round_sequence
         )
 
     def to_dict(self) -> dict[str, object]:
-        """Export linked amendment commitments and their declared policies."""
+        """Export linked amendment commitments and their declared policies.
+
+        Returns:
+            A mapping whose ``amendments`` list holds each charter, its digest
+            and the previous charter's digest (``None`` for the first).
+        """
         previous = None
         records = []
         for charter in self.amendments:
@@ -210,7 +291,18 @@ class CharterHistory:
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, object]) -> CharterHistory:
-        """Verify exported commitments and previous-policy links, not origin trust."""
+        """Verify exported commitments and previous-policy links, not origin trust.
+
+        Args:
+            payload: Mapping produced by :meth:`to_dict`.
+
+        Returns:
+            The validated history.
+
+        Raises:
+            ValueError: ``federation_charter_invalid_contract`` when a key, a
+                charter, a digest or a previous-digest link does not match.
+        """
         if not isinstance(payload, Mapping) or set(payload) != {
             "schema_version",
             "amendments",
@@ -243,7 +335,27 @@ class CharterHistory:
 
 @dataclass(frozen=True, slots=True)
 class FederationRoundDeclaration:
-    """Anonymous proposed round metadata supplied by a trusted orchestrator."""
+    """Anonymous proposed round metadata supplied by a trusted orchestrator.
+
+    Attributes:
+        sequence: Non-negative round sequence.
+        charter_version: Charter version the round claims to run under.
+        charter_digest: ``sha256:`` digest of that charter.
+        task: Lowercase task code.
+        roles: Anonymous roles taking part in the round.
+        decision_votes: Aggregate decision vote count.
+        reviewer_votes: Aggregate reviewer vote count, at most
+            ``decision_votes``.
+        epsilon: Declared per-round epsilon, as a ``Decimal``.
+        delta: Declared per-round delta, as a ``Decimal``.
+        incident_open: Whether an incident is unresolved.
+        appeal_open: Whether an appeal is unresolved.
+        terminated: Whether the federation was terminated.
+
+    Raises:
+        ValueError: ``federation_charter_invalid_contract`` when any field is
+            malformed; the message never contains the value.
+    """
 
     sequence: int
     charter_version: int
@@ -288,6 +400,19 @@ def validate_federation_round(
 
     This validates declarations only. It does not authenticate voters, enroll
     people, compose privacy accountants, resolve appeals or execute termination.
+
+    Args:
+        history: Charter history holding every amendment.
+        declaration: The proposed round.
+
+    Returns:
+        A mapping with ``schema_version``, ``outcome`` (``accept`` or
+        ``hold``), the sorted ``reasons`` and the active charter's version and
+        digest. Every applicable hold reason is kept.
+
+    Raises:
+        ValueError: ``federation_charter_invalid_contract`` when either
+            argument has the wrong type.
     """
     if not isinstance(history, CharterHistory) or not isinstance(
         declaration, FederationRoundDeclaration
