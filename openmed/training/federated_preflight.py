@@ -23,6 +23,10 @@ from .federated_update_metadata import (
 
 FEDERATED_PREFLIGHT_SCHEMA_VERSION = "openmed.training.federated_preflight.v1"
 _SHA256_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+# Check names and reason codes are closed code tokens, so a caller cannot route
+# an identifier or free text into the report through them.
+_CHECK_NAME = re.compile(r"[a-z][a-z0-9-]{0,63}\Z")
+_REASON_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}\Z")
 
 
 class FederatedPreflightStatus(str, Enum):
@@ -52,15 +56,27 @@ class FederatedPreflightFinding:
     def __post_init__(self) -> None:
         if not self.check:
             raise ValueError("check must not be empty")
+        if not isinstance(self.check, str) or _CHECK_NAME.fullmatch(self.check) is None:
+            raise ValueError("check must be a lowercase code token")
 
         if not self.reason_code:
             raise ValueError("reason_code must not be empty")
+        if (
+            not isinstance(self.reason_code, str)
+            or _REASON_CODE.fullmatch(self.reason_code) is None
+        ):
+            raise ValueError("reason_code must be an uppercase code token")
 
         if not isinstance(self.status, FederatedPreflightStatus):
             raise TypeError("status must be a FederatedPreflightStatus")
 
         if self.reference == "":
             raise ValueError("reference must be None or non-empty")
+        if self.reference is not None and (
+            not isinstance(self.reference, str)
+            or _SHA256_DIGEST.fullmatch(self.reference) is None
+        ):
+            raise ValueError("reference must be a sha256 digest")
 
     def to_dict(self) -> dict[str, str | None]:
         """Return the canonical dictionary representation."""
@@ -86,9 +102,7 @@ class FederatedPreflightReport:
             raise TypeError("status must be a FederatedPreflightStatus")
 
         if self.schema_version != FEDERATED_PREFLIGHT_SCHEMA_VERSION:
-            raise ValueError(
-                f"unsupported preflight schema version: {self.schema_version!r}"
-            )
+            raise ValueError("unsupported preflight schema version")
 
         for finding in self.findings:
             if not isinstance(finding, FederatedPreflightFinding):
@@ -238,11 +252,19 @@ def run_federated_preflight(
         if not isinstance(finding, FederatedPreflightFinding):
             raise TypeError("findings must contain FederatedPreflightFinding values")
 
+    if isinstance(mandatory_checks, str):
+        raise TypeError("mandatory_checks must be a sequence of check names")
+
     present_checks = {finding.check for finding in normalized_findings}
 
     for mandatory_check in mandatory_checks:
         if not mandatory_check:
             raise ValueError("mandatory check names must not be empty")
+        if (
+            not isinstance(mandatory_check, str)
+            or _CHECK_NAME.fullmatch(mandatory_check) is None
+        ):
+            raise ValueError("mandatory check names must be lowercase code tokens")
 
         if mandatory_check not in present_checks:
             normalized_findings += (

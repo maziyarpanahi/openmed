@@ -106,13 +106,13 @@ def test_json_output_is_byte_stable() -> None:
             check="privacy",
             status=FederatedPreflightStatus.BLOCKED,
             reason_code="PRIVACY_MECHANISM_MISSING",
-            reference="sha256:privacy-contract",
+            reference="sha256:" + "e" * 64,
         ),
         FederatedPreflightFinding(
             check="schedule",
             status=FederatedPreflightStatus.ELIGIBLE,
             reason_code="SCHEDULE_VALID",
-            reference="sha256:schedule",
+            reference="sha256:" + "d" * 64,
         ),
     ]
 
@@ -205,6 +205,61 @@ def test_finding_rejects_empty_check() -> None:
         raise AssertionError("expected ValueError")
 
 
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "sha256:schedule",
+        "MRN SYNTHETIC_PRIVATE_SENTINEL_3012",
+        "sha256:" + "A" * 64,
+    ],
+)
+def test_finding_rejects_reference_that_is_not_a_digest(reference: str) -> None:
+    with pytest.raises(ValueError) as excinfo:
+        FederatedPreflightFinding(
+            check="schedule",
+            status=FederatedPreflightStatus.ELIGIBLE,
+            reason_code="SCHEDULE_VALID",
+            reference=reference,
+        )
+
+    assert reference not in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    ("check", "reason_code"),
+    [
+        ("Site SYNTHETIC_PRIVATE_SENTINEL_3012", "SCHEDULE_VALID"),
+        ("schedule", "contains free text"),
+        ("schedule", "SYNTHETIC PRIVATE SENTINEL"),
+    ],
+)
+def test_finding_rejects_free_text_codes(check: str, reason_code: str) -> None:
+    with pytest.raises(ValueError) as excinfo:
+        FederatedPreflightFinding(
+            check=check,
+            status=FederatedPreflightStatus.BLOCKED,
+            reason_code=reason_code,
+        )
+
+    assert "SENTINEL" not in str(excinfo.value)
+
+
+def test_runner_rejects_mandatory_checks_given_as_one_string() -> None:
+    with pytest.raises(TypeError):
+        run_federated_preflight((), mandatory_checks="schedule")
+
+
+def test_report_schema_version_error_is_value_free() -> None:
+    with pytest.raises(ValueError) as excinfo:
+        FederatedPreflightReport(
+            status=FederatedPreflightStatus.ELIGIBLE,
+            findings=(),
+            schema_version="SYNTHETIC_PRIVATE_SENTINEL_3012",
+        )
+
+    assert "SENTINEL" not in str(excinfo.value)
+
+
 def test_finding_rejects_empty_reason_code() -> None:
     try:
         FederatedPreflightFinding(
@@ -242,13 +297,13 @@ def test_preflight_runner_preserves_independent_check_results() -> None:
             check="schedule",
             status=FederatedPreflightStatus.ELIGIBLE,
             reason_code="SCHEDULE_VALID",
-            reference="sha256:schedule",
+            reference="sha256:" + "d" * 64,
         ),
         FederatedPreflightFinding(
             check="privacy",
             status=FederatedPreflightStatus.BLOCKED,
             reason_code="PRIVACY_MECHANISM_MISSING",
-            reference="sha256:privacy",
+            reference="sha256:" + "e" * 64,
         ),
     ]
 
@@ -323,13 +378,13 @@ def test_schedule_check_passes_during_enrollment() -> None:
     finding = check_federated_schedule(
         _schedule(),
         timestamp=datetime(2026, 9, 9, 11, 0, tzinfo=timezone.utc),
-        reference="sha256:schedule",
+        reference="sha256:" + "d" * 64,
     )
 
     assert finding.check == "schedule"
     assert finding.status is FederatedPreflightStatus.ELIGIBLE
     assert finding.reason_code == "SCHEDULE_VALID"
-    assert finding.reference == "sha256:schedule"
+    assert finding.reference == "sha256:" + "d" * 64
 
 
 def test_schedule_check_blocks_after_enrollment() -> None:
@@ -604,9 +659,9 @@ def test_metric_schema_accepts_valid_envelope() -> None:
 
     finding = check_federated_metric_schema(
         envelope.to_dict(),
-        reference="sha256:metric-fixture",
+        reference="sha256:" + "9" * 64,
     )
 
     assert finding.status is FederatedPreflightStatus.ELIGIBLE
     assert finding.reason_code == "METRIC_SCHEMA_VALID"
-    assert finding.reference == "sha256:metric-fixture"
+    assert finding.reference == "sha256:" + "9" * 64
