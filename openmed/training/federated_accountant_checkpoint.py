@@ -208,7 +208,10 @@ def _fail(code: str, field_name: str) -> AccountantCheckpointError:
 def _finite(value: Any, *, code: str, field_name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise _fail(code, field_name)
-    parsed = float(value)
+    try:
+        parsed = float(value)
+    except OverflowError:
+        raise _fail(code, field_name) from None
     if not math.isfinite(parsed):
         raise _fail(code, field_name)
     return 0.0 if parsed == 0.0 else parsed

@@ -978,3 +978,18 @@ def test_module_declares_the_experimental_private_learning_literal():
     assert declared == [
         {"level": "experimental", "feature": "private_learning", "ga_target": "7.0"}
     ]
+
+
+def test_unrepresentable_integers_are_refused_with_a_reason_code():
+    with pytest.raises(AccountantCheckpointError) as excinfo:
+        AccountantCompositionParameters(
+            composition="rdp", delta=1e-5, max_epsilon=10**400
+        )
+    assert_code(excinfo, "parameters_invalid")
+    with pytest.raises(AccountantCheckpointError) as excinfo:
+        AccountantMechanism(
+            round_digest="sha256:" + "0" * 64,
+            mechanism="subsampled_gaussian",
+            parameters={"noise_multiplier": 10**400},
+        )
+    assert_code(excinfo, "mechanism_invalid")
