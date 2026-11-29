@@ -229,6 +229,48 @@ def test_window_without_revocation_stays_open_and_fails_closed(ports):
     assert registry.is_round_held("round-1") is False
 
 
+def test_open_window_is_resolved_again_and_holds_only_grow(ports, audit):
+    ports["revocation"].revoked[COMPROMISED_KEY] = None
+    registry = _registry(ports, audit)
+    first = registry.apply_incident(_incident())
+    assert registry.apply_incident(_incident()) == first
+    assert len(audit.records) == 1
+
+    # The key keeps signing after the incident was recorded, into a round
+    # trained from a clean checkpoint.
+    ports["commitments"].by_key[COMPROMISED_KEY].append(
+        AcceptedUpdateCommitment(_digest("7"), "round-7", 400)
+    )
+    ports["lineage"].nodes.append(LineageNode("ckpt-7", "round-7", ("ckpt-2",)))
+    refreshed = registry.apply_incident(_incident())
+    assert refreshed.incident_digest == first.incident_digest
+    assert refreshed.held_set_digest != first.held_set_digest
+    assert registry.is_round_held("round-7")
+    assert registry.is_checkpoint_held("ckpt-7")
+    assert len(audit.records) == 2
+
+    # A port that forgets an acceptance never shrinks the holds.
+    ports["commitments"].by_key[COMPROMISED_KEY] = []
+    shrunk = registry.apply_incident(_incident())
+    assert shrunk.status is IncidentStatus.HELD
+    assert registry.is_round_held("round-7")
+    assert registry.is_round_held("round-3")
+
+    # Once revocation closes the window the report stops changing.
+    ports["revocation"].revoked[COMPROMISED_KEY] = 450
+    closed = registry.apply_incident(_incident())
+    assert closed.window_closed is True
+    assert registry.apply_incident(_incident()) == closed
+    records = len(audit.records)
+    ports["commitments"].by_key[COMPROMISED_KEY].append(
+        AcceptedUpdateCommitment(_digest("8"), "round-8", 460)
+    )
+    assert registry.apply_incident(_incident()) == closed
+    assert not registry.is_round_held("round-8")
+    assert len(audit.records) == records
+    assert audit.verify()
+
+
 def test_revocation_before_discovery_keeps_window_until_discovery(ports):
     ports["revocation"].revoked[COMPROMISED_KEY] = 120
     report = _registry(ports).apply_incident(_incident())

@@ -164,7 +164,11 @@ ports:
 
 The exposure window runs from the exposure start to the later of discovery and
 revocation, inclusive. When the key is not yet revoked the window stays open
-and every later acceptance is held. The window is compared against the
+and every acceptance from the exposure start onward is held. Each application
+of an open-window incident resolves the window again, so re-apply the incident
+until the key is revoked: acceptances and descendants found since the last
+application are added to the holds, holds are never removed this way, and a
+changed report gets a new audit record. The window is compared against the
 coordinator acceptance time, because a compromised key can backdate its own
 signed timestamps.
 
