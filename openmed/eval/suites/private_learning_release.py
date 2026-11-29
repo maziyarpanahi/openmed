@@ -171,6 +171,7 @@ _SIGNATURE: Final = re.compile(r"hmac-sha256:[0-9a-f]{64}")
 _ITEM_ID: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _WORK_REF: Final = re.compile(r"gh-[1-9][0-9]{0,6}")
 _MILESTONE: Final = re.compile(r"v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
+_VERSION: Final = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
 _SCHEMA: Final = re.compile(r"openmed(?:\.[a-z0-9_]{1,64}){1,6}\.v[1-9][0-9]{0,3}")
 _TIMESTAMP: Final = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
@@ -319,7 +320,9 @@ class ReleaseItemSpec:
             exit gate can never be moved and can never be GA-only.
         ga_only: Whether the item gates general availability but not the
             experimental tag.
-        ga_target: Milestone the GA-only item is expected to close by.
+        ga_target: OpenMed ``MAJOR.MINOR`` version the GA-only item is
+            expected to close by, spelled like the ``ga_target`` of the
+            private-learning stability marker (for example ``7.0``).
     """
 
     item_id: str
@@ -340,7 +343,7 @@ class ReleaseItemSpec:
             and (self.source_ref is None or _matches(_WORK_REF, self.source_ref))
             and not (self.exit_gate and self.ga_only)
             and (
-                _matches(_MILESTONE, self.ga_target)
+                _matches(_VERSION, self.ga_target)
                 if self.ga_only
                 else self.ga_target is None
             )
@@ -452,7 +455,7 @@ V3_3_CATALOG: Final = ReleaseCatalog(
 )
 """v3.3 catalog (#3852). It has no GA-only items or exit gates."""
 
-_GA_TARGET: Final = "v7.0"
+_GA_TARGET: Final = "7.0"
 
 V4_2_CATALOG: Final = ReleaseCatalog(
     "v4.2",
@@ -1043,7 +1046,7 @@ def _valid_manifest_item(item: Any) -> bool:
             type(item[name]) is bool
             for name in ("exit_gate", "ga_only", "non_compensable", "privacy_invariant")
         )
-        and (item["ga_target"] is None or _matches(_MILESTONE, item["ga_target"]))
+        and (item["ga_target"] is None or _matches(_VERSION, item["ga_target"]))
         and (open_ga or _digest_ref(required) is not None)
     )
 

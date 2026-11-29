@@ -189,7 +189,7 @@ def test_v42_catalog_marks_the_outside_party_gates_ga_only() -> None:
         "gh-3209",
         "gh-3212",
     }
-    assert all(item.ga_target == "v7.0" for item in V42.ga_items)
+    assert all(item.ga_target == "7.0" for item in V42.ga_items)
     ids = {item.item_id for item in V42.items}
     assert "language_cohort" not in ids
     assert "synthetic_release_controls" not in ids
@@ -226,9 +226,11 @@ def test_v33_catalog_has_no_ga_items_or_exit_gates() -> None:
     "spec",
     [
         {"ga_only": True},
-        {"ga_target": "v7.0"},
-        {"ga_only": True, "ga_target": "v7.0", "exit_gate": True},
+        {"ga_target": "7.0"},
+        {"ga_only": True, "ga_target": "7.0", "exit_gate": True},
         {"ga_only": True, "ga_target": "seven"},
+        # The milestone spelling is refused: GA targets match the marker.
+        {"ga_only": True, "ga_target": "v7.0"},
     ],
 )
 def test_item_spec_rejects_inconsistent_ga_contracts(spec: dict[str, Any]) -> None:
@@ -241,11 +243,7 @@ def test_catalog_rejects_a_ga_target_that_is_not_later() -> None:
     with pytest.raises(gate.PrivateLearningReleaseError):
         gate.ReleaseCatalog(
             "v4.2",
-            (
-                gate.ReleaseItemSpec(
-                    "x", gate.P0, False, ga_only=True, ga_target="v4.2"
-                ),
-            ),
+            (gate.ReleaseItemSpec("x", gate.P0, False, ga_only=True, ga_target="4.2"),),
         )
 
 
@@ -272,7 +270,7 @@ def test_experimental_tag_is_ready_while_ga_items_stay_open() -> None:
         row = _item(packet, item_id)
         assert row["status"] == gate.OPEN
         assert row["reason_codes"] == ["ga_evidence_open"]
-        assert row["ga_only"] is True and row["ga_target"] == "v7.0"
+        assert row["ga_only"] is True and row["ga_target"] == "7.0"
     assert [row["item_id"] for row in packet["items"]] == [
         item.item_id for item in V42.items
     ]
@@ -942,6 +940,7 @@ def test_evaluation_inputs_use_a_fixed_code(kwargs: dict[str, Any]) -> None:
         lambda m: m["policy"].update(max_evidence_age_seconds=True),
         lambda m: m["items"][0].update(non_compensable="yes"),
         lambda m: m["items"][0].pop("non_compensable"),
+        lambda m: m["items"][0].update(ga_target="v7.0"),
         lambda m: m["items"][0]["required_evidence"].update(digest="sha256:abc"),
         lambda m: m["moved_work"].append(_moved_row("gh-3877", "P2", False, target_milestone="later")),
         # A moved work reference is a gh-N reference or a catalog item id.
