@@ -11,6 +11,12 @@ from fractions import Fraction
 from itertools import islice
 from types import MappingProxyType
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 _VOLUME = {"tiny": 1, "small": 2, "medium": 4, "large": 8, "very_large": 16}
 _STRATEGIES = frozenset({"uniform", "volume", "inverse_volume"})
 _CODE = re.compile(r"[a-z][a-z0-9_]{0,63}\Z")
