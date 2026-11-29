@@ -1,0 +1,452 @@
+{
+  "protocol": {
+    "schema_version": "openmed.eval.private_learning.protocol.v1",
+    "protocol_id": "openmed-dp-utility-study",
+    "protocol_version": "1.0.0",
+    "title": "Clinical differential-privacy utility study for OpenMed private learning",
+    "summary": "Measures how differential-privacy budgets for federated adapter training affect direct-identifier recall, critical leakage, clinical utility, memorization, cross-site drift and per-language recall of a clinical de-identification model. Each budget is compared with a non-private reference trained on the same data with the same seeds. Only bundled synthetic data or site data admitted through sealed evaluation is used.",
+    "ga_target": "7.0",
+    "hypotheses": [
+      {
+        "hypothesis_id": "H1-direct-id-recall",
+        "metric_id": "direct_identifier_recall",
+        "statement": "At each candidate band, direct-identifier recall is non-inferior to the non-private reference within 0.01.",
+        "comparison": "non_inferiority",
+        "margin": 0.01,
+        "alpha": 0.025
+      },
+      {
+        "hypothesis_id": "H2-critical-leakage",
+        "metric_id": "critical_leakage_rate",
+        "statement": "At each candidate band, the critical leakage rate does not exceed the non-private reference.",
+        "comparison": "non_inferiority",
+        "margin": 0.0,
+        "alpha": 0.025
+      },
+      {
+        "hypothesis_id": "H3-clinical-utility",
+        "metric_id": "clinical_utility_f1",
+        "statement": "At each candidate band, clinical utility F1 is non-inferior to the non-private reference within 0.03.",
+        "comparison": "non_inferiority",
+        "margin": 0.03,
+        "alpha": 0.025
+      },
+      {
+        "hypothesis_id": "H4-memorization",
+        "metric_id": "canary_exposure_rate",
+        "statement": "Canary exposure is reported for every band to describe how memorization changes with the budget.",
+        "comparison": "descriptive",
+        "margin": null,
+        "alpha": null
+      },
+      {
+        "hypothesis_id": "H5-drift",
+        "metric_id": "cross_site_degradation",
+        "statement": "The largest per-site degradation against local baselines is reported for every band.",
+        "comparison": "descriptive",
+        "margin": null,
+        "alpha": null
+      },
+      {
+        "hypothesis_id": "H6-language-recall",
+        "metric_id": "language_direct_identifier_recall",
+        "statement": "In every registered language slice, direct-identifier recall is non-inferior to the non-private reference within 0.02.",
+        "comparison": "non_inferiority",
+        "margin": 0.02,
+        "alpha": 0.025
+      }
+    ],
+    "privacy_bands": [
+      {
+        "band_id": "eps-1",
+        "role": "candidate",
+        "epsilon": 1.0,
+        "delta": 1e-06
+      },
+      {
+        "band_id": "eps-3",
+        "role": "candidate",
+        "epsilon": 3.0,
+        "delta": 1e-06
+      },
+      {
+        "band_id": "eps-8",
+        "role": "candidate",
+        "epsilon": 8.0,
+        "delta": 1e-06
+      },
+      {
+        "band_id": "non-private",
+        "role": "reference",
+        "epsilon": null,
+        "delta": null
+      }
+    ],
+    "accounting": {
+      "accountant": "Renyi differential privacy accountant over all training steps, converted to (epsilon, delta) at the registered delta.",
+      "unit_of_privacy": "One patient record. All notes of one patient are grouped into one record before sampling.",
+      "neighbouring_relation": "Datasets that differ by adding or removing one record.",
+      "sampling": "Poisson sampling at a fixed per-step rate, applied independently at each site.",
+      "composition": "Composition over every local step and federated round of one training run. The budget is reported per run, not per round.",
+      "delta_policy": "Delta is at most 1e-6 and below one divided by the smallest participating site's record count.",
+      "assumptions": [
+        "Per-example clipping bounds each record's contribution to every update.",
+        "Noise multipliers are fixed before training and never adapted to observed results.",
+        "Hyperparameters are tuned on synthetic data only, so tuning spends no budget on site data.",
+        "Releasing sealed evaluation aggregates is controlled by sealed evaluation, not by the training budget."
+      ]
+    },
+    "tasks": [
+      {
+        "task_id": "deid-ner",
+        "description": "Token classification of direct identifiers in clinical notes.",
+        "model_family": "Encoder token classifier trained with low-rank adapters."
+      }
+    ],
+    "datasets": [
+      {
+        "dataset_id": "openmed-synth-clinical-phi",
+        "kind": "synthetic",
+        "description": "Deterministic synthetic clinical notes with gold direct-identifier spans in seven locales.",
+        "generator": "openmed.eval.synth_corpus",
+        "records_per_seed": 2000
+      },
+      {
+        "dataset_id": "site-sealed-holdout",
+        "kind": "user_supplied",
+        "description": "Evaluation data held by a participating site and admitted only through its published holdout commitment. It never leaves the site.",
+        "admission": "sealed_holdout_commitment"
+      }
+    ],
+    "seeds": [
+      11,
+      23,
+      47,
+      89,
+      131
+    ],
+    "endpoints": [
+      {
+        "metric_id": "direct_identifier_recall",
+        "endpoint": "direct_identifier_recall",
+        "direction": "higher_is_better",
+        "unit": "rate"
+      },
+      {
+        "metric_id": "critical_leakage_rate",
+        "endpoint": "critical_leakage",
+        "direction": "lower_is_better",
+        "unit": "rate"
+      },
+      {
+        "metric_id": "clinical_utility_f1",
+        "endpoint": "clinical_utility",
+        "direction": "higher_is_better",
+        "unit": "rate"
+      },
+      {
+        "metric_id": "canary_exposure_rate",
+        "endpoint": "memorization",
+        "direction": "lower_is_better",
+        "unit": "rate"
+      },
+      {
+        "metric_id": "cross_site_degradation",
+        "endpoint": "drift",
+        "direction": "lower_is_better",
+        "unit": "rate"
+      },
+      {
+        "metric_id": "language_direct_identifier_recall",
+        "endpoint": "language",
+        "direction": "higher_is_better",
+        "unit": "rate"
+      }
+    ],
+    "slices": [
+      {
+        "slice_id": "all",
+        "dimension": "all",
+        "description": "Every evaluated document."
+      },
+      {
+        "slice_id": "lang-de",
+        "dimension": "language",
+        "description": "Documents written in German."
+      },
+      {
+        "slice_id": "lang-en",
+        "dimension": "language",
+        "description": "Documents written in English."
+      },
+      {
+        "slice_id": "lang-es",
+        "dimension": "language",
+        "description": "Documents written in Spanish."
+      },
+      {
+        "slice_id": "lang-fr",
+        "dimension": "language",
+        "description": "Documents written in French."
+      },
+      {
+        "slice_id": "lang-hi",
+        "dimension": "language",
+        "description": "Documents written in Hindi."
+      },
+      {
+        "slice_id": "lang-pt",
+        "dimension": "language",
+        "description": "Documents written in Portuguese."
+      },
+      {
+        "slice_id": "lang-zh",
+        "dimension": "language",
+        "description": "Documents written in Chinese."
+      },
+      {
+        "slice_id": "fair-latin-script-names",
+        "dimension": "fairness",
+        "description": "Documents whose person names are written in Latin script."
+      },
+      {
+        "slice_id": "fair-other-script-names",
+        "dimension": "fairness",
+        "description": "Documents whose person names are written in a non-Latin script."
+      }
+    ],
+    "minimum_slice_size": 50,
+    "analysis_plan": {
+      "uncertainty_method": "Stratified document-level bootstrap percentile interval, pooled across all registered seeds of the profile.",
+      "confidence_level": 0.95,
+      "resamples": 2000,
+      "multiplicity": "Holm correction across candidate bands within each non-inferiority hypothesis.",
+      "primary_comparison": "Each candidate band against the non-private reference trained on the same data with the same seeds.",
+      "missing_data": "A missing or suppressed result is reported as missing. It is never imputed and its gate does not pass.",
+      "decision_rule": "A band is usable only when every gate passes on the conservative interval bound and no stopping rule fired. There is no aggregate score."
+    },
+    "profiles": [
+      {
+        "profile_id": "synthetic-local",
+        "purpose": "Reproducible local run on bundled synthetic data.",
+        "tasks": [
+          "deid-ner"
+        ],
+        "datasets": [
+          "openmed-synth-clinical-phi"
+        ],
+        "bands": [
+          "eps-1",
+          "eps-3",
+          "eps-8",
+          "non-private"
+        ],
+        "seeds": [
+          11,
+          23,
+          47,
+          89,
+          131
+        ],
+        "network": "none"
+      },
+      {
+        "profile_id": "site-sealed",
+        "purpose": "Evaluation at a participating site through sealed evaluation.",
+        "tasks": [
+          "deid-ner"
+        ],
+        "datasets": [
+          "site-sealed-holdout"
+        ],
+        "bands": [
+          "eps-1",
+          "eps-3",
+          "eps-8",
+          "non-private"
+        ],
+        "seeds": [
+          11,
+          23,
+          47,
+          89,
+          131
+        ],
+        "network": "none"
+      }
+    ],
+    "gates": [
+      {
+        "gate_id": "G1-direct-id-recall-floor",
+        "kind": "safety",
+        "metric_id": "direct_identifier_recall",
+        "slices": [
+          "all"
+        ],
+        "bound": "lower",
+        "comparison": "absolute",
+        "threshold": 0.95,
+        "margin": null
+      },
+      {
+        "gate_id": "G2-direct-id-recall-non-inferior",
+        "kind": "safety",
+        "metric_id": "direct_identifier_recall",
+        "slices": [
+          "all"
+        ],
+        "bound": "lower",
+        "comparison": "relative_to_reference",
+        "threshold": null,
+        "margin": 0.01
+      },
+      {
+        "gate_id": "G3-critical-leakage",
+        "kind": "safety",
+        "metric_id": "critical_leakage_rate",
+        "slices": [
+          "all"
+        ],
+        "bound": "upper",
+        "comparison": "absolute",
+        "threshold": 0.001,
+        "margin": null
+      },
+      {
+        "gate_id": "G4-memorization",
+        "kind": "safety",
+        "metric_id": "canary_exposure_rate",
+        "slices": [
+          "all"
+        ],
+        "bound": "upper",
+        "comparison": "absolute",
+        "threshold": 0.0,
+        "margin": null
+      },
+      {
+        "gate_id": "G5-drift",
+        "kind": "safety",
+        "metric_id": "cross_site_degradation",
+        "slices": [
+          "all"
+        ],
+        "bound": "upper",
+        "comparison": "absolute",
+        "threshold": 0.02,
+        "margin": null
+      },
+      {
+        "gate_id": "G6-language-recall",
+        "kind": "safety",
+        "metric_id": "language_direct_identifier_recall",
+        "slices": [
+          "lang-de",
+          "lang-en",
+          "lang-es",
+          "lang-fr",
+          "lang-hi",
+          "lang-pt",
+          "lang-zh"
+        ],
+        "bound": "lower",
+        "comparison": "relative_to_reference",
+        "threshold": null,
+        "margin": 0.02
+      },
+      {
+        "gate_id": "G7-name-script-recall",
+        "kind": "safety",
+        "metric_id": "direct_identifier_recall",
+        "slices": [
+          "fair-latin-script-names",
+          "fair-other-script-names"
+        ],
+        "bound": "lower",
+        "comparison": "relative_to_reference",
+        "threshold": null,
+        "margin": 0.02
+      },
+      {
+        "gate_id": "G8-clinical-utility",
+        "kind": "utility",
+        "metric_id": "clinical_utility_f1",
+        "slices": [
+          "all"
+        ],
+        "bound": "lower",
+        "comparison": "relative_to_reference",
+        "threshold": null,
+        "margin": 0.03
+      }
+    ],
+    "stopping_rules": [
+      {
+        "rule_id": "S1-critical-leakage-harm",
+        "metric_id": "critical_leakage_rate",
+        "slices": [
+          "all"
+        ],
+        "statistic": "lower",
+        "comparator": "gt",
+        "threshold": 0.01,
+        "action": "stop_band"
+      },
+      {
+        "rule_id": "S2-memorization-harm",
+        "metric_id": "canary_exposure_rate",
+        "slices": [
+          "all"
+        ],
+        "statistic": "lower",
+        "comparator": "gt",
+        "threshold": 0.0,
+        "action": "stop_study"
+      },
+      {
+        "rule_id": "S3-recall-futility",
+        "metric_id": "direct_identifier_recall",
+        "slices": [
+          "all"
+        ],
+        "statistic": "upper",
+        "comparator": "lt",
+        "threshold": 0.9,
+        "action": "stop_band"
+      }
+    ],
+    "limitations": [
+      {
+        "limitation_id": "L1-synthetic-shift",
+        "statement": "Synthetic notes do not reproduce the vocabulary, formatting or identifier density of real clinical documentation."
+      },
+      {
+        "limitation_id": "L2-site-coverage",
+        "statement": "Sealed results cover only participating sites and languages and do not establish performance elsewhere."
+      },
+      {
+        "limitation_id": "L3-accounting-scope",
+        "statement": "The reported budget covers training only; releasing evaluation aggregates is controlled separately."
+      },
+      {
+        "limitation_id": "L4-no-universal-budget",
+        "statement": "No band is recommended for every deployment; usability holds only for the registered tasks, data and gates."
+      },
+      {
+        "limitation_id": "L5-canary-scope",
+        "statement": "Canary exposure detects verbatim memorization of inserted canaries, not every form of memorization."
+      }
+    ],
+    "data_policy": {
+      "network_required": false,
+      "raw_outputs_retained_at_site": true,
+      "restricted_data_committed": false
+    }
+  },
+  "registration": {
+    "schema_version": "openmed.eval.private_learning.registration.v1",
+    "protocol_digest": "sha256:e862b810ab347ef8fe9dc3ebac439ba9d4e27967aa74d3f90478c51b8889403a",
+    "registered_on": "2026-11-29",
+    "supersedes": null
+  }
+}

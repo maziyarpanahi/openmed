@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add pre-registration tooling for the clinical differential-privacy utility
+  study in `openmed.eval.suites.private_learning` and register its protocol
+  in `docs/evaluation/private-learning-protocol.json`:
+  `load_registered_protocol()` validates the closed protocol schema and
+  refuses any content that no longer matches the registered digest,
+  `supersede_protocol()` records changes as a new version,
+  `plan_study_runs()` returns the reproducible local run matrix, and
+  `assess_private_learning_study()` reports the six endpoint families
+  separately and calls a privacy band usable only when every pre-registered
+  gate passes on the conservative bound and no stopping rule fired (#3212).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
