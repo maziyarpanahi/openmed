@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add experimental private-training data-use policies:
+  `openmed.compliance.governance.training_use_policy.compile_training_use_policy`
+  compiles a site's declarative `TrainingUseTerms` (data-use tags, permitted
+  stages, tasks, model families and derivative artifacts, a retention ceiling
+  and a round window) into a canonical, digest-identified
+  `CompiledTrainingUsePolicy` that preflights training, evaluation, retention,
+  aggregation and release steps. Tags are enforced through the shared
+  `DataUsePolicy` denied-action map, a federation charter can narrow tasks and
+  binds the policy to its digest, stored policies are refused when their digest
+  no longer matches, and every decision carries a fixed-order trace of check and
+  reason codes with policy, request and decision digests but no task names,
+  source records or agreement text (#2872).
 - Add an experimental durable federated round coordinator
   (`openmed.training.federated.coordinator`): `FederatedRoundCoordinator`
   drives one round from its verified manifest through the released lifecycle

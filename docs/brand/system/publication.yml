@@ -955,6 +955,7 @@ classification:
     - compliance/assurance/private-learning-receipts.md
     - compliance/assurance/private-round-evidence.md
     - compliance/assurance/private-training-environments.md
+    - compliance/governance/private-training-policies.md
     - demo/browser-egress.md
     - evaluation/private-candidate-quant-gate.md
     - evaluation/private-learning-readiness.md
