@@ -129,21 +129,18 @@ class PrivateModelPromotionDecisionRecord(Protocol):
         """Controlled reason codes."""
 
 
-class PrivateModelPromotionVerifier(Protocol):
-    """Offline verifier of a promotion decision for one candidate.
+class PrivateModelPromotionAuthority(Protocol):
+    """Signature verifier of the authority that signs promotion decisions.
 
+    The publication gate verifies a decision with
     ``verify_private_model_promotion_decision`` from
-    ``openmed.eval.private_model_promotion`` (#2880) has this shape. The result
-    is accepted when it is ``True`` or has ``valid is True``.
+    ``openmed.eval.private_model_promotion`` (#2880), binding this verifier,
+    so an unsigned or foreign-signed decision is refused. A
+    ``SealedSignatureVerifier`` such as ``HmacSealedKey`` has this shape.
     """
 
-    def __call__(
-        self,
-        decision: Any,
-        *,
-        candidate_digest: str | None = None,
-    ) -> Any:
-        """Verify ``decision`` for the checkpoint with ``candidate_digest``."""
+    def verify(self, payload: bytes, signature: Any) -> bool:
+        """Return whether ``signature`` is the authority's over ``payload``."""
 
 
 @dataclass(frozen=True)
@@ -344,15 +341,16 @@ def publish_artifact(
     data_manifest: Any | None = None,
     git_sha: str | None = None,
     promotion_decision: PrivateModelPromotionDecisionRecord | None = None,
-    promotion_verifier: PrivateModelPromotionVerifier | None = None,
+    promotion_authority: PrivateModelPromotionAuthority | None = None,
 ) -> PublishResult:
     """Create a target repo, upload *artifact_dir*, and emit a manifest row.
 
     A checkpoint whose training provenance carries a ``private_learning`` block
-    is refused before any Hub call unless ``promotion_decision`` is a verified
+    is refused before any Hub call unless ``promotion_decision`` is a
     ``promote`` decision for exactly this checkpoint, bound by digest to the
-    block (see :func:`require_private_learning_promotion`). Its manifest row
-    then records the block and its model card states that it came from
+    block and signed by ``promotion_authority`` (see
+    :func:`require_private_learning_promotion`). Its manifest row then
+    records the block and its model card states that it came from
     experimental private learning. Checkpoints without the block publish as
     before.
     """
@@ -369,7 +367,7 @@ def publish_artifact(
         artifact_dir,
         training_provenance_path=training_provenance_path,
         promotion_decision=promotion_decision,
-        promotion_verifier=promotion_verifier,
+        promotion_authority=promotion_authority,
     )
 
     verified_gate_report: GateReport | None = None
@@ -682,7 +680,7 @@ def require_private_learning_promotion(
     *,
     training_provenance_path: str | Path | None = None,
     promotion_decision: PrivateModelPromotionDecisionRecord | None = None,
-    promotion_verifier: PrivateModelPromotionVerifier | None = None,
+    promotion_authority: PrivateModelPromotionAuthority | None = None,
 ) -> dict[str, Any] | None:
     """Refuse a private-learning checkpoint without a verified promotion.
 
@@ -692,14 +690,20 @@ def require_private_learning_promotion(
     only when the caller supplies a decision whose ``decision_id`` equals the
     block's ``promotion_decision_digest``, whose ``candidate_digest`` equals
     :func:`private_learning_candidate_digest` of the artifact, whose
-    ``outcome`` is ``promote``, and that ``promotion_verifier`` accepts. No
-    network call is made.
+    ``outcome`` is ``promote``, and that
+    ``verify_private_model_promotion_decision`` (#2880) accepts with
+    ``promotion_authority`` bound as its signature verifier. ``decision_id``
+    is a digest of the decision's own content, so without the authority's
+    signature anyone could build a matching record; an unsigned decision,
+    one signed by another key, or a missing ``promotion_authority`` is
+    refused. No network call is made.
 
     Args:
         artifact_dir: Checkpoint directory to publish.
         training_provenance_path: Optional explicit provenance file.
-        promotion_decision: Caller-supplied promotion decision record.
-        promotion_verifier: Caller-supplied offline decision verifier.
+        promotion_decision: The #2880 ``PrivateModelPromotionDecision`` (or a
+            record with the same fields) for this checkpoint.
+        promotion_authority: Signature verifier of the decision authority.
 
     Returns:
         The validated ``private_learning`` block, or ``None`` for a checkpoint
@@ -738,13 +742,19 @@ def require_private_learning_promotion(
     outcome_value = outcome.value if isinstance(outcome, Enum) else outcome
     if outcome_value != PRIVATE_LEARNING_PROMOTE_OUTCOME:
         _refuse_private_learning("private_learning_not_promoted")
-    if promotion_verifier is None:
+    if promotion_authority is None:
         _refuse_private_learning("private_learning_decision_unverified")
+    from openmed.eval.private_model_promotion import (
+        verify_private_model_promotion_decision,
+    )
+
     try:
-        verification = promotion_verifier(promotion_decision, candidate_digest=digest)
+        verification = verify_private_model_promotion_decision(
+            promotion_decision, candidate_digest=digest, verifier=promotion_authority
+        )
     except Exception:
         verification = None
-    if verification is not True and getattr(verification, "valid", None) is not True:
+    if getattr(verification, "valid", None) is not True:
         _refuse_private_learning("private_learning_decision_unverified")
     return block
 

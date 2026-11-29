@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from dataclasses import dataclass
@@ -37,6 +38,11 @@ from openmed.core.repro_hash import (
     write_training_provenance,
 )
 from openmed.eval.release_gates import RELEASABLE, GateCheck, GateReport
+from tests.fixtures.private_model_promotion import (
+    AUTHORITY_KEY,
+    OTHER_AUTHORITY_KEY,
+    promote_decision,
+)
 
 LINEAGE = "sha256:" + "1" * 64
 DECISION = "sha256:" + "d" * 64
@@ -56,7 +62,7 @@ class PromotionOutcome(str, Enum):
 
 @dataclass(frozen=True)
 class Decision:
-    """Structural stand-in carrying the #2880 decision attribute names."""
+    """Self-built record carrying the #2880 decision attribute names."""
 
     decision_id: str
     candidate_digest: str
@@ -64,25 +70,19 @@ class Decision:
     reason_codes: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True)
-class Verification:
-    """Stand-in shaped like the #2880 verification result."""
+class RecordingAuthority:
+    """Decision-authority verifier that records every signature check."""
 
-    valid: bool
-    reason_codes: tuple[str, ...] = ("valid",)
-
-
-class Verifier:
-    def __init__(self, result: Any = None, error: Exception | None = None) -> None:
-        self.result = Verification(True) if result is None else result
+    def __init__(self, key: Any = AUTHORITY_KEY, error: Exception | None = None):
+        self.key = key
         self.error = error
-        self.calls: list[tuple[Any, str | None]] = []
+        self.calls: list[bytes] = []
 
-    def __call__(self, decision: Any, *, candidate_digest: str | None = None) -> Any:
-        self.calls.append((decision, candidate_digest))
+    def verify(self, payload: bytes, signature: Any) -> bool:
+        self.calls.append(payload)
         if self.error is not None:
             raise self.error
-        return self.result
+        return self.key.verify(payload, signature)
 
 
 class RepositoryNotFoundError(Exception):
@@ -173,6 +173,17 @@ def _decision(artifact: Path, **overrides: Any) -> Decision:
     return Decision(**fields)
 
 
+def _promoted(tmp_path: Path, *, signer: Any = AUTHORITY_KEY) -> tuple[Path, Any]:
+    """Return a checkpoint bound to a real #2880 decision about it."""
+
+    artifact = _artifact(tmp_path, _block(decision=None))
+    decision = promote_decision(
+        private_learning_candidate_digest(artifact), signer=signer
+    )
+    write_training_provenance(artifact, _provenance(_block(decision.decision_id)))
+    return artifact, decision
+
+
 def _publish(artifact: Path, api: FakeApi, **kwargs: Any) -> Any:
     return publish_artifact(
         artifact_dir=artifact,
@@ -223,56 +234,90 @@ def test_block_without_decision_fails_before_any_hub_call(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize(
-    ("overrides", "verifier", "code"),
+    ("overrides", "code"),
     [
-        ({"decision_id": OTHER}, Verifier(), "private_learning_decision_mismatch"),
-        (
-            {"candidate_digest": OTHER},
-            Verifier(),
-            "private_learning_candidate_mismatch",
-        ),
-        (
-            {"outcome": PromotionOutcome.HOLD},
-            Verifier(),
-            "private_learning_not_promoted",
-        ),
-        ({"outcome": "reject"}, Verifier(), "private_learning_not_promoted"),
-        ({"outcome": "PROMOTE"}, Verifier(), "private_learning_not_promoted"),
-        ({}, None, "private_learning_decision_unverified"),
-        (
-            {},
-            Verifier(Verification(False, ("decision_id_mismatch",))),
-            "private_learning_decision_unverified",
-        ),
-        ({}, Verifier(result=1), "private_learning_decision_unverified"),
-        (
-            {},
-            Verifier(error=RuntimeError("synthetic verifier failure")),
-            "private_learning_decision_unverified",
-        ),
-        (
-            {"decision_id": "not-a-digest"},
-            Verifier(),
-            "private_learning_decision_invalid",
-        ),
-        ({"reason_codes": ["valid"]}, Verifier(), "private_learning_decision_invalid"),
+        ({"decision_id": OTHER}, "private_learning_decision_mismatch"),
+        ({"candidate_digest": OTHER}, "private_learning_candidate_mismatch"),
+        ({"outcome": PromotionOutcome.HOLD}, "private_learning_not_promoted"),
+        ({"outcome": "reject"}, "private_learning_not_promoted"),
+        ({"outcome": "PROMOTE"}, "private_learning_not_promoted"),
+        ({"decision_id": "not-a-digest"}, "private_learning_decision_invalid"),
+        ({"reason_codes": ["valid"]}, "private_learning_decision_invalid"),
     ],
 )
 def test_unacceptable_decisions_are_refused_before_any_hub_call(
-    tmp_path: Path, overrides: dict[str, Any], verifier: Any, code: str
+    tmp_path: Path, overrides: dict[str, Any], code: str
 ) -> None:
     artifact = _artifact(tmp_path, _block())
     api = FakeApi()
+    authority = RecordingAuthority()
 
     with pytest.raises(HfPublishError) as caught:
         _publish(
             artifact,
             api,
             promotion_decision=_decision(artifact, **overrides),
-            promotion_verifier=verifier,
+            promotion_authority=authority,
         )
 
     assert _refusal(caught) == code
+    assert api.calls == []
+    assert authority.calls == []
+
+
+def test_an_unsigned_self_consistent_promote_record_is_refused(
+    tmp_path: Path,
+) -> None:
+    # The record is the real gate's output with a correct decision_id; only
+    # the authority's signature is missing, so it proves nothing about who
+    # decided. It must never publish.
+    artifact, decision = _promoted(tmp_path, signer=None)
+    api = FakeApi()
+    authority = RecordingAuthority()
+
+    with pytest.raises(HfPublishError) as caught:
+        _publish(
+            artifact, api, promotion_decision=decision, promotion_authority=authority
+        )
+
+    assert decision.signature is None
+    assert _refusal(caught) == "private_learning_decision_unverified"
+    assert api.calls == []
+    assert authority.calls == []
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["no_authority", "foreign_signature", "tampered", "self_built", "failing"],
+)
+def test_decisions_without_the_authority_signature_are_refused(
+    tmp_path: Path, case: str
+) -> None:
+    artifact, decision = _promoted(tmp_path)
+    authority: Any = AUTHORITY_KEY
+    if case == "no_authority":
+        authority = None
+    elif case == "foreign_signature":
+        authority = OTHER_AUTHORITY_KEY
+    elif case == "tampered":
+        # Same decision_id and signature, different content.
+        decision = dataclasses.replace(
+            decision,
+            evidence_digests=tuple(sorted({*decision.evidence_digests, OTHER})),
+        )
+    elif case == "self_built":
+        decision = _decision(artifact, decision_id=decision.decision_id)
+    else:
+        authority = RecordingAuthority(error=RuntimeError("synthetic failure"))
+    api = FakeApi()
+
+    with pytest.raises(HfPublishError) as caught:
+        _publish(
+            artifact, api, promotion_decision=decision, promotion_authority=authority
+        )
+
+    assert _refusal(caught) == "private_learning_decision_unverified"
+    assert "synthetic failure" not in str(caught.value)
     assert api.calls == []
 
 
@@ -283,7 +328,7 @@ def test_a_decision_without_the_record_attributes_is_invalid(tmp_path: Path) -> 
         require_private_learning_promotion(
             artifact,
             promotion_decision={"decision_id": DECISION},  # type: ignore[arg-type]
-            promotion_verifier=Verifier(),
+            promotion_authority=AUTHORITY_KEY,
         )
 
     assert _refusal(caught) == "private_learning_decision_invalid"
@@ -298,7 +343,7 @@ def test_a_block_without_a_decision_digest_is_unbound(tmp_path: Path) -> None:
             artifact,
             api,
             promotion_decision=_decision(artifact),
-            promotion_verifier=Verifier(),
+            promotion_authority=AUTHORITY_KEY,
         )
 
     assert _refusal(caught) == "private_learning_decision_unbound"
@@ -374,7 +419,7 @@ def test_conflicting_blocks_are_refused(tmp_path: Path) -> None:
             artifact,
             training_provenance_path=explicit,
             promotion_decision=_decision(artifact),
-            promotion_verifier=Verifier(),
+            promotion_authority=AUTHORITY_KEY,
         )
 
     assert _refusal(caught) == "private_learning_provenance_invalid"
@@ -396,18 +441,21 @@ def test_an_explicit_provenance_path_is_detected(tmp_path: Path) -> None:
 def test_matching_verified_decision_publishes_with_the_disclosure(
     tmp_path: Path,
 ) -> None:
-    artifact = _artifact(tmp_path, _block())
+    from openmed.eval.private_model_promotion import (
+        promotion_decision_signing_payload,
+    )
+
+    artifact, decision = _promoted(tmp_path)
     manifest = tmp_path / "models.jsonl"
     api = FakeApi()
-    verifier = Verifier()
-    decision = _decision(artifact)
+    authority = RecordingAuthority()
 
     result = _publish(
         artifact,
         api,
         manifest_path=manifest,
         promotion_decision=decision,
-        promotion_verifier=verifier,
+        promotion_authority=authority,
     )
 
     assert [name for name, _ in api.calls] == [
@@ -415,35 +463,32 @@ def test_matching_verified_decision_publishes_with_the_disclosure(
         "create_repo",
         "upload_folder",
     ]
-    assert verifier.calls == [(decision, private_learning_candidate_digest(artifact))]
-    assert result.manifest_row["private_learning"] == _block()
+    assert decision.candidate_digest == private_learning_candidate_digest(artifact)
+    assert authority.calls == [promotion_decision_signing_payload(decision.decision_id)]
+    assert result.manifest_row["private_learning"] == _block(decision.decision_id)
     card = api.cards[0]
     assert PRIVATE_LEARNING_MODEL_CARD_DISCLOSURE in card
     assert "## Private Learning" in card
-    assert f"| Promotion decision digest | `{DECISION}` |" in card
+    assert f"| Promotion decision digest | `{decision.decision_id}` |" in card
     assert f"| Round lineage digest | `{LINEAGE}` |" in card
     rows = [json.loads(line) for line in manifest.read_text().splitlines()]
     assert rows == [result.manifest_row]
     assert validate_manifest_row(rows[0], line_number=1) == []
 
 
-def test_a_structural_record_and_string_outcome_satisfy_the_protocol(
-    tmp_path: Path,
-) -> None:
-    artifact = _artifact(tmp_path, _block())
-    decision: PrivateModelPromotionDecisionRecord = _decision(
-        artifact, outcome="promote", reason_codes=("privacy.pass",)
-    )
+def test_the_real_decision_satisfies_the_record_protocol(tmp_path: Path) -> None:
+    artifact, decision = _promoted(tmp_path)
+    record: PrivateModelPromotionDecisionRecord = decision
 
     block = require_private_learning_promotion(
-        artifact, promotion_decision=decision, promotion_verifier=lambda *a, **k: True
+        artifact, promotion_decision=record, promotion_authority=AUTHORITY_KEY
     )
 
-    assert block == _block()
+    assert block == _block(decision.decision_id)
 
 
 def test_verified_gate_report_card_carries_the_disclosure(tmp_path: Path) -> None:
-    artifact = _artifact(tmp_path, _block())
+    artifact, decision = _promoted(tmp_path)
     api = FakeApi()
 
     result = _publish(
@@ -452,8 +497,8 @@ def test_verified_gate_report_card_carries_the_disclosure(tmp_path: Path) -> Non
         gate_report_path=_write_json(tmp_path / "gate.json", _gate_report()),
         gate_signing_key=GATE_SIGNING_KEY,
         training_provenance_path=artifact / "training_provenance.json",
-        promotion_decision=_decision(artifact),
-        promotion_verifier=Verifier(),
+        promotion_decision=decision,
+        promotion_authority=AUTHORITY_KEY,
     )
 
     assert result.skipped is False
@@ -503,7 +548,7 @@ def test_an_unhashable_checkpoint_is_refused_before_any_hub_call(
             artifact,
             api,
             promotion_decision=Decision(DECISION, OTHER, PromotionOutcome.PROMOTE),
-            promotion_verifier=Verifier(),
+            promotion_authority=AUTHORITY_KEY,
         )
     assert _refusal(caught) == "private_learning_candidate_invalid"
     assert api.calls == []
@@ -543,17 +588,17 @@ def test_a_decision_is_ignored_for_checkpoints_without_the_block(
     tmp_path: Path,
 ) -> None:
     artifact = _artifact(tmp_path)
-    verifier = Verifier()
+    authority = RecordingAuthority()
 
     assert (
         require_private_learning_promotion(
             artifact,
             promotion_decision=_decision(artifact),
-            promotion_verifier=verifier,
+            promotion_authority=authority,
         )
         is None
     )
-    assert verifier.calls == []
+    assert authority.calls == []
 
 
 # Provenance, manifest schema and model card ---------------------------------------

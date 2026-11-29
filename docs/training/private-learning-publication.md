@@ -53,8 +53,8 @@ given, and in `training_provenance.json` in the artifact directory. When it
 finds one, it refuses the checkpoint before reading the Hub token or calling
 the Hub, unless all of the following hold:
 
-1. the caller passes `promotion_decision`, a record with `decision_id`,
-   `candidate_digest`, `outcome` and `reason_codes`;
+1. the caller passes `promotion_decision`, the private-model promotion
+   decision (#2880, `PrivateModelPromotionDecision`) for this checkpoint;
 2. `decision_id` equals the block's `promotion_decision_digest`;
 3. `candidate_digest` equals `private_learning_candidate_digest(artifact_dir)`,
    the artifact digest without `README.md`, the datasheet and
@@ -65,20 +65,19 @@ the Hub, unless all of the following hold:
    site, so one decision covers both. Symbolic links and special files in the
    checkpoint are refused;
 4. `outcome` is `promote`; and
-5. the caller's `promotion_verifier(decision, candidate_digest=...)` returns
-   `True` or a result whose `valid` is `True`.
-
-The private-model promotion decision (#2880) supplies both pieces:
-`PrivateModelPromotionDecision` already has these attribute names, and
-`verify_private_model_promotion_decision` already has the verifier signature.
+5. `verify_private_model_promotion_decision(decision, candidate_digest=...,
+   verifier=promotion_authority)` from #2880 returns `valid`: the decision
+   recomputes to its `decision_id`, names this checkpoint, and carries a
+   valid signature of the decision authority.
 
 `decision_id` is a digest of the decision's own content, so anyone can
-compute a matching one. Pass a verifier that also checks the
-decision-authority signature, for example #2880's verifier with its
-signature verifier bound
-(`functools.partial(verify_private_model_promotion_decision, verifier=...)`).
-Without that, the gate proves that a well-formed `promote` decision names
-this checkpoint, not who made it.
+compute a matching one. The gate therefore binds #2880's verifier itself and
+requires `promotion_authority`, the authority's signature verifier (a
+`SealedSignatureVerifier` such as `HmacSealedKey`). A missing authority, an
+unsigned decision, a decision signed by another key, a record that is not a
+#2880 decision, and a decision whose content no longer matches its signed
+`decision_id` are all refused. There is no option to accept unsigned
+decisions.
 
 ```python
 from openmed.core.hf_publish import publish_artifact
@@ -88,7 +87,7 @@ publish_artifact(
     source_model_id="OpenMed/example-base",
     format_name="mlx-fp",
     promotion_decision=decision,
-    promotion_verifier=verify_decision,
+    promotion_authority=decision_authority_key,
 )
 ```
 
@@ -106,7 +105,7 @@ contains digests, paths or decision content.
 | `private_learning_candidate_mismatch` | The decision is about another checkpoint. |
 | `private_learning_candidate_invalid` | The checkpoint is missing or unreadable, holds a symbolic link or special file, or has no file left to hash. |
 | `private_learning_not_promoted` | The outcome is not `promote`. |
-| `private_learning_decision_unverified` | No verifier was supplied, it failed, or it rejected the decision. |
+| `private_learning_decision_unverified` | No `promotion_authority` was supplied, or the decision is unsigned, signed by another key, not a #2880 decision, or does not verify. |
 | `private_learning_disclosure_missing` | The generated model card lacks the private-learning disclosure. |
 
 The `python -m openmed.core.hf_publish` command has no decision arguments, so
