@@ -5,14 +5,23 @@ They describe the public federated training JSON projections (lifecycle,
 schedule, round status, update metadata, and aggregate metric envelopes) without
 importing a validator, reading model contents, or contacting a schema registry.
 Cross-field arithmetic remains enforced by the Python validators.
+
+Every cataloged schema is also registered, with owner ``private-learning``, its
+version and its stability, in the public schema contract registry
+(:mod:`openmed.core.schemas.contract_registry`) and as a record family in the
+stored-record migration registry (:mod:`openmed.core.record_migrations`). Both
+registrations read :data:`PRIVATE_TRAINING_SCHEMA_REGISTRATIONS` and refuse a
+catalog builder that has no registration.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Final, Mapping
+from typing import TYPE_CHECKING, Any, Final, Mapping
 
 from openmed.training.federated_metrics import (
     FEDERATED_METRIC_SCHEMA_VERSION,
@@ -47,6 +56,10 @@ from openmed.training.federated_update_metadata import (
     _UPDATE_FIELDS,
     FEDERATED_UPDATE_METADATA_SCHEMA_VERSION,
 )
+
+if TYPE_CHECKING:
+    from openmed.core.record_migrations import MigratorRegistry
+    from openmed.core.schemas.contract_registry import SchemaContractRegistry
 
 PRIVATE_TRAINING_SCHEMA_DIALECT: Final = "https://json-schema.org/draft/2020-12/schema"
 
@@ -526,6 +539,65 @@ class PrivateTrainingSchemaError(ValueError):
     """Raised when an unknown private-training schema is requested."""
 
 
+PRIVATE_TRAINING_SCHEMA_OWNER: Final = "private-learning"
+"""Owner recorded for every private-training schema contract."""
+
+
+@dataclass(frozen=True, slots=True)
+class PrivateTrainingSchemaRegistration:
+    """Registry metadata for one cataloged private-training schema.
+
+    Attributes:
+        schema_id: The released ``$id`` the builder emits.
+        declared_version: The ``schema_version`` constant records declare.
+        stability: ``stable`` for the v3.1 catalog, ``experimental`` for new
+            private-learning schemas.
+        legacy_ids: Earlier ``$id`` values that still resolve to the schema.
+    """
+
+    schema_id: str
+    declared_version: str
+    stability: str
+    legacy_ids: tuple[str, ...] = ()
+
+
+def _registration(name: str, version: str) -> PrivateTrainingSchemaRegistration:
+    return PrivateTrainingSchemaRegistration(
+        schema_id=f"urn:openmed:training:{name}:{version}",
+        declared_version=version,
+        stability="stable",
+    )
+
+
+# The ids and versions are spelled out rather than derived from the builders,
+# so a builder whose ``$id`` or version changes without a matching
+# registration fails the catalog agreement check.
+PRIVATE_TRAINING_SCHEMA_REGISTRATIONS: Final[
+    Mapping[str, PrivateTrainingSchemaRegistration]
+] = MappingProxyType(
+    {
+        "federated_round_lifecycle": _registration(
+            "federated_round_lifecycle", "openmed.training.federated_round.v1"
+        ),
+        "federated_round_schedule": _registration(
+            "federated_round_schedule", "openmed.training.federated_schedule.v1"
+        ),
+        "federated_round_status": _registration(
+            "federated_round_status", "openmed.training.federated_status.v1"
+        ),
+        "federated_update_metadata": _registration(
+            "federated_update_metadata",
+            "openmed.training.federated_update_metadata.v1",
+        ),
+        "federated_aggregate_metric": _registration(
+            "federated_aggregate_metric", "openmed.training.federated_metric.v1"
+        ),
+    }
+)
+
+_LABEL_MAJOR_RE: Final = re.compile(r"v(?:0|[1-9][0-9]{0,3})")
+
+
 def build_private_training_schemas() -> dict[str, Any]:
     """Build every private-training schema as a fresh catalog mapping.
 
@@ -579,10 +651,102 @@ def render_schema(name: str) -> str:
     )
 
 
+def _checked_registrations() -> Mapping[str, PrivateTrainingSchemaRegistration]:
+    if set(PRIVATE_TRAINING_SCHEMA_BUILDERS) != set(
+        PRIVATE_TRAINING_SCHEMA_REGISTRATIONS
+    ):
+        raise PrivateTrainingSchemaError(
+            "private-training schema catalog and registrations disagree"
+        )
+    return PRIVATE_TRAINING_SCHEMA_REGISTRATIONS
+
+
+def register_schema_contracts(registry: SchemaContractRegistry) -> None:
+    """Register every cataloged schema in a schema contract registry.
+
+    Each contract records owner :data:`PRIVATE_TRAINING_SCHEMA_OWNER`, the
+    released ``urn:openmed:training:`` id, the declared and semver versions,
+    the stability and the builder that emits the schema. The schema
+    documents themselves are not changed.
+
+    Args:
+        registry: Registry to populate, normally
+            :func:`openmed.core.schemas.contract_registry.default_schema_contract_registry`.
+
+    Raises:
+        PrivateTrainingSchemaError: If a catalog builder has no registration,
+            or a registration has no builder.
+        SchemaContractError: If a contract is malformed or already registered.
+    """
+
+    from openmed.core.schemas.contract_registry import SchemaContract
+
+    registrations = _checked_registrations()
+    for name, builder in PRIVATE_TRAINING_SCHEMA_BUILDERS.items():
+        registration = registrations[name]
+        registry.register(
+            SchemaContract(
+                name=name,
+                schema_id=registration.schema_id,
+                owner=PRIVATE_TRAINING_SCHEMA_OWNER,
+                stability=registration.stability,
+                declared_version=registration.declared_version,
+                kind="code",
+                source=f"{__name__}:{builder.__name__}",
+                legacy_ids=registration.legacy_ids,
+            )
+        )
+
+
+def register_record_migrations(registry: MigratorRegistry) -> None:
+    """Register every cataloged schema as a stored-record family.
+
+    Each family is registered at its declared version under its catalog name
+    and is identified by the family prefix of its ``schema_version`` label,
+    so a later major version is recognised and needs a registered migrator.
+    No migration edges exist yet.
+
+    Args:
+        registry: Registry to populate, normally
+            :func:`openmed.core.record_migrations.default_registry`.
+
+    Raises:
+        PrivateTrainingSchemaError: If a catalog builder has no registration,
+            or a registration has no builder.
+        MigratorRegistrationError: If a family is already registered.
+    """
+
+    for name, registration in _checked_registrations().items():
+        registry.register_schema(
+            name,
+            current_version=registration.declared_version,
+            matcher=_VersionFamily(registration.declared_version),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _VersionFamily:
+    """Recognise records whose label version shares one family prefix."""
+
+    declared_version: str
+
+    def __call__(self, record: Mapping[str, Any]) -> bool:
+        version = record.get("schema_version")
+        prefix = self.declared_version.rsplit(".", 1)[0] + "."
+        return (
+            type(version) is str
+            and version.startswith(prefix)
+            and _LABEL_MAJOR_RE.fullmatch(version[len(prefix) :]) is not None
+        )
+
+
 __all__ = [
     "PRIVATE_TRAINING_SCHEMA_BUILDERS",
     "PRIVATE_TRAINING_SCHEMA_DIALECT",
+    "PRIVATE_TRAINING_SCHEMA_OWNER",
+    "PRIVATE_TRAINING_SCHEMA_REGISTRATIONS",
     "PrivateTrainingSchemaError",
+    "PrivateTrainingSchemaRegistration",
     "build_federated_aggregate_metric_schema",
     "build_federated_round_lifecycle_schema",
     "build_federated_round_schedule_schema",
@@ -590,6 +754,8 @@ __all__ = [
     "build_federated_update_metadata_schema",
     "build_private_training_schemas",
     "build_schema",
+    "register_record_migrations",
+    "register_schema_contracts",
     "render_private_training_schemas",
     "render_schema",
 ]
