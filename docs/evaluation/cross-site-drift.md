@@ -83,7 +83,8 @@ raises the action to at least `hold`. A changed environment-lock digest adds
 `environment_changed` unless the policy makes it incomparable.
 
 Drift detection never promotes or rolls back a model by itself. It reports the
-action for the promotion gate and for human reviewers.
+action for the [promotion gate](private-model-promotion.md) and for human
+reviewers.
 
 ## Who sees what
 

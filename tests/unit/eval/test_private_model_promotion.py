@@ -1,0 +1,603 @@
+"""The private-model promotion gate is explicit, separated and fail-closed."""
+
+from __future__ import annotations
+
+import copy
+import json
+from dataclasses import dataclass, replace
+from typing import Any
+
+import pytest
+
+from openmed.eval.cross_site_drift import (
+    CrossSiteDriftPolicy,
+    DriftAction,
+    DriftDirection,
+    DriftMetricRule,
+    detect_cross_site_drift,
+)
+from openmed.eval.private_model_promotion import (
+    DEFAULT_REQUIRED_ASSURANCE_KINDS,
+    REASON_APPROVAL_INVALID,
+    REASON_APPROVAL_MISMATCH,
+    REASON_APPROVAL_REQUIRED,
+    REASON_CANDIDATE_MISMATCH,
+    REASON_DECISION_ID_MISMATCH,
+    REASON_INVALID_DECISION,
+    REASON_SIGNATURE_INVALID,
+    REASON_SIGNATURE_MISSING,
+    REASON_VALID,
+    LaneStatus,
+    PrivateModelPromotionDecision,
+    PrivateModelPromotionError,
+    PrivateModelPromotionPolicy,
+    PromotionLane,
+    PromotionMetricFloor,
+    PromotionOutcome,
+    decide_private_model_promotion,
+    memorization_evidence_from_report,
+    verify_private_model_promotion_decision,
+)
+from openmed.eval.sealed_federated_client import HmacSealedKey
+from openmed.eval.synthetic_memorization import (
+    audit_synthetic_memorization,
+    fingerprint_reference,
+)
+from tests.fixtures.private_learning_forbidden import (
+    FORBIDDEN_FIELD_CASES,
+    ForbiddenFieldCase,
+)
+from tests.fixtures.sealed_evaluation_sites import (
+    BASELINE_MODEL,
+    CANDIDATE_MODEL,
+    KEYRING,
+    LEAKAGE,
+    RECALL,
+    RECALL_DE,
+    SITES,
+    UTILITY,
+    sealed_result,
+)
+
+MARKER = "placeholder-adapter-detail"
+OTHER_MODEL = "sha256:" + "9" * 64
+VALUES = {LEAKAGE: 0.0, RECALL: 0.98, RECALL_DE: 0.97, UTILITY: 0.85}
+POLICY = PrivateModelPromotionPolicy(
+    metric_floors=(
+        PromotionMetricFloor(RECALL, PromotionLane.PRIVACY, 0.9),
+        PromotionMetricFloor(
+            LEAKAGE,
+            PromotionLane.PRIVACY,
+            0.08,
+            direction=DriftDirection.LOWER_IS_BETTER,
+        ),
+        PromotionMetricFloor(UTILITY, PromotionLane.UTILITY, 0.75),
+        PromotionMetricFloor(RECALL_DE, PromotionLane.LANGUAGE, 0.85),
+    ),
+    epsilon_budget=8.0,
+    delta_budget=1e-6,
+    required_device_profiles=("phone-int8",),
+    max_device_recall_drop=0.01,
+)
+DRIFT_POLICY = CrossSiteDriftPolicy(
+    rules=(
+        DriftMetricRule(RECALL, tolerance=0.01, critical=True),
+        DriftMetricRule(RECALL_DE, tolerance=0.01, critical=True),
+        DriftMetricRule(
+            LEAKAGE, direction=DriftDirection.LOWER_IS_BETTER, critical=True
+        ),
+        DriftMetricRule(UTILITY, tolerance=0.02),
+    )
+)
+AUTHORITY_KEY = HmacSealedKey(
+    key_id="promotion-authority-1", key=b"synthetic-promotion-authority"
+)
+
+
+def _digest(label: str) -> str:
+    import hashlib
+
+    return "sha256:" + hashlib.sha256(label.encode("ascii")).hexdigest()
+
+
+@dataclass(frozen=True)
+class Evidence:
+    evidence_kind: str
+    subject_digest: str = CANDIDATE_MODEL
+    ok: bool = True
+
+    @property
+    def evidence_digest(self) -> str:
+        return _digest(f"{self.evidence_kind}-{self.subject_digest}")
+
+    def verify(self) -> bool:
+        return self.ok
+
+
+@dataclass(frozen=True)
+class Account(Evidence):
+    evidence_kind: str = "privacy_account"
+    epsilon_spent: float = 3.0
+    delta_spent: float = 1e-6
+
+
+@dataclass(frozen=True)
+class Memorization(Evidence):
+    evidence_kind: str = "synthetic_memorization"
+    blocked: bool = False
+
+
+@dataclass(frozen=True)
+class Device(Evidence):
+    evidence_kind: str = "device_evaluation"
+    device_profile: str = "phone-int8"
+    recall_drop: float = 0.0
+
+
+@dataclass(frozen=True)
+class Approval:
+    gate_digest: str
+    subject_digest: str = CANDIDATE_MODEL
+    ok: bool = True
+
+    @property
+    def approval_digest(self) -> str:
+        return _digest(f"approval-{self.gate_digest}")
+
+    def verify(self) -> bool:
+        return self.ok
+
+
+class Exploding(Evidence):
+    def verify(self) -> bool:
+        raise RuntimeError(MARKER)
+
+
+def _sealed(overrides: dict[int, dict[str, float]] | None = None, **kwargs: Any):
+    overrides = overrides or {}
+    return [
+        sealed_result(
+            site, values={**VALUES, **overrides.get(site.index, {})}, **kwargs
+        )
+        for site in SITES
+    ]
+
+
+def _drift(current):
+    baselines = [
+        sealed_result(site, values=VALUES, model_digest=BASELINE_MODEL)
+        for site in SITES
+    ]
+    return detect_cross_site_drift(
+        current, baselines, policy=DRIFT_POLICY, verifier=KEYRING
+    )
+
+
+SEALED = _sealed()
+DRIFT = _drift(SEALED)
+
+
+def _inputs(**overrides: Any) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        "candidate_digest": CANDIDATE_MODEL,
+        "policy": POLICY,
+        "sealed_results": SEALED,
+        "sealed_verifier": KEYRING,
+        "drift_report": DRIFT,
+        "privacy_account": Account(),
+        "memorization": Memorization(),
+        "device_evidence": (Device(),),
+        "assurance_evidence": tuple(
+            Evidence(kind) for kind in DEFAULT_REQUIRED_ASSURANCE_KINDS
+        ),
+    }
+    values.update(overrides)
+    return values
+
+
+def _decide(**overrides: Any) -> PrivateModelPromotionDecision:
+    return decide_private_model_promotion(**_inputs(**overrides))
+
+
+def _approved(**overrides: Any) -> PrivateModelPromotionDecision:
+    pending = _decide(**overrides)
+    return _decide(approval=Approval(pending.gate_digest), **overrides)
+
+
+def _lanes(decision: PrivateModelPromotionDecision) -> dict[str, str]:
+    return {lane.lane.value: lane.status.value for lane in decision.lanes}
+
+
+def _assert_value_free(payload: Any) -> None:
+    def walk(node: Any) -> None:
+        assert type(node) is not float
+        if isinstance(node, dict):
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(payload)
+    assert MARKER not in json.dumps(payload)
+
+
+def test_passing_gates_without_approval_hold_and_never_promote() -> None:
+    decision = _decide()
+
+    assert decision.outcome is PromotionOutcome.HOLD
+    assert decision.promoted is False
+    assert decision.reason_codes == (REASON_APPROVAL_REQUIRED,)
+    assert _lanes(decision) == {
+        "privacy": "pass",
+        "utility": "pass",
+        "language": "pass",
+        "device": "pass",
+        "assurance": "pass",
+    }
+    assert decision.approval_digest is None
+
+
+def test_explicit_approval_of_the_assessed_gate_promotes() -> None:
+    pending = _decide()
+    decision = _decide(approval=Approval(pending.gate_digest))
+
+    assert decision.outcome is PromotionOutcome.PROMOTE
+    assert decision.promoted is True
+    assert decision.reason_codes == ()
+    assert decision.gate_digest == pending.gate_digest
+    assert decision.approval_digest == Approval(pending.gate_digest).approval_digest
+    assert decision.decision_id != pending.decision_id
+    assert decision.candidate_digest == CANDIDATE_MODEL
+    assert decision.drift_report_digest == DRIFT.report_digest
+    assert len(decision.sealed_result_digests) == 3
+    assert verify_private_model_promotion_decision(
+        decision, candidate_digest=CANDIDATE_MODEL
+    ).reason_codes == (REASON_VALID,)
+    _assert_value_free(decision.to_dict())
+
+
+def test_decision_record_is_deterministic_and_round_trips() -> None:
+    first = _approved()
+    second = _approved()
+
+    assert first.to_json() == second.to_json()
+    parsed = PrivateModelPromotionDecision.from_json(first.to_json())
+    assert parsed == first
+    assert set(first.to_dict()) == {
+        "approval_digest",
+        "candidate_digest",
+        "decision_id",
+        "drift_report_digest",
+        "evidence_digests",
+        "gate_digest",
+        "lanes",
+        "outcome",
+        "policy_digest",
+        "reason_codes",
+        "schema_version",
+        "sealed_result_digests",
+        "signature",
+    }
+
+
+@pytest.mark.parametrize(
+    ("approval_factory", "code"),
+    [
+        (lambda gate: Approval("sha256:" + "0" * 64), REASON_APPROVAL_MISMATCH),
+        (
+            lambda gate: Approval(gate, subject_digest=OTHER_MODEL),
+            REASON_APPROVAL_MISMATCH,
+        ),
+        (lambda gate: Approval(gate, ok=False), REASON_APPROVAL_INVALID),
+    ],
+)
+def test_approval_must_verify_and_bind_to_this_gate(approval_factory, code) -> None:
+    gate = _decide().gate_digest
+
+    decision = _decide(approval=approval_factory(gate))
+
+    assert decision.outcome is PromotionOutcome.HOLD
+    assert decision.reason_codes == (code,)
+
+
+def test_approval_cannot_override_a_failed_safety_lane() -> None:
+    inputs = {"privacy_account": Account(epsilon_spent=9.5)}
+    gate = _decide(**inputs).gate_digest
+
+    decision = _decide(approval=Approval(gate), **inputs)
+
+    assert decision.outcome is PromotionOutcome.REJECT
+    assert decision.approval_digest is None
+    assert _lanes(decision)["privacy"] == "fail"
+    assert _lanes(decision)["utility"] == "pass"
+    assert "privacy.privacy_budget_exceeded" in decision.reason_codes
+
+
+@pytest.mark.parametrize(
+    ("overrides", "lane", "code"),
+    [
+        (
+            {"privacy_account": Account(delta_spent=1e-4)},
+            "privacy",
+            "privacy_budget_exceeded",
+        ),
+        (
+            {"memorization": Memorization(blocked=True)},
+            "privacy",
+            "memorization_detected",
+        ),
+        (
+            {"device_evidence": (Device(recall_drop=0.05),)},
+            "device",
+            "device_recall_drop_exceeded",
+        ),
+    ],
+)
+def test_verified_violations_reject(
+    overrides: dict[str, Any], lane: str, code: str
+) -> None:
+    decision = _approved(**overrides)
+
+    assert decision.outcome is PromotionOutcome.REJECT
+    assert _lanes(decision)[lane] == "fail"
+    assert f"{lane}.{code}" in decision.reason_codes
+
+
+def test_one_site_below_a_floor_rejects_despite_good_aggregates() -> None:
+    sealed = _sealed({2: {RECALL: 0.7}})
+    decision = _approved(sealed_results=sealed, drift_report=_drift(sealed))
+
+    assert decision.outcome is PromotionOutcome.REJECT
+    privacy = decision.lane(PromotionLane.PRIVACY)
+    assert privacy.status is LaneStatus.FAIL
+    assert privacy.reason_codes == ("drift_rollback", "metric_below_floor")
+    assert _lanes(decision)["utility"] == "pass"
+    assert _lanes(decision)["language"] == "pass"
+
+
+def test_utility_drift_reports_in_its_own_lane() -> None:
+    sealed = _sealed({0: {UTILITY: 0.825}})
+    drift = _drift(sealed)
+    assert drift.action is DriftAction.REVIEW
+
+    decision = _approved(sealed_results=sealed, drift_report=drift)
+
+    assert decision.outcome is PromotionOutcome.HOLD
+    assert decision.lane(PromotionLane.UTILITY).reason_codes == ("drift_review",)
+    assert _lanes(decision)["privacy"] == "pass"
+
+
+def test_suppressed_language_slice_holds_the_language_lane() -> None:
+    sealed = _sealed(applicable={RECALL_DE: 30})
+    decision = _approved(sealed_results=sealed, drift_report=_drift(sealed))
+
+    assert decision.outcome is PromotionOutcome.HOLD
+    language = decision.lane(PromotionLane.LANGUAGE)
+    assert language.status is LaneStatus.HOLD
+    assert "metric_suppressed" in language.reason_codes
+
+
+@pytest.mark.parametrize(
+    ("overrides", "lane", "code"),
+    [
+        ({"privacy_account": None}, "privacy", "privacy_account_missing"),
+        (
+            {"privacy_account": Account(ok=False)},
+            "privacy",
+            "privacy_account_unverified",
+        ),
+        (
+            {"privacy_account": Account(subject_digest=OTHER_MODEL)},
+            "privacy",
+            "privacy_account_subject_mismatch",
+        ),
+        ({"memorization": None}, "privacy", "memorization_missing"),
+        ({"device_evidence": ()}, "device", "device_evidence_missing"),
+        ({"drift_report": None}, "assurance", "drift_report_missing"),
+        ({"sealed_results": SEALED[:1]}, "assurance", "insufficient_sealed_sites"),
+        (
+            {"assurance_evidence": (Evidence("license"),)},
+            "assurance",
+            "checkpoint_lineage_missing",
+        ),
+        (
+            {
+                "assurance_evidence": tuple(
+                    Evidence(kind, ok=kind != "consent")
+                    for kind in DEFAULT_REQUIRED_ASSURANCE_KINDS
+                )
+            },
+            "assurance",
+            "consent_unverified",
+        ),
+        (
+            {
+                "assurance_evidence": tuple(
+                    Evidence(kind)
+                    for kind in (*DEFAULT_REQUIRED_ASSURANCE_KINDS, "unlisted_kind")
+                )
+            },
+            "assurance",
+            "unexpected_assurance_evidence",
+        ),
+        (
+            {
+                "assurance_evidence": tuple(
+                    Exploding(kind) for kind in DEFAULT_REQUIRED_ASSURANCE_KINDS
+                )
+            },
+            "assurance",
+            "round_evidence_unverified",
+        ),
+    ],
+)
+def test_missing_or_unverifiable_evidence_holds(
+    overrides: dict[str, Any], lane: str, code: str
+) -> None:
+    decision = _approved(**overrides)
+
+    assert decision.outcome is PromotionOutcome.HOLD
+    assert _lanes(decision)[lane] == "hold"
+    assert f"{lane}.{code}" in decision.reason_codes
+    _assert_value_free(decision.to_dict())
+
+
+def test_sealed_results_must_verify_and_name_the_candidate() -> None:
+    tampered = replace(SEALED[0], result_digest="sha256:" + "0" * 64)
+    other = sealed_result(SITES[1], values=VALUES, model_digest=OTHER_MODEL)
+
+    decision = _approved(sealed_results=[tampered, other, SEALED[2]])
+
+    reasons = decision.lane(PromotionLane.ASSURANCE).reason_codes
+    assert "sealed_result_unverified" in reasons
+    assert "sealed_result_subject_mismatch" in reasons
+    assert "insufficient_sealed_sites" in reasons
+    assert decision.outcome is PromotionOutcome.HOLD
+
+
+def test_drift_report_must_verify_and_name_the_candidate() -> None:
+    forged = replace(DRIFT, action=DriftAction.PROCEED, findings=())
+    tampered = _approved(drift_report=forged)
+    assert "assurance.drift_report_unverified" in tampered.reason_codes
+
+    elsewhere = _sealed(model_digest=OTHER_MODEL)
+    mismatched = _approved(drift_report=_drift(elsewhere))
+    assert "assurance.drift_report_subject_mismatch" in mismatched.reason_codes
+
+
+def test_device_lane_is_reported_as_not_required_when_no_profile_is() -> None:
+    policy = replace(POLICY, required_device_profiles=())
+    decision = _approved(policy=policy, device_evidence=())
+
+    assert decision.outcome is PromotionOutcome.PROMOTE
+    assert _lanes(decision)["device"] == "not_required"
+
+
+def test_signed_decisions_verify_and_tampering_is_detected() -> None:
+    gate = _decide(signer=AUTHORITY_KEY).gate_digest
+    decision = _decide(approval=Approval(gate), signer=AUTHORITY_KEY)
+
+    assert verify_private_model_promotion_decision(
+        decision, candidate_digest=CANDIDATE_MODEL, verifier=AUTHORITY_KEY
+    ).valid
+
+    unsigned = replace(decision, signature=None)
+    assert verify_private_model_promotion_decision(
+        unsigned, verifier=AUTHORITY_KEY
+    ).reason_codes == (REASON_SIGNATURE_MISSING,)
+
+    forged = replace(decision, signature=KEYRING_SIGNATURE)
+    assert verify_private_model_promotion_decision(
+        forged, verifier=AUTHORITY_KEY
+    ).reason_codes == (REASON_SIGNATURE_INVALID,)
+
+    held = decision.to_dict()
+    held["outcome"] = "promote" if not decision.promoted else "reject"
+    assert verify_private_model_promotion_decision(held).reason_codes == (
+        REASON_DECISION_ID_MISMATCH,
+    )
+    assert verify_private_model_promotion_decision(
+        decision, candidate_digest=OTHER_MODEL
+    ).reason_codes == (REASON_CANDIDATE_MISMATCH,)
+    assert verify_private_model_promotion_decision(
+        {"outcome": "promote"}
+    ).reason_codes == (REASON_INVALID_DECISION,)
+
+
+KEYRING_SIGNATURE = SITES[0].key.sign(b"unrelated payload")
+
+
+@pytest.mark.parametrize(
+    "case", FORBIDDEN_FIELD_CASES, ids=[c.reason_code for c in FORBIDDEN_FIELD_CASES]
+)
+def test_decision_parser_rejects_each_forbidden_field(case: ForbiddenFieldCase) -> None:
+    payload = _approved().to_dict()
+    original = copy.deepcopy(payload)
+    payload[case.field] = copy.deepcopy(case.value)
+
+    with pytest.raises(PrivateModelPromotionError) as error:
+        PrivateModelPromotionDecision.from_dict(payload)
+
+    assert error.value.code == "invalid_decision_fields"
+    if case.marker is not None:
+        assert case.marker not in str(error.value)
+    del payload[case.field]
+    assert PrivateModelPromotionDecision.from_dict(payload).to_dict() == original
+
+
+def test_memorization_report_adapter_feeds_the_privacy_lane() -> None:
+    reference = fingerprint_reference(
+        "protected-001",
+        "Patient reports severe chest pain radiating to the left arm since morning.",
+    )
+    clean = audit_synthetic_memorization(
+        {"candidate-001": "Routine annual review; blood pressure within limits."},
+        (reference,),
+    )
+    leaked = audit_synthetic_memorization(
+        {
+            "candidate-001": (
+                "Patient reports severe chest pain radiating to the left arm "
+                "since morning."
+            )
+        },
+        (reference,),
+    )
+
+    passing = _approved(
+        memorization=memorization_evidence_from_report(
+            clean, subject_digest=CANDIDATE_MODEL
+        )
+    )
+    blocked = _approved(
+        memorization=memorization_evidence_from_report(
+            leaked, subject_digest=CANDIDATE_MODEL
+        )
+    )
+
+    assert passing.outcome is PromotionOutcome.PROMOTE
+    assert blocked.outcome is PromotionOutcome.REJECT
+    assert "privacy.memorization_detected" in blocked.reason_codes
+    with pytest.raises(PrivateModelPromotionError):
+        memorization_evidence_from_report(
+            {"verdict": "clear"}, subject_digest=CANDIDATE_MODEL
+        )
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"metric_floors": ()},
+        {"metric_floors": (PromotionMetricFloor(UTILITY, PromotionLane.UTILITY, 0.7),)},
+        {"epsilon_budget": 0.0},
+        {"delta_budget": 1.0},
+        {"minimum_sealed_sites": 0},
+        {"required_assurance_kinds": ()},
+        {"max_device_recall_drop": -0.1},
+    ],
+)
+def test_malformed_policies_are_rejected(kwargs: dict[str, Any]) -> None:
+    values: dict[str, Any] = {
+        "metric_floors": POLICY.metric_floors,
+        "epsilon_budget": 8.0,
+        "delta_budget": 1e-6,
+    }
+    values.update(kwargs)
+    with pytest.raises(PrivateModelPromotionError):
+        PrivateModelPromotionPolicy(**values)
+
+
+def test_metric_floors_cannot_sit_in_device_or_assurance_lanes() -> None:
+    with pytest.raises(PrivateModelPromotionError):
+        PromotionMetricFloor(RECALL, PromotionLane.DEVICE, 0.9)
+
+
+def test_structurally_unusable_inputs_raise_codes() -> None:
+    with pytest.raises(PrivateModelPromotionError) as error:
+        _decide(candidate_digest=MARKER)
+    assert error.value.code == "invalid_candidate_digest"
+    assert MARKER not in str(error.value)
+    with pytest.raises(PrivateModelPromotionError) as error:
+        _decide(sealed_results=[{"metrics": []}])
+    assert error.value.code == "invalid_sealed_results"
