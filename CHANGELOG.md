@@ -103,8 +103,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   combination families are reviewed. `check_mechanism_compatibility()` and
   the fail-closed `require_mechanism_compatibility()` check a round's
   `FederatedAggregationConfiguration` against the verified manifest and
-  protocol profile before it starts, rejecting per-client trimming, median,
-  Krum, per-client scoring or coordinator clipping under the pairwise masked
+  protocol profile before it starts, rejecting per-client trimming, the
+  norm-clipped mean, per-client scoring or coordinator clipping under the pairwise masked
   sum, distributed noise without masking, noise without a clipped sum, and a
   threshold below the round's quorum, with controlled reason codes; the
   decision binds the configuration, matrix, manifest and profile digests and
@@ -405,19 +405,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   HMAC-SHA256 using a caller-supplied `KeyProvider` key, and verifies offline
   with rotation, retired and revoked keys and a wrong manifest digest
   reported as stable reason codes (#2875).
+- Separate tag readiness from GA in the private-learning release gate: the
+  `v4.2` catalog drops the items that shipped in v3.2, sealed site evaluation,
+  the protocol profile and the DP utility study are GA-only items targeted at
+  `7.0`, and separate `tag_decision` and `ga_decision` keep an `experimental`
+  stability label while any GA item is open. The exit gates (chaos suite,
+  forbidden-data audit, and the fixed-point encoding, Renyi accountant
+  composition (#5313), noise sampling and metadata-parser property tests)
+  block the tag and can never be moved; omitting or moving a GA item fails
+  with a stable reason code (#5306).
 - Reference private-learning release-gate evidence through digest-kind
-  `EvidenceRef` values: manifest items declare `required_evidence` and
-  evidence entries carry the same reference, the packet decision is a signed
-  `PolicyReceipt` bound to the source commit with the packet as a view over
-  it, existing negative cases keep their reason codes, and
-  `upgrade_manifest_v1` converts manifests written before the change (#5311).
-- Add the v4.2 private-learning release-readiness gate in
-  `openmed.eval.suites.private_learning_readiness`: a v4.2 catalog without
-  the items that shipped in v3.2, GA-only items with a `ga_target` for sealed
-  site evaluation, the protocol profile and the DP utility study, separate
-  `tag_decision` and `ga_decision` with an `experimental` stability label
-  while any GA item is open, exit gates that block the tag and can never be
-  moved, and stable reason codes for omitted or moved GA items (#5306).
+  `EvidenceRef` values: the packet decision is a signed `PolicyReceipt` bound
+  to the manifest and evaluated commits and the packet is a view over it;
+  `packet_to_json` / `packet_from_json` store and strictly parse packets, and
+  `upgrade_manifest_v1` converts v1 manifests (#5311).
 - Project private-learning receipts onto the canonical `PolicyReceipt`
   envelope in `openmed.compliance.assurance.private_learning_receipts`:
   `FederatedRoundStatus` and `FederatedMetricEnvelope` map to value-free
@@ -452,7 +453,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contracts from the experimental modules, and records the non-claims that keep
   the label independent of the version tag (#5319).
 - Add an optional Flower strategy bridge and `flower` marker extra that validate every fit result against the trusted update policy, schema fingerprint and tensor digest before aggregation, failing the round closed, plus a client wrapper that refuses unclipped or non-allowlisted updates (#3877).
-- Evaluate the private-learning release definition of done into a signed, offline-verifiable evidence packet with independent, non-compensable item results, stable reason codes and moved-work rationale checks (#3852).
+- Evaluate the private-learning release definition of done in `openmed.eval.suites.private_learning_release`, the single private-learning release gate, into one signed, offline-verifiable packet with `v3.3` and `v4.2` catalogs, independent non-compensable item results, stable reason codes and moved-work rationale checks; a ready packet never grants release authority (#3852).
 - Generate deterministic, value-free private-learning threat reports that map a closed federated or synthetic-data deployment declaration to update-inversion, poisoning, collusion, membership, memorization, retention, transport, replay, and metric-disclosure findings with OpenMed control references and no certification claims (#2879).
 - Maintain a privacy-safe federated contribution ledger with keyed participant pseudonyms, per-field selective disclosure, and offline continuity verification with stable reason codes (#2874).
 - Checkpoint composed federated privacy-accountant state as versioned, HMAC-sealed, hash-chained canonical JSON; restore only compatible monotonic histories checked by the budget-migration verifier, retain uncertain round spend until reconciled, and fence concurrent writers by generation compare-and-swap (#3687).
@@ -639,11 +640,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added immutable, versioned privacy budget policy contracts with bounded
   numeric fields, closed accountant/composition/scope/exhaustion enums, and
   value-free rejection reports (#3096).
-- Added a bounded, content-free federated capability compatibility preflight that
-  compares one anonymous client capability envelope with one round requirement,
-  fails closed on undeclared mandatory capabilities, separates optional
-  capability differences from hard incompatibilities, and renders byte-stable
-  JSON reports with offline golden tests (#2982).
+- Added an experimental capability-compatibility preflight
+  (`openmed.training.federated_compatibility`) that compares a round's
+  `FederatedRoundRequirement` with the v4.2 `FederatedClientCapabilities`
+  envelope and returns a value-free compatible / review-required /
+  incompatible report with field-level reason codes; extra client
+  capabilities are informational findings, and the requirement's digest is
+  bound by the round manifest's `capability_requirements_digest` and checked
+  with `verify_round_requirement()` (#2982).
 - Added a bounded, content-free federated update batch preflight that reuses the
   per-envelope update contract, groups accepted schemas, suppresses groups below
   the shared federated floor, withholds update digests unless disclosure is
@@ -653,9 +657,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   consumption metadata by model family and composition method, with a
   configurable minimum-cell floor, bucketized epsilon counts and byte-stable
   JSON/Markdown rendering, plus offline golden tests (#3097).
-- Deterministic Draft 2020-12 JSON Schema export for committed differential-privacy
-  budget policies, with finite numeric bounds, closed composition and schema-version
-  fields, and offline drift tests (#3121).
+- Export a deterministic Draft 2020-12 JSON Schema for the committed
+  synthetic-release `EpsilonPolicy` budget ceilings in
+  `openmed.risk.privacy_budget_schema`, with finite numeric bounds, closed
+  composition and schema-version fields, and offline drift tests (#3615).
+- Added an experimental Draft 2020-12 JSON Schema export for `DPBudgetPolicy`
+  records (`openmed.training.dp_budget_schema`): closed, every field
+  required, finite bounds that also refuse NaN, closed
+  accountant/composition/scope/exhaustion enums, per-round bounds only with a
+  round cap, byte-stable output that resolves locally, and drift tests
+  against the runtime validator (#3121).
 - Mark the private-learning API experimental: `openmed.utils.stability` adds
   `OpenMedExperimentalWarning` and an `@experimental(feature=..., since=...,
   ga_target=...)` decorator for functions and classes (both also exported from
@@ -807,6 +818,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add runnable Go client examples for `New`, `Deidentify`, `DeidentifyStream`
   and `AsAPIError` that run against an in-process test server with synthetic
   responses and are checked by `go test` (#5428).
+- Integrate the experimental v4.2 private-learning pieces: PolicyReceipt
+  projections for the site budget, metric disclosure, adapter materialization,
+  aggregate inclusion and exclusion, DP noise share and contribution ledger
+  receipts (epsilon and delta bound only by digest); experimental catalog
+  schemas for the site/coordinator wire records (capability envelopes,
+  protocol profiles, secure-aggregation and dropout-recovery messages,
+  aggregate commitments and receipts, fixed-point codecs, identity records
+  and credentials, transport envelopes, label coverage and holdout evidence);
+  one canonical stdlib-only `candidate_digest` used by promotion, adapter
+  materialization and Hub publication; `RobustAggregationFunction` for the
+  contribution verifier; Renyi accountant adapters for the site budget,
+  metric disclosure and accountant checkpoint ports; a coordinator accounting
+  port backed by a durable accountant checkpoint and a purge-gated promotion
+  port; roster-checked dropout recovery; `SiteHoldoutSplit.sealed_holdout()`
+  for sealed site evaluation; and an `openmed training round run-client`
+  service that holds the sealed update unless `--allow-egress` is given
+  (#4252).
 
 ### Changed
 
@@ -820,6 +848,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the SDL in favour of `canonicalLabel` and `textHash`, with unchanged values (#5336).
 - Three Python failures now carry a stable error code. They keep their builtin base and message: an empty `hmac_secret` raises `ConfigurationError` (a `ValueError`), invalid `OpenMedSpan` offsets raise `InputError` (a `ValueError`), and a model missing from the cache in offline mode raises `OfflineModelUnavailableError`, an `OfflineModeError` that is also a `ModelLoadError`. They also gain the taxonomy's extra builtin bases (`TypeError`; `KeyError` for `ConfigurationError`; `ImportError` and `ValueError` for the offline error), and REST, MCP and agent error envelopes now report their taxonomy codes (REST `400 configuration_error`/`input_error` instead of `400 bad_request`, and `503 model_load_error` instead of a generic 500 for the offline miss) (#5331).
 - Android OpenMedKit `PiiValidators.validateSSN`, `validateLuhn`, `validateNPI` and `validatePhoneUS` no longer accept non-ASCII digits. Like their Python references they read only the ASCII digits 0-9, so an Arabic-Indic or fullwidth number that passed in OpenMedKit Android 4.0 is now rejected (#5420).
+- Tighten the experimental v4.2 private-learning integration: distributed DP
+  shares use the exact discrete Gaussian sampler by default and the noise
+  headroom follows its subgaussian tail bound at beta = 2**-64; fixed-point
+  stochastic rounding is exactly unbiased with an integer source; one
+  `FederatedDpPlacement` enum serves the mechanism check and the DP
+  mechanism; `FederatedClippingAttestation.from_clipping_reports()` attests
+  the whole-update clipping bound; central Poisson noise needs the secret
+  participant sampling declaration before amplification is credited; the
+  local trainer sends the canonical OMFU update encoding and lists noise left
+  to a later placement under `deferred_mechanisms`; the Hub publication gate
+  verifies promotion decisions with a required `promotion_authority` and
+  refuses unsigned, foreign-signed, self-built and tampered decisions; the
+  promotion gate holds a candidate whose DP evidence is not eligible; the
+  contribution verifier's protocol and input are renamed
+  `FederatedAggregationFunction` and `FederatedSiteContribution`, the
+  mechanism check offers only implemented aggregation rules, and the secure
+  aggregate's clipping-bound check allows a declared DP noise margin; the
+  private artifact guard also carries the experimental artifact schemas; the
+  metric disclosure start-up check reconciles composing accountants by their
+  charges; and charter amendments can no longer reopen a terminated
+  federation (#4252).
 
 ### Fixed
 
@@ -827,6 +876,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deeply nested or carries an oversized integer literal, instead of leaking
   `RecursionError` and the interpreter's integer digit limit (#3880).
 - Make the Android `ModelIntegrity.reproducibilityHash` match Python and Swift byte for byte: escape every character outside printable ASCII as `\uXXXX` like Python's `json.dumps` and sort siblings by code point. Hashes change only for repository ids or file names outside printable ASCII. Move the shared vectors to `tests/fixtures/parity/model_repro_hash_v1.json`, add non-ASCII repository-id and supplementary-character ordering vectors, and recompute every vector in Python and Kotlin (#5398).
+- Refuse NaN budget bounds in the committed `EpsilonPolicy` JSON Schema,
+  which plain numeric bounds accepted (#3615).
 
 ## [4.0.0] - 2026-11-25
 
