@@ -341,6 +341,33 @@ def test_reconciliation_rejects_unknown_rounds_outcomes_and_reuse():
     assert_code(excinfo, "round_duplicate")
 
 
+def test_reservation_view_survives_restarts_and_tracks_reconciliation():
+    store, session = make_genesis()
+    assert session.reservation(round_digest(0)) is None
+    reserved = session.begin_round(
+        round_digest(0), mechanism="sum_release", parameters={"epsilon": 0.5}
+    )
+
+    view = restore(store).reservation(round_digest(0))
+    assert view is not None
+    assert view.round_digest == round_digest(0)
+    assert view.mechanism.mechanism == "sum_release"
+    assert dict(view.mechanism.parameters) == {"epsilon": 0.5}
+    assert view.reservation_digest == reserved.head_digest
+    assert view.outcome is None
+
+    session.commit_round(round_digest(0))
+    run_round(session, 1)
+    committed = restore(store).reservation(round_digest(0))
+    assert committed is not None
+    assert committed.outcome == "committed"
+    assert committed.reservation_digest == reserved.head_digest
+    assert restore(store).reservation(round_digest(9)) is None
+    with pytest.raises(AccountantCheckpointError) as excinfo:
+        session.reservation("round-0")
+    assert_code(excinfo, "identifier_invalid")
+
+
 def test_reservation_beyond_the_limit_is_refused_without_writing():
     store, session = make_genesis()
     session.begin_round(
