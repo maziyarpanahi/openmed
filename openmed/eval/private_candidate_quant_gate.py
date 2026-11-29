@@ -31,6 +31,12 @@ from openmed.eval.quant_delta import (
     evaluate_quant_recall_delta,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 PRIVATE_CANDIDATE_QUANT_SCHEMA_VERSION: Final = (
     "openmed.eval.private_candidate_quant_gate.v1"
 )
