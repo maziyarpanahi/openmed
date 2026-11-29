@@ -72,6 +72,12 @@ from openmed.core.schemas.policy_receipt import (
     verify_policy_receipt,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 PRIVATE_LEARNING_RELEASE_MANIFEST_SCHEMA_VERSION: Final = (
     "openmed.eval.private_learning_release_manifest.v2"
 )
@@ -455,7 +461,7 @@ V3_3_CATALOG: Final = ReleaseCatalog(
 )
 """v3.3 catalog (#3852). It has no GA-only items or exit gates."""
 
-_GA_TARGET: Final = "7.0"
+_GA_TARGET: Final = __openmed_stability__["ga_target"]
 
 V4_2_CATALOG: Final = ReleaseCatalog(
     "v4.2",

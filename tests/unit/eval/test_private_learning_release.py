@@ -17,6 +17,7 @@ from openmed.core.errors import LegacyRootedError, OpenMedError
 from openmed.core.schemas import load_schema, packaged_schema_paths
 from openmed.core.schemas.evidence_ref import EvidenceRef
 from openmed.eval.suites import private_learning_release as gate
+from openmed.utils.stability import read_module_stability
 from tests.fixtures.private_learning_forbidden import FORBIDDEN_FIELD_CASES
 
 EVIDENCE_KEY = b"synthetic-evidence-key-0123456789abcdef"
@@ -37,6 +38,11 @@ EXIT_GATES = (
 )
 V33 = gate.V3_3_CATALOG
 V42 = gate.V4_2_CATALOG
+STABILITY_DECLARATION = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
 
 
 def _evidence_digest(item_id: str) -> str:
@@ -169,7 +175,7 @@ def _assert_only_item_fails(
             assert row["status"] == gate.PASSED, row["item_id"]
 
 
-# --- one gate and its catalogs ---------------------------------
+# --- one gate, its marker and its catalogs ---------------------------------
 
 
 def test_the_gate_is_the_only_private_learning_release_gate() -> None:
@@ -180,6 +186,15 @@ def test_the_gate_is_the_only_private_learning_release_gate() -> None:
     assert set(gate.PRIVATE_LEARNING_RELEASE_CATALOGS) == {"v3.3", "v4.2"}
     assert gate.PRIVATE_LEARNING_RELEASE_CATALOGS["v3.3"] is V33
     assert gate.PRIVATE_LEARNING_RELEASE_CATALOGS["v4.2"] is V42
+
+
+def test_module_declares_the_private_learning_stability_marker() -> None:
+    path = Path(gate.__file__)
+
+    assert read_module_stability(path) == STABILITY_DECLARATION
+    assert {item.ga_target for item in V42.ga_items} == {
+        STABILITY_DECLARATION["ga_target"]
+    }
 
 
 def test_v42_catalog_marks_the_outside_party_gates_ga_only() -> None:
