@@ -45,7 +45,9 @@ check_round_executable(manifest, lifecycle=lifecycle, now=current_utc_time)
 | `expected_metrics` | Identifiers of the aggregate [metrics](federated-metrics.md) the round releases. |
 
 The manifest has no random seed. A published seed for local noise would let
-anyone subtract the noise and undo differential privacy. It also has no field
+anyone subtract the noise and undo differential privacy. The
+[differential-privacy mechanism](federated-dp-mechanism.md) applies the
+declared clipping and noise to the round's aggregate. It also has no field
 for a site identifier, path, endpoint, example or tensor value.
 
 ## Validation
