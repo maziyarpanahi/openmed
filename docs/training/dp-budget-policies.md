@@ -90,6 +90,10 @@ the focused tests pin the exact digest of three golden policies.
 
 A rejected report never carries a digest, and a valid report always carries one.
 
+The canonical record is also exported as a Draft 2020-12 JSON Schema, so a CI
+gate or another implementation can validate a policy document without
+importing OpenMed; see [Privacy budget policy JSON Schema](dp-budget-schema.md).
+
 ## Privacy boundary
 
 The contract only describes a declared policy. It does not implement an
