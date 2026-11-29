@@ -23,6 +23,12 @@ from openmed.training.federated_update_metadata import (
     FederatedUpdatePolicy,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 MAX_BUNDLE_BYTES = 1_048_576
 MAX_CONTENT_BYTES = 262_144
 _CODE = re.compile(r"[a-z][a-z0-9_.-]{0,63}\Z")
