@@ -468,6 +468,7 @@ classification:
     - training/dp-budget-policies.md
     - training/dp-budget-summaries.md
     - training/synthetic-federation-fixtures.md
+    - training/private-learning-self-check.md
     - languages/parallel-corpus-governance.md
     - training/private-training-schemas.md
     - training/synthetic/index.md

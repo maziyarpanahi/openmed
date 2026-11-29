@@ -404,6 +404,7 @@ nav:
           - Privacy Budget Policies: training/dp-budget-policies.md
           - Differential-Privacy Budget Summaries: training/dp-budget-summaries.md
           - Synthetic Federation Fixtures: training/synthetic-federation-fixtures.md
+          - Private-Learning Self-check: training/private-learning-self-check.md
       - Parallel Corpus Governance: languages/parallel-corpus-governance.md
       - Private-Training JSON Schemas: training/private-training-schemas.md
       - Synthetic Data:

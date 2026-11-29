@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add an offline private-learning metadata self-check library and CLI with
+  independently checked synthetic contracts and sanitized reports (#3057).
 - Simulate exact-quota non-IID synthetic federation partitions with recorded skews, seeds and achieved statistics (#2833).
 - Validate digest-addressed federated checkpoint ancestry with typed stages, cycle checks and content-free deterministic exports (#2835).
 - Declare exact bounded site weighting with caps, floors, protected-slice gates and uniform/volume counterfactual reports (#2834).

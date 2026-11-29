@@ -81,6 +81,7 @@ from .contract import (
 )
 from .gates import add_gates_command
 from .i18n_check import add_i18n_command
+from .private_learning_check import add_private_learning_check_command
 from .redact_files import add_redact_files_command
 from .registry import add_registry_command
 from .repro import add_repro_command
@@ -583,6 +584,7 @@ def build_parser() -> argparse.ArgumentParser:
     from .synthetic import add_synthetic_command
 
     add_synthetic_command(subparsers)
+    add_private_learning_check_command(subparsers)
     from .governed_workflows import add_governed_workflow_commands
 
     add_governed_workflow_commands(subparsers)
