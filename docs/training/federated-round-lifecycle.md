@@ -127,6 +127,9 @@ availability:
   digest-identified record of what one round runs.
 - [Private-learning compatibility matrix](federated-compatibility-matrix.md):
   the supported version combinations, migrations and major-version decisions.
+- [Federated update allowlists](federated-update-allowlists.md): screening of
+  received updates against the manifest's parameter allowlist before
+  aggregation.
 
 ## Roster consistency before share release
 

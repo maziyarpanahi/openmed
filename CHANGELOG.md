@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Enforce a federated update parameter allowlist
+  (`openmed.training.federated.update_allowlist`):
+  `FederatedUpdateAllowlist.from_manifest()` takes the parameter allowlist of
+  a verified round manifest, and `screen()` checks each received tensor's
+  name, exact shape, dtype, byte size and finite values through the
+  dependency-free `FederatedTensor` protocol, quarantining updates with
+  unexpected parameters, missing parameters, non-tensor attachments or too
+  many entries before aggregation. `FederatedUpdateScreening` records
+  reason codes, counts and allowlisted names only, never tensor values or
+  unexpected entry names (#2824).
 - Publish the experimental private-learning compatibility and schema-migration
   matrix (`openmed.training.federated.compatibility`): a frozen,
   digest-identified `FederatedCompatibilityMatrix` that declares the supported
