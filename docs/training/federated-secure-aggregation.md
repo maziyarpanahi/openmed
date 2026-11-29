@@ -137,7 +137,8 @@ encoding, another ring, another length or an extra field.
 
 Because only the sum is visible, a robust-aggregation strategy that needs
 individual updates, such as coordinate-wise trimming, cannot run on top of
-this protocol.
+this protocol. The [mechanism compatibility check](federated-mechanism-compatibility.md)
+rejects such combinations before a round starts.
 
 ## Erasure
 

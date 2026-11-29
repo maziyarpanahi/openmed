@@ -49,6 +49,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stated error bound, rejecting residues that the declared number of
   contributors cannot produce; malformed shapes and non-finite values are
   rejected with value-free codes (#3689).
+- Add an experimental secure-aggregation mechanism compatibility check
+  (`openmed.training.federated.mechanism_compatibility`): a versioned,
+  digest-identified `FederatedMechanismMatrix` declares what each protocol
+  shows the coordinator, what each aggregation rule, contribution-scoring
+  mode, clipping placement and noise placement must observe, and which
+  combination families are reviewed. `check_mechanism_compatibility()` and
+  the fail-closed `require_mechanism_compatibility()` check a round's
+  `FederatedAggregationConfiguration` against the verified manifest and
+  protocol profile before it starts, rejecting per-client trimming, median,
+  Krum, per-client scoring or coordinator clipping under the pairwise masked
+  sum, distributed noise without masking, noise without a clipped sum, and a
+  threshold below the round's quorum, with controlled reason codes; the
+  decision binds the configuration, matrix, manifest and profile digests and
+  never downgrades a configuration (#3688).
 - Add experimental pairwise masked secure-aggregation shares
   (`openmed.training.federated.secure_shares`): `SecureAggregationParameters`
   declares the ring (integers modulo `2**modulus_bits`, 16 to 128 bits), the
