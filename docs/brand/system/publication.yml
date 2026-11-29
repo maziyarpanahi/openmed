@@ -983,6 +983,7 @@ classification:
     - training/federated-local-adapter-training.md
     - training/federated-dropout-recovery.md
     - training/federated-fixed-point-codec.md
+    - training/federated-mechanism-compatibility.md
     - training/federated-protocol-profile.md
     - training/federated-site-lifecycle.md
     - training/federated-round-manifests.md
