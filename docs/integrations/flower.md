@@ -38,6 +38,13 @@ guidance and your federation's agreements before you connect sites. The bridge
 validates declared update structure and content binding; it does not prove that
 a site trained honestly, clipped correctly, or applied differential privacy.
 
+The bridge forwards each result's `num_examples` to the delegate unchanged.
+It is the client's own local example count: the coordinator sees it, and the
+bridge does not validate it. Flower's `FedAvg` weights every update by it and
+divides by the realized total, so one site's influence follows its private
+record count. For a differentially private round, use a delegate that applies
+capped, declared weights with a fixed denominator instead.
+
 ## Coordinator: gate every round
 
 Wrap the strategy you already use. The trusted policy must come from the
