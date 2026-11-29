@@ -119,3 +119,10 @@ pipeline = Pipeline(data_use_policy=policy)
 An explicit map replaces the default map; include every rule the application
 needs. Keep the policy decision close to input ingestion, and pass the correct
 action again at each export, retention, or secondary-use boundary.
+
+## Private training
+
+Private-training rounds reuse the same tags and denied-action map:
+[private-training data-use policies](governance/private-training-policies.md)
+compile a site's tags and terms into an experimental preflight policy for
+training, evaluation, retention, aggregation and release.
