@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the experimental `openmed.training.federated.metric_disclosure` release gate for cross-site evaluation metrics. `FederatedMetricDisclosureService` binds each query to the evaluated subject, site set, per-site population digests, slice, metric, mechanism and minimum group. Identical queries replay the stored release with no new noise or spend. A fresh release is refused when differencing it against earlier releases of the same subject, metric and slice would isolate fewer than the minimum sites or contributors. Laplace and Gaussian releases are charged to an injected accountant such as `PrivacyBudgetLedger`, and every release is recorded in a hash-chained ledger (`JsonLinesMetricDisclosureStore`). Budget exhaustion, a ledger that fails verification or misses its expected head after a restart, an accountant that disagrees with the ledger, missing clipping evidence and mixed privacy units fail closed with value-free reason codes. Receipts separate `private_aggregate_release` from `metadata_suppression`, and a formal differential-privacy claim is made only for accounted releases with `SystemRandom` noise (#3697).
+- Mark the private-learning API experimental: `openmed.utils.stability` adds
+  `OpenMedExperimentalWarning` and an `@experimental(feature=..., since=...,
+  ga_target=...)` decorator for functions and classes (both also exported from
+  `openmed.utils`) that records read-only `__openmed_stability__` metadata and
+  warns once per feature per process, naming the feature and GA target but no
+  argument values. The new `openmed.training.federated` and
+  `openmed.compliance.governance` packages declare the module-level
+  `private_learning` marker with GA target 7.0, a structural test requires it
+  in every module under them, `openmed.training` exports
+  `PRIVATE_LEARNING_STABILITY`, and the API deprecation policy and SemVer pages
+  define the experimental level. Importing OpenMed or either package does not
+  warn, and the released `openmed/training/federated_*.py` contracts stay
+  stable (#5305).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
