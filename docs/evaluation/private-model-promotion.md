@@ -123,5 +123,8 @@ closed field set only, so a record carrying fields such as `site_id` or
 
 - The gate trusts the protocol adapters to verify their evidence. A
   `verify()` that always returns `True` defeats the check.
+- `decision_id` is an unkeyed digest. Without `verifier`, verification
+  detects an edited record but not a fabricated one, so a publication path
+  must pass the decision authority's `verifier` and require a signature.
 - Per-site floors use released, conservative intervals; a site whose slice is
   suppressed holds the candidate rather than passing it.
