@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 from typing import Any, Final
 
 from openmed.core.audit import stable_hash
+from openmed.core.errors import LegacyRootedError
 
 PRIVATE_LEARNING_RELEASE_MANIFEST_SCHEMA_VERSION: Final = (
     "openmed.eval.private_learning_release_manifest.v1"
@@ -199,7 +200,7 @@ _PACKET_MOVED_FIELDS = frozenset(
 )
 
 
-class PrivateLearningReleaseError(ValueError):
+class PrivateLearningReleaseError(ValueError, LegacyRootedError):
     """Raised with a fixed, value-free code when configuration is invalid."""
 
 
