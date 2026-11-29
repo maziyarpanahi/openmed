@@ -34,7 +34,9 @@ The supported public surface is exactly what the checker captures:
 Anything not reachable through one of those `__all__` lists -- private modules,
 underscore-prefixed names, backend shims, and internal helpers -- is not
 covered and may change without a deprecation cycle. If you want a symbol to be
-supported, add it to the relevant `__all__`.
+supported, add it to the relevant `__all__`. Experimental APIs are also outside
+the compatibility promise until they graduate; see
+[Experimental APIs](#experimental-apis).
 
 ## Compatible vs. breaking changes
 
@@ -91,6 +93,146 @@ warning. The required cycle is:
 4. **Regenerate the baseline.** Run the update command below so the baseline
    reflects the new surface. Once the removed name is gone from the baseline,
    delete its now-stale allowlist entry in the same or a follow-up PR.
+
+## Experimental APIs
+
+Experimental is a third stability level, beside stable and deprecated. An
+experimental API ships so that early adopters can try it, but it is outside the
+compatibility promise above until its feature reaches general availability
+(GA).
+
+### Marking an API experimental
+
+There are two markers, and an experimental package uses both:
+
+- **Module level.** Every module in an experimental package declares a literal
+  dictionary at the top level. Release tooling reads it with `ast`, without
+  importing the module, and
+  `openmed.utils.stability.read_module_stability(path)` returns it (or `None`
+  when the module has no declaration):
+
+  ```python
+  __openmed_stability__ = {
+      "level": "experimental",
+      "feature": "private_learning",
+      "ga_target": "7.0",
+  }
+  ```
+
+- **Function and class level.** `@experimental(feature=..., since=...,
+  ga_target=...)` from `openmed.utils` records the same keys, plus `since`, in
+  a read-only `__openmed_stability__` mapping on the decorated object, and emits
+  the warning described below.
+
+| Feature | Packages | GA target | GA criteria |
+|---|---|---|---|
+| `private_learning` | `openmed.training.federated`, `openmed.compliance.governance` | 7.0 | Sealed evaluation at independent sites, a pre-registered differential-privacy utility study, and a reviewed threat model |
+
+Private learning runs under the versioned
+[federated protocol profile](../training/federated-protocol-profile.md). Its
+[threat model](../security/federated-learning-threat-model.md) is published as
+a draft for the independent review that the GA criteria require.
+
+`openmed.training.PRIVATE_LEARNING_STABILITY` is the private-learning
+declaration as a read-only mapping. The structural test in
+`tests/unit/utils/test_stability.py` discovers every module under both packages
+from the filesystem and fails, naming the module, when one lacks that exact
+declaration.
+
+The private-learning metadata contracts released in v2.3 to v3.1
+(`openmed/training/federated_*.py`, re-exported from `openmed.training`) are
+not experimental. They keep every guarantee of this policy, and a stable API is
+never relabelled experimental: doing so is a breaking change.
+
+Do not re-export an experimental API through a checked `__all__`, such as
+`openmed.compliance` or `openmed.utils`, because the checker would record it as
+stable surface. Import experimental APIs from their submodule path.
+
+### What may change in a minor release
+
+Until GA, a minor release may do any of the following to an experimental API
+without a deprecation cycle, a `DeprecationWarning`, or an allowlist entry:
+
+- Rename, move, or remove a module, function, class, or parameter.
+- Change a signature, default, return type, error type, or error code.
+- Change a serialized record, schema version, or field set.
+
+A patch release does not break an experimental API, except to fix a security
+or privacy defect. Experimental status never relaxes OpenMed's privacy
+defaults: experimental APIs stay local-first, add no telemetry or mandatory
+network calls, and keep errors, logs, caches, and reports free of raw PHI and
+input values.
+
+### CHANGELOG rule
+
+Every release that changes an experimental API records it in `CHANGELOG.md`.
+A breaking change goes under `### Changed` or `### Removed` and starts with
+`Experimental (<feature>):`, for example `Experimental (private_learning):
+rename ...`, so users can find every experimental break by searching for that
+prefix. A new experimental API goes under `### Added` and says it is
+experimental. The release notes of each minor list the experimental features,
+their GA targets, and the GA criteria that are still open.
+
+### The experimental warning
+
+Calling a decorated function, or instantiating a decorated class, emits one
+`OpenMedExperimentalWarning` per feature per process; later calls do not warn
+again. Importing an experimental module never warns. The warning subclasses
+`UserWarning`, so Python shows it by default. Its message names the feature and
+GA target and never includes argument values:
+
+```text
+OpenMed private_learning APIs are experimental until general availability,
+targeted for OpenMed 7.0, and may change or be removed in a minor release.
+Filter OpenMedExperimentalWarning to silence this warning.
+```
+
+Silence it in code by category:
+
+```python
+import warnings
+
+from openmed.utils import OpenMedExperimentalWarning
+
+warnings.filterwarnings("ignore", category=OpenMedExperimentalWarning)
+```
+
+Python applies `-W` and `PYTHONWARNINGS` before third-party packages can be
+imported, so on the command line name the built-in `UserWarning` category and
+match the start of the message instead:
+
+```bash
+python -W "ignore:OpenMed private_learning APIs are experimental:UserWarning" app.py
+```
+
+In pytest, the category can be named directly:
+
+```toml
+[tool.pytest.ini_options]
+filterwarnings = ["ignore::openmed.utils.stability.OpenMedExperimentalWarning"]
+```
+
+To refuse experimental APIs instead, use `error` in place of `ignore`. Under an
+error filter every call raises and the experimental code does not run.
+
+### How a feature graduates
+
+A feature graduates when its GA criteria are met and the maintainer signs off
+the release. In the graduating release:
+
+1. Remove the feature's `@experimental` decorators and module-level
+   `__openmed_stability__` declarations, and drop its packages from the
+   structural test.
+2. Export the graduated APIs through the relevant `__all__` and regenerate the
+   public-API baseline, so the checker protects them from then on.
+3. Record the graduation in `CHANGELOG.md` under `### Changed` and in the
+   release notes, naming the graduated modules.
+
+Graduation is additive and can ship in a minor release. From that release on,
+the APIs follow the stable rules of this policy, including the deprecation
+cycle. The GA target is a plan, not a promise: if the criteria are not met by
+then, a CHANGELOG entry moves the target and updates the declarations,
+`PRIVATE_LEARNING_STABILITY`, and this page together.
 
 ## Working with the checker
 
