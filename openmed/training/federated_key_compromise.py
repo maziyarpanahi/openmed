@@ -946,20 +946,27 @@ class KeyCompromiseHoldRegistry:
         ):
             raise _error(KeyCompromiseErrorCode.INVALID_REFERENCE)
         held = self._active_checkpoints()
+        held_rounds = frozenset(self.held_rounds())
         if checkpoint_ref in held:
             raise _error(KeyCompromiseErrorCode.CHECKPOINT_HELD)
-        if round_ref is not None and self.is_round_held(round_ref):
+        if round_ref is not None and round_ref in held_rounds:
             raise _error(KeyCompromiseErrorCode.ROUND_HELD)
-        if not held and not self.held_rounds():
+        if not held and not held_rounds:
             return
         nodes = self._lineage_nodes()
         node = nodes.get(checkpoint_ref)
         if node is None:
             raise _error(KeyCompromiseErrorCode.LINEAGE_UNRESOLVED)
-        if node.round_ref is not None and self.is_round_held(node.round_ref):
+        if node.round_ref is not None and node.round_ref in held_rounds:
             raise _error(KeyCompromiseErrorCode.ROUND_HELD)
-        if _ancestors(nodes, node.parent_refs) & held:
+        ancestors = _ancestors(nodes, node.parent_refs)
+        if ancestors & held:
             raise _error(KeyCompromiseErrorCode.CHECKPOINT_HELD)
+        # A held round that had not produced a checkpoint when the incident was
+        # recorded holds no checkpoint reference, so its later checkpoint and
+        # every checkpoint trained from it are found through the round.
+        if any(nodes[ref].round_ref in held_rounds for ref in ancestors):
+            raise _error(KeyCompromiseErrorCode.ROUND_HELD)
 
     # Lifting -----------------------------------------------------------------
 

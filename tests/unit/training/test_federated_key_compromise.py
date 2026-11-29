@@ -297,6 +297,29 @@ def test_new_descendants_created_after_the_hold_are_not_promotable(ports):
     registry.require_promotable(checkpoint_ref="ckpt-8", round_ref="round-8")
 
 
+def test_descendants_of_a_held_round_checkpoint_created_later_are_refused(ports):
+    # round-9 accepted an affected update but had not produced a checkpoint
+    # when the incident was recorded; its checkpoint and every checkpoint
+    # trained from it appear in the lineage only afterwards.
+    ports["commitments"].by_key[COMPROMISED_KEY].append(
+        AcceptedUpdateCommitment(_digest("9"), "round-9", 160)
+    )
+    registry = _registry(ports)
+    registry.apply_incident(_incident())
+    ports["lineage"].nodes.append(LineageNode("ckpt-9", "round-9", ("ckpt-2",)))
+    ports["lineage"].nodes.append(LineageNode("ckpt-10", "round-10", ("ckpt-9",)))
+    ports["lineage"].nodes.append(LineageNode("ckpt-11", "round-11", ("ckpt-10",)))
+
+    for checkpoint in ("ckpt-9", "ckpt-10", "ckpt-11"):
+        with pytest.raises(KeyCompromiseHoldError) as caught:
+            registry.require_promotable(checkpoint_ref=checkpoint)
+        assert caught.value.code is KeyCompromiseErrorCode.ROUND_HELD
+    # Negative control: a sibling branch from the same clean parent stays
+    # promotable.
+    ports["lineage"].nodes.append(LineageNode("ckpt-12", "round-12", ("ckpt-2",)))
+    registry.require_promotable(checkpoint_ref="ckpt-12")
+
+
 def test_held_round_refuses_promotion_even_with_unknown_checkpoint(ports):
     ports["commitments"].by_key[COMPROMISED_KEY].append(
         AcceptedUpdateCommitment(CLEAN_C, "round-orphan", 160)
