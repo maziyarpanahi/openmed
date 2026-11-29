@@ -18,10 +18,10 @@
       {
         "hypothesis_id": "H2-critical-leakage",
         "metric_id": "critical_leakage_rate",
-        "statement": "At each candidate band, the critical leakage rate does not exceed the non-private reference.",
-        "comparison": "non_inferiority",
-        "margin": 0.0,
-        "alpha": 0.025
+        "statement": "The critical leakage rate is reported for every band, including the non-private reference, with exact bounds. A margin-free non-inferiority test cannot be passed for a rare event, so safety is gated on the exact absolute bound (G3) instead.",
+        "comparison": "descriptive",
+        "margin": null,
+        "alpha": null
       },
       {
         "hypothesis_id": "H3-clinical-utility",
@@ -51,6 +51,14 @@
         "hypothesis_id": "H6-language-recall",
         "metric_id": "language_direct_identifier_recall",
         "statement": "In every registered language slice, direct-identifier recall is non-inferior to the non-private reference within 0.02.",
+        "comparison": "non_inferiority",
+        "margin": 0.02,
+        "alpha": 0.025
+      },
+      {
+        "hypothesis_id": "H7-name-script-recall",
+        "metric_id": "direct_identifier_recall",
+        "statement": "In each registered name-script slice, direct-identifier recall is non-inferior to the non-private reference within 0.02.",
         "comparison": "non_inferiority",
         "margin": 0.02,
         "alpha": 0.025
@@ -130,37 +138,43 @@
         "metric_id": "direct_identifier_recall",
         "endpoint": "direct_identifier_recall",
         "direction": "higher_is_better",
-        "unit": "rate"
+        "unit": "rate",
+        "interval_method": "document_bootstrap"
       },
       {
         "metric_id": "critical_leakage_rate",
         "endpoint": "critical_leakage",
         "direction": "lower_is_better",
-        "unit": "rate"
+        "unit": "rate",
+        "interval_method": "clopper_pearson"
       },
       {
         "metric_id": "clinical_utility_f1",
         "endpoint": "clinical_utility",
         "direction": "higher_is_better",
-        "unit": "rate"
+        "unit": "rate",
+        "interval_method": "document_bootstrap"
       },
       {
         "metric_id": "canary_exposure_rate",
         "endpoint": "memorization",
         "direction": "lower_is_better",
-        "unit": "rate"
+        "unit": "rate",
+        "interval_method": "clopper_pearson"
       },
       {
         "metric_id": "cross_site_degradation",
         "endpoint": "drift",
         "direction": "lower_is_better",
-        "unit": "rate"
+        "unit": "rate",
+        "interval_method": "document_bootstrap"
       },
       {
         "metric_id": "language_direct_identifier_recall",
         "endpoint": "language",
         "direction": "higher_is_better",
-        "unit": "rate"
+        "unit": "rate",
+        "interval_method": "document_bootstrap"
       }
     ],
     "slices": [
@@ -217,13 +231,16 @@
     ],
     "minimum_slice_size": 50,
     "analysis_plan": {
-      "uncertainty_method": "Stratified document-level bootstrap percentile interval, pooled across all registered seeds of the profile.",
       "confidence_level": 0.95,
+      "rate_interval": "Critical leakage and canary exposure are binomial rates over independent units: a document with at least one leaked critical identifier, and a document whose single inserted canary is reproduced verbatim. Their bounds are the exact one-sided Clopper-Pearson (1934) bounds at 97.5% each (the 95% two-sided interval), recomputed by the assessment from the event and unit counts. With no events the upper bound is 1 - 0.025^(1/n).",
+      "uncertainty_method": "Other endpoints are ratios of document-level sums (recall, F1, degradation). Their bounds are percentile bounds of a document-level bootstrap within the slice, pooled across the profile's seeds, with the registered seed and number of resamples: the k-th smallest and k-th largest replicate, k = floor(0.025 * (resamples + 1)).",
       "resamples": 2000,
-      "multiplicity": "Holm correction across candidate bands within each non-inferiority hypothesis.",
-      "primary_comparison": "Each candidate band against the non-private reference trained on the same data with the same seeds.",
+      "bootstrap_seed": 20261129,
+      "primary_comparison": "Each candidate band against the non-private reference trained on the same data with the same seeds, scored on the same documents. The comparison is paired: each bootstrap replicate resamples documents once and recomputes candidate minus reference on that set. The registered margin is applied to the one-sided percentile bound of that difference, and the one-sided p-value is (1 + r) / (resamples + 1), with r the replicates on the null side of the margin.",
+      "multiplicity": "holm",
+      "multiplicity_statement": "For each paired non-inferiority gate and slice, the three candidate bands form one family. Holm's (1979) step-down procedure is applied to their one-sided p-values at the alpha of the gate's hypothesis. A missing comparison enters the family with p-value 1. A band passes the gate only when its null hypothesis is rejected in every slice.",
       "missing_data": "A missing or suppressed result is reported as missing. It is never imputed and its gate does not pass.",
-      "decision_rule": "A band is usable only when every gate passes on the conservative interval bound and no stopping rule fired. There is no aggregate score."
+      "decision_rule": "A band is usable only when every gate passes and no stopping rule fired. There is no aggregate score."
     },
     "profiles": [
       {
@@ -286,7 +303,8 @@
         "bound": "lower",
         "comparison": "absolute",
         "threshold": 0.95,
-        "margin": null
+        "margin": null,
+        "hypothesis_id": null
       },
       {
         "gate_id": "G2-direct-id-recall-non-inferior",
@@ -296,9 +314,10 @@
           "all"
         ],
         "bound": "lower",
-        "comparison": "relative_to_reference",
+        "comparison": "paired_non_inferiority",
         "threshold": null,
-        "margin": 0.01
+        "margin": 0.01,
+        "hypothesis_id": "H1-direct-id-recall"
       },
       {
         "gate_id": "G3-critical-leakage",
@@ -310,7 +329,8 @@
         "bound": "upper",
         "comparison": "absolute",
         "threshold": 0.001,
-        "margin": null
+        "margin": null,
+        "hypothesis_id": null
       },
       {
         "gate_id": "G4-memorization",
@@ -321,8 +341,9 @@
         ],
         "bound": "upper",
         "comparison": "absolute",
-        "threshold": 0.0,
-        "margin": null
+        "threshold": 0.001,
+        "margin": null,
+        "hypothesis_id": null
       },
       {
         "gate_id": "G5-drift",
@@ -334,7 +355,8 @@
         "bound": "upper",
         "comparison": "absolute",
         "threshold": 0.02,
-        "margin": null
+        "margin": null,
+        "hypothesis_id": null
       },
       {
         "gate_id": "G6-language-recall",
@@ -350,9 +372,10 @@
           "lang-zh"
         ],
         "bound": "lower",
-        "comparison": "relative_to_reference",
+        "comparison": "paired_non_inferiority",
         "threshold": null,
-        "margin": 0.02
+        "margin": 0.02,
+        "hypothesis_id": "H6-language-recall"
       },
       {
         "gate_id": "G7-name-script-recall",
@@ -363,9 +386,10 @@
           "fair-other-script-names"
         ],
         "bound": "lower",
-        "comparison": "relative_to_reference",
+        "comparison": "paired_non_inferiority",
         "threshold": null,
-        "margin": 0.02
+        "margin": 0.02,
+        "hypothesis_id": "H7-name-script-recall"
       },
       {
         "gate_id": "G8-clinical-utility",
@@ -375,9 +399,10 @@
           "all"
         ],
         "bound": "lower",
-        "comparison": "relative_to_reference",
+        "comparison": "paired_non_inferiority",
         "threshold": null,
-        "margin": 0.03
+        "margin": 0.03,
+        "hypothesis_id": "H3-clinical-utility"
       }
     ],
     "stopping_rules": [
@@ -435,6 +460,14 @@
       {
         "limitation_id": "L5-canary-scope",
         "statement": "Canary exposure detects verbatim memorization of inserted canaries, not every form of memorization."
+      },
+      {
+        "limitation_id": "L6-bootstrap-approximation",
+        "statement": "Bootstrap bounds for recall, utility and drift are approximate and can be too narrow when a slice has very few misses or errors. Rare-event rates use exact bounds for that reason."
+      },
+      {
+        "limitation_id": "L7-binomial-independence",
+        "statement": "Exact binomial bounds treat the counted units, pooled across seeds, as independent with one common rate."
       }
     ],
     "data_policy": {
@@ -445,7 +478,7 @@
   },
   "registration": {
     "schema_version": "openmed.eval.private_learning.registration.v1",
-    "protocol_digest": "sha256:e862b810ab347ef8fe9dc3ebac439ba9d4e27967aa74d3f90478c51b8889403a",
+    "protocol_digest": "sha256:2e1af1301c5322ecc1b08cb98b048c1ac16567c63c176590331721a613d7290c",
     "registered_on": "2026-11-29",
     "supersedes": null
   }

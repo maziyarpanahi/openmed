@@ -18,7 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `plan_study_runs()` returns the reproducible local run matrix, and
   `assess_private_learning_study()` reports the six endpoint families
   separately and calls a privacy band usable only when every pre-registered
-  gate passes on the conservative bound and no stopping rule fired (#3212).
+  gate passes and no stopping rule fired. Rare-event rates are gated on exact
+  Clopper-Pearson bounds recomputed from their counts, non-inferiority uses a
+  paired document bootstrap of the candidate-minus-reference difference with a
+  registered seed, and the candidate bands of each paired gate are adjusted
+  with Holm's step-down procedure (#3212).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
