@@ -7,7 +7,8 @@ experimental label until independent evidence closes the general-availability
 (GA) criteria below.
 
 !!! warning "A version tag does not graduate the API"
-    Outside parties gate the stability label. A release number, a milestone or a
+    Evidence from outside parties gates the stability label, and the maintainer
+    signs off the release that graduates it. A release number, a milestone or a
     shipped example never promotes these modules to stable on its own.
 
 ## Current level
@@ -70,10 +71,13 @@ verifies the evidence for the three criteria is tracked in the v7.0 milestone:
 - [#4471](https://github.com/maziyarpanahi/openmed/issues/4471) promotes the
   federated API from experimental to stable in the public-API baseline.
 
-The label follows the evidence: it changes after the verifiers accept evidence
-for the release commit, not when the version number changes. A release that
-still carries the experimental marker passes those checks; a release that
-claims stable without the evidence fails them.
+The label follows the evidence, not the version number. Accepted evidence for
+the release commit makes private learning a GA candidate. It graduates only in
+a release the maintainer signs off, which removes the experimental markers and
+adds the APIs to the public-API baseline. A release that still carries the
+experimental marker passes those checks; a release that claims stable without
+the evidence fails them. The 7.0 target is a plan, not a promise: if the
+criteria are not met by then, a changelog entry moves the target.
 
 ## What the label does not claim
 
