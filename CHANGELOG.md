@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Build signed private-round evidence on the canonical receipt contract: each
+  round is one `PolicyReceipt` (`private_learning.round_evidence`) whose six
+  evidence entries are digest-kind `EvidenceRef` values, `PrivateRoundEvidence`
+  is a read-only view over it, and verification keeps the key rotation,
+  revocation and manifest checks with the same reason codes (#5310).
 - Emit signed evidence for private training rounds in
   `openmed.compliance.assurance.private_round_evidence`: one record binds
   digest-only items for the round manifest, client quorum, privacy account,

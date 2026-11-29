@@ -44,13 +44,65 @@ result = verify_private_round_evidence(
 
 `issued_at` is supplied by the caller; the module never reads a clock.
 
+## Receipt shape
+
+The wire shape is the canonical v4.0 contract: one
+[`PolicyReceipt`](../../api/policy-receipts.md) whose evidence entries are
+digest-kind `EvidenceRef` values, one per component. No private-round schema
+is registered; the record validates against the core `policy_receipt` and
+`evidence_ref` schemas, and shared receipt verifiers and other evidence
+packets can cite it by its `receipt_digest`. `PrivateRoundEvidence` is a thin
+read-only view over the receipt (`evidence.receipt`); `to_dict()` returns the
+receipt and `from_dict()` parses one.
+
+```json
+{
+  "schema_version": 1,
+  "receipt_type": "private_learning.round_evidence",
+  "source_schema": "openmed.compliance.private_round_evidence.v2",
+  "decision": "accepted",
+  "reason_codes": [],
+  "policy": null,
+  "counts": {"round_index": 3},
+  "count_bands": {},
+  "digests": {"round_manifest": "sha256:<manifest digest>"},
+  "labels": {
+    "aggregate_commitment": "recorded",
+    "client_quorum": "met",
+    "final_checkpoint": "recorded",
+    "privacy_account": "within_budget",
+    "round_manifest": "recorded",
+    "test_results": "passed"
+  },
+  "flags": {},
+  "evidence": [
+    {
+      "schema_version": 1,
+      "kind": "digest",
+      "evidence_type": "aggregate_commitment",
+      "digest": "sha256:<commitment digest>",
+      "evidence_schema": "<producer schema id>"
+    }
+  ],
+  "issued_at": "2026-11-29T12:00:00Z",
+  "signature": {"algorithm": "HMAC-SHA256", "key_id": "round-key-2", "value": "<hex>"}
+}
+```
+
+`evidence` holds all six references in canonical order (only one is shown).
+The component is the reference's `evidence_type`, the producer's schema its
+`evidence_schema`, and the outcome a label. A receipt that is not a complete,
+consistent round receipt (a missing component, an outcome that contradicts
+the decision, a manifest digest that differs from the manifest reference, any
+extra count) is `evidence_invalid`.
+
 ## Keys, rotation and revocation
 
-Signing is HMAC-SHA256 over the canonical JSON of the record without its
-`signature` member, the scheme `AuditReport.sign` uses. The key comes from a
-caller-supplied `openmed.core.key_provider.KeyProvider` under the purpose
-`private-round-evidence`; OpenMed ships no key. The signature records the key
-id.
+Signing is the receipt's HMAC-SHA256 over its canonical bytes without the
+`signature` member (`PolicyReceipt.sign`, the scheme `AuditReport.sign` uses).
+The key comes from a caller-supplied `openmed.core.key_provider.KeyProvider`
+under the purpose `private-round-evidence`; OpenMed ships no key. The
+signature records the key id.
 
 Verification resolves that key id through the provider and follows its key
 lifecycle:
@@ -67,7 +119,7 @@ lifecycle:
 | Reason code | Meaning |
 | --- | --- |
 | `verified` | Every check passed. |
-| `evidence_invalid` | The record does not parse strictly (unknown or missing member, non-canonical order, inconsistent decision). |
+| `evidence_invalid` | The receipt does not parse strictly or is not a complete, consistent round receipt. |
 | `evidence_unsigned` | `signature` is `null`. |
 | `signature_algorithm_unsupported` | The algorithm is not `HMAC-SHA256`. |
 | `key_unavailable`, `key_retired`, `key_revoked` | The signing key cannot be used. |

@@ -1,4 +1,4 @@
-"""Tests for signed private-training round evidence (#2875)."""
+"""Tests for signed private-training round evidence (#2875, #5310)."""
 
 from __future__ import annotations
 
@@ -162,7 +162,12 @@ def test_items_are_validated_without_echoing_values(
 def test_tampered_entry_fails_verification() -> None:
     provider = _provider()
     payload = _signed(provider).to_dict()
-    payload["items"][3]["digest"] = _digest("other_commitment")
+    (index,) = [
+        position
+        for position, ref in enumerate(payload["evidence"])
+        if ref["evidence_type"] == pre.AGGREGATE_COMMITMENT
+    ]
+    payload["evidence"][index]["digest"] = _digest("other_commitment")
 
     result = pre.verify_private_round_evidence(payload, provider)
 
@@ -245,8 +250,11 @@ def test_wrong_manifest_digest_fails() -> None:
             lambda payload: payload["signature"].update(algorithm="HMAC-SHA1"),
             pre.SIGNATURE_ALGORITHM_UNSUPPORTED,
         ),
-        (lambda payload: payload["items"].reverse(), pre.EVIDENCE_INVALID),
-        (lambda payload: payload.update(round_index=-1), pre.EVIDENCE_INVALID),
+        (lambda payload: payload["evidence"].reverse(), pre.EVIDENCE_INVALID),
+        (
+            lambda payload: payload["counts"].update(round_index=-1),
+            pre.EVIDENCE_INVALID,
+        ),
         (lambda payload: payload.update(extra=1), pre.EVIDENCE_INVALID),
     ],
 )
@@ -285,11 +293,124 @@ def test_evidence_is_value_free() -> None:
         payload[case.field] = case.value
         with pytest.raises(pre.PrivateRoundEvidenceError) as caught:
             pre.PrivateRoundEvidence.from_dict(payload)
-        assert caught.value.reason_code == "field_unknown"
+        assert caught.value.reason_code == "receipt_invalid"
         assert all(marker not in str(caught.value) for marker in MARKERS)
         item_payload = copy.deepcopy(evidence.to_dict())
-        item_payload["items"][0][case.field] = case.value
+        item_payload["evidence"][0][case.field] = case.value
         assert (
             pre.verify_private_round_evidence(item_payload, _provider()).reason_code
             == pre.EVIDENCE_INVALID
         )
+
+
+# --- the v4.0 receipt and evidence-reference wire shape (#5310) --------------
+
+
+def test_round_is_one_policy_receipt_with_evidence_ref_digests() -> None:
+    from jsonschema import Draft202012Validator
+
+    from openmed.core.schemas import load_schema
+
+    evidence = _signed()
+    payload = evidence.to_dict()
+
+    receipt_errors = Draft202012Validator(load_schema("policy_receipt")).iter_errors(
+        payload
+    )
+    assert list(receipt_errors) == []
+    ref_validator = Draft202012Validator(load_schema("evidence_ref"))
+    assert len(payload["evidence"]) == len(pre.ROUND_EVIDENCE_COMPONENTS)
+    for ref in payload["evidence"]:
+        assert list(ref_validator.iter_errors(ref)) == []
+        assert ref["kind"] == "digest"
+        assert set(ref) == {
+            "digest",
+            "evidence_schema",
+            "evidence_type",
+            "kind",
+            "schema_version",
+        }
+    assert {ref["evidence_type"] for ref in payload["evidence"]} == set(
+        pre.ROUND_EVIDENCE_COMPONENTS
+    )
+    assert payload["receipt_type"] == pre.PRIVATE_ROUND_EVIDENCE_RECEIPT_TYPE
+    assert payload["source_schema"] == pre.PRIVATE_ROUND_EVIDENCE_SCHEMA_VERSION
+    assert payload["decision"] == pre.ACCEPTED
+    assert payload["counts"] == {"round_index": 3}
+    assert payload["digests"] == {"round_manifest": _digest("round_manifest")}
+    assert payload["labels"]["client_quorum"] == "met"
+
+
+def test_the_view_is_thin_and_read_only() -> None:
+    from dataclasses import FrozenInstanceError
+
+    from openmed.core.schemas.policy_receipt import project_policy_receipt
+
+    evidence = _signed()
+
+    assert evidence.to_dict() == evidence.receipt.to_dict()
+    assert evidence.to_json() == evidence.receipt.to_json()
+    assert evidence.evidence_digest == evidence.receipt.receipt_digest
+    assert evidence.round_index == 3
+    assert evidence.manifest_digest == _digest("round_manifest")
+    assert evidence.item(pre.TEST_RESULTS).outcome == "passed"
+    assert project_policy_receipt(evidence) is evidence.receipt
+    assert pre.PrivateRoundEvidence.from_dict(evidence.to_dict()) == evidence
+    with pytest.raises(FrozenInstanceError):
+        evidence.receipt = evidence.receipt  # type: ignore[misc]
+
+
+def test_the_shared_receipt_verifier_accepts_round_evidence() -> None:
+    from openmed.core.schemas.policy_receipt import verify_policy_receipt
+
+    evidence = _signed(_provider(fill=5))
+
+    result = verify_policy_receipt(evidence.to_json(), bytes([5]) * 32)
+
+    assert result.reason_code == "verified"
+    assert result.key_id == "round-key-1"
+
+
+def test_rejected_round_receipt_records_reason_codes() -> None:
+    evidence = pre.build_private_round_evidence(
+        _items(
+            client_quorum="not_met", privacy_account="exceeded", test_results="passed"
+        ),
+        round_index=1,
+        issued_at=ISSUED_AT,
+    )
+
+    assert evidence.to_dict()["decision"] == pre.REJECTED
+    assert evidence.to_dict()["reason_codes"] == [
+        "privacy_budget_exceeded",
+        "quorum_not_met",
+    ]
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda payload: payload["labels"].update(client_quorum="not_met"),
+        lambda payload: payload["digests"].update(round_manifest=_digest("other")),
+        lambda payload: payload.update(receipt_type="private_learning.other"),
+        lambda payload: payload["counts"].update(participants=8),
+        lambda payload: payload["evidence"].pop(),
+    ],
+)
+def test_receipts_that_are_not_round_evidence_are_invalid(mutate) -> None:
+    provider = _provider()
+    payload = _signed(provider).to_dict()
+    mutate(payload)
+
+    assert (
+        pre.verify_private_round_evidence(payload, provider).reason_code
+        == pre.EVIDENCE_INVALID
+    )
+
+
+def test_no_private_round_schema_is_registered() -> None:
+    from openmed.core.schemas import SCHEMA_NAMES, packaged_schema_paths
+
+    assert [path for path in packaged_schema_paths() if "private_round" in path] == []
+    assert not [name for name in SCHEMA_NAMES if "private_round" in name]
+    assert not [name for name in SCHEMA_NAMES if name.startswith("private_learning")]
