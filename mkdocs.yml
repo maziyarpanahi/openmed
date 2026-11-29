@@ -389,6 +389,7 @@ nav:
           - Federated Round Lifecycle: training/federated-round-lifecycle.md
           - Federated Round Scheduling: training/federated-scheduling.md
           - Federated Update Metadata: training/federated-update-metadata.md
+          - Federated Update Batch Preflight: training/federated-update-batches.md
           - Federated Schema Fingerprints: training/federated-schema-fingerprints.md
           - Federated Aggregate Metrics: training/federated-metrics.md
           - Federated Round Status: training/federated-round-status.md
