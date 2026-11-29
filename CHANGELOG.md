@@ -162,6 +162,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- MCP tool errors now carry the error's own code. A taxonomy error raised with a more specific instance code reports that code, as REST does (`InputError(..., code="bad_request")` is `bad_request`, not `input_error`), and service runtime refusals report their registered codes instead of `invalid_arguments` or `execution_error`: `model_not_served`, `circuit_breaker_open`, `service_busy` and `shutting_down`. A drain refusal is therefore `shutting_down` on MCP, as on GraphQL, while REST still answers `not_ready` (the recorded `drain_refusal_codes` divergence). The error-code registry drops the `mcp_payload_ignores_instance_code` and `mcp_collapses_service_failures` divergences (#5834).
 - Make the Android `ModelIntegrity.reproducibilityHash` match Python and Swift byte for byte: escape every character outside printable ASCII as `\uXXXX` like Python's `json.dumps` and sort siblings by code point. Hashes change only for repository ids or file names outside printable ASCII. Move the shared vectors to `tests/fixtures/parity/model_repro_hash_v1.json`, add non-ASCII repository-id and supplementary-character ordering vectors, and recompute every vector in Python and Kotlin (#5398).
 
 ## [4.0.0] - 2026-11-25

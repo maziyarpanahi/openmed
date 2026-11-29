@@ -10,7 +10,7 @@ from copy import deepcopy
 from dataclasses import asdict, replace
 from datetime import datetime
 from inspect import Signature
-from typing import Annotated, Any, Callable, Dict, Optional
+from typing import Annotated, Any, Callable, Dict, Final, Optional
 
 import openmed
 from openmed.agent.security.injection_guard import (
@@ -28,7 +28,6 @@ from openmed.clinical.grounding import (
 from openmed.clinical.grounding.provenance import GroundingProvenance
 from openmed.core.capabilities import capability_descriptor
 from openmed.core.errors import (
-    ERROR_CODES,
     ConfigurationError,
     InferenceError,
     InputError,
@@ -90,6 +89,7 @@ from openmed.mcp.workflow import (
 )
 from openmed.risk import safe_risk_summary
 from openmed.risk.reid import risk_report
+from openmed.service.drain import SHUTTING_DOWN_MESSAGE
 from openmed.service.journey_resources import (
     JourneyAccessPolicy,
     JourneyResourceCatalog,
@@ -248,16 +248,25 @@ def _json_resource(payload: Any) -> str:
     return json.dumps(payload, indent=2, sort_keys=True)
 
 
-MCP_ERROR_CODES: Dict[str, str] = dict(ERROR_CODES)
+# Registered codes of the service runtime refusals a model-backed tool can
+# raise, with the fixed message MCP reports for each. The refusals are rerooted
+# legacy errors, so without this table they would be reported by builtin family.
+# Matching on the code keeps optional service modules (the concurrency gate
+# needs FastAPI) out of the MCP server's imports.
+_SERVICE_REFUSAL_MESSAGES: Final[Mapping[str, str]] = {
+    "model_not_served": "Requested model is not served.",
+    "circuit_breaker_open": "Model backend is temporarily unavailable.",
+    "service_busy": "Service is busy; retry later.",
+    "shutting_down": SHUTTING_DOWN_MESSAGE,
+}
 
 
 def mcp_error_payload(exc: OpenMedError) -> Dict[str, Any]:
     """Return the stable, PHI-safe MCP envelope for a public API error."""
 
-    code = MCP_ERROR_CODES.get(type(exc).__name__, exc.code)
     return {
         "error": {
-            "code": code,
+            "code": exc.code,
             "message": exc.message,
             "details": dict(exc.details),
         },
@@ -292,6 +301,10 @@ def _error_envelope(error: BaseException) -> Dict[str, Any]:
     # before they gained the OpenMedError root.
     if isinstance(error, OpenMedError) and not isinstance(error, LegacyRootedError):
         return mcp_error_payload(error)
+    if isinstance(error, LegacyRootedError) and type(error.code) is str:
+        message = _SERVICE_REFUSAL_MESSAGES.get(error.code)
+        if message is not None:
+            return {"error": {"code": error.code, "message": message}, "is_error": True}
     error_module = error.__class__.__module__
     if isinstance(error, ConsentReceiptRequiredError):
         code = "consent_required"
