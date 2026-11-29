@@ -49,7 +49,7 @@ release.evidence   # value-free FederatedDpEvidence
 | `privacy_unit` | `client` | One client's whole update is protected. `record` is refused (`unsupported_privacy_unit`): record-level protection needs per-example clipping inside local training. |
 | `adjacency` | `add_remove`, `replace_one` | Sensitivity is `C`, or `2 * C` when one client's update is replaced. Distributed noise supports `add_remove` only. |
 | `sampling` | `poisson`, `full_participation` | Poisson inclusion with `sampling_rate`, or every eligible client (`sampling_rate` 1). `fixed_size` is refused (`unsupported_sampling`). |
-| `placement` | `central`, `distributed` | Who adds the noise. The values match the mechanism compatibility check (#3688). |
+| `placement` | `central`, `distributed` | Who adds the noise. `FederatedDpPlacement` is one enum shared with the [mechanism compatibility check](federated-mechanism-compatibility.md) (#3688), whose `none` member a declaration refuses (`invalid_declaration`). |
 | `minimum_noise_contributors` | distributed only | How many honest clients' shares together carry the full noise; at most the secure-aggregation threshold. |
 
 ## Calibration

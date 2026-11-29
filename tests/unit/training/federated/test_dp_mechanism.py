@@ -162,6 +162,8 @@ def test_record_level_protection_is_refused() -> None:
         ({"sampling_rate": True}, "invalid_declaration"),
         ({"adjacency": "bounded"}, "invalid_declaration"),
         ({"placement": "local"}, "invalid_declaration"),
+        ({"placement": "none"}, "invalid_declaration"),
+        ({"placement": FederatedDpPlacement.NONE}, "invalid_declaration"),
         ({"minimum_noise_contributors": 3}, "invalid_declaration"),
         (
             {"placement": FederatedDpPlacement.DISTRIBUTED},
@@ -186,6 +188,28 @@ def test_unsupported_declarations_are_rejected(
     with pytest.raises(FederatedDpError) as error:
         _declaration(**changes)
     assert _code(error) == code
+
+
+def test_placement_is_the_mechanism_compatibility_enum() -> None:
+    from openmed.training.federated import mechanism_compatibility
+
+    assert mechanism_compatibility.FederatedDpPlacement is FederatedDpPlacement
+    assert {item.value for item in FederatedDpPlacement} == {
+        "none",
+        "central",
+        "distributed",
+    }
+    declaration = _distributed()
+    configuration = mechanism_compatibility.FederatedAggregationConfiguration(
+        secure_aggregation="pairwise_masked_sum_v1",
+        aggregation_rule="mean",
+        clipping="client",
+        noise=declaration.placement,
+        secure_aggregation_threshold=10,
+        fixed_point_codec_digest=CLIP_DIGEST,
+    )
+    assert configuration.noise is declaration.placement
+    assert _declaration(placement="central").placement is FederatedDpPlacement.CENTRAL
 
 
 def test_declaration_json_round_trips_strictly() -> None:

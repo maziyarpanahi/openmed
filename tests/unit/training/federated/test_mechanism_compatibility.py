@@ -23,9 +23,9 @@ from openmed.training.federated.mechanism_compatibility import (
     FederatedAggregationRule,
     FederatedClippingPlacement,
     FederatedContributionScoring,
+    FederatedDpPlacement,
     FederatedMechanismCompatibilityError,
     FederatedMechanismMatrix,
-    FederatedNoisePlacement,
     FederatedNoiseTrustBoundary,
     FederatedObservation,
     FederatedProtocolCapability,
@@ -74,7 +74,7 @@ def _masked(**changes: object) -> FederatedAggregationConfiguration:
         "secure_aggregation": MASKED,
         "aggregation_rule": FederatedAggregationRule.MEAN,
         "clipping": FederatedClippingPlacement.CLIENT,
-        "noise": FederatedNoisePlacement.DISTRIBUTED,
+        "noise": FederatedDpPlacement.DISTRIBUTED,
         "secure_aggregation_threshold": 10,
         "fixed_point_codec_digest": CODEC,
     }
@@ -87,7 +87,7 @@ def _plain(**changes: object) -> FederatedAggregationConfiguration:
         "secure_aggregation": PLAIN,
         "aggregation_rule": FederatedAggregationRule.MEAN,
         "clipping": FederatedClippingPlacement.CLIENT,
-        "noise": FederatedNoisePlacement.CENTRAL,
+        "noise": FederatedDpPlacement.CENTRAL,
     }
     values.update(changes)
     return FederatedAggregationConfiguration(**values)  # type: ignore[arg-type]
@@ -115,7 +115,7 @@ VECTORS = [
         "masked-sum-central",
         _masked(
             aggregation_rule=FederatedAggregationRule.SUM,
-            noise=FederatedNoisePlacement.CENTRAL,
+            noise=FederatedDpPlacement.CENTRAL,
         ),
         MANIFEST,
         True,
@@ -130,7 +130,7 @@ VECTORS = [
     ),
     (
         "masked-mean-unnoised",
-        _masked(noise=FederatedNoisePlacement.NONE),
+        _masked(noise=FederatedDpPlacement.NONE),
         _UNNOISED_MANIFEST,
         True,
         "masked-sum",
@@ -138,7 +138,7 @@ VECTORS = [
     (
         "masked-mean-unclipped",
         _masked(
-            noise=FederatedNoisePlacement.NONE,
+            noise=FederatedDpPlacement.NONE,
             clipping=FederatedClippingPlacement.NONE,
         ),
         _UNCLIPPED_MANIFEST,
@@ -152,7 +152,7 @@ VECTORS = [
             aggregation_rule=FederatedAggregationRule.COORDINATE_TRIMMED_MEAN,
             contribution_scoring=FederatedContributionScoring.PER_CLIENT,
             clipping=FederatedClippingPlacement.COORDINATOR,
-            noise=FederatedNoisePlacement.NONE,
+            noise=FederatedDpPlacement.NONE,
         ),
         _UNNOISED_MANIFEST,
         True,
@@ -162,7 +162,7 @@ VECTORS = [
         "masked-trimmed-mean",
         _masked(
             aggregation_rule=FederatedAggregationRule.COORDINATE_TRIMMED_MEAN,
-            noise=FederatedNoisePlacement.NONE,
+            noise=FederatedDpPlacement.NONE,
         ),
         _UNNOISED_MANIFEST,
         False,
@@ -186,7 +186,7 @@ VECTORS = [
         "masked-norm-clipped-central",
         _masked(
             aggregation_rule=FederatedAggregationRule.NORM_CLIPPED_MEAN,
-            noise=FederatedNoisePlacement.CENTRAL,
+            noise=FederatedDpPlacement.CENTRAL,
         ),
         MANIFEST,
         False,
@@ -194,7 +194,7 @@ VECTORS = [
     ),
     (
         "plaintext-distributed-noise",
-        _plain(noise=FederatedNoisePlacement.DISTRIBUTED),
+        _plain(noise=FederatedDpPlacement.DISTRIBUTED),
         MANIFEST,
         False,
         ("masking_required",),
@@ -215,7 +215,7 @@ VECTORS = [
     ),
     (
         "declared-noise-unplaced",
-        _masked(noise=FederatedNoisePlacement.NONE),
+        _masked(noise=FederatedDpPlacement.NONE),
         MANIFEST,
         False,
         ("declared_noise_unplaced",),
@@ -229,7 +229,7 @@ VECTORS = [
     ),
     (
         "clipping-not-declared",
-        _masked(noise=FederatedNoisePlacement.NONE),
+        _masked(noise=FederatedDpPlacement.NONE),
         _UNCLIPPED_MANIFEST,
         False,
         ("clipping_not_declared",),
@@ -274,7 +274,7 @@ VECTORS = [
         _plain(
             aggregation_rule=FederatedAggregationRule.COORDINATE_TRIMMED_MEAN,
             contribution_scoring=FederatedContributionScoring.AGGREGATE_ONLY,
-            noise=FederatedNoisePlacement.NONE,
+            noise=FederatedDpPlacement.NONE,
         ),
         _UNNOISED_MANIFEST,
         False,
@@ -337,7 +337,7 @@ def test_findings_name_the_mechanism_that_cannot_see_its_inputs() -> None:
         _masked(
             aggregation_rule=FederatedAggregationRule.COORDINATE_TRIMMED_MEAN,
             contribution_scoring=FederatedContributionScoring.PER_CLIENT,
-            noise=FederatedNoisePlacement.NONE,
+            noise=FederatedDpPlacement.NONE,
         ),
         manifest=_UNNOISED_MANIFEST,
     )
@@ -362,7 +362,7 @@ def test_noise_trust_boundary_follows_the_placement() -> None:
     )
     assert (
         _check(
-            _masked(noise=FederatedNoisePlacement.NONE), manifest=_UNNOISED_MANIFEST
+            _masked(noise=FederatedDpPlacement.NONE), manifest=_UNNOISED_MANIFEST
         ).noise_trust_boundary
         is None
     )
@@ -386,7 +386,7 @@ def _matrix_with_secure_trimmed_mean() -> FederatedMechanismMatrix:
             ),
             contribution_scoring=frozenset({FederatedContributionScoring.NONE}),
             clipping=frozenset({FederatedClippingPlacement.CLIENT}),
-            noise=frozenset({FederatedNoisePlacement.NONE}),
+            noise=frozenset({FederatedDpPlacement.NONE}),
         ),
     )
     return FederatedMechanismMatrix(
@@ -399,7 +399,7 @@ def _matrix_with_secure_trimmed_mean() -> FederatedMechanismMatrix:
 def test_only_a_matrix_with_a_reviewed_secure_operation_admits_it() -> None:
     configuration = _masked(
         aggregation_rule=FederatedAggregationRule.COORDINATE_TRIMMED_MEAN,
-        noise=FederatedNoisePlacement.NONE,
+        noise=FederatedDpPlacement.NONE,
     )
     rejected = _check(configuration, manifest=_UNNOISED_MANIFEST)
     assert rejected.reason_codes == ("individual_updates_unavailable",)
@@ -440,7 +440,7 @@ def _all_configurations(
             FederatedAggregationRule,
             FederatedContributionScoring,
             FederatedClippingPlacement,
-            FederatedNoisePlacement,
+            FederatedDpPlacement,
             (2, 9, 10, 50),
         )
     ]
@@ -473,12 +473,12 @@ def test_no_admitted_combination_needs_hidden_observations(
             assert configuration.secure_aggregation_threshold >= 10  # type: ignore[operator]
             assert decision.reviewed_combination == "masked-sum"
         else:
-            assert configuration.noise is not FederatedNoisePlacement.DISTRIBUTED
+            assert configuration.noise is not FederatedDpPlacement.DISTRIBUTED
             assert decision.reviewed_combination in {
                 "plaintext-sum",
                 "plaintext-robust",
             }
-        if configuration.noise is not FederatedNoisePlacement.NONE:
+        if configuration.noise is not FederatedDpPlacement.NONE:
             assert configuration.aggregation_rule in {
                 FederatedAggregationRule.SUM,
                 FederatedAggregationRule.MEAN,
@@ -489,7 +489,7 @@ def test_no_admitted_combination_needs_hidden_observations(
 def test_masked_per_client_strategy_is_never_admitted_by_dropping_masking() -> None:
     configuration = _masked(
         aggregation_rule=FederatedAggregationRule.COORDINATE_TRIMMED_MEAN,
-        noise=FederatedNoisePlacement.NONE,
+        noise=FederatedDpPlacement.NONE,
     )
     decision = _check(configuration, manifest=_UNNOISED_MANIFEST)
     assert not decision.compatible

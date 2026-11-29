@@ -153,10 +153,17 @@ class FederatedClippingPlacement(_Token):
     COORDINATOR = "coordinator"
 
 
-class FederatedNoisePlacement(_Token):
-    """Who adds the round's Gaussian differential-privacy noise."""
+class FederatedDpPlacement(_Token):
+    """Who adds the round's Gaussian differential-privacy noise.
+
+    The one placement vocabulary of private learning: this check and the DP
+    mechanism (:mod:`openmed.training.federated.dp_mechanism`, which
+    re-exports it) use the same members.
+    """
 
     NONE = "none"
+    """No differential-privacy noise; a DP mechanism declaration refuses it."""
+
     CENTRAL = "central"
     """The coordinator adds noise to the aggregate it sees."""
 
@@ -187,7 +194,7 @@ _DIMENSIONS: Final = MappingProxyType(
         "aggregation_rule": FederatedAggregationRule,
         "contribution_scoring": FederatedContributionScoring,
         "clipping": FederatedClippingPlacement,
-        "noise": FederatedNoisePlacement,
+        "noise": FederatedDpPlacement,
     }
 )
 
@@ -393,7 +400,7 @@ class FederatedReviewedCombination:
     aggregation_rules: frozenset[FederatedAggregationRule]
     contribution_scoring: frozenset[FederatedContributionScoring]
     clipping: frozenset[FederatedClippingPlacement]
-    noise: frozenset[FederatedNoisePlacement]
+    noise: frozenset[FederatedDpPlacement]
 
     def __post_init__(self) -> None:
         if (
@@ -407,7 +414,7 @@ class FederatedReviewedCombination:
             ("aggregation_rules", FederatedAggregationRule),
             ("contribution_scoring", FederatedContributionScoring),
             ("clipping", FederatedClippingPlacement),
-            ("noise", FederatedNoisePlacement),
+            ("noise", FederatedDpPlacement),
         ):
             members = _frozen_members(getattr(self, name), kind)
             if not members:
@@ -539,7 +546,7 @@ _I = FederatedObservation.INDIVIDUAL_UPDATES
 _R = FederatedAggregationRule
 _S = FederatedContributionScoring
 _P = FederatedClippingPlacement
-_N = FederatedNoisePlacement
+_N = FederatedDpPlacement
 
 
 def _requirement(
@@ -683,7 +690,7 @@ class FederatedAggregationConfiguration:
     contribution_scoring: FederatedContributionScoring = (
         FederatedContributionScoring.NONE
     )
-    noise: FederatedNoisePlacement = FederatedNoisePlacement.NONE
+    noise: FederatedDpPlacement = FederatedDpPlacement.NONE
     secure_aggregation_threshold: int | None = None
     fixed_point_codec_digest: str | None = None
     schema_version: str = FEDERATED_AGGREGATION_CONFIGURATION_SCHEMA_VERSION
@@ -696,7 +703,7 @@ class FederatedAggregationConfiguration:
             ("aggregation_rule", FederatedAggregationRule),
             ("clipping", FederatedClippingPlacement),
             ("contribution_scoring", FederatedContributionScoring),
-            ("noise", FederatedNoisePlacement),
+            ("noise", FederatedDpPlacement),
         ):
             object.__setattr__(
                 self,
@@ -942,7 +949,7 @@ def check_mechanism_compatibility(
 
     # Noise is calibrated for a clipped sum.
     noise_key = _key("noise", configuration.noise)
-    if configuration.noise is not FederatedNoisePlacement.NONE:
+    if configuration.noise is not FederatedDpPlacement.NONE:
         if configuration.aggregation_rule not in (
             FederatedAggregationRule.SUM,
             FederatedAggregationRule.MEAN,
@@ -956,7 +963,7 @@ def check_mechanism_compatibility(
 
     # The manifest's privacy settings must be placed, and only those.
     privacy = manifest.privacy
-    has_noise = configuration.noise is not FederatedNoisePlacement.NONE
+    has_noise = configuration.noise is not FederatedDpPlacement.NONE
     if has_noise and privacy.noise_multiplier is None:
         find("noise_not_declared", noise_key)
     if not has_noise and privacy.noise_multiplier is not None:
@@ -1087,11 +1094,11 @@ __all__ = [
     "FederatedClippingPlacement",
     "FederatedCompatibilityFinding",
     "FederatedContributionScoring",
+    "FederatedDpPlacement",
     "FederatedMechanismCompatibilityError",
     "FederatedMechanismDecision",
     "FederatedMechanismMatrix",
     "FederatedMechanismRequirement",
-    "FederatedNoisePlacement",
     "FederatedNoiseTrustBoundary",
     "FederatedObservation",
     "FederatedProtocolCapability",

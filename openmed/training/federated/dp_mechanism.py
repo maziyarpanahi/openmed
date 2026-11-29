@@ -59,6 +59,7 @@ from typing import Any, Final, NoReturn, Protocol
 from openmed.core.errors import LegacyRootedError
 from openmed.risk.differential_privacy import gaussian_privacy_delta
 from openmed.training.federated.fixed_point import discrete_gaussian_noise_headroom
+from openmed.training.federated.mechanism_compatibility import FederatedDpPlacement
 from openmed.training.federated.protocol import (
     FederatedMechanism,
     FederatedProtocolProfile,
@@ -211,13 +212,6 @@ class FederatedDpSampling(_Token):
     """A fixed-size sample; its amplification is not supported, refused."""
 
 
-class FederatedDpPlacement(_Token):
-    """Who adds the noise. Values match the mechanism compatibility check."""
-
-    CENTRAL = "central"
-    DISTRIBUTED = "distributed"
-
-
 def _member(value: object, kind: type[_Token]) -> Any:
     if type(value) is kind:
         return value
@@ -257,7 +251,10 @@ class FederatedDpDeclaration:
         sampling: How clients were selected.
         sampling_rate: Per-client inclusion probability, in ``(0, 1]``;
             exactly 1 for full participation.
-        placement: Who adds the noise.
+        placement: Who adds the noise: ``central`` or ``distributed``. The
+            enum is the mechanism compatibility check's
+            :class:`~openmed.training.federated.mechanism_compatibility.FederatedDpPlacement`;
+            ``none`` is refused.
         minimum_noise_contributors: For distributed noise, the number of
             honest clients whose shares together carry the full noise; at
             most the secure-aggregation threshold. ``None`` for central.
@@ -290,6 +287,8 @@ class FederatedDpDeclaration:
         if type(rate) not in (int, float) or not 0.0 < rate <= 1.0:  # type: ignore[operator]
             _fail("invalid_declaration", "sampling rate is out of range")
         object.__setattr__(self, "sampling_rate", float(rate))
+        if self.placement is FederatedDpPlacement.NONE:
+            _fail("invalid_declaration", "a DP mechanism needs a noise placement")
         if self.privacy_unit is not FederatedDpPrivacyUnit.CLIENT:
             _fail(
                 "unsupported_privacy_unit",
