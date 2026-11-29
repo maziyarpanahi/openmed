@@ -15,7 +15,8 @@ who adds the noise:
   carries the full noise, so the guarantee also holds against the
   coordinator while at least the declared number of honest clients add a
   share. The privacy loss of the summed shares follows Kairouz, Liu and
-  Steinke (ICML 2021, Theorem 1).
+  Steinke (ICML 2021), arXiv:2102.06387v4, Proposition 14 eq. (19), for
+  add-or-remove adjacency only.
 
 Sensitivity is ``C`` for add-or-remove adjacency and ``2 * C`` for replacing
 one client, plus the fixed-point codec's rounding inflation when updates are
@@ -100,6 +101,9 @@ FEDERATED_DP_ERROR_CODES: Final = frozenset(
         "noise_not_declared",
         "clipping_not_declared",
         "noise_below_target",
+        "share_parameter_too_small",
+        "non_integer_sensitivity",
+        "unsupported_adjacency",
         "encoding_required",
         "encoding_mismatch",
         "insufficient_noise_headroom",
@@ -293,6 +297,14 @@ class FederatedDpDeclaration:
         ):
             _fail("invalid_declaration", "full participation has sampling rate 1")
         honest = self.minimum_noise_contributors
+        if (
+            self.placement is FederatedDpPlacement.DISTRIBUTED
+            and self.adjacency is not FederatedDpAdjacency.ADD_REMOVE
+        ):
+            _fail(
+                "unsupported_adjacency",
+                "the summed discrete Gaussian bound covers add-or-remove only",
+            )
         if self.placement is FederatedDpPlacement.DISTRIBUTED:
             if type(honest) is not int or not 1 <= honest <= 100_000:
                 _fail("invalid_declaration", "distributed noise needs contributors")
@@ -765,32 +777,84 @@ def _exact_up(value: float, exact: Fraction) -> float:
     return value if Fraction(value) >= exact else math.nextafter(value, math.inf)
 
 
+def _up(value: float) -> float:
+    # One float operation errs by at most half an ulp; step one ulp up.
+    return math.nextafter(value, math.inf)
+
+
+def _fraction_up(value: Fraction) -> float:
+    result = float(value)
+    return result if Fraction(result) >= value else math.nextafter(result, math.inf)
+
+
+def _sqrt_up(value: float) -> float:
+    return math.nextafter(math.sqrt(value), math.inf)
+
+
 def _distributed_epsilon(
-    sensitivity: float, sigma_squared: Fraction, shares: int, dimension: int
+    *,
+    l2_sensitivity: int,
+    l1_sensitivity: int,
+    sigma_squared: Fraction,
+    shares: int,
+    dimension: int,
 ) -> float:
     """Return the concentrated-DP epsilon of ``shares`` summed discrete shares.
 
-    Kairouz, Liu and Steinke (2021), Theorem 1: for ``n`` independent
-    discrete Gaussians with parameter ``sigma**2`` per coordinate, the sum
-    satisfies ``epsilon**2 / 2``-concentrated DP with ``epsilon`` the smaller
-    of ``sqrt(D2**2 / (n sigma**2) + tau * D1 / 2)`` and
-    ``D2 / (sqrt(n) sigma) + tau * sqrt(d)``, where
-    ``tau = 10 * sum_{k=1}^{n-1} exp(-2 pi**2 sigma**2 k / (k + 1))``. For an
-    integer vector, ``D1 <= min(sqrt(d) * D2, D2**2)``. Every step rounds up.
+    Kairouz, Liu and Steinke (ICML 2021), arXiv:2102.06387v4, Proposition 14
+    eq. (19) (Theorem 1 with ``gamma = 1``): let ``X_ij ~ N_Z(0, s**2)`` be
+    independent for ``i`` in ``[n]`` and ``j`` in ``[d]`` with ``s >= 1/2``,
+    and let ``Z_n`` be the sum of the ``n`` vectors. For every integer shift
+    ``Delta`` with ``||Delta||_2 <= D2`` and ``||Delta||_1 <= D1``, adding
+    ``Z_n`` satisfies ``epsilon**2 / 2``-concentrated DP with ``epsilon`` the
+    smallest of::
+
+        sqrt(D2**2 / (n s**2) + 2 tau d)
+        sqrt(D2**2 / (n s**2) + 2 (D1 / (sqrt(n) s)) tau + tau**2 d)
+        D2 / (sqrt(n) s) + tau sqrt(d)
+
+    where ``tau = 10 * sum_{k=1}^{n-1} exp(-2 pi**2 s**2 k / (k + 1))``. The
+    adjacency is adding or removing one client's update, so ``Delta`` is one
+    encoded update in integer grid units. Every intermediate is rounded up,
+    so the result is never below the exact bound.
+
+    Raises:
+        FederatedDpError: With ``non_integer_sensitivity`` or
+            ``share_parameter_too_small``.
     """
 
-    variance = float(sigma_squared)
-    tau = 0.0
+    for value in (l2_sensitivity, l1_sensitivity, shares, dimension):
+        if type(value) is not int or value < 1:
+            _fail(
+                "non_integer_sensitivity",
+                "sensitivities and counts must be positive integers",
+            )
+    if type(sigma_squared) is not Fraction or sigma_squared < Fraction(1, 4):
+        _fail(
+            "share_parameter_too_small",
+            "discrete Gaussian shares need s at least 1/2 in grid units",
+        )
+    # Shrink the exponent slightly so every term, and so tau, is an upper bound.
+    variance = float(sigma_squared) * (1.0 - 1e-15)
+    total = 0.0
     for k in range(1, shares):
+        exponent = 2.0 * math.pi**2 * variance * k / (k + 1) * (1.0 - 1e-15)
         # An underflowed term is replaced by the smallest positive float.
-        term = math.exp(-2.0 * math.pi**2 * variance * k / (k + 1))
-        tau += max(term, 5e-324)
-    tau = _round_up(10.0 * tau)
-    l1 = min(math.sqrt(dimension) * sensitivity, sensitivity * sensitivity)
-    ratio_squared = sensitivity * sensitivity / (shares * variance)
-    first = math.sqrt(_round_up(ratio_squared + tau * l1 / 2.0))
-    second = math.sqrt(ratio_squared) + tau * math.sqrt(dimension)
-    return _round_up(min(first, second))
+        total = _up(total + max(_up(_up(math.exp(-exponent))), 5e-324))
+    tau = _up(10.0 * total)
+    scale = Fraction(shares) * sigma_squared
+    ratio_squared = _fraction_up(Fraction(l2_sensitivity) ** 2 / scale)
+    l1_ratio = _sqrt_up(_fraction_up(Fraction(l1_sensitivity) ** 2 / scale))
+    width = float(dimension)
+    first = _sqrt_up(_up(ratio_squared + _up(_up(2.0 * tau) * width)))
+    second = _sqrt_up(
+        _up(
+            _up(ratio_squared + _up(_up(2.0 * l1_ratio) * tau))
+            + _up(_up(tau * tau) * width)
+        )
+    )
+    third = _up(_sqrt_up(ratio_squared) + _up(tau * _sqrt_up(width)))
+    return min(first, second, third)
 
 
 def _zcdp_epsilon(rho: float, delta: float) -> float:
@@ -920,15 +984,30 @@ class FederatedDpMechanism:
                     "parameters_mismatch",
                     "noise contributors exceed the secure-aggregation threshold",
                 )
-            # Scaling by a power of two is exact.
-            integer_sensitivity = math.ldexp(sensitivity, encoding.fractional_bits)
-            share_variance = (
-                Fraction(multiplier) ** 2 * Fraction(integer_sensitivity) ** 2 / honest
-            )
+            # Encoded updates are integer vectors in grid units of 2**-f. Bound
+            # their L2 norm by an integer (scaling by a power of two is exact)
+            # and their L1 norm by min(sqrt(d) * D2, D2**2), which holds for
+            # every integer vector, rounded down to an integer like the norm.
+            bits = encoding.fractional_bits
+            l2_grid = math.ceil(math.ldexp(sensitivity, bits))
+            l1_grid = min(math.isqrt(vector_length * l2_grid * l2_grid), l2_grid**2)
+            share_variance = Fraction(multiplier) ** 2 * l2_grid**2 / honest
             if share_variance < Fraction(1, 4):
-                _fail("noise_below_target", "noise shares are too small")
+                _fail(
+                    "share_parameter_too_small",
+                    "discrete Gaussian shares need s at least 1/2 in grid units",
+                )
             epsilon = _distributed_epsilon(
-                integer_sensitivity, share_variance, honest, vector_length
+                l2_sensitivity=l2_grid,
+                l1_sensitivity=l1_grid,
+                sigma_squared=share_variance,
+                shares=honest,
+                dimension=vector_length,
+            )
+            sensitivity = math.ldexp(float(l2_grid), -bits)
+            state["l2_sensitivity"] = sensitivity
+            state["noise_stddev"] = math.ldexp(
+                _exact_up(multiplier * l2_grid, Fraction(multiplier) * l2_grid), -bits
             )
             effective = math.nextafter(1.0 / epsilon, 0.0)
             per_round = _zcdp_epsilon(epsilon * epsilon / 2.0, privacy.target_delta)

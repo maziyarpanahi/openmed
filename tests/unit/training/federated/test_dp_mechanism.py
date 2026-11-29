@@ -37,6 +37,7 @@ from openmed.training.federated.dp_mechanism import (
     FederatedDpRandomness,
     FederatedDpSampling,
     FederatedDpShareReceipt,
+    _distributed_epsilon,
 )
 from openmed.training.federated.protocol import (
     DEFAULT_FEDERATED_PROTOCOL_PROFILE,
@@ -358,6 +359,8 @@ def test_distributed_calibration_follows_the_summed_discrete_bound() -> None:
         secure_aggregation=parameters,
     )
     integer_sensitivity = math.ldexp(mechanism.l2_sensitivity, 16)
+    # The L2 bound is rounded up to an integer number of grid units.
+    assert integer_sensitivity == math.ceil(math.ldexp(1.0 + 2.0**-17 * 128**0.5, 16))
     expected = Fraction(1.1) ** 2 * Fraction(integer_sensitivity) ** 2 / 10
     assert mechanism.share_variance == expected
     # tau underflows for shares this large, so epsilon is 1 / z rounded up.
@@ -407,7 +410,7 @@ def test_small_noise_shares_are_refused() -> None:
             ),
             secure_aggregation=tiny_parameters,
         )
-    assert _code(error) == "noise_below_target"
+    assert _code(error) == "share_parameter_too_small"
     assert parameters.digest != tiny_parameters.digest
 
 
@@ -1156,3 +1159,140 @@ def test_charge_fields_match_the_renyi_round_record() -> None:
         "noise_multiplier",
     }
     assert json.dumps(charge.to_dict(), sort_keys=True)
+
+
+# Summed discrete Gaussian bound ------------------------------------------
+#
+# Kairouz, Liu and Steinke (ICML 2021), arXiv:2102.06387v4, Proposition 14
+# eq. (19), written out independently of the module.
+
+
+def _paper_tau(shares: int, variance: float) -> float:
+    return 10 * sum(
+        math.exp(-2 * math.pi**2 * variance * k / (k + 1)) for k in range(1, shares)
+    )
+
+
+def _paper_terms(
+    shares: int, variance: float, dimension: int, l1: int, l2: int
+) -> tuple[float, float, float]:
+    tau = _paper_tau(shares, variance)
+    ratio_squared = l2**2 / (shares * variance)
+    l1_ratio = l1 / (math.sqrt(shares) * math.sqrt(variance))
+    return (
+        math.sqrt(ratio_squared + 2 * tau * dimension),
+        math.sqrt(ratio_squared + 2 * l1_ratio * tau + tau**2 * dimension),
+        math.sqrt(ratio_squared) + tau * math.sqrt(dimension),
+    )
+
+
+def _bound(shares: int, variance: Fraction, dimension: int, l1: int, l2: int) -> float:
+    return _distributed_epsilon(
+        l2_sensitivity=l2,
+        l1_sensitivity=l1,
+        sigma_squared=variance,
+        shares=shares,
+        dimension=dimension,
+    )
+
+
+def test_distributed_bound_hand_computed_regression_case() -> None:
+    # n = 10, s = 2, d = 4, D1 = 4, D2 = 2. tau is about 7.2e-17, so all
+    # three terms equal sqrt(D2**2 / (n s**2)) = sqrt(0.1) to double precision.
+    tau = 10 * sum(math.exp(-8 * math.pi**2 * k / (k + 1)) for k in range(1, 10))
+    assert 7.1e-17 < tau < 7.3e-17
+    epsilon = _bound(10, Fraction(4), 4, 4, 2)
+    assert epsilon >= math.sqrt(0.1)
+    assert epsilon == pytest.approx(math.sqrt(0.1), rel=1e-15)
+    # The same case with s = 1/2: tau is about 2.345 and the first term wins.
+    small = _bound(10, Fraction(1, 4), 4, 4, 2)
+    tau = _paper_tau(10, 0.25)
+    assert 2.34 < tau < 2.35
+    hand = math.sqrt(2**2 / (10 * 0.25) + 2 * tau * 4)
+    assert small >= hand
+    assert small == pytest.approx(4.5124940502979234, rel=1e-13)
+
+
+@pytest.mark.parametrize(
+    ("shares", "variance", "dimension", "l1", "l2", "smallest"),
+    [
+        (10, Fraction(4), 4, 4, 2, None),
+        (10, Fraction(1, 4), 4, 4, 2, 0),
+        (100, Fraction(1, 4), 1000, 1, 1, 0),
+        (50, Fraction(1, 4), 64, 8, 4, 0),
+        (3, Fraction(1, 4), 16, 2, 2, 1),
+        (2, Fraction(1, 2), 9, 3, 3, None),
+        (1, Fraction(1, 4), 8, 4, 2, None),
+    ],
+)
+def test_distributed_bound_is_the_minimum_of_the_three_terms(
+    shares: int,
+    variance: Fraction,
+    dimension: int,
+    l1: int,
+    l2: int,
+    smallest: int | None,
+) -> None:
+    terms = _paper_terms(shares, float(variance), dimension, l1, l2)
+    epsilon = _bound(shares, variance, dimension, l1, l2)
+    exact = min(terms)
+    # Never below the true minimum, and equal to it up to upward rounding.
+    assert epsilon >= exact
+    assert epsilon == pytest.approx(exact, rel=1e-13)
+    if smallest is not None:
+        assert terms[smallest] == exact
+        assert all(
+            terms[smallest] < term for i, term in enumerate(terms) if i != smallest
+        )
+
+
+def test_negative_control_the_old_first_term_under_reports_epsilon() -> None:
+    # The term sqrt(D2**2 / (n s**2) + tau * D1 / 2) is not in Proposition 14.
+    # For small shares and a wide vector it is far below every paper term, so
+    # a bound using it would claim much more privacy than the paper proves.
+    shares, variance, dimension, l1, l2 = 100, 0.25, 1000, 1, 1
+    tau = _paper_tau(shares, variance)
+    old = min(
+        math.sqrt(l2**2 / (shares * variance) + tau * l1 / 2),
+        math.sqrt(l2**2 / (shares * variance)) + tau * math.sqrt(dimension),
+    )
+    epsilon = _bound(shares, Fraction(1, 4), dimension, l1, l2)
+    assert old < 2.3
+    assert epsilon > 139
+    assert old < epsilon
+    assert old < min(_paper_terms(shares, variance, dimension, l1, l2))
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "code"),
+    [
+        ({"sigma_squared": Fraction(1, 5)}, "share_parameter_too_small"),
+        ({"sigma_squared": 4.0}, "share_parameter_too_small"),
+        ({"l2_sensitivity": 2.0}, "non_integer_sensitivity"),
+        ({"l2_sensitivity": True}, "non_integer_sensitivity"),
+        ({"l1_sensitivity": 0}, "non_integer_sensitivity"),
+        ({"shares": 0}, "non_integer_sensitivity"),
+        ({"dimension": 1.5}, "non_integer_sensitivity"),
+    ],
+)
+def test_distributed_bound_refuses_unsupported_inputs(
+    kwargs: dict[str, object], code: str
+) -> None:
+    arguments: dict[str, object] = {
+        "l2_sensitivity": 2,
+        "l1_sensitivity": 4,
+        "sigma_squared": Fraction(4),
+        "shares": 10,
+        "dimension": 4,
+    }
+    arguments.update(kwargs)
+    with pytest.raises(FederatedDpError) as error:
+        _distributed_epsilon(**arguments)  # type: ignore[arg-type]
+    assert _code(error) == code
+
+
+def test_distributed_noise_supports_add_or_remove_adjacency_only() -> None:
+    with pytest.raises(FederatedDpError) as error:
+        _distributed(adjacency=FederatedDpAdjacency.REPLACE_ONE)
+    assert _code(error) == "unsupported_adjacency"
+    assert _declaration(adjacency=FederatedDpAdjacency.REPLACE_ONE)
