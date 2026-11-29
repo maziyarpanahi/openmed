@@ -105,3 +105,19 @@ The serialized payload contains exactly two fields:
 Deserialization rejects unknown fields, schema versions, and state values.
 Errors are categorical and do not echo the rejected value, so accidentally
 supplied participant metadata is not copied into routine diagnostics.
+
+## Experimental private-learning records
+
+The lifecycle above is a stable contract. These experimental records build on
+it and may change in a minor release until private learning reaches general
+availability:
+
+- [Federated protocol profile](federated-protocol-profile.md): the versioned,
+  digest-identified rules a federation runs under.
+- [Federated client capabilities](federated-client-capabilities.md): what one
+  client can run, without describing the data it holds.
+- [Federated round manifests](federated-round-manifests.md): the immutable,
+  digest-identified record of what one round runs.
+- [Federated round replay](federated-round-replay.md): deterministic replay of
+  rounds with synthetic clients, compared field by field against a recorded,
+  non-sensitive transcript.

@@ -1,0 +1,108 @@
+{
+  "abort": null,
+  "checks": {
+    "aggregate_matches_synthetic_sum": true,
+    "commitment_verified": true,
+    "receipts_verified": true
+  },
+  "counts": {
+    "answered": 6,
+    "contributors": 6,
+    "enrolled": 6,
+    "excluded": 0,
+    "masking_roster": 6,
+    "recovered": 0,
+    "sharing_roster": null,
+    "submitted": 6
+  },
+  "digests": {
+    "aggregate": "sha256:f9053fba09437e9949805432617fe394e4ee05085c9388201680f48ce24199ea",
+    "commitment": "sha256:f2c542fbc4e761ef53cfafc3d5c3acc66d4ffdf22c7e6c2074907949e83d4257",
+    "masking_roster": "sha256:76f166b9fe043c4897713a6d2fcae1427b3b614e192674f50ac0657981ce76cf",
+    "merkle_root": "sha256:2f98f1ffca27ed05577df0b06e9a2ede825271fd39b5bcf927d2c5a9a3132264",
+    "sharing_roster": null,
+    "unmask_request": "sha256:4537ceb4345ef389ca0d112545638116e479fe2c9361697021efb239e99e9c8d"
+  },
+  "lifecycle": [
+    "planned",
+    "preflight",
+    "collecting",
+    "aggregating",
+    "evaluating"
+  ],
+  "manifest_digest": "sha256:df6b2ddb6b4b6bd38a55db16ceef71c1ba32a928d40cc2388b20e944be36901b",
+  "outcome": "released",
+  "parameters_digest": "sha256:6f4c21ae7e931881f1522dac59839c0055fd6f55f5b59bc7dcdf20cefcf59c37",
+  "participants": [
+    {
+      "enrolled": true,
+      "in_aggregate": true,
+      "in_masking_roster": true,
+      "in_sharing_roster": null,
+      "index": 0,
+      "recovered": false,
+      "submitted": true
+    },
+    {
+      "enrolled": true,
+      "in_aggregate": true,
+      "in_masking_roster": true,
+      "in_sharing_roster": null,
+      "index": 1,
+      "recovered": false,
+      "submitted": true
+    },
+    {
+      "enrolled": true,
+      "in_aggregate": true,
+      "in_masking_roster": true,
+      "in_sharing_roster": null,
+      "index": 2,
+      "recovered": false,
+      "submitted": true
+    },
+    {
+      "enrolled": true,
+      "in_aggregate": true,
+      "in_masking_roster": true,
+      "in_sharing_roster": null,
+      "index": 3,
+      "recovered": false,
+      "submitted": true
+    },
+    {
+      "enrolled": true,
+      "in_aggregate": true,
+      "in_masking_roster": true,
+      "in_sharing_roster": null,
+      "index": 4,
+      "recovered": false,
+      "submitted": true
+    },
+    {
+      "enrolled": true,
+      "in_aggregate": true,
+      "in_masking_roster": true,
+      "in_sharing_roster": null,
+      "index": 5,
+      "recovered": false,
+      "submitted": true
+    }
+  ],
+  "privacy_charge": {
+    "delta": 1e-06,
+    "epsilon": 8.0
+  },
+  "rejections": [],
+  "scenario": {
+    "dropout_recovery": false,
+    "failures": [],
+    "modulus_bits": 32,
+    "participant_count": 6,
+    "schema_version": "openmed.training.federated.replay_scenario.v1",
+    "threshold": null,
+    "update_bound": 1000
+  },
+  "schema_version": "openmed.training.federated.round_transcript.v1",
+  "seed_digest": "sha256:bad1ef5f99b7872981698ff7ebc8e2630eb5ac9ae0694bc33d98986b4eb71081"
+}
