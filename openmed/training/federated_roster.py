@@ -25,6 +25,12 @@ from typing import Any, Final, NoReturn, Protocol
 
 from openmed.core.errors import LegacyRootedError
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 FEDERATED_ROSTER_SCHEMA_VERSION = "openmed.training.federated_roster.v1"
 FEDERATED_ROSTER_EVIDENCE_SCHEMA_VERSION = (
     "openmed.training.federated_roster_evidence.v1"
