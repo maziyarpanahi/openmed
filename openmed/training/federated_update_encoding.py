@@ -43,6 +43,12 @@ from .federated_update_metadata import (
     FederatedUpdateMetadataError,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 FEDERATED_UPDATE_ENCODING_VERSION = "openmed.training.federated_update_encoding.v1"
 DEFAULT_MAX_ENCODED_BYTES = 1 << 30
 
