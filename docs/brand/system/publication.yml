@@ -459,6 +459,7 @@ classification:
     - training/federated-metrics.md
     - training/federated-round-status.md
     - training/federated-preflight.md
+    - training/dp-budget-policies.md
     - training/dp-budget-summaries.md
     - languages/parallel-corpus-governance.md
     - training/private-training-schemas.md

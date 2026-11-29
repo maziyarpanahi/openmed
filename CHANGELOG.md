@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added immutable, versioned privacy budget policy contracts with bounded
+  numeric fields, closed accountant/composition/scope/exhaustion enums, and
+  value-free rejection reports (#3096).
 - Added a bounded, content-free federated capability compatibility preflight that
   compares one anonymous client capability envelope with one round requirement,
   fails closed on undeclared mandatory capabilities, separates optional
