@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the v4.2 private-learning release-readiness gate in
+  `openmed.eval.suites.private_learning_readiness`: a v4.2 catalog without
+  the items that shipped in v3.2, GA-only items with a `ga_target` for sealed
+  site evaluation, the protocol profile and the DP utility study, separate
+  `tag_decision` and `ga_decision` with an `experimental` stability label
+  while any GA item is open, exit gates that block the tag and can never be
+  moved, and stable reason codes for omitted or moved GA items (#5306).
 - Add the canonical value-free `PolicyReceipt` envelope and `EvidenceRef`
   record in `openmed.core.schemas`, with Draft 2020-12 schemas registered as
   `policy_receipt` and `evidence_ref`: RFC 8785 canonical bytes and digests,
