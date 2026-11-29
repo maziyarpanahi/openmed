@@ -34,6 +34,7 @@ names only. The module is deterministic and makes no network call.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import re
 from collections.abc import Iterable, Mapping
@@ -692,14 +693,32 @@ class ConsentWithdrawalRegister:
         return _canonical_json(self.to_dict())
 
     @classmethod
-    def from_dict(cls, payload: Mapping[str, Any]) -> ConsentWithdrawalRegister:
+    def from_dict(
+        cls,
+        payload: Mapping[str, Any],
+        *,
+        expected_head_digest: str | None = None,
+    ) -> ConsentWithdrawalRegister:
         """Load a stored register and verify every digest and chain link.
+
+        The stored ``head_digest`` travels with the register, so dropping the
+        newest tombstones and rewriting it goes unnoticed. Pass
+        ``expected_head_digest`` from a trusted record whenever the register
+        comes from storage that someone else can write.
+
+        Args:
+            payload: Mapping produced by :meth:`to_dict`.
+            expected_head_digest: Optional head digest from a trusted record;
+                the loaded register must end at exactly that tombstone.
 
         Raises:
             ConsentWithdrawalError: If the register is malformed, a tombstone
-                was edited, or the chain was reordered or truncated.
+                was edited, the chain was reordered, or its head differs from
+                ``expected_head_digest`` (``invalid_chain``).
         """
 
+        if expected_head_digest is not None:
+            _digest_value(expected_head_digest, "expected_head_digest")
         if not isinstance(payload, Mapping) or set(payload) != {
             "schema_version",
             "head_digest",
@@ -717,6 +736,10 @@ class ConsentWithdrawalRegister:
         )
         if register.head_digest != payload["head_digest"]:
             raise ConsentWithdrawalError("invalid_chain", "head_digest")
+        if expected_head_digest is not None and not hmac.compare_digest(
+            register.head_digest or "", expected_head_digest
+        ):
+            raise ConsentWithdrawalError("invalid_chain", "expected_head_digest")
         return register
 
 

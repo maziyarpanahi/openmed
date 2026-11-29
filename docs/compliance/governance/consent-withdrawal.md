@@ -45,10 +45,14 @@ Evidence is optional. A signed `ConsentReceipt` from
 Tombstones are append-only and hash-chained. Recording the same withdrawal
 again returns the existing tombstone, an earlier effective round appends a new
 one, and `ConsentWithdrawalRegister.from_dict` refuses a register whose
-tombstones were edited, reordered or truncated. A withdrawal of one named
-revision does not cover a later, renewed consent revision, but a check that
-does not name the revision its data was collected under is blocked by it: an
-unknown revision fails closed.
+tombstones were edited or reordered. The stored `head_digest` travels with the
+register, so a copy with its newest tombstones dropped and its head rewritten
+still loads; pass `expected_head_digest=` with the head from a trusted record,
+such as the round's signed evidence, to refuse a truncated register too.
+
+A withdrawal of one named revision does not cover a later, renewed consent
+revision, but a check that does not name the revision its data was collected
+under is blocked by it: an unknown revision fails closed.
 
 ## Block future rounds
 

@@ -345,6 +345,32 @@ def test_register_round_trips_and_detects_edits() -> None:
     assert caught.value.code == "unsupported_field"
 
 
+def test_truncated_register_is_refused_against_a_trusted_head() -> None:
+    register, first = _register_with(subject_ref=SUBJECT_1)
+    register.record(site_ref=SITE_B, consent_scope=_SCOPE, effective_round=2)
+    stored = json.loads(register.to_json())
+    trusted = register.head_digest
+    assert trusted is not None
+
+    restored = ConsentWithdrawalRegister.from_dict(stored, expected_head_digest=trusted)
+    assert restored.tombstones == register.tombstones
+
+    # Dropping the newest tombstone and rewriting the head keeps the stored
+    # chain consistent; only the trusted head catches it.
+    truncated = copy.deepcopy(stored)
+    truncated["tombstones"] = truncated["tombstones"][:1]
+    truncated["head_digest"] = first.digest
+    assert len(ConsentWithdrawalRegister.from_dict(truncated)) == 1
+    for payload in (truncated, {**stored, "tombstones": [], "head_digest": None}):
+        with pytest.raises(ConsentWithdrawalError) as caught:
+            ConsentWithdrawalRegister.from_dict(payload, expected_head_digest=trusted)
+        assert caught.value.code == "invalid_chain"
+
+    with pytest.raises(ConsentWithdrawalError) as caught:
+        ConsentWithdrawalRegister.from_dict(stored, expected_head_digest="sha256:")
+    assert caught.value.code == "invalid_digest"
+
+
 def test_no_recorded_contribution_needs_no_remediation() -> None:
     _, tombstone = _register_with()
 
