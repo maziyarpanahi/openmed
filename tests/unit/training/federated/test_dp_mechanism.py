@@ -58,6 +58,15 @@ from openmed.training.federated.update_clipping import (
     FederatedClippingReport,
     clip_federated_update,
 )
+from openmed.training.federated_participant_sampling import (
+    ParticipantSamplingDeclaration,
+    ParticipantSelectionMode,
+    ParticipantSelectionProcedure,
+    ParticipationDisclosure,
+    PoissonParticipantSelector,
+    SeededTestRandom,
+    declare_unsampled_round,
+)
 from tests.fixtures.federated_round_manifests import synthetic_round_manifest
 from tests.fixtures.private_learning_forbidden import FORBIDDEN_FIELD_CASES
 
@@ -137,9 +146,51 @@ class RefusingAccountant:
         raise RuntimeError("synthetic budget exhausted")
 
 
+_ELIGIBLE = tuple(f"rp-{index:02d}" for index in range(40))
+_UNDISCLOSED = ParticipationDisclosure(
+    ledger_discloses_participation=False, status_discloses_participation=False
+)
+
+
+def _poisson_sampling(
+    rate: float = 0.25,
+    *,
+    round_index: int = 0,
+    disclosure: ParticipationDisclosure = _UNDISCLOSED,
+    test_mode: bool = False,
+) -> ParticipantSamplingDeclaration:
+    """Return a secret Poisson selection declaration (#3848) for one round."""
+
+    selector = (
+        PoissonParticipantSelector(
+            rate, mode=ParticipantSelectionMode.TEST, rng=SeededTestRandom(5)
+        )
+        if test_mode
+        else PoissonParticipantSelector(rate)
+    )
+    return selector.select(
+        round_index=round_index, eligible_pseudonyms=_ELIGIBLE, disclosure=disclosure
+    ).declaration
+
+
+# One declaration per run, so mechanisms built from the same records agree.
+SAMPLING = _poisson_sampling()
+
+
 def _central(**kwargs: Any) -> FederatedDpMechanism:
     kwargs.setdefault("profile", PROFILE)
     kwargs.setdefault("declaration", _declaration())
+    declaration = kwargs["declaration"]
+    if (
+        declaration.sampling is FederatedDpSampling.POISSON
+        and declaration.placement is FederatedDpPlacement.CENTRAL
+    ):
+        kwargs.setdefault(
+            "participant_sampling",
+            SAMPLING
+            if declaration.sampling_rate == 0.25
+            else _poisson_sampling(declaration.sampling_rate),
+        )
     manifest = kwargs.pop("manifest", MANIFEST)
     return FederatedDpMechanism.from_round_manifest(manifest, **kwargs)
 
@@ -632,6 +683,120 @@ def test_headroom_helper_sizes_a_codec_before_it_exists() -> None:
             secure_aggregation=weak_parameters,
         )
     assert _code(error) == "noise_below_target"
+
+
+# Participant sampling ----------------------------------------------------
+
+
+def test_central_poisson_amplification_needs_the_sampling_declaration() -> None:
+    with pytest.raises(FederatedDpError) as error:
+        _central(participant_sampling=None)
+    assert _code(error) == "sampling_not_declared"
+    mechanism = _central()
+    assert mechanism.accounting_charge().sampling_rate == 0.25
+    release = mechanism.apply_central(
+        _aggregate(),
+        contributors=10,
+        clipping=_clipping(),
+        accountant=RecordingAccountant(),
+        randomness=FederatedDpRandomness(),
+    )
+    assert release.evidence.participant_sampling_digest == SAMPLING.digest
+    assert release.evidence.to_dict()["participant_sampling_digest"] == (
+        SAMPLING.digest
+    )
+    assert release.evidence.eligible is True
+
+
+@pytest.mark.parametrize(
+    "sampling",
+    [
+        pytest.param(lambda: _poisson_sampling(round_index=1), id="other_round"),
+        pytest.param(lambda: _poisson_sampling(0.5), id="other_rate"),
+        pytest.param(
+            lambda: _poisson_sampling(
+                disclosure=ParticipationDisclosure(
+                    ledger_discloses_participation=False,
+                    status_discloses_participation=True,
+                )
+            ),
+            id="status_disclosed",
+        ),
+        pytest.param(
+            lambda: _poisson_sampling(
+                disclosure=ParticipationDisclosure(
+                    ledger_discloses_participation=True,
+                    status_discloses_participation=False,
+                )
+            ),
+            id="ledger_disclosed",
+        ),
+        pytest.param(lambda: _poisson_sampling(test_mode=True), id="seeded_test"),
+        pytest.param(
+            lambda: (
+                declare_unsampled_round(
+                    round_index=0,
+                    procedure=ParticipantSelectionProcedure.FIXED_SIZE,
+                    eligible_pseudonyms=_ELIGIBLE,
+                    roster_pseudonyms=_ELIGIBLE[:10],
+                ).declaration
+            ),
+            id="fixed_size",
+        ),
+    ],
+)
+def test_sampling_declarations_that_do_not_permit_the_rate_are_refused(
+    sampling: Any,
+) -> None:
+    with pytest.raises(FederatedDpError) as error:
+        _central(participant_sampling=sampling())
+    assert _code(error) == "sampling_mismatch"
+
+
+def test_full_participation_accepts_only_unamplified_declarations() -> None:
+    full = _declaration(
+        sampling=FederatedDpSampling.FULL_PARTICIPATION, sampling_rate=1.0
+    )
+    assert _central(declaration=full).accounting_charge().sampling_rate == 1.0
+    chosen = declare_unsampled_round(
+        round_index=0,
+        procedure=ParticipantSelectionProcedure.OPERATOR_CHOSEN,
+        eligible_pseudonyms=_ELIGIBLE,
+        roster_pseudonyms=_ELIGIBLE[:12],
+    ).declaration
+    mechanism = _central(declaration=full, participant_sampling=chosen)
+    assert mechanism.accounting_charge().sampling_rate == 1.0
+    with pytest.raises(FederatedDpError) as error:
+        _central(declaration=full, participant_sampling=SAMPLING)
+    assert _code(error) == "sampling_mismatch"
+    with pytest.raises(TypeError):
+        _central(participant_sampling=SAMPLING.to_dict())
+
+
+def test_distributed_poisson_is_charged_unamplified_with_or_without_declaration() -> (
+    None
+):
+    parameters = _parameters()
+    arguments: dict[str, Any] = {
+        "declaration": _distributed(),
+        "encoding": _encoding(parameters),
+        "secure_aggregation": parameters,
+    }
+    # Distributed noise never credits amplification, so clients that cannot
+    # hold the coordinator's declaration can still build the mechanism.
+    plain = _central(**arguments)
+    assert plain.accounting_charge().sampling_rate == 1.0
+    disclosed = _poisson_sampling(
+        disclosure=ParticipationDisclosure(
+            ledger_discloses_participation=False, status_discloses_participation=True
+        )
+    )
+    declared = _central(**arguments, participant_sampling=disclosed)
+    assert declared.digest == plain.digest
+    assert declared._state["participant_sampling_digest"] == disclosed.digest
+    with pytest.raises(FederatedDpError) as error:
+        _central(**arguments, participant_sampling=_poisson_sampling(0.5))
+    assert _code(error) == "sampling_mismatch"
 
 
 # Central release --------------------------------------------------------

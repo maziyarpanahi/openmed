@@ -157,7 +157,14 @@ assumes is never released. A round that publishes no status passes an explicit
 `sampling_rate` differs from the declaration, and `require_accountant_rates()`
 rejects a whole schedule when any round is mismatched, missing or duplicated.
 Accountant inputs are duck-typed: any object exposing `round_index` and
-`sampling_rate` is checked.
+`sampling_rate` is checked. `declaration.digest` is a domain-separated
+`sha256:` reference that records relying on the declaration bind.
+
+The [federated DP mechanism](../training/federated-dp-mechanism.md#participant-sampling)
+requires this declaration before it credits amplification: central noise
+with `sampling="poisson"` is refused without it (`sampling_not_declared`) or
+when its accountant rate differs from the declared rate
+(`sampling_mismatch`).
 
 Operational mode accepts only a `random.SystemRandom` instance (the default)
 and refuses `random.Random`, `SystemRandom` subclasses and `SeededTestRandom`

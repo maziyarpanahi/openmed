@@ -70,6 +70,12 @@ from openmed.training.federated.secure_shares import (
     UnmaskRequest,
 )
 from openmed.training.federated.update_clipping import FederatedClippingReport
+from openmed.training.federated_participant_sampling import (
+    ParticipantSamplingDeclaration,
+    ParticipantSamplingError,
+    ParticipantSelectionProcedure,
+    require_accountant_rate,
+)
 from openmed.utils.stability import experimental
 
 __openmed_stability__ = {
@@ -105,6 +111,8 @@ FEDERATED_DP_ERROR_CODES: Final = frozenset(
         "invalid_declaration",
         "unsupported_privacy_unit",
         "unsupported_sampling",
+        "sampling_not_declared",
+        "sampling_mismatch",
         "profile_mismatch",
         "profile_disallows_mechanism",
         "noise_not_declared",
@@ -737,6 +745,8 @@ class FederatedDpEvidence:
         test_randomness: Whether any noise came from a test-only source.
         eligible: Whether the release may be used as privacy evidence.
         ineligibility_reasons: Sorted reason codes when not eligible.
+        participant_sampling_digest: Digest of the coordinator's sampling
+            declaration (#3848), or ``None`` when none was supplied.
     """
 
     mechanism_digest: str
@@ -759,6 +769,7 @@ class FederatedDpEvidence:
     test_randomness: bool
     eligible: bool
     ineligibility_reasons: tuple[str, ...]
+    participant_sampling_digest: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a fresh, versioned mapping."""
@@ -786,6 +797,7 @@ class FederatedDpEvidence:
             "test_randomness": self.test_randomness,
             "eligible": self.eligible,
             "ineligibility_reasons": list(self.ineligibility_reasons),
+            "participant_sampling_digest": self.participant_sampling_digest,
         }
 
     def to_json(self) -> str:
@@ -982,6 +994,7 @@ class FederatedDpMechanism:
         declaration: FederatedDpDeclaration,
         encoding: FederatedUpdateEncoding | None = None,
         secure_aggregation: SecureAggregationParameters | None = None,
+        participant_sampling: ParticipantSamplingDeclaration | None = None,
     ) -> FederatedDpMechanism:
         """Calibrate the declared mechanism from verified round records.
 
@@ -993,14 +1006,22 @@ class FederatedDpMechanism:
                 for secure aggregation; required for distributed noise.
             secure_aggregation: The round's secure-aggregation parameters;
                 required for distributed noise.
+            participant_sampling: The coordinator's secret participant
+                selection declaration for this round (#3848). Required for
+                central noise with Poisson sampling, because only then does
+                the accountant credit subsampling amplification: the
+                declaration must permit amplification at exactly the declared
+                rate. Optional otherwise; when given it must match the
+                declared sampling. Its digest is recorded in the evidence.
 
         Raises:
             FederatedDpError: With ``profile_mismatch``,
                 ``profile_disallows_mechanism``, ``noise_not_declared``,
                 ``clipping_not_declared``, ``encoding_required``,
                 ``encoding_mismatch``, ``parameters_required``,
-                ``parameters_mismatch``, ``insufficient_noise_headroom`` or
-                ``noise_below_target``.
+                ``parameters_mismatch``, ``insufficient_noise_headroom``,
+                ``noise_below_target``, ``sampling_not_declared`` or
+                ``sampling_mismatch``.
         """
 
         return cls._calibrate(
@@ -1009,6 +1030,7 @@ class FederatedDpMechanism:
             declaration=declaration,
             encoding=encoding,
             secure_aggregation=secure_aggregation,
+            participant_sampling=participant_sampling,
             check_headroom=True,
         )
 
@@ -1022,6 +1044,7 @@ class FederatedDpMechanism:
         encoding: FederatedUpdateEncoding | None,
         secure_aggregation: SecureAggregationParameters | None,
         check_headroom: bool,
+        participant_sampling: ParticipantSamplingDeclaration | None = None,
     ) -> FederatedDpMechanism:
         if type(manifest) is not FederatedRoundManifest:
             raise TypeError("manifest must be FederatedRoundManifest")
@@ -1150,6 +1173,9 @@ class FederatedDpMechanism:
             ):
                 _fail("noise_below_target", "noise does not meet the round target")
         mechanism = cls(_state=state)
+        state["participant_sampling_digest"] = _check_sampling(
+            mechanism, participant_sampling
+        )
         return mechanism
 
     # Introspection ------------------------------------------------------
@@ -1504,6 +1530,7 @@ class FederatedDpMechanism:
             test_randomness=test_randomness,
             eligible=not reasons,
             ineligibility_reasons=reasons,
+            participant_sampling_digest=state["participant_sampling_digest"],
         )
 
     def __repr__(self) -> str:
@@ -1559,6 +1586,54 @@ def distributed_noise_headroom(
     required = mechanism.required_noise_headroom
     assert required is not None
     return required
+
+
+def _check_sampling(
+    mechanism: FederatedDpMechanism,
+    participant_sampling: ParticipantSamplingDeclaration | None,
+) -> str | None:
+    """Bind the declared sampling to the coordinator's selection declaration.
+
+    Subsampling amplification holds only for secret, undisclosed Poisson
+    selection (#3848), so a central Poisson charge needs a declaration whose
+    accountant rate is exactly the charged rate. Distributed noise is charged
+    at rate 1, so there the declaration only has to describe the same
+    selection.
+    """
+
+    declaration = mechanism.declaration
+    poisson = declaration.sampling is FederatedDpSampling.POISSON
+    central = declaration.placement is FederatedDpPlacement.CENTRAL
+    if participant_sampling is None:
+        if poisson and central:
+            _fail(
+                "sampling_not_declared",
+                "Poisson amplification needs a secret sampling declaration",
+            )
+        return None
+    if type(participant_sampling) is not ParticipantSamplingDeclaration:
+        raise TypeError("participant_sampling must be ParticipantSamplingDeclaration")
+    if participant_sampling.round_index != mechanism._state["manifest"].round_index:
+        _fail("sampling_mismatch", "sampling declaration covers another round")
+    if poisson:
+        if (
+            participant_sampling.procedure is not ParticipantSelectionProcedure.POISSON
+            or participant_sampling.selection_rate != declaration.sampling_rate
+        ):
+            _fail("sampling_mismatch", "sampling declaration describes other sampling")
+        if central:
+            try:
+                require_accountant_rate(
+                    participant_sampling, mechanism.accounting_charge()
+                )
+            except ParticipantSamplingError:
+                raise FederatedDpError(
+                    "sampling_mismatch",
+                    "sampling declaration does not permit the charged rate",
+                ) from None
+    elif participant_sampling.accountant_sampling_rate != 1.0:
+        _fail("sampling_mismatch", "full participation cannot be a Poisson sample")
+    return participant_sampling.digest
 
 
 def _check_encoding(

@@ -30,7 +30,10 @@ declaration = FederatedDpDeclaration(
     placement="central",
 )
 mechanism = FederatedDpMechanism.from_round_manifest(
-    verified_manifest, profile=verified_profile, declaration=declaration
+    verified_manifest,
+    profile=verified_profile,
+    declaration=declaration,
+    participant_sampling=selection.declaration,  # secret Poisson selection
 )
 clipping_attestation = FederatedClippingAttestation.from_clipping_reports(
     [update.report for update in clipped_updates]   # from clip_federated_update
@@ -75,8 +78,30 @@ Gaussian profile in `openmed.risk.differential_privacy.gaussian_privacy_delta`.
 Distributed noise is checked with the concentrated-DP bound below and the
 standard zCDP conversion. A shortfall is refused with `noise_below_target`.
 Sampling amplification is credited only by the accountant, and only for
-central noise: under distributed noise the coordinator sees which clients
-took part.
+central noise backed by a secret Poisson selection declaration (see
+[Participant sampling](#participant-sampling)): under distributed noise the
+coordinator sees which clients took part.
+
+## Participant sampling
+
+Poisson amplification holds only when every eligible client joined
+independently at rate `q` and nothing about the realized roster was
+released. The coordinator's
+[participant selection](../security/privacy-budget.md) (#3848) states
+whether that is true for a round, in a `ParticipantSamplingDeclaration`.
+Central noise with `sampling="poisson"` credits `q` to the accountant, so it
+needs that declaration as `participant_sampling`
+(`sampling_not_declared`): it must cover the manifest's round, describe
+Poisson selection at the declared rate, and permit amplification at exactly
+that rate (`sampling_mismatch`). A round whose status or ledger disclosed
+participation, a seeded test selection, or a fixed-size, availability-driven
+or operator-chosen roster is charged at `q = 1`; declare it as
+`full_participation`. With `full_participation`, a supplied declaration must
+not be an amplified Poisson sample. Distributed noise is always charged at
+`sampling_rate=1`, so the declaration is optional there (clients cannot hold
+the coordinator's object) and, when given, must describe the same selection.
+The evidence records the declaration's digest as
+`participant_sampling_digest`.
 
 ## Clipping evidence
 
@@ -242,6 +267,7 @@ refused with `accounting_failed`, and the mechanism and randomness stay spent.
 | --- | --- |
 | `noise_not_declared`, `clipping_not_declared` | The manifest has no noise multiplier or clipping norm. |
 | `profile_mismatch`, `profile_disallows_mechanism` | The profile is not the manifest's or does not allow clipping and Gaussian noise. |
+| `sampling_not_declared`, `sampling_mismatch` | Central Poisson noise without the coordinator's sampling declaration, or a declaration for another round, rate or procedure, or one that does not permit amplification. |
 | `clipping_evidence_missing`, `clipping_mismatch` | No clipping attestation, a larger clipping norm than the manifest's, or an attestation covering other updates. |
 | `insufficient_contributors`, `insufficient_noise_contributors` | Fewer contributors than the cohort quorum or the declared noise contributors. |
 | `invalid_update` | A non-finite, non-real or wrongly sized aggregate, or residues outside the ring. |
@@ -249,7 +275,7 @@ refused with `accounting_failed`, and the mechanism and randomness stay spent.
 ## Evidence
 
 `FederatedDpEvidence` records the mechanism, manifest, profile, declaration,
-clipping and codec digests, the placement, privacy unit, adjacency and
+clipping, codec and participant-sampling digests, the placement, privacy unit, adjacency and
 sampling, the sensitivity and noise parameters, the contributor count, the
 accountant's charge and result, and eligibility. It never holds update
 values, noise draws or seeds, so it is identical for two releases with
