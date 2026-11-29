@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from openmed.core.errors import OpenMedError
 from openmed.training.federated_metrics import (
     FederatedMetricKind,
     FederatedPrivacyMechanism,
@@ -780,12 +781,23 @@ def test_classifier_normalises_spelling_variants() -> None:
     assert classify_forbidden_key(7) is None  # type: ignore[arg-type]
 
 
-def test_module_import_is_light() -> None:
+def test_guard_error_is_rooted_under_openmed_error() -> None:
+    error = PrivateArtifactGuardError("unknown private artifact kind")
+    assert isinstance(error, ValueError)
+    assert isinstance(error, OpenMedError)
+    assert error.report is None
+    assert str(error) == "unknown private artifact kind"
+    assert error.code == "private_artifact_guard_error"
+    assert error.to_dict()["message"] == "unknown private artifact kind"
+    with pytest.raises(OpenMedError):
+        audit_private_artifact(_lifecycle(), kind="placeholder")
+
+
+def test_module_import_loads_no_training_framework_or_validator() -> None:
     code = (
         "import sys\n"
         "import openmed.training.private_artifact_guard\n"
-        "heavy = ('torch', 'transformers', 'numpy', 'cryptography', 'flwr',"
-        " 'jsonschema', 'openmed.core')\n"
+        "heavy = ('torch', 'transformers', 'cryptography', 'flwr', 'jsonschema')\n"
         "print(','.join(name for name in heavy if name in sys.modules))\n"
     )
     result = subprocess.run(

@@ -19,9 +19,9 @@ The guard fails closed. Unreadable, oversized, binary, non-UTF-8, malformed,
 duplicate-key, non-finite, too deeply nested and uncataloged artifacts produce
 a failing report rather than passing silently. It is deterministic and offline:
 schema references resolve only inside the catalog and nothing is fetched.
-Importing the module loads only the standard library and the private-training
-schema catalog; the validator and the shared credential detector are imported
-on first use.
+Importing the module loads no training framework and no schema validator; the
+validator is imported on first use. Its error type is rooted under
+:class:`openmed.core.errors.OpenMedError`.
 
 Example:
     >>> from openmed.training.private_artifact_guard import audit_private_artifact
@@ -47,6 +47,8 @@ from functools import lru_cache
 from types import MappingProxyType
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
+from openmed.core.secrets import detect_secrets
 from openmed.training.federated_schema_fingerprint import (
     fingerprint_update_schema,
 )
@@ -449,7 +451,7 @@ _SHAPE_KEYWORDS: Final = frozenset({"anyOf", "not", "oneOf", "type"})
 _SNIFF_BYTES: Final = 8192
 
 
-class PrivateArtifactGuardError(ValueError):
+class PrivateArtifactGuardError(ValueError, LegacyRootedError):
     """Raised for guard misuse or a failed audit, without echoing input values.
 
     Attributes:
@@ -1799,10 +1801,6 @@ def _contains_credential(value: str) -> bool:
 
 
 def _credential_offsets(text: str) -> list[tuple[int, int]]:
-    # The shared detector lives in openmed.core; importing it lazily keeps
-    # this module import-light for metadata-only installs.
-    from openmed.core.secrets import detect_secrets
-
     return [finding.offset for finding in detect_secrets(text)]
 
 
