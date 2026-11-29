@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add immutable federated round manifests
+  (`openmed.training.federated.round_manifest`): a frozen, versioned
+  `FederatedRoundManifest` that records the base model and adapter
+  allowlist (as the released `FederatedUpdatePolicy`), optimizer, privacy
+  settings, cohort policy, released schedule windows and expected metrics,
+  references the protocol profile, capability requirements and previous
+  round by digest, and serializes to canonical JSON with a `sha256:` digest.
+  `verify_round_manifest()` fails closed on unknown fields at any level,
+  digest drift or a profile that does not match, and
+  `check_round_executable()` allows local training only while the round is
+  collecting and inside its submission window (#2822).
 - Add experimental federated site identity and transport
   (`openmed.training.federated.identity`, `openmed.training.federated.transport`):
   participants hold local Ed25519 signing and X25519 agreement keys
