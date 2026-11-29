@@ -41,9 +41,12 @@ def _federated_versions() -> dict[str, str]:
 
 def _check_schema_coverage() -> None:
     versions = _federated_versions()
+    # Experimental catalog entries count as coverage too: the v4.2 schedule,
+    # contribution floor and round-manifest schemas live outside the stable
+    # render.
     covered = {
         schema["properties"]["schema_version"]["const"]
-        for schema in build_private_training_schemas().values()
+        for schema in build_private_training_schemas(include_experimental=True).values()
     }
     missing = {name for name, value in versions.items() if value not in covered}
     stale = set(SCHEMA_EXEMPTIONS) - missing
