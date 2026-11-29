@@ -4,8 +4,10 @@
 reviewer quorum, per-round epsilon/delta ceilings, incident hold policy, appeal
 review policy, termination disposition and final permitted round sequence.
 `CharterHistory` retains sequential amendments with strictly increasing activation
-rounds. Each canonical policy has a domain-separated SHA-256 digest; exports link
-each amendment to the previous policy digest.
+rounds. An amendment must take effect no later than the round after the previous
+version's final permitted round, so termination is final unless it is amended
+before it takes effect. Each canonical policy has a domain-separated SHA-256
+digest; exports link each amendment to the previous policy digest.
 
 `validate_federation_round(history, declaration)` resolves the active policy for
 the round sequence and checks its exact version and digest. It retains every

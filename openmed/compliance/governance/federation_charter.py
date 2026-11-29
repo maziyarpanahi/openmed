@@ -208,7 +208,9 @@ class CharterHistory:
     Attributes:
         amendments: One to 128 charters. The first has version 1 and
             effective round 0; each later one has the next version and a
-            strictly later effective round.
+            strictly later effective round that is no later than the round
+            after the previous version's ``maximum_round``, so an amendment
+            cannot reopen a federation that already reached its final round.
 
     Raises:
         ValueError: ``federation_charter_invalid_contract`` when the
@@ -229,7 +231,9 @@ class CharterHistory:
         if items[0].version != 1 or items[0].effective_round != 0:
             _invalid()
         if any(
-            b.version != a.version + 1 or b.effective_round <= a.effective_round
+            b.version != a.version + 1
+            or b.effective_round <= a.effective_round
+            or b.effective_round > a.maximum_round + 1
             for a, b in zip(items, items[1:])
         ):
             _invalid()

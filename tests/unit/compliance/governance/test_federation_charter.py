@@ -141,6 +141,30 @@ def test_nonsequential_amendments_rejected(second):
         CharterHistory((charter(), charter(**second)))
 
 
+def test_amendment_cannot_reopen_a_terminated_federation():
+    # v1 ends at round 20; an amendment effective at 22 would reopen it.
+    late = charter(version=2, effective_round=22, maximum_round=30)
+    with pytest.raises(ValueError, match="^federation_charter_invalid_contract$"):
+        CharterHistory((charter(), late))
+    with pytest.raises(ValueError, match="^federation_charter_invalid_contract$"):
+        CharterHistory((charter(),)).append(late)
+    contiguous = CharterHistory(
+        (charter(), charter(version=2, effective_round=21, maximum_round=30))
+    )
+    assert contiguous.active(21).version == 2
+    report = validate_federation_round(
+        contiguous, declaration(contiguous.active(20), sequence=20)
+    )
+    assert report["outcome"] == "accept"
+    payload = contiguous.to_dict()
+    payload["amendments"][1]["charter"]["effective_round"] = 22
+    payload["amendments"][1]["digest"] = FederationCharter.from_dict(
+        payload["amendments"][1]["charter"]
+    ).digest
+    with pytest.raises(ValueError, match="^federation_charter_invalid_contract$"):
+        CharterHistory.from_dict(payload)
+
+
 def test_frozen_inputs_and_canonical_order():
     tasks = ["adapter_training", "evaluation"]
     c = charter(permitted_tasks=tasks)
