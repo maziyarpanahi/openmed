@@ -60,3 +60,10 @@ caller to apply a tighter scheduling policy.
 The schema contains only boundaries, duration limits, phase names, and its
 version. It has no fields for site or client identities, patient counts, local
 metrics, network endpoints, notifications, or retry policy.
+
+## Site privacy budgets
+
+Scheduling does not decide which sites can afford a round. The experimental
+[site privacy-budget allocation](../private-learning/site-budget-allocation.md)
+reserves each participating site's privacy cost against its own ceiling before
+a round starts.
