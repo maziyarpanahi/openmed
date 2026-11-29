@@ -179,4 +179,7 @@ deployment. A clean report means no cataloged rule fired, not that an artifact
 is safe to publish under a data-use agreement. Values inside allowed,
 pattern-constrained fields are trusted to their schema: a client identifier
 cannot be recognized by value alone when it happens to match a field's
-pattern.
+pattern. Plain-text artifacts are checked only for the patterns listed above:
+prose that names a site or states a count or a metric in words, without an
+identifier-shaped assignment, passes. Prefer structured JSON or JSONL
+artifacts, which are checked against a closed schema.
