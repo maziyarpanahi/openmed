@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add a federated weighting-sensitivity guard that derives exact client-level
+  sensitivity from clip norm, capped band weights and a fixed denominator,
+  rejects count-proportional weights, exact count inputs, floors above the cap,
+  realized-sum normalization and under-calibrated mechanisms with stable reason
+  codes, and emits a value-free receipt binding the weighting-policy, mechanism
+  and accountant digests. See
+  [federated weighting sensitivity](docs/training/federated-weighting-sensitivity.md).
 - Add patient-level DP-SGD for single-site adapter fine-tuning in
   `openmed.training.patient_dp_sgd`. The framework-neutral step Poisson-samples
   patients with an injected CSPRNG, clips each patient's mean note gradient,

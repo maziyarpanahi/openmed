@@ -402,6 +402,7 @@ nav:
           - Deterministic Update Clipping: private-learning/update-clipping.md
           - Signed Air-gapped Rounds: private-learning/air-gapped-rounds.md
           - Transparent Coarse Site Weighting: private-learning/site-weighting.md
+          - Federated Weighting Sensitivity: training/federated-weighting-sensitivity.md
           - Federated Checkpoint Ancestry: private-learning/checkpoint-lineage.md
           - Synthetic Non-IID Partitions: private-learning/non-iid-simulation.md
           - Privacy Budget Policies: training/dp-budget-policies.md
