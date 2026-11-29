@@ -974,6 +974,7 @@ classification:
     - status/index.md
     - status/open-benchmark-publication.md
     - status/trust-status-contract.md
+    - training/federated-client-capabilities.md
     - training/federated-protocol-profile.md
     - training/synthetic/cda-documents.md
     - training/sealed-evaluation-cli.md

@@ -113,6 +113,17 @@ To bind a finished round's manifest, quorum, privacy account, aggregate
 commitment, tests and checkpoint into one signed record, see
 [signed private-round evidence](../compliance/assurance/private-round-evidence.md).
 
+## Experimental private-learning records
+
+The lifecycle above is a stable contract. These experimental records build on
+it and may change in a minor release until private learning reaches general
+availability:
+
+- [Federated protocol profile](federated-protocol-profile.md): the versioned,
+  digest-identified rules a federation runs under.
+- [Federated client capabilities](federated-client-capabilities.md): what one
+  client can run, without describing the data it holds.
+
 ## Roster consistency before share release
 
 Pairwise masking and dropout recovery assume the coordinator shows every
