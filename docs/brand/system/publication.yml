@@ -924,6 +924,9 @@ classification:
     - compliance/governance/consent-withdrawal.md
     - compliance/assurance/private-round-evidence.md
     - demo/browser-egress.md
+    - evaluation/sealed-federated-evaluation.md
+    - evaluation/cross-site-drift.md
+    - evaluation/private-model-promotion.md
     - integrations-llamaindex.md
     - i18n/glossary.md
     - leaderboard/index.md

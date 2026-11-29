@@ -201,6 +201,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   HMAC-SHA256 signing and offline verification with a caller-supplied key and
   stable reason codes, value-free validation errors, and a projection registry
   that bespoke receipt classes register with (refs #5309, #5310, #5311).
+- Add `openmed.eval.sealed_federated_client` for sealed evaluation at
+  independent sites: `SealedFederatedClient.evaluate()` checks the charter,
+  coordinator model signature, model, holdout-commitment, scorer and
+  environment-lock digests, admits the request through a replay and
+  query-budget ledger, runs the model under a socket guard, and releases only
+  signed `FederatedMetricEnvelope` aggregates with minimum-cell suppression,
+  coarse bands, count-free intervals, rounding and optional deterministic
+  Laplace noise; `verify_sealed_evaluation_result()` checks a received result
+  offline (#2876).
+- Add `openmed.eval.cross_site_drift`: `detect_cross_site_drift()` compares
+  each site's signed sealed-evaluation result for a candidate with that site's
+  signed baseline, metric by metric, honouring minimum-cell suppression and
+  the released noise-widened intervals, and returns a value-free report whose
+  action is proceed, review, hold or rollback; critical metrics escalate, the
+  participant summary attributes nothing to a site, and the report digest is
+  verifiable (#2877).
+- Add `openmed.eval.private_model_promotion`:
+  `decide_private_model_promotion()` combines sealed site results, the
+  cross-site drift report, the privacy account, memorization, device,
+  lineage, license, round-evidence, environment, consent and policy evidence
+  into a fail-closed `PrivateModelPromotionDecision` with separate privacy,
+  utility, language, device and assurance lanes and no aggregate score; a
+  failed lane rejects, missing or unverifiable evidence holds, and `promote`
+  additionally requires a verified approval of the exact gate digest. The
+  record is identified by `decision_id` and checked with
+  `verify_private_model_promotion_decision()`; it never publishes (#2880).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
