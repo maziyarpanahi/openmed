@@ -921,6 +921,7 @@ classification:
     - compliance/eu-pseudonymisation-terms.md
     - demo/browser-egress.md
     - evaluation/sealed-federated-evaluation.md
+    - evaluation/cross-site-drift.md
     - integrations-llamaindex.md
     - i18n/glossary.md
     - leaderboard/index.md
