@@ -81,6 +81,10 @@ Every rejection raises `FederatedRoundManifestError` with a stable `code` from
 `FEDERATED_ROUND_MANIFEST_ERROR_CODES`. Messages name the problem but never
 contain submitted values or digests.
 
+To aggregate a round's updates without exposing any single one, derive
+secure-aggregation parameters from the verified manifest; see
+[Federated secure aggregation](federated-secure-aggregation.md).
+
 Run the offline checks with:
 
 ```sh

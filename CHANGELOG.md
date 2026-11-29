@@ -23,6 +23,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   evaluation, evidence and promotion are injected `Protocol` ports; an
   unknown committed outcome suspends the round and never refunds privacy
   expenditure or promotes a model (#3685).
+- Add experimental secure-aggregation dropout recovery
+  (`openmed.training.federated.dropout_recovery`):
+  `RecoverableSecureAggregationClient` Shamir-splits its masking and
+  self-mask seeds over GF(2^521 - 1) with the round threshold and seals one
+  share pair per member with ChaCha20-Poly1305 under X25519 share keys, and
+  `DropoutRecoveryCoordinator` closes a masking roster of complete sharers,
+  then reconstructs only the survivors' self-mask seeds and the dropped
+  members' masking seeds to reveal the survivors' sum. Clients answer at most
+  one unmask request and refuse to reveal both seeds of a member
+  (`double_reveal`), the threshold must exceed half the sharing roster, late
+  updates are rejected, and failed quorum or inconsistent shares abort
+  without revealing anything. `split_secret()` and `reconstruct_secret()`
+  expose the sharing for review (#2829).
+- Add experimental pairwise masked secure-aggregation shares
+  (`openmed.training.federated.secure_shares`): `SecureAggregationParameters`
+  declares the ring (integers modulo `2**modulus_bits`, 16 to 128 bits), the
+  vector length, the quorum threshold and the roster cap, and can be derived
+  from a verified round manifest. `SecureAggregationClient` masks an encoded
+  update with a self-mask and Bonawitz-style pairwise masks from X25519 key
+  agreement, HKDF-SHA256 and the ChaCha20 keystream, and
+  `SecureAggregationCoordinator` reveals only the sum, only once the declared
+  quorum submitted and every survivor's self-mask seed matches its
+  commitment. Messages are canonical and bound to the authenticated sender,
+  the parameters and the roster; dropouts abort unless recovered masking
+  seeds are supplied to `unmask_aggregate()`, and ephemeral seeds and
+  received updates are erased (best effort) after use (#2828).
 - Add immutable federated round manifests
   (`openmed.training.federated.round_manifest`): a frozen, versioned
   `FederatedRoundManifest` that records the base model and adapter

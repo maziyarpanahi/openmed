@@ -933,9 +933,11 @@ classification:
     - status/open-benchmark-publication.md
     - status/trust-status-contract.md
     - training/federated-client-capabilities.md
+    - training/federated-dropout-recovery.md
     - training/federated-protocol-profile.md
     - training/federated-round-manifests.md
     - training/federated-round-coordinator.md
+    - training/federated-secure-aggregation.md
     - training/synthetic/cda-documents.md
   excluded:
     - _hooks.py
