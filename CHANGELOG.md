@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add pre-registration tooling for the clinical differential-privacy utility
+  study in `openmed.eval.suites.private_learning` and register its protocol
+  in `docs/evaluation/private-learning-protocol.json`:
+  `load_registered_protocol()` validates the closed protocol schema and
+  refuses any content that no longer matches the registered digest,
+  `supersede_protocol()` records changes as a new version,
+  `plan_study_runs()` returns the reproducible local run matrix, and
+  `assess_private_learning_study()` reports the six endpoint families
+  separately and calls a privacy band usable only when every pre-registered
+  gate passes and no stopping rule fired. Rare-event rates are gated on exact
+  Clopper-Pearson bounds recomputed from their counts, non-inferiority uses a
+  paired document bootstrap of the candidate-minus-reference difference with a
+  registered seed, and the candidate bands of each paired gate are adjusted
+  with Holm's step-down procedure (#3212).
 - Add the experimental private-training artifact guard
   `openmed.training.private_artifact_guard`. `audit_private_artifact` walks
   JSON, JSONL and text artifacts against a closed schema catalog built from

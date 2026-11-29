@@ -956,6 +956,7 @@ classification:
     - evaluation/private-candidate-quant-gate.md
     - evaluation/private-learning-readiness.md
     - integrations-llamaindex.md
+    - evaluation/private-learning-study.md
     - i18n/glossary.md
     - leaderboard/index.md
     - model-cards/registry/pii-small-mlx-fp-last-green.md
