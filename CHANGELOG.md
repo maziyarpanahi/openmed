@@ -9,6 +9,315 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the multi-node synthetic federation acceptance and chaos suite
+  (`tests/integration/training/test_federated_round_chaos.py`,
+  `scripts/run_federated_acceptance.py`): six synthetic sites and the durable
+  round coordinator run one seeded round through the real site identity,
+  consent and training-use policy, compatibility matrix, local trainer,
+  fixed-point codec, distributed DP noise shares, pairwise masking, dropout
+  recovery, site budgets, Renyi accounting, aggregate commitments, sealed
+  evaluation with drift, signed round evidence and promotion review. Retries,
+  reordering, dropouts, a coordinator crash, malicious updates, consent
+  withdrawal, revocation, budget exhaustion, schema mismatches, unsafe
+  mechanism combinations and tampering all fail closed with value-free codes,
+  recovery never double-counts an update or a privacy charge, and the pinned
+  aggregate and evidence commitments are compared on every CI platform
+  (#3211).
+- Add an experimental durable federated round coordinator
+  (`openmed.training.federated.coordinator`): `FederatedRoundCoordinator`
+  drives one round from its verified manifest through the released lifecycle
+  and schedule windows, with an append-only, hash-chained, `fsync`-ed journal
+  in a caller-supplied directory, an atomically replaced `lifecycle.json`,
+  deterministic operation ids and fencing epochs for every port call,
+  restart reconciliation that replays unfinished calls before new work,
+  stale-writer fencing, bounded collection with one accepted contribution per
+  participant, deadline handling, and explicit operator hold, release, abort
+  and promote controls. Enrollment, transport, training dispatch, dropout
+  recovery, site budgets, privacy accounting, aggregation, commitments,
+  evaluation, evidence and promotion are injected `Protocol` ports; an
+  unknown committed outcome suspends the round and never refunds privacy
+  expenditure or promotes a model (#3685).
+- Add experimental secure-aggregation dropout recovery
+  (`openmed.training.federated.dropout_recovery`):
+  `RecoverableSecureAggregationClient` Shamir-splits its masking and
+  self-mask seeds over GF(2^521 - 1) with the round threshold and seals one
+  share pair per member with ChaCha20-Poly1305 under X25519 share keys, and
+  `DropoutRecoveryCoordinator` closes a masking roster of complete sharers,
+  then reconstructs only the survivors' self-mask seeds and the dropped
+  members' masking seeds to reveal the survivors' sum. Clients answer at most
+  one unmask request and refuse to reveal both seeds of a member
+  (`double_reveal`), the threshold must exceed half the sharing roster, late
+  updates are rejected, and failed quorum or inconsistent shares abort
+  without revealing anything. `split_secret()` and `reconstruct_secret()`
+  expose the sharing for review (#2829).
+- Add an experimental bounded fixed-point codec for secure aggregation
+  (`openmed.training.federated.fixed_point`): a versioned `FixedPointCodec`
+  declares the ring, a power-of-two scale, a per-coordinate bound tied to the
+  round's L2 clipping norm, round-half-to-even or stochastic rounding (with an
+  injected random source), reject or saturate for out-of-range values, a
+  two's complement signed convention and the participant limit, and is
+  identified by a `sha256:` digest. It refuses any configuration where
+  `max_participants * ceil(bound * scale) + noise_headroom` reaches
+  `2**(modulus_bits - 1)`, encodes adapter deltas into ring residues for
+  `SecureAggregationClient.mask()`, and decodes a revealed aggregate with a
+  stated error bound, rejecting residues that the declared number of
+  contributors cannot produce; malformed shapes and non-finite values are
+  rejected with value-free codes (#3689).
+- Add an experimental secure-aggregation mechanism compatibility check
+  (`openmed.training.federated.mechanism_compatibility`): a versioned,
+  digest-identified `FederatedMechanismMatrix` declares what each protocol
+  shows the coordinator, what each aggregation rule, contribution-scoring
+  mode, clipping placement and noise placement must observe, and which
+  combination families are reviewed. `check_mechanism_compatibility()` and
+  the fail-closed `require_mechanism_compatibility()` check a round's
+  `FederatedAggregationConfiguration` against the verified manifest and
+  protocol profile before it starts, rejecting per-client trimming, median,
+  Krum, per-client scoring or coordinator clipping under the pairwise masked
+  sum, distributed noise without masking, noise without a clipped sum, and a
+  threshold below the round's quorum, with controlled reason codes; the
+  decision binds the configuration, matrix, manifest and profile digests and
+  never downgrades a configuration (#3688).
+- Add an experimental differential-privacy mechanism for federated model
+  updates (`openmed.training.federated.dp_mechanism`): a versioned
+  `FederatedDpDeclaration` states the privacy unit (client level only;
+  record level is refused), add-or-remove or replace-one adjacency, Poisson
+  or full-participation sampling and central or distributed placement, and
+  `FederatedDpMechanism.from_round_manifest()` calibrates Gaussian noise to
+  the manifest's clipping norm and noise multiplier, including fixed-point
+  rounding inflation, refusing rounds whose per-round targets do not hold
+  (checked with `gaussian_privacy_delta()` or, for summed discrete shares,
+  the Kairouz-Liu-Steinke bound, which covers add-or-remove adjacency only).
+  Central noise is added to the clipped sum and distributed discrete
+  Gaussian shares to encoded updates before masking; both charge a caller-supplied accountant with the Renyi
+  accountant's round fields before release, need clipping attestations, use
+  one-shot operating-system randomness (seeded sources are test-only and
+  never eligible) and emit value-free `FederatedDpEvidence` (#3686).
+- Add experimental pairwise masked secure-aggregation shares
+  (`openmed.training.federated.secure_shares`): `SecureAggregationParameters`
+  declares the ring (integers modulo `2**modulus_bits`, 16 to 128 bits), the
+  vector length, the quorum threshold and the roster cap, and can be derived
+  from a verified round manifest. `SecureAggregationClient` masks an encoded
+  update with a self-mask and Bonawitz-style pairwise masks from X25519 key
+  agreement, HKDF-SHA256 and the ChaCha20 keystream, and
+  `SecureAggregationCoordinator` reveals only the sum, only once the declared
+  quorum submitted and every survivor's self-mask seed matches its
+  commitment. Messages are canonical and bound to the authenticated sender,
+  the parameters and the roster; dropouts abort unless recovered masking
+  seeds are supplied to `unmask_aggregate()`, and ephemeral seeds and
+  received updates are erased (best effort) after use (#2828).
+- Add the experimental local-only federated adapter trainer
+  (`openmed.training.federated.local_trainer`). `FederatedLocalAdapterTrainer`
+  verifies the round manifest, round state, protocol profile and client
+  capability envelope before reading any example, enforces local example and
+  step limits and the cohort's example-count band, binds the base model by
+  digest, derives a private per-round seed, orders examples deterministically
+  and runs a pluggable `FederatedAdapterTrainingBackend` with network egress
+  blocked. Only the allowlisted adapter delta (`FederatedAdapterTensor`
+  values in a canonical safetensors layout) and a value-free
+  `FederatedLocalUpdateReport` with the released update metadata leave the
+  site. Clipping and differential-privacy noise plug in as
+  `FederatedUpdateTransform` hooks, and backend or hook failures surface as
+  value-free `FederatedLocalTrainingError` codes (#2823).
+- Score federated contributions without inspecting examples
+  (`openmed.training.federated.contribution_verifier`):
+  `FederatedContributionVerifier.score()` screens each received update
+  against the round allowlist and decides accept, review or quarantine from
+  declared metadata, norms against the clipping bound, alignment with the
+  other sites' aggregate, leave-one-out influence and leave-one-out deltas on
+  sealed, coordinator-owned synthetic challenge slices;
+  `score_secure_aggregate()` scores sites from declared evidence only and
+  checks the unmasked cohort aggregate, without leave-one-out. Clipping
+  evidence, robust aggregation rules and challenge evaluators plug in through
+  protocols, and `FederatedContributionReport` carries round-scoped site
+  pseudonyms, score bands, reason codes and counts only (#2831).
+- Enforce a federated update parameter allowlist
+  (`openmed.training.federated.update_allowlist`):
+  `FederatedUpdateAllowlist.from_manifest()` takes the parameter allowlist of
+  a verified round manifest, and `screen()` checks each received tensor's
+  name, exact shape, dtype, byte size and finite values through the
+  dependency-free `FederatedTensor` protocol, quarantining updates with
+  unexpected parameters, missing parameters, non-tensor attachments or too
+  many entries before aggregation. `FederatedUpdateScreening` records
+  reason codes, counts and allowlisted names only, never tensor values or
+  unexpected entry names (#2824).
+- Add experimental commitments for federated aggregates
+  (`openmed.training.federated.aggregate_commitment`):
+  `AggregateCommitmentTree` sorts the accepted masked-update digests under
+  blinded participant keys into an RFC 9162 style Merkle tree, and
+  `AggregateCommitment` binds its root to the secure-aggregation parameters,
+  the roster and the aggregate digest. `AggregateInclusionReceipt` and
+  `AggregateExclusionReceipt` let a participant confirm that its update is,
+  or is not, in the accepted set without revealing tensor values, pseudonyms
+  or site identity, and `verify_aggregate_commitment()` lets an auditor
+  recompute the whole commitment. It needs `hashlib` only (#2830).
+- Publish the experimental private-learning compatibility and schema-migration
+  matrix (`openmed.training.federated.compatibility`): a frozen,
+  digest-identified `FederatedCompatibilityMatrix` that declares the supported
+  protocol versions, the released and experimental record families with
+  pinned field sets and structure digests, the backend, adapter-format and
+  update-precision combinations, the pinned cryptographic primitives and the
+  accepted privacy accountant. `check_artifact_import()`,
+  `check_enrollment_compatibility()` and `negotiate_compatibility()` refuse
+  unknown or unsafe combinations with stable value-free reason codes,
+  `detect_schema_drift()` catches a schema that changes without a new
+  version, and `migrate_federated_record()` runs only declared migrations
+  through the stored-record migration registry, each version change backed by
+  an explicit major-version decision (#3215).
+- Add immutable federated round manifests
+  (`openmed.training.federated.round_manifest`): a frozen, versioned
+  `FederatedRoundManifest` that records the base model and adapter
+  allowlist (as the released `FederatedUpdatePolicy`), optimizer, privacy
+  settings, cohort policy, released schedule windows and expected metrics,
+  references the protocol profile, capability requirements and previous
+  round by digest, and serializes to canonical JSON with a `sha256:` digest.
+  `verify_round_manifest()` fails closed on unknown fields at any level,
+  digest drift or a profile that does not match, and
+  `check_round_executable()` allows local training only while the round is
+  collecting and inside its submission window (#2822).
+- Add experimental federated site identity and transport
+  (`openmed.training.federated.identity`, `openmed.training.federated.transport`):
+  participants hold local Ed25519 signing and X25519 agreement keys
+  (`FederatedKeyPair`) that are never serialized or logged; an
+  operator-controlled `FederatedIdentityAuthority` enrolls them from
+  proof-of-possession requests bound to their capability envelope and
+  protocol profile digests, and records renegotiation, rotation (signed by the
+  old and new key), revocation and offboarding in an append-only,
+  hash-chained `FederatedIdentityLedger` that keeps retired public keys as
+  audit evidence and never re-enrolls a key. Per-round
+  `FederatedRoundCredential`s give each participant an unlinkable `rp-`
+  pseudonym, and `FederatedEnvelopeVerifier` rejects unknown, revoked,
+  offboarded, rotated-out, expired, replayed and downgraded participants'
+  `FederatedEnvelope`s with value-free codes before update acceptance. The
+  injected `FederatedTransport` interface ships an in-memory
+  `LoopbackTransport` and a file-based `AirGapTransport` that carry identical
+  canonical bytes; there is no network transport, socket or TLS stack (#3210).
+- Add the experimental federated client capability envelope
+  (`openmed.training.federated.capabilities`): a frozen, versioned
+  `FederatedClientCapabilities` that reports supported protocol versions and
+  mechanisms, training backends, adapter formats, a coarse resource class, a
+  banded example count (`example_count_band()` runs on the site) and the
+  site's `FederatedPrivacyLimits`. It has a `sha256:` digest, rejects
+  missing, extra or identifying fields and self-contradicting privacy limits
+  with stable value-free error codes, and `require_profile_support()` checks
+  an envelope against a protocol profile (#2821).
+- Add the experimental federated protocol profile
+  (`openmed.training.federated.protocol`): a frozen, versioned
+  `FederatedProtocolProfile` that declares the protocol version, allowed
+  mechanisms, round phases, trust assumptions and threat identifiers, has a
+  domain-separated `sha256:` digest that later records reference, and is
+  checked with `verify_protocol_profile()`; downgraded, incomplete or tampered
+  profiles fail closed with value-free errors, and only the pinned `hashlib`
+  and `cryptography` primitives are approved. Publish the federated-learning
+  threat model as a draft for independent review, with a threat register
+  whose rows name assumptions, assets, residual risk and either a synthetic
+  test or the external review gate (#3209).
+- Add experimental per-site privacy-budget allocation for private training:
+  `openmed.training.federated.site_budget.SiteBudgetAllocator` keeps one
+  epsilon/delta ceiling per opaque site reference (validated as a
+  `ReleaseContextPrivacyBudget`, with an optional last round), reserves a
+  round's cost for every participating site at once through a
+  `SiteRoundAccountant` protocol that projects pending and candidate rounds
+  jointly, refuses over-allocation, duplicate rounds and misbehaving
+  accountants, and commits, releases or charges expired reservations in full.
+  Every operation appends a hash-chained, value-free `SiteBudgetReceipt`, and
+  `to_budget_snapshot()` exports a `BudgetLedgerSnapshot` that
+  `verify_budget_migration` can check for decreased spend or grown ceilings
+  (#2827).
+- Add property-based contract tests for the experimental Renyi accountant in
+  `tests/unit/training/federated/test_rdp_accountant_properties.py`: Hypothesis
+  strategies over bounded sampling rates, noise multipliers, round counts,
+  orders and delta targets check that adding a round never lowers epsilon,
+  composition is order-independent, a smaller delta never lowers epsilon, full
+  participation matches the unsampled bound, outputs stay finite and an
+  over-budget projected round is always refused, under a fixed no-deadline
+  profile with pinned regression seeds and a negative control that drops the
+  last round. Finite output across the full accepted parameter domain is
+  recorded as a strict expected failure (#5313).
+- Added an experimental round-aware Renyi privacy accountant
+  (`openmed.training.federated.rdp_accountant`) that composes per-round
+  sampling, clipping and noise mechanics into canonical epsilon/delta reports,
+  rejects duplicate or out-of-range rounds, and blocks a federated round before
+  it can exceed the federation policy (#2826).
+- Add experimental consent-withdrawal records for private training:
+  `openmed.compliance.governance.consent_withdrawal.ConsentWithdrawalRegister`
+  records site or subject withdrawals as opaque, hash-chained tombstones that
+  keep only consent-cache fingerprints, optional deny-receipt digests and the
+  first blocked round, revokes a passed `ConsentCache` for the same scope, and
+  blocks later rounds through `check_participation` (a blocked site maps to the
+  `consent-withdrawn` data-use tag for training-use policies).
+  `assess_withdrawal_impact` walks checkpoint lineage by digest and classifies
+  remediation as `no_action`, `adapter_removal`, `retrain` or `unsupported`
+  with explicit evidence and limitation codes, always stating that contributed
+  aggregates are not unlearned (#2873).
+- Add experimental private-training data-use policies:
+  `openmed.compliance.governance.training_use_policy.compile_training_use_policy`
+  compiles a site's declarative `TrainingUseTerms` (data-use tags, permitted
+  stages, tasks, model families and derivative artifacts, a retention ceiling
+  and a round window) into a canonical, digest-identified
+  `CompiledTrainingUsePolicy` that preflights training, evaluation, retention,
+  aggregation and release steps. Tags are enforced through the shared
+  `DataUsePolicy` denied-action map, a federation charter can narrow tasks and
+  binds the policy to its digest, stored policies are refused when their digest
+  no longer matches, and every decision carries a fixed-order trace of check and
+  reason codes with policy, request and decision digests but no task names,
+  source records or agreement text (#2872).
+- Mark the private-learning API experimental: `openmed.utils.stability` adds
+  `OpenMedExperimentalWarning` and an `@experimental(feature=..., since=...,
+  ga_target=...)` decorator for functions and classes (both also exported from
+  `openmed.utils`) that records read-only `__openmed_stability__` metadata and
+  warns once per feature per process, naming the feature and GA target but no
+  argument values. The new `openmed.training.federated` and
+  `openmed.compliance.governance` packages declare the module-level
+  `private_learning` marker with GA target 7.0, a structural test requires it
+  in every module under them, `openmed.training` exports
+  `PRIVATE_LEARNING_STABILITY`, and the API deprecation policy and SemVer pages
+  define the experimental level. Importing OpenMed or either package does not
+  warn, and the released `openmed/training/federated_*.py` contracts stay
+  stable (#5305).
+- Build signed private-round evidence on the canonical receipt contract: each
+  round is one `PolicyReceipt` (`private_learning.round_evidence`) whose six
+  evidence entries are digest-kind `EvidenceRef` values, `PrivateRoundEvidence`
+  is a read-only view over it, and verification keeps the key rotation,
+  revocation and manifest checks with the same reason codes (#5310).
+- Emit signed evidence for private training rounds in
+  `openmed.compliance.assurance.private_round_evidence`: one record binds
+  digest-only items for the round manifest, client quorum, privacy account,
+  aggregate commitment, test results and final checkpoint, is signed with
+  HMAC-SHA256 using a caller-supplied `KeyProvider` key, and verifies offline
+  with rotation, retired and revoked keys and a wrong manifest digest
+  reported as stable reason codes (#2875).
+- Add the canonical value-free `PolicyReceipt` envelope and `EvidenceRef`
+  record in `openmed.core.schemas`, with Draft 2020-12 schemas registered as
+  `policy_receipt` and `evidence_ref`: RFC 8785 canonical bytes and digests,
+  HMAC-SHA256 signing and offline verification with a caller-supplied key and
+  stable reason codes, value-free validation errors, and a projection registry
+  that bespoke receipt classes register with (refs #5309, #5310, #5311).
+- Add `openmed.eval.sealed_federated_client` for sealed evaluation at
+  independent sites: `SealedFederatedClient.evaluate()` checks the charter,
+  coordinator model signature, model, holdout-commitment, scorer and
+  environment-lock digests, admits the request through a replay and
+  query-budget ledger, runs the model under a socket guard, and releases only
+  signed `FederatedMetricEnvelope` aggregates with minimum-cell suppression,
+  coarse bands, count-free intervals, rounding and optional deterministic
+  Laplace noise; `verify_sealed_evaluation_result()` checks a received result
+  offline (#2876).
+- Add `openmed.eval.cross_site_drift`: `detect_cross_site_drift()` compares
+  each site's signed sealed-evaluation result for a candidate with that site's
+  signed baseline, metric by metric, honouring minimum-cell suppression and
+  the released noise-widened intervals, and returns a value-free report whose
+  action is proceed, review, hold or rollback; critical metrics escalate, the
+  participant summary attributes nothing to a site, and the report digest is
+  verifiable (#2877).
+- Add `openmed.eval.private_model_promotion`:
+  `decide_private_model_promotion()` combines sealed site results, the
+  cross-site drift report, the privacy account, memorization, device,
+  lineage, license, round-evidence, environment, consent and policy evidence
+  into a fail-closed `PrivateModelPromotionDecision` with separate privacy,
+  utility, language, device and assurance lanes and no aggregate score; a
+  failed lane rejects, missing or unverifiable evidence holds, and `promote`
+  additionally requires a verified approval of the exact gate digest. The
+  record is identified by `decision_id` and checked with
+  `verify_private_model_promotion_decision()`; it never publishes (#2880).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted

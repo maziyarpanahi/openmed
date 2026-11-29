@@ -81,3 +81,7 @@ manifests or raw proof source values.
 Merkle commitments establish pre-publication integrity and selective
 membership. They do not establish dataset quality, regulatory compliance, or
 an autonomous clinical decision guarantee.
+
+An independent site can evaluate a signed model against a committed holdout
+and release only signed aggregates; see
+[sealed evaluation at independent sites](sealed-federated-evaluation.md).
