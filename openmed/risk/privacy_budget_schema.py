@@ -30,10 +30,12 @@ EPSILON_POLICY_JSON_SCHEMA_ID = (
 
 _JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 
-# Largest finite IEEE-754 double. Committed policy numbers must be finite:
-# ``NaN`` already fails ``exclusiveMinimum`` and a positive infinity exceeds this
-# ceiling, so a non-finite policy fails closed in schema-only validation exactly
-# as ``openmed.risk.budget`` rejects it at load time.
+# Largest finite IEEE-754 double. Committed policy numbers must be finite: a
+# positive infinity exceeds this ceiling, and ``NaN`` (which compares false with
+# every bound, so plain ``minimum``/``exclusiveMinimum`` keywords accept it) is
+# refused by the negated lower bound on each number, so a non-finite policy
+# fails closed in schema-only validation exactly as ``openmed.risk.budget``
+# rejects it at load time.
 MAX_FINITE_POLICY_NUMBER: Final = sys.float_info.max
 
 
@@ -49,6 +51,7 @@ def _policy_definitions() -> dict[str, Any]:
             "type": "number",
             "exclusiveMinimum": 0,
             "maximum": MAX_FINITE_POLICY_NUMBER,
+            "not": {"maximum": 0},
         },
         "deltaBound": {
             "description": (
@@ -60,6 +63,7 @@ def _policy_definitions() -> dict[str, Any]:
             "type": "number",
             "minimum": 0,
             "exclusiveMaximum": 1,
+            "not": {"exclusiveMaximum": 0},
         },
         "scopeName": {
             "description": (
@@ -79,6 +83,7 @@ def _policy_definitions() -> dict[str, Any]:
             "type": "number",
             "minimum": 0,
             "maximum": MAX_FINITE_POLICY_NUMBER,
+            "not": {"exclusiveMaximum": 0},
         },
         "compositionRule": {
             "description": (

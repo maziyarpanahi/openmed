@@ -27,8 +27,8 @@ from openmed.risk.privacy_budget_schema import (
 )
 
 _SCOPE = "clinical_release_default"
-_CONFIG_SHA256 = "f4ef925e7c553747938d2e27abfebeae133946bd8feb13817e72917572315500"
-_RECORD_SHA256 = "98edcffe202560a152cc2235c04357efdd72c74893d42b488bba700660cd5fda"
+_CONFIG_SHA256 = "6cba7c01eece1463270ab2d269bae38a1bbd705ac41b45be76423d98917c701d"
+_RECORD_SHA256 = "df4727a2ec1f98bec5785c2ecf279e820eb60afa8356fe5d97d402277b2bb566"
 
 
 def _policy(**overrides: Any) -> dict[str, Any]:
@@ -177,6 +177,19 @@ def test_loader_rejects_nan_which_has_no_json_representation(field: str) -> None
     with pytest.raises(ValueError):
         json.dumps(_config(policy), allow_nan=False)
     assert json.dumps(_config(_policy()), allow_nan=False)
+
+
+@pytest.mark.parametrize("field", ["max_epsilon", "max_delta", "delta_prime"])
+def test_schema_rejects_nan_even_though_numeric_bounds_accept_it(field: str) -> None:
+    policy = _policy(**{field: float("nan")})
+    record = EpsilonPolicy(
+        scope=_SCOPE,
+        max_epsilon=1.0,
+        max_delta=1e-06,
+    ).to_dict()
+
+    assert not _config_validator().is_valid(_config(policy))
+    assert not _record_validator().is_valid(record | {field: float("nan")})
 
 
 @pytest.mark.parametrize(
