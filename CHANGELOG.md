@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Commit patient-level federated site holdout splits before training with
+  keyed patient assignment, reused holdout-commitment primitives and a
+  digest-and-count-band-only export. The training port refuses batches with
+  committed holdout members, and a digest-only ledger refuses re-commitment
+  without a recorded rotation and invalidates evaluation evidence citing a
+  different or rotated-out commitment (#3857).
 - Bind declared federated `update_digest` values to a versioned canonical
   tensor encoding: name-sorted entries with fixed name, dtype and shape
   headers, contiguous little-endian payloads and exact lengths, hashed with
