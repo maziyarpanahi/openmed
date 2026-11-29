@@ -395,6 +395,7 @@ nav:
           - Federated Schema Fingerprints: training/federated-schema-fingerprints.md
           - Federated Capability Compatibility: training/federated-compatibility.md
           - Federated Aggregate Metrics: training/federated-metrics.md
+          - Federated LoRA Aggregation: training/federated-lora-aggregation.md
           - Federated Round Status: training/federated-round-status.md
           - Federated Preflight: training/federated-preflight.md
           - Deterministic Update Clipping: private-learning/update-clipping.md
