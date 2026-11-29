@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Final, Mapping
 
+from openmed.core.errors import LegacyRootedError
+
 from .federated_metrics import FederatedPrivacyMechanism
 
 FEDERATED_COMPATIBILITY_SCHEMA_VERSION = "openmed.training.federated_compatibility.v1"
@@ -194,7 +196,7 @@ _CAPABILITY_FIELDS: Final[frozenset[str]] = frozenset(
 )
 
 
-class FederatedCompatibilityError(ValueError):
+class FederatedCompatibilityError(ValueError, LegacyRootedError):
     """Raised when a requirement, capability envelope or report is invalid."""
 
 
