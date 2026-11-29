@@ -16,11 +16,14 @@
   with ``federated_evidence_unavailable``.
 
 Every effect needs ``--approve-lifecycle`` set to the lifecycle digest the
-operator inspected, so an approval cannot be replayed against a record that
-changed. Manifests, schedules, update metadata, adapters and budgets are
-checked before any service runs. Interruptions are reported as resumable or
-aborted, never as completed. No command publishes a model, and no command
-lets a service send anything off the site unless ``--allow-egress`` is given.
+operator inspected, so an approval given for one state cannot be used after
+the round moved to another. The digest covers only the record's schema
+version and state; it confirms what the operator saw and is not a credential
+for a particular round or action. Manifests, schedules, update metadata,
+adapters and budgets are checked before any service runs. Interruptions are
+reported as resumable or aborted, never as completed. No command publishes a
+model, and no command lets a service send anything off the site unless
+``--allow-egress`` is given.
 
 Output carries only states, phases, controlled codes, counts at or above the
 minimum group size, and digests. It never contains paths, timestamps,

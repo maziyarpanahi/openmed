@@ -53,10 +53,18 @@ as `2026-09-02T12:00:00Z`) or at the current UTC time.
 `run-client`, `advance-coordinator`, `hold` and `abort` require
 `--approve-lifecycle` set to the `lifecycle_digest` that `inspect` reported.
 A command whose approval does not match the current record fails with
-`federated_approval_mismatch`, so an approval cannot be reused after the round
-moved on. When a command writes the next state back to the record, it re-reads
-the record first and fails with `federated_manifest_stale` if the record
-changed while the service was running.
+`federated_approval_mismatch`, so an approval given for one state cannot be
+used once the round has moved to another state. When a command writes the
+next state back to the record, it re-reads the record first and fails with
+`federated_manifest_stale` if the record changed while the service was
+running.
+
+The lifecycle record holds only its schema version and state, so the digest
+confirms which state the operator inspected; it is not a credential. It does
+not name the round, the action or the other inputs: every round in the same
+state has the same digest, and so does a round that returns to a state (for
+example from `held` back to `evaluating`). Operator authority beyond that
+confirmation belongs to the injected services.
 
 Before any service runs, the commands validate the lifecycle, schedule, update
 policy and update metadata, refuse terminal rounds, illegal transitions and
