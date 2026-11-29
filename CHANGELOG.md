@@ -9,6 +9,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add experimental consent-withdrawal records for private training:
+  `openmed.compliance.governance.consent_withdrawal.ConsentWithdrawalRegister`
+  records site or subject withdrawals as opaque, hash-chained tombstones that
+  keep only consent-cache fingerprints, optional deny-receipt digests and the
+  first blocked round, revokes a passed `ConsentCache` for the same scope, and
+  blocks later rounds through `check_participation` (a blocked site maps to the
+  `consent-withdrawn` data-use tag for training-use policies).
+  `assess_withdrawal_impact` walks checkpoint lineage by digest and classifies
+  remediation as `no_action`, `adapter_removal`, `retrain` or `unsupported`
+  with explicit evidence and limitation codes, always stating that contributed
+  aggregates are not unlearned (#2873).
+- Add experimental private-training data-use policies:
+  `openmed.compliance.governance.training_use_policy.compile_training_use_policy`
+  compiles a site's declarative `TrainingUseTerms` (data-use tags, permitted
+  stages, tasks, model families and derivative artifacts, a retention ceiling
+  and a round window) into a canonical, digest-identified
+  `CompiledTrainingUsePolicy` that preflights training, evaluation, retention,
+  aggregation and release steps. Tags are enforced through the shared
+  `DataUsePolicy` denied-action map, a federation charter can narrow tasks and
+  binds the policy to its digest, stored policies are refused when their digest
+  no longer matches, and every decision carries a fixed-order trace of check and
+  reason codes with policy, request and decision digests but no task names,
+  source records or agreement text (#2872).
+- Mark the private-learning API experimental: `openmed.utils.stability` adds
+  `OpenMedExperimentalWarning` and an `@experimental(feature=..., since=...,
+  ga_target=...)` decorator for functions and classes (both also exported from
+  `openmed.utils`) that records read-only `__openmed_stability__` metadata and
+  warns once per feature per process, naming the feature and GA target but no
+  argument values. The new `openmed.training.federated` and
+  `openmed.compliance.governance` packages declare the module-level
+  `private_learning` marker with GA target 7.0, a structural test requires it
+  in every module under them, `openmed.training` exports
+  `PRIVATE_LEARNING_STABILITY`, and the API deprecation policy and SemVer pages
+  define the experimental level. Importing OpenMed or either package does not
+  warn, and the released `openmed/training/federated_*.py` contracts stay
+  stable (#5305).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
