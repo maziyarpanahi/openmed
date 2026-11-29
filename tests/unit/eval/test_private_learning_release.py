@@ -31,6 +31,7 @@ EXIT_GATES = (
     "multi_node_chaos",
     "forbidden_data_audit",
     "aggregation_encoding_properties",
+    "accountant_composition_properties",
     "noise_sampling_properties",
     "metadata_parser_properties",
 )
@@ -198,6 +199,18 @@ def test_v42_catalog_marks_the_outside_party_gates_ga_only() -> None:
         "multi_node_chaos",
         "forbidden_data_audit",
     }
+
+
+def test_accountant_property_tests_are_their_own_exit_gate() -> None:
+    accountant = V42.spec_for("gh-5313")
+    encoding = V42.spec_for("gh-3689")
+
+    assert accountant is not None and encoding is not None
+    assert accountant.item_id == "accountant_composition_properties"
+    assert accountant.exit_gate is True and accountant.privacy_invariant is True
+    # #3689 is the fixed-point encoding codec, not the privacy accountant.
+    assert encoding.item_id == "aggregation_encoding_properties"
+    assert accountant is not encoding
 
 
 def test_v33_catalog_has_no_ga_items_or_exit_gates() -> None:

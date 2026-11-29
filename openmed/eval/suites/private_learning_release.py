@@ -466,6 +466,7 @@ V4_2_CATALOG: Final = ReleaseCatalog(
         ReleaseItemSpec("promotion_gate", P0, True, "gh-2880"),
         ReleaseItemSpec("forbidden_data_audit", P1, True, "gh-3013", exit_gate=True),
         ReleaseItemSpec("aggregation_encoding_properties", P1, True, "gh-3689", exit_gate=True),
+        ReleaseItemSpec("accountant_composition_properties", P1, True, "gh-5313", exit_gate=True),
         ReleaseItemSpec("noise_sampling_properties", P2, True, "gh-3875", exit_gate=True),
         ReleaseItemSpec("metadata_parser_properties", P2, False, "gh-3880", exit_gate=True),
         ReleaseItemSpec("compatibility_matrix", P1, False, "gh-3215"),
@@ -480,7 +481,8 @@ V4_2_CATALOG: Final = ReleaseCatalog(
 synthetic release controls) are not listed, and the three outside-party gates
 are GA-only. The exit gates are the chaos suite (#3211), the forbidden-data
 audit (#3013) and the property tests for fixed-point encoding (#3689),
-noise sampling (#3875) and metadata parsers (#3880)."""
+accountant composition (#5313), noise sampling (#3875) and metadata parsers
+(#3880)."""
 
 PRIVATE_LEARNING_RELEASE_CATALOGS: Final[Mapping[str, ReleaseCatalog]] = {
     V3_3_CATALOG.release_id: V3_3_CATALOG,
