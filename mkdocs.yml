@@ -399,6 +399,7 @@ nav:
           - Deterministic Update Clipping: private-learning/update-clipping.md
           - Signed Air-gapped Rounds: private-learning/air-gapped-rounds.md
           - Transparent Coarse Site Weighting: private-learning/site-weighting.md
+          - Federated Checkpoint Ancestry: private-learning/checkpoint-lineage.md
           - Privacy Budget Policies: training/dp-budget-policies.md
           - Differential-Privacy Budget Summaries: training/dp-budget-summaries.md
           - Synthetic Federation Fixtures: training/synthetic-federation-fixtures.md

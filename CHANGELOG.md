@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Validate digest-addressed federated checkpoint ancestry with typed stages, cycle checks and content-free deterministic exports (#2835).
 - Declare exact bounded site weighting with caps, floors, protected-slice gates and uniform/volume counterfactual reports (#2834).
 - Verify signed bounded offline round and return transfers with independent code, model and update-policy allowlists (#2837).
 - Validate version-bound federation charters with retained amendments, anonymous round gates and controlled hold reasons (#2871).
