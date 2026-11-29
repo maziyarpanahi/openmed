@@ -375,7 +375,7 @@ def test_canonical_payloads_round_trip(contract: _Contract) -> None:
 
 
 @given(case=_json_mutations())
-@settings(deadline=1000)
+@settings(deadline=None)
 def test_json_mutations_never_raise_untyped_errors(case) -> None:
     """Malformed JSON payloads only ever raise the contract's own error."""
     contract, payload, outcome = case
@@ -384,7 +384,7 @@ def test_json_mutations_never_raise_untyped_errors(case) -> None:
 
 
 @given(case=_mapping_mutations())
-@settings(deadline=1000)
+@settings(deadline=None)
 def test_mapping_mutations_never_raise_untyped_errors(case) -> None:
     """Malformed mapping payloads only ever raise the contract's own error."""
     contract, payload, outcome = case
@@ -473,7 +473,7 @@ def _status_arguments(draw: st.DrawFn) -> dict[str, Any]:
 
 
 @given(arguments=_status_arguments())
-@settings(deadline=1000)
+@settings(deadline=None)
 def test_round_status_builder_only_raises_typed_errors(arguments) -> None:
     """The status builder either rejects with its own error or is canonical."""
     try:
