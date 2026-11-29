@@ -52,6 +52,7 @@ from openmed.compliance.reproducible_release import (
     compute_artifact_hashes,
     compute_dependency_lock_digest,
 )
+from openmed.core.errors import LegacyRootedError
 from openmed.core.repro_hash import compute_canonical_payload_hash
 
 __openmed_stability__ = {
@@ -184,7 +185,7 @@ class EnvironmentReason(str, Enum):
     NONDETERMINISTIC_KERNELS = "nondeterministic_kernels"
 
 
-class TrainingEnvironmentLockError(ValueError):
+class TrainingEnvironmentLockError(ValueError, LegacyRootedError):
     """Raised with a closed reason code for an invalid or tampered lock.
 
     Attributes:
@@ -197,7 +198,7 @@ class TrainingEnvironmentLockError(ValueError):
         super().__init__(f"training environment lock rejected: {code.value}")
 
 
-class TrainingEnvironmentDisallowedError(ValueError):
+class TrainingEnvironmentDisallowedError(ValueError, LegacyRootedError):
     """Raised by :meth:`TrainingEnvironmentVerification.raise_if_disallowed`."""
 
 

@@ -33,6 +33,7 @@ from openmed.compliance.assurance.training_environment import (
     verify_training_environment,
 )
 from openmed.compliance.reproducible_release import compute_dependency_lock_digest
+from openmed.core.errors import OpenMedError
 from openmed.core.repro_hash import compute_reproducibility_hash
 from tests.fixtures.private_learning_forbidden import FORBIDDEN_FIELD_CASES
 
@@ -630,3 +631,16 @@ def test_lock_satisfies_the_environment_lock_protocol_shape() -> None:
         "nondeterministic_kernels",
         "signature_invalid",
     }
+
+
+def test_public_errors_are_rooted_under_openmed_error() -> None:
+    error = TrainingEnvironmentLockError(EnvironmentReason.INVALID_LOCK)
+    assert isinstance(error, ValueError)
+    assert isinstance(error, OpenMedError)
+    assert error.code is EnvironmentReason.INVALID_LOCK
+    assert str(error) == "training environment lock rejected: invalid_lock"
+    assert TrainingEnvironmentLockError.code == "training_environment_lock_error"
+    disallowed = TrainingEnvironmentDisallowedError("training environment disallowed")
+    assert isinstance(disallowed, ValueError)
+    assert isinstance(disallowed, OpenMedError)
+    assert disallowed.code == "training_environment_disallowed_error"
