@@ -16,6 +16,7 @@ this module covers model updates.
 
 ```python
 from openmed.training.federated.dp_mechanism import (
+    FederatedClippingAttestation,
     FederatedDpDeclaration,
     FederatedDpMechanism,
     FederatedDpRandomness,
@@ -31,10 +32,13 @@ declaration = FederatedDpDeclaration(
 mechanism = FederatedDpMechanism.from_round_manifest(
     verified_manifest, profile=verified_profile, declaration=declaration
 )
+clipping_attestation = FederatedClippingAttestation.from_clipping_reports(
+    [update.report for update in clipped_updates]   # from clip_federated_update
+)
 release = mechanism.apply_central(
     clipped_sum,                     # sum of the clients' clipped updates
     contributors=len(survivors),
-    clipping=clipping_attestation,   # from the update-clipping step
+    clipping=clipping_attestation,
     accountant=accountant,           # charged before noise is drawn
     randomness=FederatedDpRandomness(),
 )
@@ -73,6 +77,22 @@ standard zCDP conversion. A shortfall is refused with `noise_below_target`.
 Sampling amplification is credited only by the accountant, and only for
 central noise: under distributed noise the coordinator sees which clients
 took part.
+
+## Clipping evidence
+
+`C` bounds one client's whole update. The
+[update-clipping step](../private-learning/update-clipping.md) (#2825) clips
+each layer to its own bound `C_l`, so an update's L2 norm is bounded by its
+report's `update_norm_bound`, `sqrt(C_1**2 + ... + C_L**2)`, and `L` layers
+at the policy's `global_norm_bound` reach `global_norm_bound * sqrt(L)`.
+`FederatedClippingAttestation.from_clipping_reports(reports)` attests that
+whole-update bound: the smallest float whose square is at least the exact
+sum of squared layer bounds, over every report. All reports must come from
+one policy, and the evidence digest binds the sorted report digests. The
+mechanism refuses an attestation above the manifest's `C`
+(`clipping_mismatch`), so choose per-layer bounds whose squares sum to at
+most `C**2`, for example `C / 2` for four layers, or `C / sqrt(L)` rounded
+down.
 
 ## Central noise
 

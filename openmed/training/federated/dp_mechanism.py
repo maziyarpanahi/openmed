@@ -69,6 +69,7 @@ from openmed.training.federated.secure_shares import (
     SecureAggregationParameters,
     UnmaskRequest,
 )
+from openmed.training.federated.update_clipping import FederatedClippingReport
 from openmed.utils.stability import experimental
 
 __openmed_stability__ = {
@@ -137,6 +138,7 @@ _DECLARATION_DOMAIN: Final = b"openmed.training.federated.dp_declaration.v1\0"
 _MECHANISM_DOMAIN: Final = b"openmed.training.federated.dp_mechanism.v1\0"
 _EVIDENCE_DOMAIN: Final = b"openmed.training.federated.dp_evidence.v1\0"
 _RECEIPT_DOMAIN: Final = b"openmed.training.federated.dp_share_receipt.v1\0"
+_CLIPPING_DOMAIN: Final = b"openmed.training.federated.dp_clipping_attestation.v1\0"
 _DIGEST: Final = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _PARTICIPANT: Final = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}\Z")
 _MAX_JSON_CHARACTERS: Final = 64 * 1024
@@ -381,9 +383,12 @@ class FederatedClippingAttestation:
     """Value-free evidence that the summed updates were clipped.
 
     The update-clipping step (#2825) produces it; this module only checks it.
+    Build it from that step's reports with :meth:`from_clipping_reports`,
+    which attests the whole-update norm bound rather than a per-layer bound.
 
     Args:
-        clipping_norm: The L2 bound every covered update was clipped to.
+        clipping_norm: The L2 bound every covered update was clipped to, as a
+            whole update.
         clipped_updates: How many updates the attestation covers.
         evidence_digest: ``sha256:`` reference of the clipping reports.
     """
@@ -402,6 +407,63 @@ class FederatedClippingAttestation:
         if type(self.clipped_updates) is not int or self.clipped_updates < 1:
             _fail("clipping_mismatch", "invalid clipped update count")
         _require_digest(self.evidence_digest, "clipping_mismatch")
+
+    @classmethod
+    @experimental(feature="private_learning", since="4.2", ga_target="7.0")
+    def from_clipping_reports(
+        cls, reports: Sequence[FederatedClippingReport]
+    ) -> FederatedClippingAttestation:
+        """Attest updates clipped by ``clip_federated_update`` (#2825).
+
+        That step clips every layer to its own bound ``C_l``, so one update's
+        L2 norm is bounded by its report's ``update_norm_bound``,
+        ``sqrt(C_1**2 + ... + C_L**2)``, not by the policy's per-layer
+        ``global_norm_bound``: ``L`` layers at a bound ``C`` reach
+        ``C * sqrt(L)``. The attested ``clipping_norm`` is the smallest float
+        whose square is at least the exact sum of squared layer bounds of
+        every report, so the mechanism refuses a round whose updates can
+        exceed the manifest's clipping norm (``clipping_mismatch``). Pick
+        per-layer bounds whose squares sum to at most the manifest's
+        ``C**2``, for example ``C / 2`` for four layers.
+
+        Args:
+            reports: One report per covered update, all under the same
+                clipping policy.
+
+        Returns:
+            The attestation; its evidence digest binds the sorted report
+            digests and does not depend on their order.
+
+        Raises:
+            FederatedDpError: With ``clipping_mismatch`` for no reports or
+                reports under different policies.
+            TypeError: If an item is not a ``FederatedClippingReport``.
+        """
+
+        if isinstance(reports, (str, bytes)) or not isinstance(reports, Sequence):
+            raise TypeError("reports must be a sequence of FederatedClippingReport")
+        if any(type(report) is not FederatedClippingReport for report in reports):
+            raise TypeError("reports must be FederatedClippingReport")
+        if not reports:
+            _fail("clipping_mismatch", "no clipping reports were supplied")
+        if len({report.policy_digest for report in reports}) != 1:
+            _fail("clipping_mismatch", "clipping reports use different policies")
+        squared = max(
+            sum(Fraction(layer.norm_bound) ** 2 for layer in report.layers)
+            for report in reports
+        )
+        norm = math.sqrt(float(squared))
+        while Fraction(norm) ** 2 < squared:
+            norm = math.nextafter(norm, math.inf)
+        digests = sorted(
+            "sha256:" + hashlib.sha256(_canonical(report.to_dict())).hexdigest()
+            for report in reports
+        )
+        return cls(
+            clipping_norm=norm,
+            clipped_updates=len(reports),
+            evidence_digest=_digest(_CLIPPING_DOMAIN, {"reports": digests}),
+        )
 
 
 class FederatedUpdateEncoding(Protocol):

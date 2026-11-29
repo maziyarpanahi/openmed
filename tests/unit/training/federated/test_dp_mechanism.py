@@ -53,6 +53,11 @@ from openmed.training.federated.secure_shares import (
     SecureAggregationParameters,
     UnmaskRequest,
 )
+from openmed.training.federated.update_clipping import (
+    FederatedClippingPolicy,
+    FederatedClippingReport,
+    clip_federated_update,
+)
 from tests.fixtures.federated_round_manifests import synthetic_round_manifest
 from tests.fixtures.private_learning_forbidden import FORBIDDEN_FIELD_CASES
 
@@ -1075,6 +1080,84 @@ def test_test_randomness_draws_the_exact_discrete_gaussian() -> None:
     assert abs(observed - exact_mass) < 0.01
     assert abs(observed - math.erf(1 / math.sqrt(2))) > 0.05
     assert all(type(draw) is int for draw in draws)
+
+
+def _clipping_report(
+    bound: float, layers: int = 4, values: tuple[float, float] = (3.0, 4.0)
+) -> FederatedClippingReport:
+    deltas = {f"adapter.layer_{index}.weight": values for index in range(layers)}
+    policy = FederatedClippingPolicy(global_norm_bound=bound)
+    return clip_federated_update(deltas, policy=policy).report
+
+
+def test_clipping_reports_attest_the_whole_update_norm_bound() -> None:
+    # Four layers clipped to 0.5 each bound the whole update by exactly 1.0.
+    reports = [_clipping_report(0.5) for _ in range(10)]
+    attestation = FederatedClippingAttestation.from_clipping_reports(reports)
+    assert attestation.clipping_norm == 1.0 == reports[0].update_norm_bound
+    assert attestation.clipped_updates == 10
+    release = _central().apply_central(
+        _aggregate(),
+        contributors=10,
+        clipping=attestation,
+        accountant=RecordingAccountant(),
+        randomness=FederatedDpRandomness.for_testing(2),
+    )
+    assert release.evidence.clipping_evidence_digest == attestation.evidence_digest
+    shuffled = FederatedClippingAttestation.from_clipping_reports(reports[::-1])
+    assert shuffled == attestation
+    # An update already inside its bounds has another report, same bound.
+    changed = FederatedClippingAttestation.from_clipping_reports(
+        [*reports[:9], _clipping_report(0.5, values=(0.1, 0.1))]
+    )
+    assert changed.evidence_digest != attestation.evidence_digest
+    assert changed.clipping_norm == 1.0
+
+
+def test_per_layer_bound_is_not_the_dp_sensitivity() -> None:
+    # Negative control: two layers at the manifest's C = 1.0 each reach
+    # sqrt(2) as a whole, so the mechanism must refuse the attestation.
+    reports = [_clipping_report(1.0, layers=2) for _ in range(10)]
+    attestation = FederatedClippingAttestation.from_clipping_reports(reports)
+    assert Fraction(attestation.clipping_norm) ** 2 >= 2
+    assert attestation.clipping_norm == pytest.approx(math.sqrt(2), rel=1e-15)
+    with pytest.raises(FederatedDpError) as error:
+        _central().apply_central(
+            _aggregate(),
+            contributors=10,
+            clipping=attestation,
+            accountant=RecordingAccountant(),
+            randomness=FederatedDpRandomness.for_testing(2),
+        )
+    assert _code(error) == "clipping_mismatch"
+    # C / sqrt(2) rounded to the nearest float overshoots by one ulp; rounded
+    # down it fits, so the attested bound is exact, not approximate.
+    nearest = FederatedClippingAttestation.from_clipping_reports(
+        [_clipping_report(math.sqrt(0.5), layers=2)]
+    )
+    assert nearest.clipping_norm > 1.0
+    assert Fraction(nearest.clipping_norm) ** 2 >= 2 * Fraction(math.sqrt(0.5)) ** 2
+    down = FederatedClippingAttestation.from_clipping_reports(
+        [_clipping_report(math.nextafter(math.sqrt(0.5), 0.0), layers=2)]
+    )
+    assert down.clipping_norm <= 1.0
+
+
+def test_clipping_reports_must_share_one_policy() -> None:
+    with pytest.raises(FederatedDpError) as error:
+        FederatedClippingAttestation.from_clipping_reports(
+            [_clipping_report(0.5), _clipping_report(0.25)]
+        )
+    assert _code(error) == "clipping_mismatch"
+    with pytest.raises(FederatedDpError) as error:
+        FederatedClippingAttestation.from_clipping_reports([])
+    assert _code(error) == "clipping_mismatch"
+    with pytest.raises(TypeError):
+        FederatedClippingAttestation.from_clipping_reports(
+            [_clipping_report(0.5).to_dict()]  # type: ignore[list-item]
+        )
+    with pytest.raises(TypeError):
+        FederatedClippingAttestation.from_clipping_reports(_clipping_report(0.5))  # type: ignore[arg-type]
 
 
 def _seed(label: str) -> bytes:

@@ -60,7 +60,13 @@ that has no override, not a bound on the update as a whole. An update with
 Use `update_norm_bound` as the L2 sensitivity of one client's contribution
 when calibrating noise or checking a round's clipping norm. To meet a single
 whole-update clipping norm `C` with uniform bounds over `L` layers, set
-`global_norm_bound` to `C / sqrt(L)`.
+`global_norm_bound` to `C / sqrt(L)`, rounded down to a float whose square
+times `L` does not exceed `C**2`.
+
+The [federated DP mechanism](../training/federated-dp-mechanism.md#clipping-evidence)
+takes these reports through `FederatedClippingAttestation.from_clipping_reports()`,
+which attests `update_norm_bound` (rounded up exactly) and refuses a round
+whose bound exceeds the manifest's clipping norm.
 
 ## Version and validation rules
 
