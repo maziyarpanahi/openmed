@@ -51,6 +51,12 @@ from openmed.risk.privacy_budget import (
     PrivacyBudgetLedgerExceeded,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 PRIVATE_SELECTION_SCHEMA_VERSION: Final = "openmed.private_selection.v1"
 MAX_TUNING_TRIALS: Final = 1_000
 MAX_TRIAL_EVALUATIONS: Final = 10_000
