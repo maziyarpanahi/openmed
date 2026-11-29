@@ -576,6 +576,7 @@ def test_receipts_distinguish_private_release_from_metadata_suppression():
     assert receipt["accountant_context"] == CONTEXT
     assert receipt["test_only"] is False
     assert "group_size_metadata_uses_exact_counts" in receipt["limitations"]
+    assert "floating_point_noise" in receipt["limitations"]
 
     seeded = _service(seed=3).disclose(_query()).receipt.to_dict()
     assert seeded["disclosure_control"] == "private_aggregate_release"
@@ -597,6 +598,7 @@ def test_receipts_distinguish_private_release_from_metadata_suppression():
     assert threshold["epsilon"] is None and threshold["delta"] is None
     assert threshold["accountant_context"] is None
     assert "no_formal_privacy_guarantee" in threshold["limitations"]
+    assert "floating_point_noise" not in threshold["limitations"]
     for payload in (receipt, seeded, gaussian, threshold):
         assert "slice_overlap_not_audited" in payload["limitations"]
         assert payload["receipt_digest"].startswith("sha256:")

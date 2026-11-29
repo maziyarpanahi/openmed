@@ -133,6 +133,10 @@ value and spends no budget. Limitation codes state what no claim covers:
 
 - `group_size_metadata_uses_exact_counts`: the minimum-group decision and the
   participant band use exact counts.
+- `floating_point_noise`: Laplace and Gaussian noise come from floating-point
+  samplers, which can leak through the low-order bits of a value (Mironov,
+  CCS 2012). Rounding to `release_decimals` reduces but does not remove that
+  channel, so the claim is for the real-valued mechanism.
 - `slice_overlap_not_audited`: overlapping slice definitions are not
   audited against each other.
 - `test_only_noise_source`: an injected noise source was used.
@@ -203,4 +207,5 @@ The first construction of the service emits one `OpenMedExperimentalWarning`.
   near-identical models over overlapping sites are not differenced.
 - The formal claim covers the released value under the accountant's
   composition for the declared privacy unit and contribution bound. It does
-  not cover the suppression decision or the participant band.
+  not cover the suppression decision or the participant band, and it is a
+  claim about the real-valued mechanism, not its floating-point sampler.

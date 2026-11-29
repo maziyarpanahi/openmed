@@ -188,6 +188,10 @@ class DisclosureLimitation(str, Enum):
     TEST_ONLY_NOISE_SOURCE = "test_only_noise_source"
     GROUP_SIZE_METADATA_USES_EXACT_COUNTS = "group_size_metadata_uses_exact_counts"
     SLICE_OVERLAP_NOT_AUDITED = "slice_overlap_not_audited"
+    #: Noise is drawn with floating-point samplers, which can leak through
+    #: the low-order bits of a release (Mironov, CCS 2012); the formal claim
+    #: holds for the real-valued mechanism.
+    FLOATING_POINT_NOISE = "floating_point_noise"
 
 
 class MetricDisclosureError(ValueError, LegacyRootedError):
@@ -1414,6 +1418,7 @@ def _expected_limitations(private: bool, test_only: bool) -> list[str]:
     limitations = {DisclosureLimitation.SLICE_OVERLAP_NOT_AUDITED}
     if private:
         limitations.add(DisclosureLimitation.GROUP_SIZE_METADATA_USES_EXACT_COUNTS)
+        limitations.add(DisclosureLimitation.FLOATING_POINT_NOISE)
         if test_only:
             limitations.add(DisclosureLimitation.TEST_ONLY_NOISE_SOURCE)
     else:
