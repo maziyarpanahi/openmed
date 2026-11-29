@@ -48,6 +48,7 @@ from openmed.compliance.data_use import (
     normalize_data_use_actions,
     normalize_data_use_tags,
 )
+from openmed.core.errors import LegacyRootedError
 from openmed.utils.stability import experimental
 
 __openmed_stability__ = {
@@ -213,7 +214,7 @@ _POLICY_FIELDS: Final = frozenset(
 )
 
 
-class TrainingUsePolicyError(ValueError):
+class TrainingUsePolicyError(ValueError, LegacyRootedError):
     """Raised when terms, a charter, a request or a stored policy is invalid.
 
     Attributes:
@@ -231,7 +232,7 @@ class TrainingUsePolicyError(ValueError):
         super().__init__(f"training-use policy refused: {code}{suffix}")
 
 
-class TrainingUsePolicyViolation(PermissionError):
+class TrainingUsePolicyViolation(PermissionError, LegacyRootedError):
     """Raised by :meth:`CompiledTrainingUsePolicy.enforce` on a denied request.
 
     Attributes:
