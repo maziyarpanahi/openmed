@@ -75,6 +75,32 @@ def _refuse(message: str, code: str, exit_code: int = EXIT_ERROR) -> CliError:
     return CliError(message, code=code, exit_code=exit_code)
 
 
+def _preflight_flags(check: object) -> tuple[object, object, object]:
+    if not isinstance(check, Mapping):
+        raise TypeError("sealed evaluation preflight must return a mapping")
+    return (
+        check.get("requires_network"),
+        check.get("signed"),
+        check.get("digest_match"),
+    )
+
+
+def _render_envelope(envelope: object) -> str:
+    if not isinstance(envelope, Mapping):
+        raise TypeError("sealed evaluation envelope must be a mapping")
+    # Strict JSON: NaN or Infinity would make the written envelope unparseable.
+    return (
+        json.dumps(
+            dict(envelope),
+            indent=2,
+            sort_keys=True,
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+        + "\n"
+    )
+
+
 def run_from_args(
     args: argparse.Namespace,
     *,
@@ -102,15 +128,16 @@ def run_from_args(
             redirect_stderr(StringIO()),
         ):
             check = service.preflight(args.model, manifest)
+        requires_network, signed, digest_match = _preflight_flags(check)
     except Exception:
         raise _refuse(
             "Preflight could not complete.", "sealed_eval_preflight_failed"
         ) from None
-    if check.get("requires_network") is not False:
+    if requires_network is not False:
         raise _refuse("Sealed evaluation must run offline.", "network_required")
-    if check.get("signed") is not True:
+    if signed is not True:
         raise _refuse("Candidate is unsigned or unverified.", "candidate_unsigned")
-    if check.get("digest_match") is not True:
+    if digest_match is not True:
         raise _refuse("Candidate digest mismatch.", "candidate_digest_mismatch")
 
     try:
@@ -119,7 +146,8 @@ def run_from_args(
             redirect_stdout(StringIO()),
             redirect_stderr(StringIO()),
         ):
-            envelope = dict(service.evaluate(args.model, manifest))
+            envelope = service.evaluate(args.model, manifest)
+        rendered = _render_envelope(envelope)
     except Exception:
         raise _refuse(
             "Sealed evaluation could not complete.", "sealed_eval_failed"
@@ -128,10 +156,7 @@ def run_from_args(
     output: Path = args.output
     try:
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(
-            json.dumps(envelope, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        output.write_text(rendered, encoding="utf-8")
     except OSError:
         raise _refuse(
             "Could not write the result envelope.", "output_unwritable"

@@ -151,3 +151,38 @@ def test_service_diagnostics_are_private(monkeypatch, tmp_path, capsys, stage):
     assert code == 1
     assert not out.exists()
     assert SECRET not in captured.out + captured.err
+
+
+class _LeakyMapping(dict):
+    def get(self, key, default=None):
+        raise RuntimeError(SECRET)
+
+
+@pytest.mark.parametrize("result", [None, ["signed"], _LeakyMapping()])
+def test_malformed_preflight_result_is_a_controlled_refusal(
+    monkeypatch, tmp_path, capsys, result
+):
+    service = FakeService()
+    monkeypatch.setattr(service, "preflight", lambda *args: result)
+    code, out = _run(monkeypatch, tmp_path, service, "--json")
+    captured = capsys.readouterr()
+    assert code == 1
+    assert not service.evaluated
+    assert not out.exists()
+    assert json.loads(captured.out)["error"]["code"] == "sealed_eval_preflight_failed"
+    assert SECRET not in captured.out + captured.err
+
+
+@pytest.mark.parametrize(
+    "envelope",
+    [{"value": float("nan")}, {"value": float("inf")}, {"value": object()}, [1]],
+)
+def test_envelope_that_is_not_strict_json_is_never_written(
+    monkeypatch, tmp_path, capsys, envelope
+):
+    service = FakeService()
+    monkeypatch.setattr(service, "evaluate", lambda *args: envelope)
+    code, out = _run(monkeypatch, tmp_path, service, "--json")
+    assert code == 1
+    assert not out.exists()
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == "sealed_eval_failed"
