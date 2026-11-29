@@ -51,6 +51,17 @@ update omits such a layer the call fails closed instead of silently falling back
 to the global bound. Layers without an override are clipped to
 `global_norm_bound`.
 
+## Per-layer clipping and the update's L2 sensitivity
+
+Clipping is per layer: `global_norm_bound` is the default bound of each layer
+that has no override, not a bound on the update as a whole. An update with
+`L` layers clipped to bounds `C_1 ... C_L` has an L2 norm of at most
+`sqrt(C_1^2 + ... + C_L^2)`, which the report exposes as `update_norm_bound`.
+Use `update_norm_bound` as the L2 sensitivity of one client's contribution
+when calibrating noise or checking a round's clipping norm. To meet a single
+whole-update clipping norm `C` with uniform bounds over `L` layers, set
+`global_norm_bound` to `C / sqrt(L)`.
+
 ## Version and validation rules
 
 The schema identifier is `openmed.training.federated.update_clipping.v1`.
@@ -95,8 +106,10 @@ Bounds are a coordinator decision: choose them from the aggregation contract,
 not from received updates. The module performs no logging, filesystem access, or
 network calls; the fingerprint is a local digest of the canonical policy JSON.
 
-Layer names must come from the trusted policy allowlist. `clip_federated_update()`
-rejects unknown names, and no name or value is echoed through exceptions.
+Layer names are checked to be dotted ASCII identifiers; `clip_federated_update()`
+does not hold a separate allowlist of names without an override, so check the
+update's parameter names against the round's update policy before clipping. No
+name or value is echoed through exceptions.
 
 See also [federated update metadata](../training/federated-update-metadata.md),
 [federated aggregate metrics](../training/federated-metrics.md), and

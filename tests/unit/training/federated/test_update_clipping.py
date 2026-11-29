@@ -875,8 +875,10 @@ def test_report_excludes_raw_magnitudes_and_values() -> None:
         "element_count",
         "clipped",
         "clipped_layer_count",
+        "update_norm_bound",
         "layers",
     }
+    assert document["update_norm_bound"] == 1.0
     assert set(document["layers"][0]) == {
         "layer",
         "norm_bound",
@@ -941,3 +943,26 @@ def test_module_declares_the_experimental_stability_literal() -> None:
         "feature": "private_learning",
         "ga_target": "7.0",
     }
+
+
+def test_update_norm_bound_is_the_whole_update_l2_sensitivity() -> None:
+    # Two layers, each clipped to the global bound on its own: the whole
+    # update can reach sqrt(2) times that bound, never just the bound.
+    result = clipping.clip_federated_update(
+        {_LAYER: [3.0, 4.0], _OTHER_LAYER: [0.0, 6.0]},
+        policy=_policy(global_norm_bound=2.5),
+    )
+    whole = _norm(tuple(v for _, values in result.layers for v in values))
+
+    assert result.report.update_norm_bound == pytest.approx(2.5 * math.sqrt(2.0))
+    assert whole > 2.5
+    assert whole <= result.report.update_norm_bound * _SLACK
+
+
+def test_update_norm_bound_combines_overrides_and_the_default() -> None:
+    result = clipping.clip_federated_update(
+        {_LAYER: [0.1], _OTHER_LAYER: [0.1]},
+        policy=_policy(global_norm_bound=3.0, per_layer_bounds=((_OTHER_LAYER, 4.0),)),
+    )
+
+    assert result.report.update_norm_bound == pytest.approx(5.0)

@@ -70,8 +70,9 @@ class FederatedClippingPolicy:
     """Trusted global and per-layer L2 norm bounds.
 
     Args:
-        global_norm_bound: Positive finite L2 bound applied to every layer
-            that has no per-layer override.
+        global_norm_bound: Positive finite L2 bound applied to each layer
+            that has no per-layer override, layer by layer. It is not a bound
+            on the whole update: see ``FederatedClippingReport.update_norm_bound``.
         per_layer_bounds: Pairs of dotted layer name and positive finite L2
             bound that override the global bound for that layer. Entries are
             canonicalized into layer-name order and must be unique.
@@ -298,6 +299,17 @@ class FederatedClippingReport:
         return sum(1 for layer in self.layers if layer.clipped)
 
     @property
+    def update_norm_bound(self) -> float:
+        """Worst-case L2 norm of the whole clipped update.
+
+        Every layer is clipped on its own, so the update as a whole is only
+        bounded by the square root of the summed squared layer bounds. This
+        value, not ``global_norm_bound``, is the L2 sensitivity of one
+        client's clipped contribution; it depends only on the trusted bounds.
+        """
+        return math.sqrt(math.fsum(layer.norm_bound**2 for layer in self.layers))
+
+    @property
     def reason_codes(self) -> tuple[str, ...]:
         """Reason codes in canonical layer order."""
         return tuple(layer.reason_code for layer in self.layers)
@@ -311,6 +323,7 @@ class FederatedClippingReport:
             "element_count": self.element_count,
             "clipped": self.clipped,
             "clipped_layer_count": self.clipped_layer_count,
+            "update_norm_bound": self.update_norm_bound,
             "layers": [layer.to_dict() for layer in self.layers],
         }
 
