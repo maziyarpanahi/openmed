@@ -51,6 +51,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
 from openmed.training.federated_update_metadata import (
     FederatedParameterMetadata,
     FederatedUpdateMetadata,
@@ -130,7 +131,7 @@ _CONFIG_DOMAIN: Final = b"openmed.training.federated.robust_aggregate.config.v1\
 _RESULT_DOMAIN: Final = b"openmed.training.federated.robust_aggregate.result.v1\0"
 
 
-class RobustAggregationError(ValueError):
+class RobustAggregationError(ValueError, LegacyRootedError):
     """Fail-closed refusal carrying one stable reason code.
 
     The message is exactly the reason code. Submitted values, parameter

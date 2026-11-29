@@ -783,3 +783,15 @@ def test_module_is_stdlib_only_and_offline():
         "types",
         "typing",
     }
+
+
+def test_error_is_rooted_in_the_openmed_hierarchy() -> None:
+    from openmed.core.errors import LegacyRootedError, OpenMedError
+
+    error = RobustAggregationError("robust_adversary_bound_exceeded")
+
+    assert isinstance(error, ValueError)
+    assert isinstance(error, LegacyRootedError)
+    assert isinstance(error, OpenMedError)
+    assert error.code == "robust_adversary_bound_exceeded"
+    assert error.args == ("robust_adversary_bound_exceeded",)
