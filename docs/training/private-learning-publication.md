@@ -59,7 +59,11 @@ the Hub, unless all of the following hold:
 3. `candidate_digest` equals `private_learning_candidate_digest(artifact_dir)`,
    the artifact digest without `README.md`, the datasheet and
    `training_provenance.json`, so recording the decision digest in the
-   provenance does not change the candidate;
+   provenance does not change the candidate. It is the canonical candidate
+   digest of `openmed.training.federated.candidate_digest`, the same one
+   [adapter materialization](federated-adapter-materialization.md) checks on a
+   site, so one decision covers both. Symbolic links and special files in the
+   checkpoint are refused;
 4. `outcome` is `promote`; and
 5. the caller's `promotion_verifier(decision, candidate_digest=...)` returns
    `True` or a result whose `valid` is `True`.
@@ -100,6 +104,7 @@ contains digests, paths or decision content.
 | `private_learning_decision_invalid` | The decision lacks the record attributes or has malformed digests. |
 | `private_learning_decision_mismatch` | `decision_id` is not the digest in the block. |
 | `private_learning_candidate_mismatch` | The decision is about another checkpoint. |
+| `private_learning_candidate_invalid` | The checkpoint is missing or unreadable, holds a symbolic link or special file, or has no file left to hash. |
 | `private_learning_not_promoted` | The outcome is not `promote`. |
 | `private_learning_decision_unverified` | No verifier was supplied, it failed, or it rejected the decision. |
 | `private_learning_disclosure_missing` | The generated model card lacks the private-learning disclosure. |

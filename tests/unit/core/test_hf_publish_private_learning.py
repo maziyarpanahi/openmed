@@ -473,6 +473,45 @@ def test_the_candidate_digest_ignores_cards_and_provenance(tmp_path: Path) -> No
     assert private_learning_candidate_digest(artifact) != before
 
 
+def test_the_candidate_digest_is_the_shared_canonical_definition(
+    tmp_path: Path,
+) -> None:
+    from openmed.training.federated.candidate_digest import candidate_digest
+
+    artifact = _artifact(tmp_path, _block())
+    before = private_learning_candidate_digest(artifact)
+    assert before == candidate_digest(artifact)
+    # Without the provenance file it is the ordinary artifact digest.
+    (artifact / "training_provenance.json").unlink()
+    assert candidate_digest(artifact) == artifact_sha256(artifact) == before
+
+
+def test_an_unhashable_checkpoint_is_refused_before_any_hub_call(
+    tmp_path: Path,
+) -> None:
+    artifact = _artifact(tmp_path, _block())
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"outside the checkpoint")
+    try:
+        (artifact / "linked.bin").symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("symbolic links are not permitted here")
+    api = FakeApi()
+
+    with pytest.raises(HfPublishError) as caught:
+        _publish(
+            artifact,
+            api,
+            promotion_decision=Decision(DECISION, OTHER, PromotionOutcome.PROMOTE),
+            promotion_verifier=Verifier(),
+        )
+    assert _refusal(caught) == "private_learning_candidate_invalid"
+    assert api.calls == []
+    with pytest.raises(HfPublishError) as caught:
+        private_learning_candidate_digest(tmp_path / "missing")
+    assert _refusal(caught) == "private_learning_candidate_invalid"
+
+
 # Unchanged behaviour without the block --------------------------------------------
 
 

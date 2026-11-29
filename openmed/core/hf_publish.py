@@ -88,6 +88,7 @@ PRIVATE_LEARNING_REFUSAL_CODES = (
     "private_learning_decision_invalid",
     "private_learning_decision_mismatch",
     "private_learning_candidate_mismatch",
+    "private_learning_candidate_invalid",
     "private_learning_not_promoted",
     "private_learning_decision_unverified",
     "private_learning_disclosure_missing",
@@ -751,21 +752,33 @@ def require_private_learning_promotion(
 def private_learning_candidate_digest(path: str | Path) -> str:
     """Return the digest a promotion decision names for a checkpoint.
 
-    It is :func:`artifact_sha256` without ``training_provenance.json``, so the
-    provenance can record the decision digest without changing the candidate
-    the decision is about.
+    It is the canonical candidate digest of
+    :func:`openmed.training.federated.candidate_digest.candidate_digest`, the
+    one definition that promotion, adapter materialization and this gate
+    share: :func:`artifact_sha256` without ``training_provenance.json``, so
+    the provenance can record the decision digest without changing the
+    candidate the decision is about.
 
     Args:
         path: Checkpoint file or directory.
 
     Returns:
         A ``sha256:`` digest.
+
+    Raises:
+        HfPublishError: With the fixed refusal message naming
+            ``private_learning_candidate_invalid`` when the checkpoint is
+            missing or unreadable, holds a symbolic link or a special file,
+            or has no file left to hash.
     """
 
-    return _tree_sha256(
-        Path(path),
-        excluded={"README.md", MODEL_DATASHEET_FILENAME, TRAINING_PROVENANCE_FILENAME},
-    )
+    from openmed.training.federated.candidate_digest import candidate_digest
+
+    try:
+        return candidate_digest(path)
+    except ValueError:
+        pass
+    _refuse_private_learning("private_learning_candidate_invalid")
 
 
 def _private_learning_block(
