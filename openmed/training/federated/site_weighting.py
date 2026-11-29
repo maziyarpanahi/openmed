@@ -60,6 +60,16 @@ class CoarseSiteMetadata:
 
     No site identifier or raw record count is accepted. Volume factors 1,2,4,8,16
     are declared relative coarse classes, not measured patient counts.
+
+    Attributes:
+        volume_class: ``tiny``, ``small``, ``medium``, ``large`` or
+            ``very_large``.
+        protected_slices: Up to 16 distinct lowercase slice codes, stored
+            sorted.
+
+    Raises:
+        ValueError: For an unknown class or an invalid or duplicate code; the
+            message never contains the value.
     """
 
     volume_class: str
@@ -80,6 +90,22 @@ class SiteWeightingPolicy:
 
     Constraints are enforced rather than silently relaxed. No automatic strategy
     or clinical fairness decision is made; callers choose the policy explicitly.
+
+    Attributes:
+        strategy: ``uniform``, ``volume`` or ``inverse_volume``.
+        floors: Optional per-position minimum weights in ``[0, 1]``; ``None``
+            means zero for every position.
+        caps: Optional per-position maximum weights in ``[0, 1]``; ``None``
+            means one for every position.
+        protected_minimums: Up to 16 slice codes mapped to the minimum total
+            weight the positions declaring that slice must receive.
+
+    Ratios are ints, finite floats or ``Fraction`` values with a denominator
+    of at most one billion.
+
+    Raises:
+        ValueError: For an unknown strategy, more than 128 bounds, more than 16
+            constraints or an out-of-range ratio.
     """
 
     strategy: str
@@ -218,6 +244,19 @@ def compare_site_weighting(
     A protected-constraint failure suppresses selected export weights and deltas;
     uniform and coarse-volume vectors remain labeled counterfactual baselines.
     No site IDs, raw counts, local metrics or source examples enter the report.
+
+    Args:
+        groups: One to 128 anonymous coarse metadata positions.
+        policy: Explicit strategy, per-position bounds and protected minima.
+
+    Returns:
+        A report with ``outcome`` (``accept`` or ``hold``), ``reasons``, the
+        governing bounds, the selected weights and their deltas against each
+        baseline (``None`` on hold), the uniform and volume baselines, and the
+        protected coverage, with every ratio as a numerator/denominator pair.
+
+    Raises:
+        ValueError: For invalid groups or bounds that cannot normalize to one.
     """
     groups = _groups(groups)
     candidate = _candidate(groups, policy)
@@ -278,7 +317,19 @@ def compare_site_weighting(
 def render_site_weighting_comparison(
     groups: Iterable[CoarseSiteMetadata], policy: SiteWeightingPolicy
 ) -> str:
-    """Render a fresh validated comparison as deterministic content-free JSON."""
+    """Render a fresh validated comparison as deterministic content-free JSON.
+
+    Args:
+        groups: One to 128 anonymous coarse metadata positions.
+        policy: Explicit strategy, per-position bounds and protected minima.
+
+    Returns:
+        Compact sorted-key JSON of :func:`compare_site_weighting`, ending in a
+        newline.
+
+    Raises:
+        ValueError: As :func:`compare_site_weighting`.
+    """
     return (
         json.dumps(
             compare_site_weighting(groups, policy),
