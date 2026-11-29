@@ -744,7 +744,7 @@ def test_every_aggregation_rule_token_has_an_implementation() -> None:
 @pytest.mark.parametrize("token", ["coordinate_median", "krum", "multi_krum"])
 def test_unimplemented_robust_rules_are_refused(token: str) -> None:
     with pytest.raises(FederatedMechanismCompatibilityError) as error:
-        _plain(aggregation_rule=token, noise=FederatedNoisePlacement.NONE)
+        _plain(aggregation_rule=token, noise=FederatedDpPlacement.NONE)
     assert error.value.code == "invalid_configuration"
     payload = json.loads(_plain().to_json())
     payload["aggregation_rule"] = token
