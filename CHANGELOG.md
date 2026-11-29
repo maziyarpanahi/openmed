@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Refuse Hub publication of private-learning checkpoints without a verified
+  promotion decision: training provenance can carry a `private_learning` block
+  (round lineage digest, `experimental` stability, promotion decision digest),
+  and `publish_artifact()` refuses such a checkpoint before any Hub call unless
+  a caller-supplied decision matches the block and the checkpoint digest, has
+  outcome `promote` and passes the caller's verifier. Accepted rows record the
+  block and their model cards state that the checkpoint came from experimental
+  private learning; other checkpoints publish unchanged (#5314).
 - Pin the experimental `openmed training round` commands in the CLI machine
   contract: success, `check_failed` and interrupted fixtures plus one fixture
   per `federated_*` error code, each reproduced against the real command, and

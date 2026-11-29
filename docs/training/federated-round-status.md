@@ -71,6 +71,10 @@ Minimum-group suppression is an output control, not differential privacy or a
 privacy accountant. Transport, client attribution, local metrics, and privacy
 budget enforcement remain outside this module.
 
+A checkpoint trained through such rounds is published only with a verified
+promotion decision; see
+[publishing private-learning checkpoints](private-learning-publication.md).
+
 ## Label coverage
 
 Sites often annotate different subsets of a round's labels. When a site trains
