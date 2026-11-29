@@ -43,8 +43,9 @@ cannot be enumerated from a list of site names.
 ## Accountants
 
 The allocator asks a privacy accountant what a round costs each site. The
-round-aware Renyi accountant (#2826) plugs in through the
-`SiteRoundAccountant` protocol:
+round-aware [Renyi accountant](rdp-accounting.md) plugs in through the
+`SiteRoundAccountant` protocol, adapted by
+`openmed.training.federated.rdp_adapters.RenyiSiteAccountant`:
 
 | Member | Meaning |
 | --- | --- |

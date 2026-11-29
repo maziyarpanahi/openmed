@@ -127,6 +127,25 @@ contacts a coordinator, or mutates the schedule.
 | `MIN_NOISE_MULTIPLIER` | `1e-6` | Smallest admissible noise multiplier; keeps every per-round and composed value finite. |
 | `MAX_NOISE_MULTIPLIER` | `1e6` | Largest admissible noise multiplier. |
 
+## Adapters for other private-learning components
+
+`openmed.training.federated.rdp_adapters` plugs this accountant into three
+components that take an accountant through their own protocols:
+
+| Adapter | Protocol | What it composes |
+| --- | --- | --- |
+| `RenyiSiteAccountant` | `SiteRoundAccountant` of the [site budget allocator](site-budget-allocation.md) | The site's completed rounds plus the projected ones, from a `round_parameters` mapping of `FederatedRenyiRound` per round index. Call `record_round(index)` when the allocator commits or expires the site's reservation. |
+| `RenyiDisclosureAccountant` | `DisclosureAccountant` of the [metric disclosure service](../training/federated-metric-disclosure.md) | Each Gaussian release as one unsampled Gaussian mechanism with multiplier `gaussian_scale(1, epsilon, delta)`, which is independent of the release's sensitivity. Laplace releases (`delta == 0`) are refused. It reports `charges_digest`, so the service reconciles it by its charges rather than by summed epsilon. |
+| `RenyiCheckpointAccountant` | `AccountantStatePort` of [durable accountant checkpoints](../training/federated-accountant-checkpoints.md) | Reserved `subsampled_gaussian` rounds with exactly `sampling_rate`, `clipping_norm` and `noise_multiplier`, under the `rdp` composition. |
+
+A site accountant prices a projected round from its own round parameters, so a
+completed round projected again is refused (`accounting_failed`) rather than
+priced at zero. The disclosure adapter accounts each release's multiplier
+reduced by a relative `1e-9`, so floating-point rounding of the drawn noise
+scale can only overstate the loss; the floating-point sampling limitation of
+the disclosure receipts still applies. Errors are `RenyiAdapterError` with a
+closed `code`.
+
 ## Property tests
 
 `tests/unit/training/federated/test_rdp_accountant_properties.py` checks the
