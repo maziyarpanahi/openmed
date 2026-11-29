@@ -17,7 +17,7 @@ feature reaches GA.
 ## What it checks
 
 Each JSON record is walked against an allowlisted catalog of closed Draft
-2020-12 schemas. The default catalog reuses every schema from
+2020-12 schemas. The default catalog reuses every stable schema from
 [private-training schemas](private-training-schemas.md) and adds two
 guard-owned envelopes:
 

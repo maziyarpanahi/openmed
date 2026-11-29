@@ -41,7 +41,7 @@ import math
 import os
 import re
 import stat
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from types import MappingProxyType
@@ -57,6 +57,7 @@ from openmed.training.private_training_schemas import (
     _DIGEST_PATTERN,
     PRIVATE_TRAINING_SCHEMA_BUILDERS,
     PRIVATE_TRAINING_SCHEMA_DIALECT,
+    PRIVATE_TRAINING_SCHEMA_REGISTRATIONS,
 )
 
 __openmed_stability__ = {
@@ -693,8 +694,18 @@ def build_federated_update_compatibility_schema() -> dict[str, Any]:
     }
 
 
+def _released_schema_builders() -> dict[str, Callable[[], dict[str, Any]]]:
+    # The guard catalogs the stable private-training schemas only; schemas
+    # registered as experimental are not part of the built-in catalog.
+    return {
+        kind: builder
+        for kind, builder in PRIVATE_TRAINING_SCHEMA_BUILDERS.items()
+        if PRIVATE_TRAINING_SCHEMA_REGISTRATIONS[kind].stability == "stable"
+    }
+
+
 def _evidence_member_kinds() -> tuple[str, ...]:
-    return (*sorted(PRIVATE_TRAINING_SCHEMA_BUILDERS), "federated_update_compatibility")
+    return (*sorted(_released_schema_builders()), "federated_update_compatibility")
 
 
 def build_private_evidence_bundle_schema() -> dict[str, Any]:
@@ -711,7 +722,7 @@ def build_private_evidence_bundle_schema() -> dict[str, Any]:
 
     kinds = list(_evidence_member_kinds())
     definitions: dict[str, Any] = {
-        kind: builder() for kind, builder in PRIVATE_TRAINING_SCHEMA_BUILDERS.items()
+        kind: builder() for kind, builder in _released_schema_builders().items()
     }
     definitions["federated_update_compatibility"] = (
         build_federated_update_compatibility_schema()
@@ -1265,7 +1276,7 @@ class PrivateArtifactCatalog:
     def default(cls) -> PrivateArtifactCatalog:
         """Return the shared catalog of every built-in private-training schema.
 
-        It holds the five :mod:`openmed.training.private_training_schemas`
+        It holds the five stable :mod:`openmed.training.private_training_schemas`
         kinds plus ``federated_update_compatibility`` and
         ``private_training_evidence_bundle``.
         """
@@ -1346,7 +1357,7 @@ class PrivateArtifactCatalog:
 @lru_cache(maxsize=1)
 def _default_catalog() -> PrivateArtifactCatalog:
     schemas: dict[str, Any] = {
-        kind: builder() for kind, builder in PRIVATE_TRAINING_SCHEMA_BUILDERS.items()
+        kind: builder() for kind, builder in _released_schema_builders().items()
     }
     for kind, builder in _guard_schema_builders().items():
         schemas[kind] = builder()

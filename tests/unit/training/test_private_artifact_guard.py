@@ -50,6 +50,7 @@ from openmed.training.private_artifact_guard import (
 )
 from openmed.training.private_training_schemas import (
     PRIVATE_TRAINING_SCHEMA_BUILDERS,
+    PRIVATE_TRAINING_SCHEMA_REGISTRATIONS,
     build_schema,
 )
 from tests.fixtures.private_learning_forbidden import (
@@ -198,7 +199,13 @@ def _surfaces(report: PrivateArtifactAuditReport) -> tuple[str, ...]:
 def test_default_catalog_reuses_the_private_training_schema_catalog() -> None:
     catalog = PrivateArtifactCatalog.default()
     assert catalog.kinds == tuple(sorted(CLEAN))
-    for kind in PRIVATE_TRAINING_SCHEMA_BUILDERS:
+    stable = [
+        kind
+        for kind in PRIVATE_TRAINING_SCHEMA_BUILDERS
+        if PRIVATE_TRAINING_SCHEMA_REGISTRATIONS[kind].stability == "stable"
+    ]
+    assert len(stable) == 5
+    for kind in stable:
         assert catalog.schema(kind) == build_schema(kind)
     assert catalog.digest == PrivateArtifactCatalog.default().digest
     assert catalog.digest.startswith("sha256:")
