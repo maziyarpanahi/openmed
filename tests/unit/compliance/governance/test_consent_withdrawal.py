@@ -556,3 +556,13 @@ def test_public_entry_points_are_marked_experimental() -> None:
         metadata = target.__openmed_stability__
         assert metadata["feature"] == "private_learning"
         assert metadata["ga_target"] == "7.0"
+
+
+def test_withdrawal_errors_are_rooted_under_openmed_error() -> None:
+    from openmed.core.errors import OpenMedError
+
+    assert issubclass(ConsentWithdrawalError, OpenMedError)
+    assert ConsentWithdrawalError.__mro__[1] is ValueError
+    error = ConsentWithdrawalError("invalid_digest", "site_ref")
+    assert error.code == "invalid_digest"
+    assert error.to_dict()["message"] == str(error)

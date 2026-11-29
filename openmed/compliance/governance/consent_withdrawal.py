@@ -49,6 +49,7 @@ from openmed.clinical.consent_cache import (
 )
 from openmed.compliance.data_use import DataUseTag
 from openmed.compliance.governance.training_use_policy import TrainingUseTerms
+from openmed.core.errors import LegacyRootedError
 from openmed.utils.stability import experimental
 
 __openmed_stability__ = {
@@ -139,7 +140,7 @@ class WithdrawalLimitation(str, Enum):
     RELEASED_COPIES_NOT_RECALLED = "released_copies_not_recalled"
 
 
-class ConsentWithdrawalError(ValueError):
+class ConsentWithdrawalError(ValueError, LegacyRootedError):
     """Raised when a withdrawal, register or lineage input is invalid.
 
     Attributes:
