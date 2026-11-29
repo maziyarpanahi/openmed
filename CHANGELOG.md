@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add experimental signed private-training environment locks in
+  `openmed.compliance.assurance.training_environment`.
+  `TrainingEnvironmentLock` records interpreter, platform, hardware class,
+  package, backend and kernel-determinism declarations plus model, adapter,
+  tokenizer and dependency-lock digests under one `lock_digest`;
+  `capture_training_environment` reads installed versions without importing
+  packages, and `verify_training_environment` classifies a candidate as
+  equivalent, tolerated or disallowed with value-free reason codes (#2878).
 - Add pre-registration tooling for the clinical differential-privacy utility
   study in `openmed.eval.suites.private_learning` and register its protocol
   in `docs/evaluation/private-learning-protocol.json`:
