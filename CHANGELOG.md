@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add an experimental differential-privacy mechanism for federated model
+  updates (`openmed.training.federated.dp_mechanism`): a versioned
+  `FederatedDpDeclaration` states the privacy unit (client level only;
+  record level is refused), add-or-remove or replace-one adjacency, Poisson
+  or full-participation sampling and central or distributed placement, and
+  `FederatedDpMechanism.from_round_manifest()` calibrates Gaussian noise to
+  the manifest's clipping norm and noise multiplier, including fixed-point
+  rounding inflation, refusing rounds whose per-round targets do not hold
+  (checked with `gaussian_privacy_delta()` or, for summed discrete shares,
+  the Kairouz-Liu-Steinke bound, which covers add-or-remove adjacency only).
+  Central noise is added to the clipped sum and distributed discrete
+  Gaussian shares to encoded updates before masking; both charge a caller-supplied accountant with the Renyi
+  accountant's round fields before release, need clipping attestations, use
+  one-shot operating-system randomness (seeded sources are test-only and
+  never eligible) and emit value-free `FederatedDpEvidence` (#3686).
 - Add an experimental secure-aggregation mechanism compatibility check
   (`openmed.training.federated.mechanism_compatibility`): a versioned,
   digest-identified `FederatedMechanismMatrix` declares what each protocol
