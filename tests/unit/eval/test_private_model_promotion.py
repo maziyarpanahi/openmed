@@ -625,3 +625,111 @@ def test_promotion_error_is_rooted_and_keeps_its_code() -> None:
     assert isinstance(error, OpenMedError) and isinstance(error, ValueError)
     assert restored.code == "invalid_policy"
     assert str(restored) == "private model promotion input rejected: invalid_policy"
+
+
+# The candidate digest is the one canonical definition ---------------------------
+
+
+@pytest.mark.filterwarnings(
+    "ignore::openmed.utils.stability.OpenMedExperimentalWarning"
+)
+def test_one_decision_authorizes_publication_and_materialization(tmp_path) -> None:
+    from openmed.core.hf_publish import (
+        HfPublishError,
+        private_learning_candidate_digest,
+        require_private_learning_promotion,
+    )
+    from openmed.core.repro_hash import (
+        build_private_learning_provenance,
+        build_training_provenance,
+        write_training_provenance,
+    )
+    from openmed.training.federated.adapter_materializer import (
+        FederatedAdapterMaterializationError,
+        FederatedAdapterMaterializer,
+    )
+    from openmed.training.federated.candidate_digest import (
+        CANDIDATE_ADAPTER_FILENAME,
+        adapter_candidate_digest,
+        candidate_digest,
+    )
+    from openmed.training.federated.local_trainer import (
+        FederatedAdapterTensor,
+        decode_adapter_delta,
+        encode_adapter_delta,
+    )
+    from tests.fixtures.federated_round_manifests import (
+        SYNTHETIC_MODEL_DIGEST,
+        synthetic_round_manifest,
+    )
+    from tests.fixtures.private_model_promotion import (
+        AUTHORITY_KEY,
+        promote_decision,
+    )
+
+    manifest = synthetic_round_manifest()
+    adapter = encode_adapter_delta(
+        {
+            item.name: FederatedAdapterTensor.from_values(
+                item.shape, item.dtype, [0.0] * item.element_count
+            )
+            for item in manifest.update_policy.parameters
+        }
+    )
+    checkpoint = tmp_path / "checkpoint"
+    checkpoint.mkdir()
+    (checkpoint / CANDIDATE_ADAPTER_FILENAME).write_bytes(adapter)
+    candidate = candidate_digest(checkpoint)
+    assert candidate == adapter_candidate_digest(adapter)
+    assert candidate == private_learning_candidate_digest(checkpoint)
+
+    decision = promote_decision(candidate)
+    assert verify_private_model_promotion_decision(
+        decision, candidate_digest=candidate, verifier=AUTHORITY_KEY
+    ).valid
+
+    def provenance(decision_id):
+        return build_training_provenance(
+            rng_seeds={"python": 1},
+            data_manifest_hash="sha256:" + "2" * 64,
+            recipe_config_hash="sha256:" + "3" * 64,
+            env_lock_digest="sha256:" + "4" * 64,
+            base_model="OpenMed/example-base",
+            base_model_revision="main",
+            git_sha="0" * 40,
+            private_learning=build_private_learning_provenance(
+                round_lineage_digest="sha256:" + "5" * 64,
+                promotion_decision_digest=decision_id,
+            ),
+        )
+
+    write_training_provenance(checkpoint, provenance(decision.decision_id))
+    (checkpoint / "README.md").write_text("rendered after the decision")
+    assert require_private_learning_promotion(
+        checkpoint, promotion_decision=decision, promotion_authority=AUTHORITY_KEY
+    )
+    materializer = FederatedAdapterMaterializer(
+        root=tmp_path / "site",
+        base_model_digest=SYNTHETIC_MODEL_DIGEST,
+        reader=decode_adapter_delta,
+    )
+    receipt = materializer.apply(adapter, manifest=manifest, decision=decision)
+    assert receipt.candidate_digest == candidate
+
+    # Negative control: one changed byte is another candidate everywhere.
+    changed = adapter[:-1] + bytes([adapter[-1] ^ 0x01])
+    (checkpoint / CANDIDATE_ADAPTER_FILENAME).write_bytes(changed)
+    with pytest.raises(HfPublishError, match="private_learning_candidate_mismatch"):
+        require_private_learning_promotion(
+            checkpoint, promotion_decision=decision, promotion_authority=AUTHORITY_KEY
+        )
+    with pytest.raises(FederatedAdapterMaterializationError) as caught:
+        FederatedAdapterMaterializer(
+            root=tmp_path / "other-site",
+            base_model_digest=SYNTHETIC_MODEL_DIGEST,
+            reader=decode_adapter_delta,
+        ).apply(changed, manifest=manifest, decision=decision)
+    assert caught.value.code == "candidate_digest_mismatch"
+    assert not verify_private_model_promotion_decision(
+        decision, candidate_digest=candidate_digest(checkpoint)
+    ).valid

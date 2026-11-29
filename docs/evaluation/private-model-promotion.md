@@ -87,7 +87,7 @@ consume:
 | Field | Meaning |
 | --- | --- |
 | `decision_id` | `sha256:` digest of every field except `signature` |
-| `candidate_digest` | Digest of the candidate model artifact |
+| `candidate_digest` | Canonical candidate digest of the checkpoint (see below) |
 | `outcome` | `promote`, `hold` or `reject` |
 | `reason_codes` | Sorted lane-prefixed codes such as `privacy.privacy_budget_exceeded`, plus approval codes |
 | `policy_digest` | Digest of the promotion policy |
@@ -111,6 +111,29 @@ verification = verify_private_model_promotion_decision(
 )
 allowed = verification.valid and record["outcome"] == PromotionOutcome.PROMOTE.value
 ```
+
+### The candidate digest
+
+`candidate_digest` is the canonical candidate digest from
+`openmed.training.federated.candidate_digest`, the one definition that every
+consumer of the decision recomputes:
+
+- `candidate_digest(path)` hashes a checkpoint file or directory: per file,
+  its relative `/`-separated path, a NUL byte, its bytes and a NUL byte, in
+  path-component order. The top-level `README.md`, `model-datasheet.json` and
+  `training_provenance.json` are left out, because they are written after the
+  decision or record it. Symbolic links and special files are refused.
+- `candidate_digest_of_files(files)` gives the same digest for in-memory
+  files, and `adapter_candidate_digest(adapter_bytes)` for a checkpoint that
+  holds only `adapter_model.safetensors`.
+
+The [Hub publication gate](../training/private-learning-publication.md)
+compares it with `private_learning_candidate_digest(artifact_dir)` and
+[adapter materialization](../training/federated-adapter-materialization.md)
+with the staged adapter, so a decision for an adapter checkpoint authorizes
+both, and evidence (sealed results, drift, privacy account, lineage) must
+name the same digest. The module uses only the standard library, so a sealed
+site can compute it without the training stack.
 
 Verification recomputes `decision_id`, and can also check the candidate and
 require a valid signature. Its reason codes are `valid`, `invalid_decision`,

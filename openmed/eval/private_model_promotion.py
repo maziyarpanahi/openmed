@@ -18,7 +18,14 @@ score, so no lane can hide a failed safety check in another.
   verified approval binds to the exact gate digest that was assessed.
 
 The decision never publishes anything and grants no publication authority by
-itself; publication paths check the decision record. Sealed results come from
+itself; publication paths check the decision record.
+
+The candidate is named by its canonical candidate digest from
+:mod:`openmed.training.federated.candidate_digest`: a tree digest of the
+checkpoint without its model card, datasheet and training provenance. The
+Hub publication gate and site adapter materialization recompute exactly that
+digest, so one decision is about the same bytes everywhere. Every piece of
+evidence must be bound to it. Sealed results come from
 :mod:`openmed.eval.sealed_federated_client` and drift from
 :mod:`openmed.eval.cross_site_drift`; every other input is consumed through a
 small protocol so the real implementations plug in without this module
@@ -414,7 +421,8 @@ class PrivateModelPromotionDecision:
 
     Attributes:
         decision_id: Digest of every other field except ``signature``.
-        candidate_digest: Digest of the candidate model artifact.
+        candidate_digest: Canonical candidate digest of the checkpoint, from
+            :func:`openmed.training.federated.candidate_digest.candidate_digest`.
         outcome: ``promote``, ``hold`` or ``reject``.
         reason_codes: Sorted, lane-prefixed codes plus approval codes.
         policy_digest: Digest of the promotion policy.
@@ -611,7 +619,9 @@ def decide_private_model_promotion(
     """Return an explicit, fail-closed promotion decision for one candidate.
 
     Args:
-        candidate_digest: Digest of the candidate model artifact.
+        candidate_digest: Canonical candidate digest of the checkpoint, from
+            :func:`openmed.training.federated.candidate_digest.candidate_digest`
+            (``adapter_candidate_digest`` for a lone adapter file).
         policy: Non-compensable promotion criteria.
         sealed_results: Sealed results from independent sites.
         sealed_verifier: Verifies evaluator signatures on sealed results.
