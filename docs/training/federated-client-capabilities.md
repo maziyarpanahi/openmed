@@ -95,10 +95,9 @@ input to 16 KiB and rejects duplicate keys and non-finite numbers.
 raises `unsupported_protocol_version` when the client does not support the
 profile's version, and `privacy_limits_not_allowed` when the profile does not
 allow a mechanism the site requires. Comparing an envelope with one round's
-requirements, such as a backend or a resource class, is the job of the planned
-capability-compatibility preflight (#2982). Its field names
-`training_backends`, `adapter_formats`, `resource_class` and
-`deterministic_kernels`, and their values, match this envelope.
+requirements, such as a backend or a resource class, is the job of the
+[capability-compatibility preflight](federated-compatibility.md), which reads
+this envelope and its enums directly.
 
 An enrollment record binds a site to the `digest` of its envelope; see
 [Federated site lifecycle](federated-site-lifecycle.md). A changed envelope

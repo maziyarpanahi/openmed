@@ -36,7 +36,7 @@ check_round_executable(manifest, lifecycle=lifecycle, now=current_utc_time)
 | `federation_ref` | `sha256:` reference of the federation's governing record, such as its charter. |
 | `round_index`, `previous_manifest_digest` | Round binding. Round 0 has no previous manifest, and every later round names the previous manifest's digest, so manifests form a chain. |
 | `protocol_profile_digest` | The [protocol profile](federated-protocol-profile.md) the round runs under. |
-| `capability_requirements_digest` | The capability requirements a client must meet to enroll. The record is produced by the capability-compatibility preflight (#2982) and is referenced here by digest only. |
+| `capability_requirements_digest` | The capability requirements a client must meet to enroll: the `digest` of the round's [`FederatedRoundRequirement`](federated-compatibility.md), referenced here by digest only. `verify_round_requirement()` checks a received requirement against it. |
 | `update_policy` | The released `FederatedUpdatePolicy`: base-model digest, the `dense` adapter format, the parameter allowlist with shapes and dtypes, the clipped-update requirement, and the element budget. Updates are validated against it with the released [update metadata](federated-update-metadata.md) contract. |
 | `optimizer` | `sgd`, `adam` or `adamw`, with learning rate, weight decay, local epochs and batch size. |
 | `privacy` | Minimum group size, optional L2 clipping norm, and optional Gaussian noise multiplier with its per-round epsilon and delta targets. |

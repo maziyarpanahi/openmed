@@ -246,10 +246,10 @@ class FederatedPrivacyLimits:
 class FederatedClientCapabilities:
     """An immutable, content-free description of what one client can run.
 
-    Set-valued fields are normalized to sorted order. Field names
-    ``training_backends``, ``adapter_formats``, ``resource_class`` and
-    ``deterministic_kernels`` follow the capability-compatibility preflight
-    planned for round requirements.
+    Set-valued fields are normalized to sorted order. The
+    capability-compatibility preflight in
+    :mod:`openmed.training.federated_compatibility` compares the envelope
+    with a round's requirement.
 
     Args:
         protocol_versions: Supported protocol versions such as ``v1``.
