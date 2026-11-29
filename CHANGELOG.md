@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the multi-node synthetic federation acceptance and chaos suite
+  (`tests/integration/training/test_federated_round_chaos.py`,
+  `scripts/run_federated_acceptance.py`): six synthetic sites and the durable
+  round coordinator run one seeded round through the real site identity,
+  consent and training-use policy, compatibility matrix, local trainer,
+  fixed-point codec, distributed DP noise shares, pairwise masking, dropout
+  recovery, site budgets, Renyi accounting, aggregate commitments, sealed
+  evaluation with drift, signed round evidence and promotion review. Retries,
+  reordering, dropouts, a coordinator crash, malicious updates, consent
+  withdrawal, revocation, budget exhaustion, schema mismatches, unsafe
+  mechanism combinations and tampering all fail closed with value-free codes,
+  recovery never double-counts an update or a privacy charge, and the pinned
+  aggregate and evidence commitments are compared on every CI platform
+  (#3211).
 - Add the experimental `openmed.training.federated.metric_disclosure` release gate for cross-site evaluation metrics. `FederatedMetricDisclosureService` binds each query to the evaluated subject, site set, per-site population digests, slice, metric, mechanism and minimum group. Identical queries replay the stored release with no new noise or spend. A fresh release is refused when differencing it against earlier releases of the same subject, metric and slice would isolate fewer than the minimum sites or contributors. Laplace and Gaussian releases are charged to an injected accountant such as `PrivacyBudgetLedger`, and every release is recorded in a hash-chained ledger (`JsonLinesMetricDisclosureStore`). Budget exhaustion, a ledger that fails verification or misses its expected head after a restart, an accountant that disagrees with the ledger, missing clipping evidence and mixed privacy units fail closed with value-free reason codes. Receipts separate `private_aggregate_release` from `metadata_suppression`, and a formal differential-privacy claim is made only for accounted releases with `SystemRandom` noise (#3697).
 - Add experimental per-site privacy-budget allocation for private training:
   `openmed.training.federated.site_budget.SiteBudgetAllocator` keeps one

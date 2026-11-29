@@ -135,6 +135,10 @@ digest) and returns a value-free result. The issues that implement them:
 | `evidence` | `record()` | no | Signed round evidence (#2875) |
 | `promotion` | `authorize()` | for `promote()` | Promotion gate (#2880) |
 
+The [acceptance and chaos suite](federated-acceptance-suite.md) wires every
+port to the real implementations and runs one seeded multi-site round under
+injected failures.
+
 The operator commands (#3698) drive a coordinator through their own
 coordinator port; an adapter maps `advance-coordinator`, `hold` and `abort`
 onto `advance()`, `hold()` and `abort()`, and reads `lifecycle.json`.
