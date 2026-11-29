@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Deterministic Draft 2020-12 JSON Schema export for committed differential-privacy
+  budget policies, with finite numeric bounds, closed composition and schema-version
+  fields, and offline drift tests (#3121).
 - Mark the private-learning API experimental: `openmed.utils.stability` adds
   `OpenMedExperimentalWarning` and an `@experimental(feature=..., since=...,
   ga_target=...)` decorator for functions and classes (both also exported from
