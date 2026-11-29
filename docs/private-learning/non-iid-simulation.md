@@ -8,9 +8,10 @@ promised proportions. Reports record achieved language/label/specialty counts,
 quota membership, unassigned fixtures, the seed and input-manifest digest.
 
 Seed-bound weighted exponential ranks and deterministic augmenting paths assign
-without replacement. Augmentation can relocate an earlier choice to preserve
-feasible constrained quotas rather than letting a flexible profile consume a
-restricted profile's only examples. Input ordering, profile ordering and mapping
+without replacement. Each quota slot takes the profile's best-ranked free
+fixture; only when none is eligible does augmentation relocate an earlier choice
+to preserve feasible constrained quotas rather than letting a flexible profile
+consume a restricted profile's only examples. Input ordering, profile ordering and mapping
 ordering do not change results. Duplicate fixture identities and impossible
 quotas fail; no source record, institution identity or patient count is simulated.
 

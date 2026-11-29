@@ -142,3 +142,20 @@ def test_equal_eligibility_profiles_need_reassignment_to_preserve_all_quotas():
 def test_nested_label_input_has_controlled_validation_error():
     with pytest.raises(ValueError):
         SyntheticPartitionExample("0" * 64, "en", (["ID"],), "general")
+
+
+@pytest.mark.parametrize(
+    "quotas",
+    [(3_000,), (1_500, 1_500), (47,) * 64],
+)
+def test_feasible_quotas_at_scale_stay_within_the_search_budget(quotas):
+    # Before the cursor-based search, an unskewed 2,000-fixture quota already
+    # exhausted the work budget although every assignment was free.
+    rows = [example(n) for n in range(sum(quotas))]
+    profiles = [profile(f"p{index}", count) for index, count in enumerate(quotas)]
+    result = simulate_non_iid_partitions(rows, profiles, seed=3)
+    assert result["assigned_count"] == sum(quotas)
+    assert [
+        result["partitions"][f"p{index}"]["sample_count"]
+        for index in range(len(quotas))
+    ] == list(quotas)

@@ -163,22 +163,42 @@ def simulate_non_iid_partitions(
             )
             ranked.append((priority, digest))
         rankings[code] = [digest for _priority, digest in sorted(ranked)]
-    ownership = {}
+    ownership: dict[str, str] = {}
+    # Fixtures are never released once assigned, so everything before a
+    # profile's cursor is owned and the next free fixture is found in
+    # amortized constant time.
+    cursor = dict.fromkeys(profiles, 0)
     work = 0
 
-    def assign(code: str, visited: set[str]) -> bool:
-        nonlocal work
-        if code in visited:
+    def take_free(code: str) -> bool:
+        ranking = rankings[code]
+        index = cursor[code]
+        while index < len(ranking) and ranking[index] in ownership:
+            index += 1
+        cursor[code] = index
+        if index == len(ranking):
             return False
-        visited = visited | {code}
+        ownership[ranking[index]] = code
+        cursor[code] = index + 1
+        return True
+
+    def assign(code: str, visited: set[str]) -> bool:
+        # Take the best-ranked free fixture; only when none is eligible, look
+        # for an augmenting path that relocates another profile's fixture.
+        # ``visited`` is shared by the whole search, so each profile is
+        # expanded at most once per assignment (Kuhn's algorithm).
+        nonlocal work
+        visited.add(code)
+        if take_free(code):
+            return True
         for digest in rankings[code]:
+            owner = ownership[digest]
+            if owner == code or owner in visited:
+                continue
             work += 1
             if work > 2_000_000:
                 raise ValueError("synthetic partition search work limit exceeded")
-            owner = ownership.get(digest)
-            if owner == code:
-                continue
-            if owner is None or assign(owner, visited):
+            if assign(owner, visited):
                 ownership[digest] = code
                 return True
         return False
