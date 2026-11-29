@@ -44,6 +44,7 @@ from openmed.training.federated_schedule import (
 from openmed.training.federated_status import (
     _ABORT_REASON_CODES,
     _HOLD_REASON_CODES,
+    DEFAULT_FEDERATED_MINIMUM_GROUP_SIZE,
     FEDERATED_ROUND_STATUS_SCHEMA_VERSION,
     FederatedCompletionBand,
     FederatedQuorumStatus,
@@ -670,6 +671,145 @@ def build_federated_contribution_declaration_schema() -> dict[str, Any]:
     }
 
 
+def build_federated_round_manifest_schema() -> dict[str, Any]:
+    """Build the experimental JSON Schema for federated round manifests.
+
+    The schema binds field sets, enums, bounds and the version constant to
+    :mod:`openmed.training.federated.round_manifest`. Cross-field rules, such
+    as round binding, clipping agreement, quorum size and digest drift, stay
+    in the Python validator. The manifest module is imported only when this
+    builder runs, so importing this catalog stays light.
+
+    Returns:
+        A new JSON-compatible Draft 2020-12 schema mapping.
+    """
+
+    from openmed.training.federated import capabilities, round_manifest
+
+    schedule = build_federated_round_schedule_schema()
+    del schedule["$schema"], schedule["$id"]
+    parameter = build_federated_update_metadata_schema()["properties"]["parameters"]
+
+    def digest() -> dict[str, Any]:
+        return {"type": "string", "pattern": _DIGEST_PATTERN}
+
+    def bounded(maximum: float) -> dict[str, Any]:
+        return {"type": "number", "exclusiveMinimum": 0, "maximum": maximum}
+
+    def nullable(schema: dict[str, Any]) -> dict[str, Any]:
+        return {"anyOf": [schema, {"type": "null"}]}
+
+    def closed(fields: frozenset[str], properties: dict[str, Any]) -> dict[str, Any]:
+        if set(properties) != fields:
+            raise PrivateTrainingSchemaError("round manifest schema fields drifted")
+        return {
+            "type": "object",
+            "additionalProperties": False,
+            "required": sorted(fields),
+            "properties": properties,
+        }
+
+    version = round_manifest.FEDERATED_ROUND_MANIFEST_SCHEMA_VERSION
+
+    def participants() -> dict[str, Any]:
+        return {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": round_manifest.MAX_FEDERATED_PARTICIPANTS,
+        }
+
+    schema = closed(
+        round_manifest._MANIFEST_FIELDS,
+        {
+            "schema_version": {"type": "string", "const": version},
+            "federation_ref": digest(),
+            "round_index": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": round_manifest.MAX_FEDERATED_ROUND_INDEX,
+            },
+            "previous_manifest_digest": nullable(digest()),
+            "protocol_profile_digest": digest(),
+            "capability_requirements_digest": digest(),
+            "update_policy": closed(
+                round_manifest._POLICY_FIELDS,
+                {
+                    "model_digest": digest(),
+                    "adapter_format": {"const": "dense"},
+                    "parameters": parameter,
+                    "require_clipped": {"type": "boolean"},
+                    "max_total_elements": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": _MAX_ELEMENTS,
+                    },
+                },
+            ),
+            "optimizer": closed(
+                round_manifest._OPTIMIZER_FIELDS,
+                {
+                    "name": {
+                        "type": "string",
+                        "enum": [
+                            item.value for item in round_manifest.FederatedOptimizer
+                        ],
+                    },
+                    "learning_rate": bounded(1.0),
+                    "weight_decay": {"type": "number", "minimum": 0, "maximum": 1.0},
+                    "local_epochs": {"type": "integer", "minimum": 1, "maximum": 1_000},
+                    "batch_size": {"type": "integer", "minimum": 1, "maximum": 65_536},
+                },
+            ),
+            "privacy": closed(
+                round_manifest._PRIVACY_FIELDS,
+                {
+                    "minimum_group_size": {
+                        "type": "integer",
+                        "minimum": DEFAULT_FEDERATED_MINIMUM_GROUP_SIZE,
+                        "maximum": capabilities.MAX_FEDERATED_MINIMUM_GROUP_SIZE,
+                    },
+                    "clipping_norm": nullable(bounded(1e6)),
+                    "noise_multiplier": nullable(bounded(1e3)),
+                    "target_epsilon": nullable(
+                        bounded(capabilities.MAX_FEDERATED_EPSILON)
+                    ),
+                    "target_delta": nullable(bounded(capabilities.MAX_FEDERATED_DELTA)),
+                },
+            ),
+            "cohort": closed(
+                round_manifest._COHORT_FIELDS,
+                {
+                    "minimum_participants": participants(),
+                    "maximum_participants": participants(),
+                    "minimum_example_count_band": {
+                        "type": "string",
+                        "enum": [
+                            item.value
+                            for item in capabilities.FederatedExampleCountBand
+                        ],
+                    },
+                },
+            ),
+            "schedule": schedule,
+            "expected_metrics": {
+                "type": "array",
+                "maxItems": round_manifest.MAX_FEDERATED_EXPECTED_METRICS,
+                "uniqueItems": True,
+                "items": {"type": "string", "pattern": _METRIC_ID_PATTERN},
+            },
+        },
+    )
+    return {
+        "$schema": PRIVATE_TRAINING_SCHEMA_DIALECT,
+        "$id": f"urn:openmed:training:federated_round_manifest:{version}",
+        "$comment": (
+            "Experimental private-learning schema; it may change in a minor "
+            "release until general availability."
+        ),
+        **schema,
+    }
+
+
 PRIVATE_TRAINING_SCHEMA_BUILDERS: Final[Mapping[str, Callable[[], dict[str, Any]]]] = (
     MappingProxyType(
         {
@@ -688,6 +828,14 @@ PRIVATE_TRAINING_SCHEMA_BUILDERS: Final[Mapping[str, Callable[[], dict[str, Any]
         }
     )
 )
+
+
+EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS: Final[
+    Mapping[str, Callable[[], dict[str, Any]]]
+] = MappingProxyType(
+    {"federated_round_manifest": build_federated_round_manifest_schema}
+)
+"""Experimental private-learning schemas, kept out of the stable catalog render."""
 
 
 class PrivateTrainingSchemaError(ValueError):
@@ -780,24 +928,36 @@ PRIVATE_TRAINING_SCHEMA_REGISTRATIONS: Final[
 _LABEL_MAJOR_RE: Final = re.compile(r"v(?:0|[1-9][0-9]{0,3})")
 
 
-def build_private_training_schemas() -> dict[str, Any]:
+def build_private_training_schemas(
+    *, include_experimental: bool = False
+) -> dict[str, Any]:
     """Build every private-training schema as a fresh catalog mapping.
+
+    Args:
+        include_experimental: Also include the experimental schemas in
+            :data:`EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS`. The default
+            catalog is the stable one and is unchanged by experimental work.
 
     Returns:
         A new mapping from stable catalog name to schema. Mutating one entry
         cannot affect a later export.
     """
 
-    return {
-        name: builder() for name, builder in PRIVATE_TRAINING_SCHEMA_BUILDERS.items()
-    }
+    builders = dict(PRIVATE_TRAINING_SCHEMA_BUILDERS)
+    if include_experimental is True:
+        builders.update(EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS)
+    return {name: builder() for name, builder in builders.items()}
 
 
-def render_private_training_schemas() -> str:
-    """Render the whole catalog as byte-stable compact JSON."""
+def render_private_training_schemas(*, include_experimental: bool = False) -> str:
+    """Render the catalog as byte-stable compact JSON.
+
+    Args:
+        include_experimental: Also render the experimental schemas.
+    """
 
     return json.dumps(
-        build_private_training_schemas(),
+        build_private_training_schemas(include_experimental=include_experimental),
         ensure_ascii=True,
         separators=(",", ":"),
         sort_keys=True,
@@ -808,7 +968,8 @@ def build_schema(name: str) -> dict[str, Any]:
     """Build one cataloged schema by its stable name.
 
     Args:
-        name: Stable catalog key, for example ``federated_round_lifecycle``.
+        name: Catalog key, for example ``federated_round_lifecycle`` or the
+            experimental ``federated_round_manifest``.
 
     Returns:
         A fresh JSON-compatible Draft 2020-12 schema mapping.
@@ -817,12 +978,14 @@ def build_schema(name: str) -> dict[str, Any]:
         PrivateTrainingSchemaError: If the name is not part of the catalog.
     """
 
-    if type(name) is not str or name not in PRIVATE_TRAINING_SCHEMA_BUILDERS:
-        expected = ", ".join(sorted(PRIVATE_TRAINING_SCHEMA_BUILDERS))
-        raise PrivateTrainingSchemaError(
-            f"unknown private-training schema; expected one of: {expected}"
-        )
-    return PRIVATE_TRAINING_SCHEMA_BUILDERS[name]()
+    if type(name) is str and name in PRIVATE_TRAINING_SCHEMA_BUILDERS:
+        return PRIVATE_TRAINING_SCHEMA_BUILDERS[name]()
+    if type(name) is str and name in EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS:
+        return EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS[name]()
+    expected = ", ".join(sorted(PRIVATE_TRAINING_SCHEMA_BUILDERS))
+    raise PrivateTrainingSchemaError(
+        f"unknown private-training schema; expected one of: {expected}"
+    )
 
 
 def render_schema(name: str) -> str:
@@ -935,6 +1098,7 @@ class _VersionFamily:
 
 
 __all__ = [
+    "EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS",
     "PRIVATE_TRAINING_SCHEMA_BUILDERS",
     "PRIVATE_TRAINING_SCHEMA_DIALECT",
     "PRIVATE_TRAINING_SCHEMA_OWNER",
@@ -945,6 +1109,7 @@ __all__ = [
     "build_federated_contribution_declaration_schema",
     "build_federated_contribution_floor_policy_schema",
     "build_federated_round_lifecycle_schema",
+    "build_federated_round_manifest_schema",
     "build_federated_round_schedule_schema",
     "build_federated_round_schedule_v2_schema",
     "build_federated_round_status_schema",

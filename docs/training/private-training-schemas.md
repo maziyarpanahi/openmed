@@ -98,6 +98,50 @@ is therefore not a family of its own: its records identify as
 `federated_round_schedule` at `openmed.training.federated_schedule.v2`. No
 migration edges exist yet.
 
+## Experimental round-manifest schema
+
+The catalog also has one experimental entry, `federated_round_manifest`, for
+the [federated round manifests](federated-round-manifests.md) a site checks
+before it runs anything. It lives in
+`EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS`, outside the stable catalog:
+
+```python
+from openmed.training.private_training_schemas import (
+    build_private_training_schemas,
+    build_schema,
+    render_private_training_schemas,
+)
+
+manifest_schema = build_schema("federated_round_manifest")
+everything = build_private_training_schemas(include_experimental=True)
+stable = render_private_training_schemas()  # unchanged, no experimental entry
+```
+
+The default `build_private_training_schemas()` and
+`render_private_training_schemas()` output is byte-identical to the stable
+catalog. Experimental work never changes an embedded stable artifact. The
+manifest schema has a `$comment` marking it experimental, and it may change
+in a minor release until private learning reaches general availability.
+
+The schema binds the manifest's field sets at every level, the schema
+version, the digest pattern, the optimizer and example-count-band enums, and
+the numeric bounds to the Python sources. It embeds the stable schedule and
+update-parameter subschemas without their `$id`, so everything resolves
+offline. Building it imports the experimental manifest module, while
+importing the catalog module and building the stable catalog do not.
+
+These checks stay in the Python validator
+(`FederatedRoundManifest.from_dict()` and `verify_round_manifest()`):
+
+- round binding: round 0 has no previous digest, and later rounds must name
+  one;
+- a clipping norm is set exactly when the update policy requires clipping;
+- noise requires clipping, and a budget requires noise;
+- the quorum is at least the minimum group size, and the maximum cohort is
+  at least the quorum;
+- the parameter element budget;
+- digest drift against a trusted reference, and protocol-profile binding.
+
 ## Offline structural validation
 
 Reject non-finite JSON literals and overflowing floats at the parsing boundary.

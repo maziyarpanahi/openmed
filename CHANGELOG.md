@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add an experimental `federated_round_manifest` entry to the
+  private-training schema catalog: `build_federated_round_manifest_schema()`
+  binds the round manifest's field sets, version, digest pattern, enums and
+  bounds to the Python source and embeds the stable schedule and parameter
+  subschemas, with no external references. It is exposed through
+  `EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS`, `build_schema()` and
+  `include_experimental=True`, so the stable catalog render stays
+  byte-identical; cross-field and digest-drift checks stay in the Python
+  validator (#5318).
 - Add immutable federated round manifests
   (`openmed.training.federated.round_manifest`): a frozen, versioned
   `FederatedRoundManifest` that records the base model and adapter
