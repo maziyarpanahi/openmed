@@ -811,3 +811,15 @@ def test_ledger_with_derived_keys_cannot_be_pickled() -> None:
 
     with pytest.raises(TypeError):
         pickle.dumps(_ledger())
+
+
+def test_error_is_rooted_in_the_openmed_hierarchy() -> None:
+    from openmed.core.errors import LegacyRootedError, OpenMedError
+
+    error = ContributionLedgerError("contribution_ledger_invalid_key")
+
+    assert isinstance(error, ValueError)
+    assert isinstance(error, LegacyRootedError)
+    assert isinstance(error, OpenMedError)
+    assert error.code == "contribution_ledger_invalid_key"
+    assert error.args == ("contribution_ledger_invalid_key",)

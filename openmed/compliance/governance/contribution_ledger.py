@@ -39,6 +39,7 @@ from typing import Any, Final
 
 from openmed.compliance.audit_chain import AuditRecord, HashChainAuditLog
 from openmed.core.audit import stable_hash
+from openmed.core.errors import LegacyRootedError
 from openmed.training.federated_update_metadata import FederatedUpdateMetadata
 
 CONTRIBUTION_LEDGER_SCHEMA: Final = (
@@ -136,7 +137,7 @@ class DisclosureReasonCode(str, Enum):
         return self.value
 
 
-class ContributionLedgerError(ValueError):
+class ContributionLedgerError(ValueError, LegacyRootedError):
     """Raised with a fixed code for invalid ledger inputs or documents.
 
     The message equals :attr:`code`; submitted values are never included.
