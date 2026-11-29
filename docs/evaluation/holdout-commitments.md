@@ -154,6 +154,20 @@ except FederatedHoldoutSplitError as error:
     assert error.code.value == "holdout_member_in_training"
 ```
 
+For [sealed evaluation at the site](sealed-federated-evaluation.md),
+`split.sealed_holdout(examples, patient_key_of=...)` returns the committed
+holdout side of the site's examples as the evaluation client's `SealedHoldout`:
+its `commitment_digest` is the split's commitment and `iter_cases()` yields only
+holdout patients' examples. The examples are partitioned once, so an unassigned
+patient is refused before any evaluation runs, and the view hides its cases
+from `repr` and refuses pickling:
+
+```python
+sealed = split.sealed_holdout(notes, patient_key_of=lambda n: n[1])
+assert sealed.commitment_digest == split.commitment_digest
+assert tuple(sealed.iter_cases()) == holdout
+```
+
 The coordinator keeps a digest-only `FederatedHoldoutLedger`. Training for a
 site may start only after `require_active_commitment()` returns its digest.
 Re-registering the same digest is idempotent; any different split, including

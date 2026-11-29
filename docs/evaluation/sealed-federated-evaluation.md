@@ -129,6 +129,7 @@ plug in without changing this code:
 | Protocol | Supplied by |
 | --- | --- |
 | `SealedEvaluationCharter` | Signed evaluation charters. `SealedCharterTerms` is a plain implementation. |
+| `SealedHoldout` | A committed patient-level site split: `SiteHoldoutSplit.sealed_holdout(examples, patient_key_of=...)` ([site holdouts](holdout-commitments.md#federated-patient-level-site-holdouts)). |
 | `SealedSigner`, `SealedSignatureVerifier` | Signed evidence and site key custody. `HmacSealedKey` covers shared-key, air-gapped exchanges and tests. |
 | `SealedEnvironmentLock` | Signed environment locks. |
 | `evaluator_digest` | The pseudonymous site identity. Never pass a site name. |
