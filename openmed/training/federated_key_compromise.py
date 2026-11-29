@@ -30,6 +30,12 @@ from openmed.training.federated_round import (
     FederatedRoundState,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 FEDERATED_KEY_COMPROMISE_SCHEMA_VERSION = "openmed.training.federated_key_compromise.v1"
 FEDERATED_KEY_COMPROMISE_STATE_SCHEMA_VERSION = (
     "openmed.training.federated_key_compromise_state.v1"

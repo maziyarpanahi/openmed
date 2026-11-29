@@ -37,6 +37,12 @@ from .federated_update_metadata import (
     FederatedUpdatePolicy,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 FEDERATED_CLIENT_RUNNER_SCHEMA_VERSION = "openmed.training.federated_client_runner.v1"
 FEDERATED_CLIENT_CHECKPOINT_SCHEMA_VERSION = (
     "openmed.training.federated_client_checkpoint.v1"

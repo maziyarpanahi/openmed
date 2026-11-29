@@ -45,6 +45,12 @@ from openmed.core.errors import LegacyRootedError
 from .federated_schema_fingerprint import fingerprint_update_schema
 from .federated_update_metadata import FederatedUpdateMetadata
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 SERVER_OPTIMIZER_STATE_SCHEMA_VERSION: Final = (
     "openmed.training.federated_server_optimizer_state.v1"
 )

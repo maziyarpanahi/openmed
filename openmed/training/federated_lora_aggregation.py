@@ -43,6 +43,12 @@ from typing import Any, Final
 
 from openmed.core.errors import LegacyRootedError
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 LORA_UPDATE_SCHEMA_VERSION: Final = "openmed.training.federated_lora_update.v1"
 LORA_ROUND_SCHEMA_VERSION: Final = "openmed.training.federated_lora_round.v1"
 LORA_AGGREGATION_EVIDENCE_SCHEMA_VERSION: Final = (

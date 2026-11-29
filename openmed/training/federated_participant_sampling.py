@@ -47,6 +47,12 @@ from openmed.core.errors import LegacyRootedError
 
 from .federated_status import FederatedRoundStatus
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 FEDERATED_PARTICIPANT_SAMPLING_SCHEMA_VERSION: Final = (
     "openmed.training.federated_participant_sampling.v1"
 )

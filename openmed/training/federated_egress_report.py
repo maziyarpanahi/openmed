@@ -37,6 +37,12 @@ from .federated_update_metadata import (
     FederatedUpdatePolicy,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 FEDERATED_EGRESS_REPORT_SCHEMA_VERSION: Final = (
     "openmed.training.federated_egress_report.v1"
 )
