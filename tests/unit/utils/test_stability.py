@@ -344,8 +344,27 @@ def test_package_declarations_match_the_exported_constant() -> None:
         assert getattr(module, STABILITY_ATTRIBUTE) == EXPECTED_DECLARATION
 
 
+# The released v3.1 federated metadata contracts. They stay stable; new v4.2
+# ``openmed/training/federated_*.py`` modules carry the experimental marker in
+# place, so the released set is an explicit list rather than a glob.
+RELEASED_FEDERATED_MODULES = (
+    "federated_metrics",
+    "federated_round",
+    "federated_schedule",
+    "federated_schema_fingerprint",
+    "federated_status",
+    "federated_update_metadata",
+)
+
+
 def _released_federated_modules() -> list[Path]:
-    return sorted((ROOT / "openmed" / "training").glob("federated_*.py"))
+    paths = [
+        ROOT / "openmed" / "training" / f"{name}.py"
+        for name in RELEASED_FEDERATED_MODULES
+    ]
+    for path in paths:
+        assert path.is_file(), path.name
+    return paths
 
 
 def test_released_federated_contracts_are_not_marked_experimental() -> None:
@@ -445,7 +464,9 @@ def test_released_federated_validators_emit_no_warning() -> None:
 
 
 def test_imports_emit_no_warning_and_first_use_warns_in_a_fresh_process() -> None:
-    script = """
+    script = (
+        f"RELEASED_FEDERATED_MODULES = {RELEASED_FEDERATED_MODULES!r}\n"
+        + """
 import importlib
 import json
 import pathlib
@@ -458,9 +479,8 @@ with warnings.catch_warnings(record=True) as caught:
     from openmed.training import PRIVATE_LEARNING_STABILITY
     import openmed.training.federated
     import openmed.compliance.governance
-    training_dir = pathlib.Path(openmed.training.__file__).parent
-    for path in sorted(training_dir.glob("federated_*.py")):
-        importlib.import_module("openmed.training." + path.stem)
+    for name in RELEASED_FEDERATED_MODULES:
+        importlib.import_module("openmed.training." + name)
     import_warnings = list(caught)
 
     from openmed.utils.stability import OpenMedExperimentalWarning, experimental
@@ -488,6 +508,7 @@ print(json.dumps({
     ],
 }))
 """
+    )
     result = subprocess.run(
         [sys.executable, "-c", script],
         capture_output=True,
