@@ -111,6 +111,14 @@ integrity = [
   "cryptography>=50,<51",
 ]
 
+# Experimental private learning. cryptography backs Ed25519 transfer
+# signatures, federated site identity and authenticated pairwise masks. This
+# extra installs no training framework, Flower or model weights; local adapter
+# training additionally needs the hf extra (openmed[federated,hf]).
+federated = [
+  "cryptography>=50,<51",
+]
+
 mcp = [
   "mcp>=1.30,<2",
 ]
@@ -217,6 +225,10 @@ interop-gpl = []
 # The official HL7 FHIR validator is a user-fetched Java artifact invoked in a
 # subprocess. This marker extra intentionally installs no validator code.
 grounding-validate = []
+
+# Flower is operator-installed and deployed. Its FastAPI pins conflict with
+# patched Airflow, so this marker extra intentionally installs no framework code.
+flower = []
 
 # extract-msg is GPL-3.0 and is invoked only through OpenMed's isolated
 # stdin/stdout subprocess bridge. This explicit extra keeps GPL code out of the

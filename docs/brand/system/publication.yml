@@ -6,6 +6,7 @@ expected_routes:
   - index.html
   - docs/index.html
   - docs/multimodal/index.html
+  - docs/release/v4.2.0/index.html
   - docs/release/v3.3.0/index.html
   - docs/migration/3.2-to-3.3/index.html
   - docs/release/v3.2.0/index.html
@@ -97,6 +98,7 @@ classification:
   navigated:
     - index.md
     - feature-map.md
+    - release/v4.2.0.md
     - release/v3.3.0.md
     - migration/3.2-to-3.3.md
     - migration/3.3-to-4.0.md
@@ -449,14 +451,38 @@ classification:
     - document-adapter-provenance.md
     - reference/chat-schema.md
     - reference/training-schemas.md
+    - private-learning/index.md
+    - training/private-learning-stability.md
     - training/federated-round-lifecycle.md
-    - training/federated-metrics.md
-    - training/federated-round-status.md
     - training/federated-scheduling.md
+    - training/secure-aggregation-preflight.md
     - training/federated-update-metadata.md
+    - training/federated-update-batches.md
+    - training/federated-contribution-floors.md
+    - training/federated-schema-fingerprints.md
+    - training/federated-compatibility.md
+    - training/federated-metrics.md
+    - training/federated-lora-aggregation.md
+    - private-learning/robust-aggregation.md
+    - training/federated-round-status.md
+    - training/federated-client-runner.md
+    - training/federated-preflight.md
+    - private-learning/update-clipping.md
+    - private-learning/air-gapped-rounds.md
+    - private-learning/site-weighting.md
+    - training/federated-weighting-sensitivity.md
+    - training/federated-distributed-noise.md
+    - training/federated-accountant-checkpoints.md
+    - private-learning/checkpoint-lineage.md
+    - private-learning/non-iid-simulation.md
+    - training/dp-budget-policies.md
+    - training/dp-budget-summaries.md
+    - training/patient-dp-sgd.md
+    - training/synthetic-federation-fixtures.md
+    - training/private-learning-self-check.md
+    - evaluation/private-learning-release-gate.md
     - languages/parallel-corpus-governance.md
     - training/private-training-schemas.md
-    - training/federated-schema-fingerprints.md
     - training/synthetic/index.md
     - training/synthetic/locale-phi.md
     - training/synthetic/burned-in.md
@@ -495,6 +521,7 @@ classification:
     - i18n/locale-pack-conformance.md
     - testing.md
     - eval-harness.md
+    - evaluation/federated-leakage-harness.md
     - evaluation/openphi-vision.md
     - evaluation/openphi-vision-fixtures.md
     - evaluation/edge-health-bench.md
@@ -672,6 +699,7 @@ classification:
     - reidentification-risk.md
     - security/minimum-necessary.md
     - privacy/structured-risk-lab.md
+    - privacy/dp-samplers.md
     - security/deletion-plans.md
     - security/surrogate-audit.md
     - security/redaction-idempotence.md
@@ -737,6 +765,7 @@ classification:
     - integrations/postgres.md
     - integrations/pandas-on-spark.md
     - integrations/ray-map-batches.md
+    - integrations/flower.md
     - integrations/sqlalchemy.md
     - integrations/omop-cohort-check.md
     - duckdb-deidentification.md
@@ -753,11 +782,13 @@ classification:
     - interop/artifact-inventory.md
     - compliance.md
     - compliance/eu-evidence.md
+    - compliance/governance/federation-charters.md
     - compliance/audit-envelopes.md
     - compliance/report-cardinality.md
     - compliance/report-lint.md
     - compliance/policy-coverage.md
     - compliance/21-cfr-part-11-audit-trail.md
+    - compliance/governance/contribution-ledger.md
     - compliance/reproducible-release.md
     - compliance/v3.1-clinician-review.md
     - compliance/access-scope.md
@@ -863,6 +894,7 @@ classification:
     - security/clinical-brief-threat-model.md
     - security/journey-threat-model.md
     - security/service-threat-model.md
+    - compliance/assurance/private-learning-threats.md
     - security/threat-model-multilingual-ingestion.md
     - security/threat-model-multimodal-ambient.md
     - security/openmedkit-threat-model.md
@@ -902,9 +934,12 @@ classification:
     - generative-model-policy.md
     - api-reference.md
   link_only:
+    - api/policy-receipts.md
     - release/v3.2.0.md
     - migration/3.1-to-3.2.md
+    - migration/v3.3-private-learning-schemas.md
     - privacy/clinical-preserve.md
+    - training/private-learning-publication.md
     - benchmarks/golden.md
     - clinical-domains.md
     - compliance/access-review-expiry.md
@@ -919,19 +954,55 @@ classification:
     - compliance/za-popia-identifier-checklist.md
     - compliance/waiver-ledger.md
     - compliance/eu-pseudonymisation-terms.md
+    - compliance/assurance/private-learning-receipts.md
+    - compliance/assurance/private-round-evidence.md
+    - compliance/assurance/private-training-environments.md
+    - compliance/governance/private-training-policies.md
+    - compliance/governance/consent-withdrawal.md
     - demo/browser-egress.md
+    - evaluation/private-candidate-quant-gate.md
+    - evaluation/sealed-federated-evaluation.md
+    - evaluation/cross-site-drift.md
+    - evaluation/private-model-promotion.md
     - integrations-llamaindex.md
+    - evaluation/private-learning-study.md
     - i18n/glossary.md
     - leaderboard/index.md
     - model-cards/registry/pii-small-mlx-fp-last-green.md
     - model-cards/registry/pii-small-mlx-fp-latest.md
+    - private-learning/rdp-accounting.md
+    - private-learning/site-budget-allocation.md
+    - training/dp-budget-schema.md
     - security/dependency-policy.md
+    - security/federated-learning-threat-model.md
     - security/secret-handling.md
     - security/secret-scanning.md
     - status/index.md
     - status/open-benchmark-publication.md
     - status/trust-status-contract.md
+    - training/federated-adapter-materialization.md
+    - training/federated-aggregate-commitments.md
+    - training/federated-acceptance-suite.md
+    - training/federated-client-capabilities.md
+    - training/federated-compatibility-matrix.md
+    - training/federated-contribution-verification.md
+    - training/federated-local-adapter-training.md
+    - training/federated-dropout-recovery.md
+    - training/federated-fixed-point-codec.md
+    - training/federated-mechanism-compatibility.md
+    - training/federated-dp-mechanism.md
+    - training/federated-protocol-profile.md
+    - training/federated-site-lifecycle.md
+    - training/federated-round-manifests.md
+    - training/federated-update-allowlists.md
+    - training/federated-round-replay.md
+    - training/federated-secure-aggregation.md
+    - training/federated-round-coordinator.md
+    - training/federated-metric-disclosure.md
     - training/synthetic/cda-documents.md
+    - training/sealed-evaluation-cli.md
+    - training/private-artifact-guard.md
+    - training/federated-round-cli.md
   excluded:
     - _hooks.py
     - __pycache__/**

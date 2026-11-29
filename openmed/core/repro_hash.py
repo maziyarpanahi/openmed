@@ -15,10 +15,24 @@ from .audit import stable_hash
 TRAINING_PROVENANCE_FILENAME = "training_provenance.json"
 TRAINING_PROVENANCE_SCHEMA_VERSION = "openmed.training_provenance.v1"
 
+PRIVATE_LEARNING_STABILITY = "experimental"
+"""Stability label every private-learning checkpoint carries today."""
+
+PRIVATE_LEARNING_STABILITY_LEVELS = (PRIVATE_LEARNING_STABILITY,)
+"""Stability labels accepted in a ``private_learning`` provenance block."""
+
+PRIVATE_LEARNING_FIELDS = (
+    "promotion_decision_digest",
+    "round_lineage_digest",
+    "stability",
+)
+"""Keys of the optional ``private_learning`` training provenance block."""
+
 SPAN_SET_HASH_SCHEMA_VERSION = "openmed.span_set.v1"
 _REPLACEMENT_DIGEST_DOMAIN = b"openmed-span-replacement-v1\x00"
 
 _SHA256_DIGEST_RE = re.compile(r"^(?:sha256:)?[0-9a-f]{64}$")
+_STRICT_SHA256_RE = re.compile(r"sha256:[0-9a-f]{64}")
 _MODEL_CARD_REPRO_HASH_RE = re.compile(
     r"^\|\s*Reproducibility hash\s*\|\s*`(?P<hash>sha256:[0-9a-f]{64})`\s*\|$",
     re.MULTILINE,
@@ -157,8 +171,28 @@ def build_training_provenance(
     git_sha: str | None = None,
     repo_id: str | None = None,
     checkpoint_id: str | None = None,
+    private_learning: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build a complete ``training_provenance.json`` payload."""
+    """Build a complete ``training_provenance.json`` payload.
+
+    Args:
+        rng_seeds: Named integer seeds used by the run.
+        data_manifest_hash: Digest of the training data manifest.
+        recipe_config_hash: Digest of the training recipe configuration.
+        env_lock_digest: Digest of the environment lock file.
+        base_model: Base model identifier.
+        base_model_revision: Pinned base model revision.
+        git_sha: Source revision; resolved from the checkout when omitted.
+        repo_id: Optional target repository id.
+        checkpoint_id: Optional checkpoint identifier.
+        private_learning: Optional block from
+            :func:`build_private_learning_provenance` for a checkpoint derived
+            from experimental federated or differentially private training. It
+            is recorded next to, not inside, the reproducibility hash.
+
+    Returns:
+        The provenance payload.
+    """
 
     resolved_git_sha = git_sha or resolve_git_sha()
     seeds = _normalise_seed_set(rng_seeds)
@@ -182,6 +216,8 @@ def build_training_provenance(
         payload["repo_id"] = _required_string(repo_id, "repo_id")
     if checkpoint_id is not None:
         payload["checkpoint_id"] = _required_string(checkpoint_id, "checkpoint_id")
+    if private_learning is not None:
+        payload["private_learning"] = _normalise_private_learning(private_learning)
     payload["reproducibility_hash"] = compute_training_reproducibility_hash(
         rng_seeds=seeds,
         data_manifest_hash=data_hash,
@@ -192,6 +228,58 @@ def build_training_provenance(
         git_sha=payload["git_sha"],
     )
     return payload
+
+
+def build_private_learning_provenance(
+    *,
+    round_lineage_digest: str,
+    promotion_decision_digest: str | None = None,
+    stability: str = PRIVATE_LEARNING_STABILITY,
+) -> dict[str, Any]:
+    """Build the ``private_learning`` block of training provenance.
+
+    Args:
+        round_lineage_digest: Digest of the federated round lineage the
+            checkpoint was derived from.
+        promotion_decision_digest: ``decision_id`` of the private-model
+            promotion decision for this checkpoint, or ``None`` until one
+            exists. Hub publication requires it.
+        stability: Stability label; only ``experimental`` is accepted.
+
+    Returns:
+        The validated block.
+
+    Raises:
+        ReproducibilityVerificationError: If a digest or the label is invalid.
+    """
+
+    return _normalise_private_learning(
+        {
+            "promotion_decision_digest": promotion_decision_digest,
+            "round_lineage_digest": round_lineage_digest,
+            "stability": stability,
+        }
+    )
+
+
+def private_learning_provenance(
+    provenance: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Return the validated ``private_learning`` block, or ``None``.
+
+    Args:
+        provenance: A training provenance payload.
+
+    Returns:
+        The block when present, otherwise ``None``.
+
+    Raises:
+        ReproducibilityVerificationError: If the block is malformed.
+    """
+
+    if not isinstance(provenance, Mapping) or "private_learning" not in provenance:
+        return None
+    return _normalise_private_learning(provenance["private_learning"])
 
 
 def write_training_provenance(
@@ -492,7 +580,38 @@ def _normalise_training_provenance(provenance: Mapping[str, Any]) -> dict[str, A
             normalised["checkpoint_id"],
             "checkpoint_id",
         )
+    if "private_learning" in normalised:
+        normalised["private_learning"] = _normalise_private_learning(
+            normalised["private_learning"]
+        )
     return normalised
+
+
+def _normalise_private_learning(value: Any) -> dict[str, Any]:
+    if not isinstance(value, Mapping) or set(value) != set(PRIVATE_LEARNING_FIELDS):
+        raise ReproducibilityVerificationError(
+            "private_learning must contain exactly: "
+            + ", ".join(PRIVATE_LEARNING_FIELDS)
+        )
+    stability = value["stability"]
+    if type(stability) is not str or stability not in PRIVATE_LEARNING_STABILITY_LEVELS:
+        raise ReproducibilityVerificationError(
+            "private_learning.stability must be one of: "
+            + ", ".join(PRIVATE_LEARNING_STABILITY_LEVELS)
+        )
+    block: dict[str, Any] = {"stability": stability}
+    for field in ("round_lineage_digest", "promotion_decision_digest"):
+        digest = value[field]
+        if digest is None and field == "promotion_decision_digest":
+            block[field] = None
+            continue
+        if type(digest) is not str or not _STRICT_SHA256_RE.fullmatch(digest):
+            raise ReproducibilityVerificationError(
+                f"private_learning.{field} must match "
+                "sha256:<64 lowercase hex characters>"
+            )
+        block[field] = digest
+    return dict(sorted(block.items()))
 
 
 def _normalise_seed_set(seeds: Mapping[str, Any]) -> dict[str, int]:
@@ -587,10 +706,14 @@ def _file_sha256(path: Path) -> str:
 
 
 __all__ = [
+    "PRIVATE_LEARNING_FIELDS",
+    "PRIVATE_LEARNING_STABILITY",
+    "PRIVATE_LEARNING_STABILITY_LEVELS",
     "SPAN_SET_HASH_SCHEMA_VERSION",
     "TRAINING_PROVENANCE_FILENAME",
     "TRAINING_PROVENANCE_SCHEMA_VERSION",
     "ReproducibilityVerificationError",
+    "build_private_learning_provenance",
     "build_training_provenance",
     "canonicalize_span_records",
     "compute_canonical_payload_hash",
@@ -600,6 +723,7 @@ __all__ = [
     "compute_span_set_hash",
     "compute_training_reproducibility_hash",
     "load_training_provenance",
+    "private_learning_provenance",
     "resolve_git_sha",
     "verify_reproducibility",
     "write_training_provenance",

@@ -1,6 +1,7 @@
 """Standardized OpenMed training recipes."""
 
 from importlib import import_module
+from types import MappingProxyType
 from typing import Any
 
 __all__ = [
@@ -18,12 +19,20 @@ __all__ = [
     "CLINICAL_PRIVACY_TRAINING_SOURCE_IDS",
     "DAPT_CORPUS_MANIFEST_PATH",
     "DAPT_CORPUS_SCHEMA_VERSION",
+    "DEFAULT_DP_CONTRIBUTION_FLOORS",
     "DEFAULT_FEDERATED_MINIMUM_GROUP_SIZE",
     "DEFAULT_FEDERATED_METRIC_MINIMUM_GROUP_SIZE",
+    "DEFAULT_NON_DP_CONTRIBUTION_FLOORS",
+    "FEDERATED_CONTRIBUTION_FLOOR_POLICY_SCHEMA_VERSION",
+    "FEDERATED_CONTRIBUTION_SCHEMA_VERSION",
     "FEDERATED_METRIC_SCHEMA_VERSION",
     "FEDERATED_SCHEDULE_PHASES",
     "FEDERATED_SCHEDULE_SCHEMA_VERSION",
+    "FEDERATED_SCHEDULE_SCHEMA_VERSIONS",
+    "FEDERATED_SCHEDULE_V2_SCHEMA_VERSION",
     "FEDERATED_UPDATE_METADATA_SCHEMA_VERSION",
+    "MAX_FEDERATED_CLOCK_SKEW_SECONDS",
+    "MAX_FEDERATED_CONTRIBUTION_FLOOR",
     "MAX_FEDERATED_PHASE_DURATION_SECONDS",
     "MAX_LORA_TRAINABLE_RATIO",
     "JOURNEY_SPECIALIST_ADAPTER_METHODS",
@@ -39,6 +48,7 @@ __all__ = [
     "JOURNEY_SPECIALIST_SCHEMA_VERSION",
     "JOURNEY_SPECIALIST_TASKS",
     "PRESET_BY_MODE",
+    "PRIVATE_LEARNING_STABILITY",
     "QLORA_CONFIG_SCHEMA_VERSION",
     "QLORA_SMOKE_PRESET",
     "QLORA_SMOKE_RESULT_SCHEMA_VERSION",
@@ -116,6 +126,13 @@ __all__ = [
     "DistillationReport",
     "DistillationTargets",
     "EntityTypeWeights",
+    "FederatedContributionBand",
+    "FederatedContributionDeclaration",
+    "FederatedContributionDecision",
+    "FederatedContributionError",
+    "FederatedContributionFloorPolicy",
+    "FederatedContributionReasonCode",
+    "FederatedContributionRefusedError",
     "FederatedRoundLifecycle",
     "FederatedMetricEnvelope",
     "FederatedMetricError",
@@ -125,6 +142,9 @@ __all__ = [
     "FederatedCompletionBand",
     "FederatedQuorumStatus",
     "FederatedRoundReasonCode",
+    "FederatedAdmissionReasonCode",
+    "FederatedClockBasis",
+    "FederatedPhaseAdmission",
     "FederatedRoundSchedule",
     "FederatedScheduleError",
     "FederatedSchedulePhase",
@@ -138,6 +158,15 @@ __all__ = [
     "FederatedUpdateMetadata",
     "FederatedUpdateMetadataError",
     "FederatedUpdatePolicy",
+    "FEDERATED_PREFLIGHT_SCHEMA_VERSION",
+    "FederatedPreflightFinding",
+    "FederatedPreflightReport",
+    "FederatedPreflightStatus",
+    "check_federated_environment",
+    "check_federated_schedule",
+    "check_federated_update_schema",
+    "check_federated_metric_schema",
+    "run_federated_preflight",
     "HARD_NEGATIVE_CATEGORIES",
     "HardNegativeExample",
     "HardNegativeGenerator",
@@ -195,6 +224,20 @@ __all__ = [
     "build_directid_dataset_evidence",
     "build_federated_round_status",
     "build_federated_metric_envelope",
+    "clip_federated_update",
+    "fingerprint_clipping_policy",
+    "CLIPPING_REASON_CODES",
+    "ClippedFederatedUpdate",
+    "FederatedClippingPolicy",
+    "FederatedClippingReport",
+    "FederatedLayerClipDiagnostics",
+    "FederatedUpdateClippingError",
+    "MAX_CLIPPING_ELEMENTS_PER_LAYER",
+    "MAX_CLIPPING_LAYERS",
+    "MAX_CLIPPING_NORM_BOUND",
+    "MAX_CLIPPING_TOTAL_ELEMENTS",
+    "MAX_CLIPPING_VALUE",
+    "UPDATE_CLIPPING_SCHEMA_VERSION",
     "build_specialist_split",
     "config_hash",
     "clinical_family_recipe_hash",
@@ -204,6 +247,7 @@ __all__ = [
     "compute_kd_loss",
     "compute_span_agreement_loss",
     "can_transition_round",
+    "check_federated_contribution",
     "decode_repaired_spans",
     "directid_dataset_manifest_hash",
     "directid_records_hash",
@@ -225,6 +269,7 @@ __all__ = [
     "manifest_row_for_passage",
     "normalize_passage_text",
     "normalize_weak_span",
+    "order_admission_evidence",
     "pmc_abstract_source",
     "prepare_directid_batch",
     "pubmed_abstract_source",
@@ -239,6 +284,7 @@ __all__ = [
     "render_journey_specialist_pack_card",
     "sample_hard_negatives",
     "sampler_for_recipe",
+    "seal_federated_contribution",
     "soft_label_distributions",
     "span_logits_from_repaired_spans",
     "student_backbone_from_tiny_distill_preset",
@@ -267,10 +313,47 @@ __all__ = [
     "load_teacher_ensemble_config",
     "resolve_family_agreement_policy",
     "validate_ensemble_against_manifest",
+    "DEFAULT_FEDERATED_UPDATE_MINIMUM_GROUP_SIZE",
+    "DEFAULT_MAX_BATCH_UPDATES",
+    "FEDERATED_UPDATE_BATCH_REASON_CODES",
+    "FEDERATED_UPDATE_BATCH_SCHEMA_VERSION",
+    "MAX_BATCH_UPDATES",
+    "FederatedUpdateBatchError",
+    "FederatedUpdateBatchFinding",
+    "FederatedUpdateBatchPolicy",
+    "FederatedUpdateBatchReasonCode",
+    "FederatedUpdateBatchReport",
+    "FederatedUpdateBatchStatus",
+    "FederatedUpdateGroup",
+    "FederatedUpdateOutcome",
+    "check_federated_update_batch",
+    "DP_BUDGET_MAX_EPSILON",
+    "DP_BUDGET_POLICY_FIELDS",
+    "DP_BUDGET_POLICY_REASON_CODES",
+    "DP_BUDGET_POLICY_SCHEMA_VERSION",
+    "DPAccountant",
+    "DPBudgetPolicy",
+    "DPBudgetPolicyError",
+    "DPBudgetPolicyFinding",
+    "DPBudgetPolicyRejected",
+    "DPBudgetPolicyReport",
+    "DPBudgetScope",
+    "DPComposition",
+    "DPExhaustion",
+    "build_dp_budget_policy",
+    "fingerprint_dp_budget_policy",
+    "validate_dp_budget_policy",
 ]
 
 
 def __getattr__(name: str) -> Any:
+    if name == "PRIVATE_LEARNING_STABILITY":
+        # The experimental package's literal declaration is the single source;
+        # importing it loads no execution module and emits no warning.
+        federated = import_module(".federated", __name__)
+        stability = MappingProxyType(dict(federated.__openmed_stability__))
+        globals()[name] = stability
+        return stability
     if name in {
         "JOURNEY_SPECIALIST_ADAPTER_METHODS",
         "JOURNEY_SPECIALIST_ARCHITECTURES",
@@ -323,6 +406,26 @@ def __getattr__(name: str) -> Any:
         federated_metrics = import_module(".federated_metrics", __name__)
         return getattr(federated_metrics, name)
     if name in {
+        "DEFAULT_DP_CONTRIBUTION_FLOORS",
+        "DEFAULT_NON_DP_CONTRIBUTION_FLOORS",
+        "FEDERATED_CONTRIBUTION_FLOOR_POLICY_SCHEMA_VERSION",
+        "FEDERATED_CONTRIBUTION_SCHEMA_VERSION",
+        "MAX_FEDERATED_CONTRIBUTION_FLOOR",
+        "FederatedContributionBand",
+        "FederatedContributionDeclaration",
+        "FederatedContributionDecision",
+        "FederatedContributionError",
+        "FederatedContributionFloorPolicy",
+        "FederatedContributionReasonCode",
+        "FederatedContributionRefusedError",
+        "check_federated_contribution",
+        "seal_federated_contribution",
+    }:
+        federated_contribution_floors = import_module(
+            ".federated_contribution_floors", __name__
+        )
+        return getattr(federated_contribution_floors, name)
+    if name in {
         "FEDERATED_UPDATE_METADATA_SCHEMA_VERSION",
         "FederatedParameterMetadata",
         "FederatedUpdateMetadata",
@@ -333,6 +436,37 @@ def __getattr__(name: str) -> Any:
             ".federated_update_metadata", __name__
         )
         return getattr(federated_update_metadata, name)
+    if name in {
+        "FEDERATED_PREFLIGHT_SCHEMA_VERSION",
+        "FederatedPreflightFinding",
+        "FederatedPreflightReport",
+        "FederatedPreflightStatus",
+        "check_federated_environment",
+        "check_federated_metric_schema",
+        "check_federated_schedule",
+        "check_federated_update_schema",
+        "run_federated_preflight",
+    }:
+        federated_preflight = import_module(".federated_preflight", __name__)
+        return getattr(federated_preflight, name)
+    if name in {
+        "DEFAULT_FEDERATED_UPDATE_MINIMUM_GROUP_SIZE",
+        "DEFAULT_MAX_BATCH_UPDATES",
+        "FEDERATED_UPDATE_BATCH_REASON_CODES",
+        "FEDERATED_UPDATE_BATCH_SCHEMA_VERSION",
+        "MAX_BATCH_UPDATES",
+        "FederatedUpdateBatchError",
+        "FederatedUpdateBatchFinding",
+        "FederatedUpdateBatchPolicy",
+        "FederatedUpdateBatchReasonCode",
+        "FederatedUpdateBatchReport",
+        "FederatedUpdateBatchStatus",
+        "FederatedUpdateGroup",
+        "FederatedUpdateOutcome",
+        "check_federated_update_batch",
+    }:
+        federated_update_batch = import_module(".federated_update_batch", __name__)
+        return getattr(federated_update_batch, name)
     if name in {
         "DEFAULT_FEDERATED_MINIMUM_GROUP_SIZE",
         "FEDERATED_ROUND_STATUS_SCHEMA_VERSION",
@@ -348,10 +482,17 @@ def __getattr__(name: str) -> Any:
     if name in {
         "FEDERATED_SCHEDULE_PHASES",
         "FEDERATED_SCHEDULE_SCHEMA_VERSION",
+        "FEDERATED_SCHEDULE_SCHEMA_VERSIONS",
+        "FEDERATED_SCHEDULE_V2_SCHEMA_VERSION",
+        "MAX_FEDERATED_CLOCK_SKEW_SECONDS",
         "MAX_FEDERATED_PHASE_DURATION_SECONDS",
+        "FederatedAdmissionReasonCode",
+        "FederatedClockBasis",
+        "FederatedPhaseAdmission",
         "FederatedRoundSchedule",
         "FederatedScheduleError",
         "FederatedSchedulePhase",
+        "order_admission_evidence",
     }:
         federated_schedule = import_module(".federated_schedule", __name__)
         return getattr(federated_schedule, name)
@@ -611,9 +752,47 @@ def __getattr__(name: str) -> Any:
         ensemble = import_module(".ensemble", __name__)
         return getattr(ensemble, name)
     if name in {
+        "CLIPPING_REASON_CODES",
+        "MAX_CLIPPING_ELEMENTS_PER_LAYER",
+        "MAX_CLIPPING_LAYERS",
+        "MAX_CLIPPING_NORM_BOUND",
+        "MAX_CLIPPING_TOTAL_ELEMENTS",
+        "MAX_CLIPPING_VALUE",
+        "UPDATE_CLIPPING_SCHEMA_VERSION",
+        "ClippedFederatedUpdate",
+        "FederatedClippingPolicy",
+        "FederatedClippingReport",
+        "FederatedLayerClipDiagnostics",
+        "FederatedUpdateClippingError",
+        "clip_federated_update",
+        "fingerprint_clipping_policy",
+    }:
+        update_clipping = import_module(".federated.update_clipping", __name__)
+        return getattr(update_clipping, name)
+    if name in {
         "ReproVerificationResult",
         "verify_reproducibility_inputs",
     }:
         repro_verify = import_module(".repro_verify", __name__)
         return getattr(repro_verify, name)
+    if name in {
+        "DP_BUDGET_MAX_EPSILON",
+        "DP_BUDGET_POLICY_FIELDS",
+        "DP_BUDGET_POLICY_REASON_CODES",
+        "DP_BUDGET_POLICY_SCHEMA_VERSION",
+        "DPAccountant",
+        "DPBudgetPolicy",
+        "DPBudgetPolicyError",
+        "DPBudgetPolicyFinding",
+        "DPBudgetPolicyRejected",
+        "DPBudgetPolicyReport",
+        "DPBudgetScope",
+        "DPComposition",
+        "DPExhaustion",
+        "build_dp_budget_policy",
+        "fingerprint_dp_budget_policy",
+        "validate_dp_budget_policy",
+    }:
+        dp_budget_policy = import_module(".dp_budget_policy", __name__)
+        return getattr(dp_budget_policy, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -1,0 +1,113 @@
+{
+  "$id": "https://openmed.life/schemas/evidence_ref.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenMedEvidenceRef",
+  "description": "Value-free reference to evidence by digest (platform contract item E1). It never carries the evidence, a path, a URL or a raw value.",
+  "schema_version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "digest",
+    "evidence_type",
+    "kind",
+    "schema_version"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "kind": {
+      "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+      "enum": [
+        "digest",
+        "text_span"
+      ]
+    },
+    "evidence_type": {
+      "description": "Controlled token naming what the evidence is.",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$",
+      "type": "string"
+    },
+    "digest": {
+      "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+      "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "media_type": {
+      "maxLength": 127,
+      "minLength": 3,
+      "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+      "type": "string"
+    },
+    "evidence_schema": {
+      "description": "Controlled schema identifier of the referenced document.",
+      "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+      "type": "string"
+    },
+    "locator": {
+      "description": "Opaque id of the artifact in a local store; never a path or URL.",
+      "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+      "type": "string"
+    },
+    "location": {
+      "additionalProperties": false,
+      "description": "Journey text_span coordinates; end must be greater than start.",
+      "properties": {
+        "end": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "start": {
+          "maximum": 9007199254740990,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "end",
+        "start"
+      ],
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "digest"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "not": {
+          "required": [
+            "location"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "text_span"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "location"
+        ]
+      }
+    }
+  ]
+}

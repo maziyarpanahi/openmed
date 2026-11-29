@@ -2,7 +2,9 @@
 
 This page inventories the main surfaced capabilities in OpenMed and maps them
 back to source modules, docs, and runnable examples. For release-specific
-coverage, see
+coverage, see the
+[OpenMed 4.2.0 release-notes draft](release/v4.2.0.md) for the experimental
+`openmed[federated]` private-learning scope, the
 [OpenMed v4.0.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#400---2026-11-25), the
 [3.3-to-4.0 migration](migration/3.3-to-4.0.md) and the
 [changelog](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md), the historical
@@ -126,6 +128,28 @@ model-quality or clinical readiness claim.
 | Leakage and utility evidence | Leakage heatmaps, model scorecards, threshold sweeps, paired significance, flaky-run detection, calibration reliability, over-redaction, utility loss, policy compliance, and benchmark history diffs. | `openmed/eval/leakage_heatmap.py`, `openmed/eval/scorecard.py`, `openmed/eval/threshold_sweep.py`, `openmed/eval/utility.py`, `openmed/eval/history.py` |
 | Risk metrics | Re-identification risk, membership/linkage probes, k-anonymity, l-diversity, t-closeness, risk budgets, dashboards, and audit diffs. | `openmed/risk/`, `openmed/eval/attacks/`, `examples/v16_policy_audit_release_gates.py` |
 | Release gates and status | Fail-closed gates, evidence bundles, last-green baseline, device tiers, nano certification, status pages, and leaderboard pages. | `openmed/eval/release_gates.py`, `openmed/eval/evidence_bundle.py`, `openmed/eval/tiers.py`, `openmed/eval/nano_cert.py`, `docs/status/`, `docs/leaderboard/`, [Release Streams & Channels](./release/semver-and-channels.md) |
+
+## Private Learning (experimental)
+
+Private learning is experimental until general availability, targeted for
+OpenMed 7.0. The modules below are the metadata contracts released in v2.3 to
+v3.1: they describe rounds, updates, metrics and schemas, not a training
+runtime, and they are stable SemVer API. The experimental execution and
+governance APIs live in the `openmed.training.federated` and
+`openmed.compliance.governance` packages and follow the experimental rules in
+the [API deprecation policy](./compliance/api-deprecation-policy.md). The
+[private-learning stability page](./training/private-learning-stability.md)
+separates the two levels and lists the GA criteria.
+
+| Area | Source module | Guide |
+| --- | --- | --- |
+| Round lifecycle and transitions | `openmed/training/federated_round.py` | [Federated round lifecycle](training/federated-round-lifecycle.md) |
+| Scheduling windows | `openmed/training/federated_schedule.py` | [Federated scheduling](training/federated-scheduling.md) |
+| Round status and reason codes | `openmed/training/federated_status.py` | [Federated round status](training/federated-round-status.md) |
+| Model update metadata | `openmed/training/federated_update_metadata.py` | [Federated update metadata](training/federated-update-metadata.md) |
+| Aggregate metric envelopes | `openmed/training/federated_metrics.py` | [Federated metrics](training/federated-metrics.md) |
+| Schema fingerprints | `openmed/training/federated_schema_fingerprint.py` | [Federated schema fingerprints](training/federated-schema-fingerprints.md) |
+| Offline JSON Schema validation | `openmed/training/private_training_schemas.py` | [Private-training schemas](training/private-training-schemas.md) |
 
 ## Security And Supply Chain
 

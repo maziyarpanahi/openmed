@@ -58,6 +58,7 @@ source builds.
 | `dev` | install | install |  |
 | `cli` | install | install |  |
 | `integrity` | install | install |  |
+| `federated` | install | install | Same single requirement as `integrity` (`cryptography`); wheel-only resolution checked 2026-11-29. |
 | `mcp` | install | install |  |
 | `lid` | install | install | Builds `pycld2` from source: needs a C++ compiler. |
 | `openmrs` | install | install |  |
@@ -80,6 +81,7 @@ source builds.
 | `quickumls` | fail | fail | no wheel published for `leveldb` 0.201, and its sdist does not compile on 3.14 (uses `PyUnicode_AS_UNICODE`, removed from the C API). |
 | `interop-gpl` | install | install |  |
 | `grounding-validate` | install | install |  |
+| `flower` | install | install | Marker extra with no requirements: Flower (`flwr`) is installed and deployed by the operator. |
 | `email-msg-gpl` | install | install |  |
 | `multimodal` | install | install |  |
 | `notebook` | install | install |  |

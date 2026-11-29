@@ -71,6 +71,28 @@ REST and GraphQL run in memory; the only listener is the adapter profile's
 loopback gRPC server, which is stopped before the probe ends. These guards are
 test controls, not an OS-level security sandbox for untrusted native code.
 
+## Experimental private-learning profile
+
+Add `--brief-profile federated` for an installation with only the
+experimental `[federated]` extra. The probe is metadata-only: it builds a
+synthetic federated round lifecycle, schedule, round status and aggregate
+metric envelope with the released `openmed.training.federated_*` contracts and
+validates each one against `openmed.training.private_training_schemas.build_schema`
+with an offline Draft 2020-12 validator that refuses remote references. It
+never trains, aggregates, loads weights or opens a socket.
+
+| Check | What it proves |
+| --- | --- |
+| `installed_origin` | The probe imports the non-editable installed tree, not the checkout. |
+| `training_framework_absent` | `torch`, `transformers` and `flwr` do not resolve in the environment. If any does, the check fails with the stable reason `training_framework_present`. |
+| `federated_extra` | The installed metadata declares the `federated` extra, its requirements are installed, none is a training framework or DP training library, and `cryptography` resolves. |
+| `federated_metadata` | Each synthetic projection validates against its catalog schema, a site-identifying field is refused, and the lifecycle, schedule and metric envelope round-trip through `from_dict`. |
+| `no_network` | No outbound connection or DNS call happened, no training framework resolves, and every imported `openmed.` module lives in the installed tree. |
+
+Modules are resolved with `importlib.util.find_spec`, never imported, so the
+check cannot run a planted package's startup code. The extra is experimental;
+see the [troubleshooting guide](../troubleshooting.md) for its install lines.
+
 Resource checks load the packaged review-packet schema, thresholds and synthetic
 grounding vocabulary using `importlib.resources`. Unix outputs must have mode
 `0600`; Windows checks readable/writable regular files and exclusive-create
@@ -80,7 +102,7 @@ To reproduce the complete CI lane from the checkout:
 
 ```bash
 uv build --out-dir /path/to/artifacts
-uv export --frozen --no-hashes --no-emit-project --extra cli --extra service --extra mcp --output-file /path/to/constraints.txt
+uv export --frozen --no-hashes --no-emit-project --extra cli --extra service --extra mcp --extra federated --output-file /path/to/constraints.txt
 python scripts/install/smoke_check.py --artifacts /path/to/artifacts --constraints /path/to/constraints.txt --report /path/to/smoke.json
 ```
 
@@ -95,11 +117,24 @@ then with two negative controls, each installed from a disposable damaged copy:
 | `missing_resource` | the review-packet schema (core install) | `packaged_resources` |
 | `missing_proto_stubs` | every generated protobuf stub (adapter install) | `grpc_stubs` |
 
-A control passes only when exactly that check fails, and it refuses to run
-against an artifact that already lacked the resource. The original artifacts
-and existing environments are never modified. Each row records the artifact
+Each artifact is then tested with a `federated` install and one environment
+control. The control installs the unmodified artifact with `[federated]`, then
+writes an empty synthetic `torch` package into the disposable environment's
+`site-packages`; no real framework is downloaded:
+
+| Control | Planted in the environment | Must fail only at, with reason |
+| --- | --- | --- |
+| `training_framework_present` | an empty `torch` stand-in (federated install) | `training_framework_absent`, `training_framework_present` |
+
+A control passes only when exactly that check fails (and, for the environment
+control, with that reason), and a resource control refuses to run against an
+artifact that already lacked the resource. An environment control whose
+stand-in cannot be placed inside the disposable environment reports
+`control_setup_failed`. The original artifacts and existing environments are
+never modified. Each row records the artifact
 type, profile, the original artifact's SHA-256 digest and fixed pass or fail
 codes; install rows also list each check, including the metadata-confirmed
 package version and synthetic-surface hashes. Installer output, request and
 response bodies, traceback contents and local paths are not relayed to
-reports. A successful lane has eight passing rows, including four controls.
+reports. A successful lane has twelve passing rows: core, adapter and
+federated installs plus three controls for each of the wheel and the sdist.

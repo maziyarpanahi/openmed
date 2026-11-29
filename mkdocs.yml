@@ -12,6 +12,7 @@ nav:
   - Overview:
       - Welcome: index.md
       - Feature Map: feature-map.md
+      - OpenMed 4.2.0 Release Notes (Draft): release/v4.2.0.md
       - OpenMed 3.3.0 Release Notes: release/v3.3.0.md
       - Migrate from 3.2 to 3.3: migration/3.2-to-3.3.md
       - OpenMed 4.0.0 Upgrade Guide: migration/3.3-to-4.0.md
@@ -384,14 +385,39 @@ nav:
       - Document Adapter Provenance: document-adapter-provenance.md
       - Chat Message Schema: reference/chat-schema.md
       - Training Schema Registry: reference/training-schemas.md
-      - Federated Round Lifecycle: training/federated-round-lifecycle.md
-      - Federated Aggregate Metrics: training/federated-metrics.md
-      - Federated Round Status: training/federated-round-status.md
-      - Federated Round Scheduling: training/federated-scheduling.md
-      - Federated Update Metadata: training/federated-update-metadata.md
+      - Private Learning:
+          - Private Learning Overview: private-learning/index.md
+          - Private-Learning Stability: training/private-learning-stability.md
+          - Federated Round Lifecycle: training/federated-round-lifecycle.md
+          - Federated Round Scheduling: training/federated-scheduling.md
+          - Secure Aggregation Count Preflight: training/secure-aggregation-preflight.md
+          - Federated Update Metadata: training/federated-update-metadata.md
+          - Federated Update Batch Preflight: training/federated-update-batches.md
+          - Federated Contribution Floors: training/federated-contribution-floors.md
+          - Federated Schema Fingerprints: training/federated-schema-fingerprints.md
+          - Federated Capability Compatibility: training/federated-compatibility.md
+          - Federated Aggregate Metrics: training/federated-metrics.md
+          - Federated LoRA Aggregation: training/federated-lora-aggregation.md
+          - Robust Adapter Aggregation: private-learning/robust-aggregation.md
+          - Federated Round Status: training/federated-round-status.md
+          - Federated Client Round Runner: training/federated-client-runner.md
+          - Federated Preflight: training/federated-preflight.md
+          - Deterministic Update Clipping: private-learning/update-clipping.md
+          - Signed Air-gapped Rounds: private-learning/air-gapped-rounds.md
+          - Transparent Coarse Site Weighting: private-learning/site-weighting.md
+          - Federated Weighting Sensitivity: training/federated-weighting-sensitivity.md
+          - Federated Distributed Noise: training/federated-distributed-noise.md
+          - Federated Accountant Checkpoints: training/federated-accountant-checkpoints.md
+          - Federated Checkpoint Ancestry: private-learning/checkpoint-lineage.md
+          - Synthetic Non-IID Partitions: private-learning/non-iid-simulation.md
+          - Privacy Budget Policies: training/dp-budget-policies.md
+          - Differential-Privacy Budget Summaries: training/dp-budget-summaries.md
+          - Patient-Level DP-SGD: training/patient-dp-sgd.md
+          - Synthetic Federation Fixtures: training/synthetic-federation-fixtures.md
+          - Private-Learning Self-check: training/private-learning-self-check.md
+          - Private-learning Release Gate: evaluation/private-learning-release-gate.md
       - Parallel Corpus Governance: languages/parallel-corpus-governance.md
       - Private-Training JSON Schemas: training/private-training-schemas.md
-      - Federated Schema Fingerprints: training/federated-schema-fingerprints.md
       - Synthetic Data:
           - Overview: training/synthetic/index.md
           - Locale PHI Notes: training/synthetic/locale-phi.md
@@ -431,6 +457,7 @@ nav:
       - Locale-Pack Conformance Checks: i18n/locale-pack-conformance.md
       - Testing & QA: testing.md
       - Eval Harness & Metrics: eval-harness.md
+      - Federated Leakage Harness: evaluation/federated-leakage-harness.md
       - OpenPHI-Vision Development Gates: evaluation/openphi-vision.md
       - OpenPHI-Vision Fixed Fixtures: evaluation/openphi-vision-fixtures.md
       - EdgeHealthBench Device Profiles: evaluation/edge-health-bench.md
@@ -619,6 +646,7 @@ nav:
       - Structured Release Risk & Expert Review: reidentification-risk.md
       - Minimum-necessary Field Selection: security/minimum-necessary.md
       - Structured Privacy and Re-identification Risk Lab: privacy/structured-risk-lab.md
+      - Exact Differential-privacy Noise Samplers: privacy/dp-samplers.md
       - Deletion Impact Plans: security/deletion-plans.md
       - Surrogate-map Referential-integrity Audit: security/surrogate-audit.md
       - Nested Redaction Idempotence: security/redaction-idempotence.md
@@ -684,6 +712,7 @@ nav:
       - PostgreSQL Redaction Adapter: integrations/postgres.md
       - Pandas-on-Spark De-identification: integrations/pandas-on-spark.md
       - Ray Data Batch De-identification: integrations/ray-map-batches.md
+      - Flower Strategy Bridge: integrations/flower.md
       - SQLAlchemy Write-time Redaction: integrations/sqlalchemy.md
       - OMOP Cohort Export Validation: integrations/omop-cohort-check.md
       - DuckDB De-identification UDFs: duckdb-deidentification.md
@@ -700,11 +729,13 @@ nav:
       - Offline Artifact Inventory: interop/artifact-inventory.md
       - Compliance Posture: compliance.md
       - EU Evidence Index: compliance/eu-evidence.md
+      - Federation Charters: compliance/governance/federation-charters.md
       - Audit-envelope Metadata: compliance/audit-envelopes.md
       - Privacy Report Cardinality Budgets: compliance/report-cardinality.md
       - Privacy Report Field Linting: compliance/report-lint.md
       - Privacy-policy Coverage Matrix: compliance/policy-coverage.md
       - 21 CFR Part 11 Audit Trail: compliance/21-cfr-part-11-audit-trail.md
+      - Privacy-safe Contribution Ledger: compliance/governance/contribution-ledger.md
       - Reproducible Release Provenance: compliance/reproducible-release.md
       - v3.1 Clinician Review Protocol: compliance/v3.1-clinician-review.md
       - Access-scope Minimization Evidence: compliance/access-scope.md
@@ -812,6 +843,7 @@ nav:
       - Clinical Brief Threat Model: security/clinical-brief-threat-model.md
       - V3 Journey Threat Model: security/journey-threat-model.md
       - V4.0 Service Threat Model: security/service-threat-model.md
+      - Private-learning Threat Reports: compliance/assurance/private-learning-threats.md
       - Multilingual Ingestion Threat Model: security/threat-model-multilingual-ingestion.md
       - Multimodal and Ambient Threat Model: security/threat-model-multimodal-ambient.md
       - OpenMedKit Portable-kit Threat Model: security/openmedkit-threat-model.md
