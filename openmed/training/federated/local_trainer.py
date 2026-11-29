@@ -43,7 +43,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import datetime
 from types import MappingProxyType
-from typing import Any, Final, NoReturn, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Final, NoReturn, Protocol, TypeVar
 
 from openmed.core.errors import LegacyRootedError
 from openmed.training.adapters.recipe import (
@@ -76,6 +76,12 @@ from openmed.training.federated_update_metadata import (
     FederatedUpdateMetadataError,
 )
 from openmed.utils.stability import experimental
+
+if TYPE_CHECKING:
+    from openmed.training.federated.local_checkpoint import (
+        FederatedTrainingAttempt,
+        FederatedTrainingCheckpointer,
+    )
 
 __openmed_stability__ = {
     "level": "experimental",
@@ -129,6 +135,21 @@ FEDERATED_LOCAL_TRAINER_ERROR_CODES: Final = frozenset(
         "non_finite_update",
         "invalid_adapter_delta",
         "update_metadata_rejected",
+        "invalid_checkpointer",
+        "backend_not_resumable",
+        "checkpoint_store_failed",
+        "checkpoint_unreadable",
+        "checkpoint_model_mismatch",
+        "checkpoint_round_mismatch",
+        "checkpoint_policy_mismatch",
+        "checkpoint_dataset_mismatch",
+        "checkpoint_optimizer_mismatch",
+        "checkpoint_accountant_mismatch",
+        "checkpoint_seed_mismatch",
+        "checkpoint_step_mismatch",
+        "missing_privacy_accountant",
+        "privacy_expenditure_unknown",
+        "privacy_charge_refused",
     }
 )
 """Closed set of stable rejection codes."""
@@ -419,6 +440,9 @@ class FederatedUpdateTransformContext:
         parameters: Parameter allowlist the transformed delta must match.
         local_steps: Optimizer steps run for this update.
         example_count: Exact local example count, for local accounting only.
+        release_index: Zero-based index of this release attempt for the
+            training attempt. A resumed attempt that releases again gets a
+            new index, and a noise transform must draw fresh randomness.
     """
 
     round_manifest_digest: str
@@ -426,6 +450,7 @@ class FederatedUpdateTransformContext:
     parameters: tuple[FederatedParameterMetadata, ...]
     local_steps: int
     example_count: int
+    release_index: int = 0
 
 
 class FederatedUpdateTransform(Protocol):
@@ -522,14 +547,23 @@ class FederatedLocalAdapterUpdate:
 class FederatedLocalTrainingResult:
     """Outcome of one local training run.
 
-    Only :attr:`update` may leave the site. ``local_steps`` and
-    ``example_count`` are for local records; ``example_count`` is excluded
-    from ``repr``.
+    Only :attr:`update` may leave the site. The other fields are for local
+    records; ``example_count`` is excluded from ``repr``.
+
+    Attributes:
+        update: The outbound update.
+        local_steps: Optimizer steps the update reflects.
+        example_count: Exact local example count.
+        resumed_from_step: Completed steps restored from a checkpoint, or
+            ``None`` for a fresh attempt.
+        release_index: Release attempt index used for the update.
     """
 
     update: FederatedLocalAdapterUpdate
     local_steps: int
     example_count: int = field(repr=False)
+    resumed_from_step: int | None = None
+    release_index: int = 0
 
 
 @experimental(feature="private_learning", since="4.2", ga_target="7.0")
@@ -545,6 +579,11 @@ class FederatedLocalAdapterTrainer:
             egress by raising ``NetworkEgressBlockedError`` from
             :mod:`openmed.training.recipe`. Defaults to that module's
             ``block_network_egress``.
+        checkpointer: Optional
+            :class:`~openmed.training.federated.local_checkpoint.FederatedTrainingCheckpointer`.
+            With it, training saves encrypted local checkpoints and resumes
+            only the exact compatible attempt; the backend's sessions must
+            implement ``FederatedResumableTrainingSession``.
 
     Raises:
         FederatedLocalTrainingError: With ``invalid_config``,
@@ -558,6 +597,7 @@ class FederatedLocalAdapterTrainer:
         config: FederatedLocalTrainingConfig,
         transforms: Sequence[FederatedUpdateTransform] = (),
         network_guard: Callable[[], AbstractContextManager[object]] | None = None,
+        checkpointer: FederatedTrainingCheckpointer | None = None,
     ) -> None:
         if type(config) is not FederatedLocalTrainingConfig:
             _fail("invalid_config", "config must be FederatedLocalTrainingConfig")
@@ -570,6 +610,14 @@ class FederatedLocalAdapterTrainer:
                 _fail("invalid_update_transform", "transform does not implement apply")
         if network_guard is not None and not callable(network_guard):
             _fail("invalid_config", "network guard must be callable")
+        if checkpointer is not None:
+            from openmed.training.federated.local_checkpoint import (
+                FederatedTrainingCheckpointer,
+            )
+
+            if type(checkpointer) is not FederatedTrainingCheckpointer:
+                _fail("invalid_checkpointer", "invalid training checkpointer")
+        self._checkpointer = checkpointer
         self._backend = backend
         self._config = config
         self._transforms = tuple(transforms)
@@ -628,15 +676,33 @@ class FederatedLocalAdapterTrainer:
             )
         key = _round_key(self._config.seed, manifest.digest)
         plan = self._plan(manifest, len(pool), key)
-        delta = self._run(plan, pool, key)
-        context = FederatedUpdateTransformContext(
-            round_manifest_digest=manifest.digest,
-            privacy=manifest.privacy,
-            parameters=plan.parameters,
-            local_steps=plan.planned_steps,
-            example_count=plan.example_count,
-        )
-        delta = self._transform(delta, transforms, context)
+        attempt = None
+        if self._checkpointer is not None:
+            attempt = self._checkpointer.open_attempt(
+                plan=plan,
+                backend_kind=backend_kind,
+                seed_commitment=_seed_commitment(key),
+                uses_noise=FederatedMechanism.GAUSSIAN_DP_NOISE in transforms,
+            )
+        delta, final_state = self._run(plan, pool, key, attempt)
+
+        def context_for(release_index: int) -> FederatedUpdateTransformContext:
+            return FederatedUpdateTransformContext(
+                round_manifest_digest=manifest.digest,
+                privacy=manifest.privacy,
+                parameters=plan.parameters,
+                local_steps=plan.planned_steps,
+                example_count=plan.example_count,
+                release_index=release_index,
+            )
+
+        with self._network_guard():
+            release_index = (
+                0
+                if attempt is None
+                else attempt.prepare_release(final_state, context_for)
+            )
+            delta = self._transform(delta, transforms, context_for(release_index))
         policy = manifest.update_policy
         try:
             metadata = FederatedUpdateMetadata(
@@ -662,6 +728,8 @@ class FederatedLocalAdapterTrainer:
             update=FederatedLocalAdapterUpdate(report, delta),
             local_steps=plan.planned_steps,
             example_count=plan.example_count,
+            resumed_from_step=None if attempt is None else attempt.resumed_from_step,
+            release_index=release_index,
         )
 
     def _check_capabilities(
@@ -778,8 +846,10 @@ class FederatedLocalAdapterTrainer:
         plan: FederatedLocalTrainingPlan,
         pool: list[object],
         key: bytes,
-    ) -> Mapping[str, FederatedAdapterTensor]:
+        attempt: FederatedTrainingAttempt | None,
+    ) -> tuple[Mapping[str, FederatedAdapterTensor], bytes | None]:
         batch_size = plan.optimizer.batch_size
+        final_state = None
         with self._network_guard():
             session = _guarded(lambda: self._backend.open_session(plan))
             try:
@@ -788,19 +858,31 @@ class FederatedLocalAdapterTrainer:
                     loaded, plan.model_digest
                 ):
                     _fail("model_digest_mismatch", "loaded base model differs")
+                completed = 0
+                if attempt is not None:
+                    completed = _restore(session, attempt)
+                step = 0
                 for epoch in range(plan.optimizer.local_epochs):
                     order = _epoch_order(key, epoch, len(pool))
                     for start in range(0, len(order), batch_size):
+                        step += 1
+                        if step <= completed:
+                            continue
                         batch = tuple(
                             pool[index] for index in order[start : start + batch_size]
                         )
                         loss = _guarded(lambda: session.train_step(batch))
                         if type(loss) not in (int, float) or not math.isfinite(loss):
                             _fail("non_finite_loss", "a training step was non-finite")
+                        if attempt is not None and attempt.should_checkpoint(step):
+                            attempt.save_progress(step, _export_state(session))
+                if attempt is not None:
+                    _reconcile_steps(session, plan.planned_steps)
+                    final_state = _export_state(session)
                 raw = _guarded(session.adapter_delta)
             finally:
                 _guarded(session.close)
-        return _validated_delta(raw, plan.parameters)
+        return _validated_delta(raw, plan.parameters), final_state
 
     def _transform(
         self,
@@ -810,13 +892,12 @@ class FederatedLocalAdapterTrainer:
     ) -> Mapping[str, FederatedAdapterTensor]:
         if not mechanisms:
             return delta
-        with self._network_guard():
-            for transform in self._transforms:
-                output = _guarded(
-                    lambda: transform.apply(delta, context=context),
-                    "update_transform_failed",
-                )
-                delta = _validated_delta(output, context.parameters)
+        for transform in self._transforms:
+            output = _guarded(
+                lambda: transform.apply(delta, context=context),
+                "update_transform_failed",
+            )
+            delta = _validated_delta(output, context.parameters)
         return delta
 
 
@@ -954,6 +1035,11 @@ _FAILURE_MESSAGES: Final = MappingProxyType(
         "update_transform_failed": "an update transform failed",
         "network_egress_attempted": "local training attempted network egress",
         "tensor_mismatch": "the update could not be read",
+        "backend_not_resumable": "the training session cannot be checkpointed",
+        "checkpoint_store_failed": "the checkpoint could not be written",
+        "checkpoint_unreadable": "the checkpoint could not be read",
+        "privacy_charge_refused": "the privacy accountant refused the release",
+        "invalid_checkpointer": "the training checkpointer is invalid",
     }
 )
 
@@ -969,6 +1055,40 @@ def _guarded(call: Callable[[], _T], code: str = "backend_failed") -> _T:
         if _is_egress_error(error):
             failure = "network_egress_attempted"
     _fail(failure, _FAILURE_MESSAGES[failure])
+
+
+def _seed_commitment(key: bytes) -> str:
+    return hmac.new(key, b"checkpoint-seed-commitment", hashlib.sha256).hexdigest()
+
+
+def _restore(session: object, attempt: FederatedTrainingAttempt) -> int:
+    resumable = _guarded(
+        lambda: all(
+            callable(getattr(session, name, None))
+            for name in ("export_private_state", "restore_private_state")
+        ),
+        "backend_not_resumable",
+    )
+    if not resumable:
+        _fail("backend_not_resumable", "the training session cannot be checkpointed")
+    state = attempt.session_state
+    if state is not None:
+        _guarded(lambda: session.restore_private_state(state))
+    _reconcile_steps(session, attempt.completed_steps)
+    return attempt.completed_steps
+
+
+def _reconcile_steps(session: object, expected: int) -> None:
+    completed = _guarded(lambda: session.completed_steps)
+    if type(completed) is not int or completed != expected:
+        _fail("checkpoint_step_mismatch", "session steps do not match the attempt")
+
+
+def _export_state(session: object) -> bytes:
+    state = _guarded(session.export_private_state)
+    if type(state) is not bytes:
+        _fail("backend_not_resumable", "the training session cannot be checkpointed")
+    return state
 
 
 def _round_key(seed: int, manifest_digest: str) -> bytes:

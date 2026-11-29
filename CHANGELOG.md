@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Resume local federated training without exporting private state
+  (`openmed.training.federated.local_checkpoint`). A
+  `FederatedTrainingCheckpointer` passed to `FederatedLocalAdapterTrainer`
+  saves encrypted local checkpoints through injected
+  `FederatedCheckpointCipher` and `FederatedCheckpointStore` providers
+  (`AesGcmCheckpointCipher` and `LocalDirectoryCheckpointStore` are
+  included). Each checkpoint is bound to the base model, round manifest,
+  training-use policy, dataset snapshot, optimizer and plan, accountant and
+  private seed, and an incompatible one is refused before a session opens.
+  Resumed sessions must reconcile their completed steps. Releases are
+  checkpointed as pending and charged to a `FederatedPrivacyAccountant`
+  before noise is drawn, and a pending noised release found on resume either
+  aborts or is charged conservatively and released again under a new index.
+  Optimizer state, RNG material and step counts never enter the outbound
+  update (#3691).
 - Add the experimental local-only federated adapter trainer
   (`openmed.training.federated.local_trainer`). `FederatedLocalAdapterTrainer`
   verifies the round manifest, round state, protocol profile and client
