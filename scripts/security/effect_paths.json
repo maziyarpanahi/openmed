@@ -919,6 +919,26 @@
       "module": "openmed.service.schema_registry",
       "function": "_pg_rows",
       "classification": "operational"
+    },
+    {
+      "module": "openmed.training.federated.coordinator",
+      "function": "FederatedRoundCoordinator._operation",
+      "classification": "operational"
+    },
+    {
+      "module": "openmed.training.federated.identity",
+      "function": "FederatedIdentityAuthority.enroll",
+      "classification": "operational"
+    },
+    {
+      "module": "openmed.training.federated.identity",
+      "function": "FederatedIdentityAuthority.renegotiate",
+      "classification": "operational"
+    },
+    {
+      "module": "openmed.training.federated.identity",
+      "function": "FederatedIdentityAuthority.rotate",
+      "classification": "operational"
     }
   ],
   "schema_version": 1
