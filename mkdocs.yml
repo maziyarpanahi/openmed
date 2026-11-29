@@ -392,6 +392,7 @@ nav:
           - Federated Schema Fingerprints: training/federated-schema-fingerprints.md
           - Federated Aggregate Metrics: training/federated-metrics.md
           - Federated Round Status: training/federated-round-status.md
+          - Federated Preflight: training/federated-preflight.md
       - Parallel Corpus Governance: languages/parallel-corpus-governance.md
       - Private-Training JSON Schemas: training/private-training-schemas.md
       - Synthetic Data:

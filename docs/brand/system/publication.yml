@@ -456,6 +456,7 @@ classification:
     - training/federated-schema-fingerprints.md
     - training/federated-metrics.md
     - training/federated-round-status.md
+    - training/federated-preflight.md
     - languages/parallel-corpus-governance.md
     - training/private-training-schemas.md
     - training/synthetic/index.md
