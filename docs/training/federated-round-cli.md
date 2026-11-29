@@ -106,6 +106,22 @@ are available:
 - `hold` and `abort` update only the lifecycle record you pass
   (`applied_by: "local_record"`) and notify no site.
 
+`openmed.cli.training_round_client.FederatedClientRunnerPort` is the client
+service for `run-client`, backed by the
+[federated client runner](federated-client-runner.md). It builds the runner
+itself, from the runner's ports and an `offer_for(request)` callable that
+returns the round offer the site received. Its preflight reports
+`manifest_stale` when the schedule or update policy you inspected is not the
+offer's, or the stored round saw manifest drift; `budget_exhausted` after the
+site declined for its budget; and `adapter_unavailable` when no offer can be
+resolved. Without `--allow-egress` the runner still trains and seals its
+update, but the port's submission gate stays closed, so the round reports
+`interrupted` with `egress_count: 0`; running again with `--allow-egress`
+sends the same sealed bytes without training again. A submitted update reports
+`completed`, and a declined, aborted or expired client round reports `aborted`.
+The reported state is always the state you approved: a site never moves the
+federation's lifecycle.
+
 ## Output
 
 The `data` object carries `schema_version`
