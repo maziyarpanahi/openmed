@@ -125,10 +125,32 @@ or `SecureAggregationError` with a stable `code` from
 `DROPOUT_RECOVERY_ERROR_CODES`. Messages never contain shares, seeds, keys,
 digests or pseudonyms.
 
+## Roster-checked answers
+
+A client cannot see whether the coordinator showed every member the same
+survivor set. `RosterGuardedRecoveryClient` in
+`openmed.training.federated.roster_recovery` puts the client-side
+[roster guard](federated-round-lifecycle.md) (`FederatedRosterGuard`) in front
+of a `RecoverableSecureAggregationClient`, with the parameters' `round_id` as
+the round digest, pseudonyms as roster keys and the parameters' threshold:
+
+1. `mask(values, roster)` admits the masking roster as the enrollment roster,
+   enforcing the operator-attested floor, before the client masks.
+2. `cosign(request, signer)` co-signs the unmask request's survivor set once.
+3. `reveal_shares(request, cosignatures)` requires threshold valid
+   co-signatures from distinct survivors on that set and aborts on any validly
+   signed conflicting set, all before the client is asked for its answer, so a
+   refused request reveals nothing.
+
+Signers, verifiers and attestations are injected; the coordinator has to
+collect co-signatures between `unmask_request()` and the answers.
+
 ## Limits
 
 - Honest-but-curious coordinator; the consistency round of the actively
-  secure variant is not implemented.
+  secure variant is not implemented. `RosterGuardedRecoveryClient` adds a
+  co-signed survivor set instead; with `f` colluding enrolled participants its
+  argument needs `2 * threshold - n > f`.
 - Shamir sharing is implemented in OpenMed, because `cryptography` has no
   secret-sharing primitive. It has not been independently reviewed.
 - Each client sends one share pair per member, and the coordinator
