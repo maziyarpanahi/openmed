@@ -406,6 +406,7 @@ nav:
           - Synthetic Non-IID Partitions: private-learning/non-iid-simulation.md
           - Privacy Budget Policies: training/dp-budget-policies.md
           - Differential-Privacy Budget Summaries: training/dp-budget-summaries.md
+          - Patient-Level DP-SGD: training/patient-dp-sgd.md
           - Synthetic Federation Fixtures: training/synthetic-federation-fixtures.md
           - Private-Learning Self-check: training/private-learning-self-check.md
       - Parallel Corpus Governance: languages/parallel-corpus-governance.md
