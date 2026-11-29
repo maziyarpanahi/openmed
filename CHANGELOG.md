@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Pin the experimental `openmed training round` commands in the CLI machine
+  contract: success, `check_failed` and interrupted fixtures plus one fixture
+  per `federated_*` error code, each reproduced against the real command, and
+  a gate that fails when a private-learning leaf parser does not add `--json`
+  itself or a new `openmed training` leaf has no fixtures (#5317).
+- Add experimental `openmed training round` operator commands
+  (`openmed.cli.training_rounds`): read-only `plan` and `inspect` over local
+  lifecycle and schedule records, `run-client` and `advance-coordinator`
+  through injected client and coordinator services, local or coordinated
+  `hold` and `abort`, and `evidence` through an injected exporter. Effects
+  require the inspected lifecycle digest, inputs are checked before any
+  service runs, interruptions are reported as resumable, and output is
+  value-free JSON with stable `federated_*` error codes (#3698).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted

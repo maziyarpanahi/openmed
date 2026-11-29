@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import argparse
 import json
+import re
 import socket
+from datetime import datetime, timedelta, timezone
+from importlib import import_module
+from pathlib import Path
 
 import pytest
 
@@ -15,6 +20,9 @@ from openmed.cli.contract import (
     OFFLINE_ERROR_MESSAGE,
     PRIVACY_POLICY_ERROR_CODE,
     PRIVACY_POLICY_ERROR_MESSAGE,
+    PRIVATE_LEARNING_COMMAND_PATHS,
+    PRIVATE_LEARNING_COMMAND_REGISTRARS,
+    PRIVATE_LEARNING_CONTRACT_FIXTURES,
     SUCCESS_FIXTURE,
     VALIDATION_ERROR_CODE,
     VALIDATION_ERROR_MESSAGE,
@@ -35,6 +43,38 @@ def test_contract_fixture_set_covers_required_outcomes() -> None:
         "brief_failed",
         "doctor_check_failed",
         "fhir_check_failed",
+        "training_round_plan_completed",
+        "training_round_plan_check_failed",
+        "training_round_inspect_completed",
+        "training_round_run_client_completed",
+        "training_round_run_client_interrupted",
+        "training_round_advance_completed",
+        "training_round_hold_completed",
+        "training_round_abort_completed",
+        "training_round_evidence_completed",
+        "federated_input_unreadable",
+        "federated_lifecycle_invalid",
+        "federated_schedule_invalid",
+        "federated_update_policy_invalid",
+        "federated_update_invalid",
+        "federated_timestamp_invalid",
+        "federated_status_invalid",
+        "federated_approval_required",
+        "federated_approval_mismatch",
+        "federated_round_terminal",
+        "federated_transition_invalid",
+        "federated_promotion_unavailable",
+        "federated_phase_mismatch",
+        "federated_manifest_stale",
+        "federated_adapter_unavailable",
+        "federated_budget_exhausted",
+        "federated_client_unavailable",
+        "federated_coordinator_unavailable",
+        "federated_evidence_unavailable",
+        "federated_service_failed",
+        "federated_service_result_invalid",
+        "federated_output_exists",
+        "federated_output_unwritable",
     ]
 
 
@@ -508,3 +548,455 @@ def test_interrupted_brief_has_refused_envelope_and_no_output_files(
                     },
                 }
                 assert not summary.exists() and not review.exists()
+
+
+# Private-learning commands ---------------------------------------------------
+
+_PL_BASE = datetime(2026, 9, 1, 8, 0, tzinfo=timezone.utc)
+_PL_DAY = timedelta(days=1)
+_PL_IN_ENROLLMENT = "2026-09-01T12:00:00Z"
+_PL_IN_SUBMISSION = "2026-09-02T12:00:00Z"
+_PL_AFTER_FINISH = "2026-09-06T08:00:00Z"
+_PL_MODEL = "sha256:" + "a" * 64
+_PL_PARAMETERS = [{"name": "encoder.weight", "shape": [2, 3], "dtype": "float32"}]
+
+
+class _PrivateLearningPort:
+    """Synthetic client, coordinator and evidence service."""
+
+    def __init__(self, *, reason="ready", result=None, error=None):
+        self.reason, self.result, self.error = reason, result, error
+
+    def preflight(self, request):
+        from openmed.cli.training_rounds import RoundPreflight
+
+        return RoundPreflight(self.reason)
+
+    def _answer(self, request):
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+    run = transition = _answer
+
+    def export(self, request):
+        request.output.write_text("{}", encoding="utf-8")
+        return self.result
+
+
+def _pl_write(path: Path, text: str) -> str:
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def _pl_schedule(root: Path) -> str:
+    from openmed.training.federated_schedule import FederatedRoundSchedule
+
+    schedule = FederatedRoundSchedule(
+        enrollment_starts_at=_PL_BASE,
+        update_submission_starts_at=_PL_BASE + _PL_DAY,
+        aggregation_starts_at=_PL_BASE + 2 * _PL_DAY,
+        evaluation_starts_at=_PL_BASE + 3 * _PL_DAY,
+        finishes_at=_PL_BASE + 4 * _PL_DAY,
+    )
+    return _pl_write(root / "schedule.json", schedule.to_json())
+
+
+def _pl_lifecycle(root: Path, state: str) -> str:
+    from openmed.training.federated_round import (
+        FederatedRoundLifecycle,
+        FederatedRoundState,
+    )
+
+    record = FederatedRoundLifecycle(state=FederatedRoundState(state))
+    return _pl_write(root / "round.json", record.to_json())
+
+
+def _pl_digest(state: str) -> str:
+    from openmed.cli.training_rounds import _lifecycle_digest
+    from openmed.training.federated_round import (
+        FederatedRoundLifecycle,
+        FederatedRoundState,
+    )
+
+    return _lifecycle_digest(FederatedRoundLifecycle(state=FederatedRoundState(state)))
+
+
+def _pl_client(root: Path, *, at: str = _PL_IN_SUBMISSION, **policy) -> list[str]:
+    update = {
+        "schema_version": "openmed.training.federated_update_metadata.v1",
+        "model_digest": _PL_MODEL,
+        "adapter_format": "dense",
+        "parameters": _PL_PARAMETERS,
+        "total_elements": 6,
+        "update_digest": "sha256:" + "b" * 64,
+        "clipped": True,
+    }
+    policy_document = {"model_digest": _PL_MODEL, "parameters": _PL_PARAMETERS}
+    policy_document.update(policy)
+    return [
+        "run-client",
+        "--lifecycle",
+        _pl_lifecycle(root, "collecting"),
+        "--schedule",
+        _pl_schedule(root),
+        "--update-policy",
+        _pl_write(root / "policy.json", json.dumps(policy_document)),
+        "--update-metadata",
+        _pl_write(root / "update.json", json.dumps(update)),
+        "--approve-lifecycle",
+        _pl_digest("collecting"),
+        "--at",
+        at,
+    ]
+
+
+def _pl_advance(
+    root: Path, state: str, target: str, *, at: str = _PL_IN_SUBMISSION
+) -> list[str]:
+    path = _pl_lifecycle(root, state)
+    return [
+        "advance-coordinator",
+        "--lifecycle",
+        path,
+        "--schedule",
+        _pl_schedule(root),
+        "--to",
+        target,
+        "--output",
+        path,
+        "--approve-lifecycle",
+        _pl_digest(state),
+        "--at",
+        at,
+    ]
+
+
+def _pl_operator(
+    root: Path, command: str, state: str, *, approval: str | None = ""
+) -> list[str]:
+    path = _pl_lifecycle(root, state)
+    reason = "quality_review_required" if command == "hold" else "operator_cancelled"
+    argv = [command, "--lifecycle", path, "--output", path, "--reason", reason]
+    if approval is not None:
+        argv += ["--approve-lifecycle", approval or _pl_digest(state)]
+    return argv
+
+
+def _pl_services(**ports):
+    from openmed.cli.training_rounds import FederatedRoundServices
+
+    return FederatedRoundServices(**ports)
+
+
+def _pl_result(outcome: str, state: str, **fields):
+    from openmed.cli.training_rounds import RoundOperationResult, RoundOutcome
+    from openmed.training.federated_round import FederatedRoundState
+
+    return RoundOperationResult(
+        RoundOutcome(outcome), FederatedRoundState(state), **fields
+    )
+
+
+def _pl_evidence(root: Path, state: str) -> list[str]:
+    return [
+        "evidence",
+        "--lifecycle",
+        _pl_lifecycle(root, state),
+        "--output",
+        str(root / "evidence.json"),
+    ]
+
+
+def _pl_scenario(name: str, root: Path):
+    """Return the leaf argv and injected services reproducing one fixture."""
+
+    port = _PrivateLearningPort
+    if name == "training_round_plan_completed":
+        return [
+            "plan",
+            "--schedule",
+            _pl_schedule(root),
+            "--at",
+            _PL_IN_ENROLLMENT,
+        ], None
+    if name == "training_round_plan_check_failed":
+        return [
+            "plan",
+            "--schedule",
+            _pl_schedule(root),
+            "--at",
+            _PL_AFTER_FINISH,
+        ], None
+    if name == "training_round_inspect_completed":
+        return [
+            "inspect",
+            "--lifecycle",
+            _pl_lifecycle(root, "collecting"),
+            "--schedule",
+            _pl_schedule(root),
+            "--at",
+            _PL_IN_SUBMISSION,
+        ], None
+    if name == "training_round_run_client_completed":
+        result = _pl_result("completed", "collecting")
+        return _pl_client(root), _pl_services(client=port(result=result))
+    if name == "training_round_run_client_interrupted":
+        return _pl_client(root), _pl_services(client=port(error=KeyboardInterrupt()))
+    if name == "training_round_advance_completed":
+        result = _pl_result("completed", "aggregating")
+        return (
+            _pl_advance(root, "collecting", "aggregating"),
+            _pl_services(coordinator=port(result=result)),
+        )
+    if name == "training_round_hold_completed":
+        return _pl_operator(root, "hold", "evaluating"), None
+    if name == "training_round_abort_completed":
+        return _pl_operator(root, "abort", "collecting"), None
+    if name == "training_round_evidence_completed":
+        from openmed.cli.training_rounds import RoundEvidenceResult
+
+        result = RoundEvidenceResult("sha256:" + "c" * 64, signed=True)
+        return _pl_evidence(root, "aborted"), _pl_services(evidence=port(result=result))
+    plan = ["plan", "--schedule", _pl_schedule(root), "--at", _PL_IN_ENROLLMENT]
+    scenarios = {
+        "federated_input_unreadable": lambda: (
+            ["inspect", "--lifecycle", str(root / "missing.json")],
+            None,
+        ),
+        "federated_lifecycle_invalid": lambda: (
+            ["inspect", "--lifecycle", _pl_write(root / "round.json", "{}")],
+            None,
+        ),
+        "federated_schedule_invalid": lambda: (
+            ["plan", "--schedule", _pl_write(root / "schedule.json", "[]")],
+            None,
+        ),
+        "federated_update_policy_invalid": lambda: (
+            _pl_client(root, adapter_format="sparse"),
+            None,
+        ),
+        "federated_update_invalid": lambda: (
+            _pl_client(root, model_digest="sha256:" + "d" * 64),
+            None,
+        ),
+        "federated_timestamp_invalid": lambda: (
+            ["plan", "--schedule", _pl_schedule(root), "--at", "2026-09-01"],
+            None,
+        ),
+        "federated_status_invalid": lambda: (
+            [
+                "inspect",
+                "--lifecycle",
+                _pl_lifecycle(root, "collecting"),
+                "--participants",
+                "8",
+            ],
+            None,
+        ),
+        "federated_approval_required": lambda: (
+            _pl_operator(root, "hold", "evaluating", approval=None),
+            None,
+        ),
+        "federated_approval_mismatch": lambda: (
+            _pl_operator(root, "abort", "collecting", approval=_pl_digest("planned")),
+            None,
+        ),
+        "federated_round_terminal": lambda: (
+            _pl_operator(root, "abort", "promoted"),
+            None,
+        ),
+        "federated_transition_invalid": lambda: (
+            _pl_operator(root, "hold", "collecting"),
+            None,
+        ),
+        "federated_promotion_unavailable": lambda: (
+            _pl_advance(root, "evaluating", "promoted"),
+            None,
+        ),
+        "federated_phase_mismatch": lambda: (
+            _pl_client(root, at=_PL_IN_ENROLLMENT),
+            None,
+        ),
+        "federated_manifest_stale": lambda: (
+            _pl_advance(root, "planned", "preflight", at=_PL_AFTER_FINISH),
+            None,
+        ),
+        "federated_adapter_unavailable": lambda: (
+            _pl_client(root),
+            _pl_services(client=port(reason="adapter_unavailable")),
+        ),
+        "federated_budget_exhausted": lambda: (
+            _pl_client(root),
+            _pl_services(client=port(reason="budget_exhausted")),
+        ),
+        "federated_client_unavailable": lambda: (_pl_client(root), None),
+        "federated_coordinator_unavailable": lambda: (
+            _pl_advance(root, "planned", "preflight"),
+            None,
+        ),
+        "federated_evidence_unavailable": lambda: (
+            _pl_evidence(root, "promoted"),
+            None,
+        ),
+        "federated_service_failed": lambda: (
+            _pl_client(root),
+            _pl_services(client=port(error=RuntimeError("SYNTHETIC_PRIVATE"))),
+        ),
+        "federated_service_result_invalid": lambda: (
+            _pl_client(root),
+            _pl_services(
+                client=port(
+                    result=_pl_result("completed", "collecting", published=True)
+                )
+            ),
+        ),
+        "federated_output_exists": lambda: (
+            [*plan, "--output", _pl_schedule(root)],
+            None,
+        ),
+        "federated_output_unwritable": lambda: (
+            [*plan, "--output", str(root / "missing" / "round.json")],
+            None,
+        ),
+    }
+    return scenarios[name]()
+
+
+@pytest.mark.parametrize(
+    "fixture", PRIVATE_LEARNING_CONTRACT_FIXTURES, ids=lambda fixture: fixture.name
+)
+def test_private_learning_fixture_matches_the_real_command(
+    fixture, tmp_path, capsys, monkeypatch
+) -> None:
+    from openmed.cli.training_rounds import run_training_round_cli
+
+    def unexpected_network_call(*_args, **_kwargs):
+        raise AssertionError("private-learning commands must remain offline")
+
+    monkeypatch.setattr(socket.socket, "connect", unexpected_network_call)
+    monkeypatch.setattr(socket, "create_connection", unexpected_network_call)
+    argv, services = _pl_scenario(fixture.name, tmp_path)
+    if services is None:
+        exit_code = cli_main(["training", "round", *argv, "--json"])
+    else:
+        exit_code = run_training_round_cli([*argv, "--json"], services=services)
+    captured = capsys.readouterr()
+
+    assert exit_code == fixture.expected_exit_code
+    assert json.loads(captured.out) == fixture.expected_payload
+    assert captured.err == ""
+    assert str(tmp_path) not in captured.out
+    assert "SYNTHETIC_PRIVATE" not in captured.out
+
+
+def test_private_learning_error_fixtures_pin_every_command_error_code() -> None:
+    from openmed.cli.training_rounds import ROUND_ERRORS
+
+    pinned = {
+        fixture.error_code: (fixture.error_message, fixture.expected_exit_code)
+        for fixture in PRIVATE_LEARNING_CONTRACT_FIXTURES
+        if fixture.error_code is not None
+    }
+
+    assert pinned == dict(ROUND_ERRORS)
+
+
+def test_every_private_learning_command_has_success_and_failure_fixtures() -> None:
+    by_command: dict[str, set[bool]] = {}
+    for fixture in PRIVATE_LEARNING_CONTRACT_FIXTURES:
+        by_command.setdefault(fixture.command, set()).add(
+            fixture.expected_exit_code == 0
+        )
+
+    assert set(by_command) == set(PRIVATE_LEARNING_COMMAND_PATHS)
+    assert all(outcomes == {True, False} for outcomes in by_command.values())
+
+
+def test_private_learning_fixture_data_is_metadata_only() -> None:
+    digest = re.compile(r"sha256:[0-9a-f]{64}")
+    forbidden = {"path", "participant_count", "patient_count", "site_id", "value"}
+
+    def walk(value, key=None):
+        if isinstance(value, dict):
+            for child_key, child in value.items():
+                assert child_key not in forbidden
+                walk(child, child_key)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child, key)
+        elif isinstance(value, bool) or value is None:
+            return
+        elif isinstance(value, int):
+            assert key == "egress_count" and value == 0
+        else:
+            assert isinstance(value, str)
+            assert "/" not in value and "\\" not in value
+            assert value.startswith("sha256:") is bool(digest.fullmatch(value))
+
+    for fixture in PRIVATE_LEARNING_CONTRACT_FIXTURES:
+        if fixture.data is not None:
+            walk(fixture.data)
+
+
+def _leaves_without_own_json(parser: argparse.ArgumentParser, prefix: str = ""):
+    """Return ``(path, has_json)`` for each leaf below ``parser``."""
+
+    leaves = []
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for name, child in action.choices.items():
+                leaves.extend(_leaves_without_own_json(child, f"{prefix} {name}"))
+    if not leaves and prefix:
+        has_json = any(
+            "--json" in action.option_strings and action.dest == "json_output"
+            for action in parser._actions
+        )
+        leaves.append((prefix.strip(), has_json))
+    return leaves
+
+
+def _registered_leaves(registrar) -> list[tuple[str, bool]]:
+    parser = argparse.ArgumentParser(prog="openmed")
+    registrar(parser.add_subparsers(dest="command"))
+    return _leaves_without_own_json(parser)
+
+
+def test_private_learning_leaves_register_json_themselves() -> None:
+    leaves: list[tuple[str, bool]] = []
+    for reference in PRIVATE_LEARNING_COMMAND_REGISTRARS:
+        module_name, attribute = reference.split(":")
+        leaves.extend(
+            _registered_leaves(getattr(import_module(module_name), attribute))
+        )
+
+    assert [path for path, _ in leaves] == list(PRIVATE_LEARNING_COMMAND_PATHS)
+    assert [path for path, has_json in leaves if not has_json] == []
+
+
+def test_a_private_learning_leaf_without_json_is_detected() -> None:
+    from openmed.cli.training_rounds import add_training_round_commands
+
+    def registrar(subparsers):
+        round_parser = add_training_round_commands(subparsers)
+        for action in round_parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                action.add_parser("synthetic-leaf", help="Synthetic leaf.")
+
+    missing = [path for path, has_json in _registered_leaves(registrar) if not has_json]
+
+    assert missing == ["training round synthetic-leaf"]
+
+
+def test_every_training_leaf_in_the_cli_is_pinned() -> None:
+    from openmed.cli.main import build_parser
+
+    root = build_parser()
+    training = next(
+        action.choices["training"]
+        for action in root._actions
+        if isinstance(action, argparse._SubParsersAction)
+    )
+    paths = [path for path, _ in _leaves_without_own_json(training, "training")]
+
+    assert sorted(paths) == sorted(PRIVATE_LEARNING_COMMAND_PATHS)
