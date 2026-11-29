@@ -63,7 +63,8 @@ parameters = SecureAggregationParameters.from_round_manifest(
 ```
 
 Inputs are ring residues in `[0, 2**k)`, already encoded by a fixed-point
-codec. This module does not convert floating-point values. The codec maps a
+codec such as the [federated fixed-point codec](federated-fixed-point-codec.md).
+This module does not convert floating-point values. The codec maps a
 signed value `v` to `v mod 2**k` (two's complement style), and it must pick a
 scale and `k` so that `max_participants` times the largest absolute encoded
 value stays below `2**(k - 1)`; otherwise the sum wraps around and decodes to
