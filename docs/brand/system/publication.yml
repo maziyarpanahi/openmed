@@ -464,6 +464,7 @@ classification:
     - private-learning/air-gapped-rounds.md
     - private-learning/site-weighting.md
     - private-learning/checkpoint-lineage.md
+    - private-learning/non-iid-simulation.md
     - training/dp-budget-policies.md
     - training/dp-budget-summaries.md
     - training/synthetic-federation-fixtures.md
