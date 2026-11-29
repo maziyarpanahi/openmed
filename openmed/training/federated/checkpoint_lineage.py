@@ -51,6 +51,18 @@ class CheckpointLineageNode:
     Kind is base_model, round_manifest, aggregate or released_adapter. Digests
     describe artifacts declared by the caller; this node does not verify files,
     signatures, training provenance or whether a checkpoint was actually released.
+
+    Attributes:
+        digest: ``sha256:`` reference of the artifact.
+        kind: ``base_model``, ``round_manifest``, ``aggregate`` or
+            ``released_adapter``.
+        parent_digests: Up to 32 distinct direct-parent digests, stored
+            sorted; empty exactly for a base model.
+
+    Raises:
+        ValueError: For a malformed digest, an unknown kind, a duplicate or
+            self-referencing parent, or a parent count that does not fit the
+            kind; the message never contains the value.
     """
 
     digest: str
@@ -73,7 +85,11 @@ class CheckpointLineageNode:
         object.__setattr__(self, "parent_digests", tuple(sorted(parents)))
 
     def to_dict(self) -> dict[str, object]:
-        """Export only artifact digest, kind and direct parent digests."""
+        """Export only artifact digest, kind and direct parent digests.
+
+        Returns:
+            A fresh JSON-compatible mapping.
+        """
         return {
             "digest": self.digest,
             "kind": self.kind,
@@ -82,7 +98,18 @@ class CheckpointLineageNode:
 
 
 class CheckpointLineageGraph:
-    """An immutable bounded DAG enforcing base-to-round-to-aggregate ancestry."""
+    """An immutable bounded DAG enforcing base-to-round-to-aggregate ancestry.
+
+    Args:
+        nodes: Up to 10,000 nodes. Every parent must be in the graph, and each
+            edge must follow the stage order: round manifests descend from base
+            models or released adapters, aggregates from round manifests, and
+            released adapters from aggregates.
+
+    Raises:
+        ValueError: For a non-node item, a duplicate digest, an unresolved
+            parent, an invalid stage transition or a cycle.
+    """
 
     def __init__(self, nodes: Iterable[CheckpointLineageNode]) -> None:
         nodes = _bounded(nodes, MAX_NODES)
@@ -123,6 +150,10 @@ class CheckpointLineageGraph:
         Returns:
             Stable immutable ancestry including shared parents only once. Unrelated
             graph branches are excluded. No file or network lookup is performed.
+
+        Raises:
+            ValueError: If the digest is malformed, missing from the graph or
+                not a base model or released adapter.
         """
         _digest(checkpoint_digest)
         if checkpoint_digest not in self._nodes:
@@ -143,7 +174,18 @@ class CheckpointLineageGraph:
         return tuple(self._nodes[digest] for digest in sorted(reached))
 
     def to_manifest(self, checkpoint_digest: str) -> dict[str, object]:
-        """Export content-free ancestry without site identities or local metrics."""
+        """Export content-free ancestry without site identities or local metrics.
+
+        Args:
+            checkpoint_digest: Declared base-model or released-adapter SHA-256.
+
+        Returns:
+            A mapping with ``schema_version``, ``checkpoint_digest`` and the
+            sorted ``nodes`` of :meth:`ancestry`.
+
+        Raises:
+            ValueError: As :meth:`ancestry`.
+        """
         return {
             "schema_version": 1,
             "checkpoint_digest": checkpoint_digest,
@@ -151,7 +193,17 @@ class CheckpointLineageGraph:
         }
 
     def to_json(self, checkpoint_digest: str) -> str:
-        """Serialize deterministic ancestry JSON with no caller-supplied labels."""
+        """Serialize deterministic ancestry JSON with no caller-supplied labels.
+
+        Args:
+            checkpoint_digest: Declared base-model or released-adapter SHA-256.
+
+        Returns:
+            Compact sorted-key JSON of :meth:`to_manifest`, ending in a newline.
+
+        Raises:
+            ValueError: As :meth:`ancestry`.
+        """
         return (
             json.dumps(
                 self.to_manifest(checkpoint_digest),
