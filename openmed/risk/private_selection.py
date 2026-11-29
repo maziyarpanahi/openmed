@@ -42,6 +42,7 @@ from dataclasses import dataclass, field, replace
 from threading import RLock
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
 from openmed.risk.budget import DEFAULT_RDP_ORDERS
 from openmed.risk.privacy_budget import (
     MAX_PRIVACY_BUDGET_EPSILON,
@@ -159,7 +160,7 @@ _DEFAULT_BAND_EDGES: Final = (0.25, 0.5, 0.75)
 _DRAW_ROUNDING_SLACK: Final = 1e-12
 
 
-class PrivateSelectionError(ValueError):
+class PrivateSelectionError(ValueError, LegacyRootedError):
     """Fail-closed refusal with a stable reason code.
 
     Args:
