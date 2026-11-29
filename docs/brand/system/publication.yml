@@ -920,6 +920,9 @@ classification:
     - compliance/waiver-ledger.md
     - compliance/eu-pseudonymisation-terms.md
     - demo/browser-egress.md
+    - evaluation/sealed-federated-evaluation.md
+    - evaluation/cross-site-drift.md
+    - evaluation/private-model-promotion.md
     - integrations-llamaindex.md
     - i18n/glossary.md
     - leaderboard/index.md
