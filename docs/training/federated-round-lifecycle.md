@@ -118,3 +118,5 @@ availability:
   client can run, without describing the data it holds.
 - [Federated round manifests](federated-round-manifests.md): the immutable,
   digest-identified record of what one round runs.
+- [Local federated adapter training](federated-local-adapter-training.md):
+  one site's local adapter training under a verified round manifest.
