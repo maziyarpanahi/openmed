@@ -139,6 +139,9 @@ availability:
   generation.
 - [Local federated adapter training](federated-local-adapter-training.md):
   one site's local adapter training under a verified round manifest.
+- [Federated round replay](federated-round-replay.md): deterministic replay of
+  rounds with synthetic clients, compared field by field against a recorded,
+  non-sensitive transcript.
 
 ## Roster consistency before share release
 
