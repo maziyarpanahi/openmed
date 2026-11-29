@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the experimental federated protocol profile
+  (`openmed.training.federated.protocol`): a frozen, versioned
+  `FederatedProtocolProfile` that declares the protocol version, allowed
+  mechanisms, round phases, trust assumptions and threat identifiers, has a
+  domain-separated `sha256:` digest that later records reference, and is
+  checked with `verify_protocol_profile()`; downgraded, incomplete or tampered
+  profiles fail closed with value-free errors, and only the pinned `hashlib`
+  and `cryptography` primitives are approved. Publish the federated-learning
+  threat model as a draft for independent review, with a threat register
+  whose rows name assumptions, assets, residual risk and either a synthetic
+  test or the external review gate (#3209).
 - Mark the private-learning API experimental: `openmed.utils.stability` adds
   `OpenMedExperimentalWarning` and an `@experimental(feature=..., since=...,
   ga_target=...)` decorator for functions and classes (both also exported from
