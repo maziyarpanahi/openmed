@@ -2,9 +2,9 @@
 
 Pairwise masked secure aggregation
 (:mod:`openmed.training.federated.secure_shares`) shows the coordinator only
-the sum of the clients' updates. Robust aggregation rules such as coordinate
-trimming, the median or Krum, per-client contribution scoring and coordinator
-clipping need individual updates, and differential-privacy noise placed by
+the sum of the clients' updates. Robust aggregation rules such as the
+coordinate-wise trimmed mean or the norm-clipped mean, per-client contribution
+scoring and coordinator clipping need individual updates, and differential-privacy noise placed by
 clients only protects anything once it is summed under a mask. This module
 declares, in a versioned :class:`FederatedMechanismMatrix`, what each
 mechanism must observe and what each secure-aggregation protocol reveals, and
@@ -123,15 +123,18 @@ class FederatedSecureAggregationProtocol(_Token):
 
 
 class FederatedAggregationRule(_Token):
-    """How the coordinator combines updates."""
+    """How the coordinator combines updates.
+
+    Only rules OpenMed implements are listed: the sum and mean, and the
+    robust strategies of :mod:`openmed.training.federated.robust_aggregate`.
+    A rule such as the coordinate median or Krum gets a token together with
+    its implementation and a new matrix version.
+    """
 
     SUM = "sum"
     MEAN = "mean"
     COORDINATE_TRIMMED_MEAN = "coordinate_trimmed_mean"
     NORM_CLIPPED_MEAN = "norm_clipped_mean"
-    COORDINATE_MEDIAN = "coordinate_median"
-    KRUM = "krum"
-    MULTI_KRUM = "multi_krum"
 
 
 class FederatedContributionScoring(_Token):
@@ -321,7 +324,8 @@ class FederatedMechanismRequirement:
     """What one mechanism must observe, keyed ``"dimension:value"``.
 
     Args:
-        mechanism: Mechanism key, for example ``"aggregation_rule:krum"``.
+        mechanism: Mechanism key, for example
+            ``"aggregation_rule:coordinate_trimmed_mean"``.
         observations: Coordinator observations the mechanism needs.
         profile_mechanism: The protocol-profile mechanism it uses, if any.
         requires_masking: Whether it is only sound under a masking protocol.
@@ -573,9 +577,6 @@ DEFAULT_FEDERATED_MECHANISM_MATRIX: Final = FederatedMechanismMatrix(
         _requirement("aggregation_rule", _R.MEAN, _A, _C),
         _requirement("aggregation_rule", _R.COORDINATE_TRIMMED_MEAN, _I),
         _requirement("aggregation_rule", _R.NORM_CLIPPED_MEAN, _I),
-        _requirement("aggregation_rule", _R.COORDINATE_MEDIAN, _I),
-        _requirement("aggregation_rule", _R.KRUM, _I),
-        _requirement("aggregation_rule", _R.MULTI_KRUM, _I),
         _requirement("contribution_scoring", _S.NONE),
         _requirement("contribution_scoring", _S.PER_CLIENT, _I),
         _requirement("contribution_scoring", _S.AGGREGATE_ONLY, _A),
@@ -620,13 +621,7 @@ DEFAULT_FEDERATED_MECHANISM_MATRIX: Final = FederatedMechanismMatrix(
             combination_id="plaintext-robust",
             protocol=FederatedSecureAggregationProtocol.NONE,
             aggregation_rules=frozenset(
-                {
-                    _R.COORDINATE_TRIMMED_MEAN,
-                    _R.NORM_CLIPPED_MEAN,
-                    _R.COORDINATE_MEDIAN,
-                    _R.KRUM,
-                    _R.MULTI_KRUM,
-                }
+                {_R.COORDINATE_TRIMMED_MEAN, _R.NORM_CLIPPED_MEAN}
             ),
             contribution_scoring=frozenset({_S.NONE, _S.PER_CLIENT}),
             clipping=frozenset(_P),

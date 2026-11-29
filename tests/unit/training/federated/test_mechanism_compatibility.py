@@ -39,6 +39,11 @@ from openmed.training.federated.protocol import (
     FederatedMechanism,
     FederatedProtocolProfile,
 )
+from openmed.training.federated.robust_aggregate import (
+    ROBUST_AGGREGATION_STRATEGIES,
+    RobustAggregationConfig,
+    RobustAggregationFunction,
+)
 from openmed.training.federated.round_manifest import FederatedRoundPrivacy
 from openmed.training.federated.secure_shares import SecureAggregationParameters
 from tests.fixtures.federated_round_manifests import (
@@ -59,7 +64,7 @@ PLAIN = FederatedSecureAggregationProtocol.NONE
 # Pins the v1 matrix: any change to a row, set or flag changes it, so every
 # decision recorded under the old matrix stops matching.
 REFERENCE_MATRIX_DIGEST = (
-    "sha256:2f75b1f241da03b195b3b737188adc8688857557d41acb6daa78cbe49de33482"
+    "sha256:666dd1be77700ae8c58ecfb9b36a4b43a297574f4f04d8e2da198337bf13e378"
 )
 _MARKERS = [case.marker for case in FORBIDDEN_FIELD_CASES if case.marker]
 
@@ -178,9 +183,9 @@ VECTORS = [
         ("individual_updates_unavailable",),
     ),
     (
-        "masked-krum-central",
+        "masked-norm-clipped-central",
         _masked(
-            aggregation_rule=FederatedAggregationRule.KRUM,
+            aggregation_rule=FederatedAggregationRule.NORM_CLIPPED_MEAN,
             noise=FederatedNoisePlacement.CENTRAL,
         ),
         MANIFEST,
@@ -195,8 +200,8 @@ VECTORS = [
         ("masking_required",),
     ),
     (
-        "plaintext-median-central",
-        _plain(aggregation_rule=FederatedAggregationRule.COORDINATE_MEDIAN),
+        "plaintext-norm-clipped-central",
+        _plain(aggregation_rule=FederatedAggregationRule.NORM_CLIPPED_MEAN),
         MANIFEST,
         False,
         ("noise_requires_sum_aggregation",),
@@ -267,7 +272,7 @@ VECTORS = [
     (
         "plaintext-robust-aggregate-scoring",
         _plain(
-            aggregation_rule=FederatedAggregationRule.KRUM,
+            aggregation_rule=FederatedAggregationRule.COORDINATE_TRIMMED_MEAN,
             contribution_scoring=FederatedContributionScoring.AGGREGATE_ONLY,
             noise=FederatedNoisePlacement.NONE,
         ),
@@ -366,17 +371,19 @@ def test_noise_trust_boundary_follows_the_placement() -> None:
 # A separately reviewed protocol operation -------------------------------
 
 
-def _matrix_with_secure_median() -> FederatedMechanismMatrix:
+def _matrix_with_secure_trimmed_mean() -> FederatedMechanismMatrix:
     default = DEFAULT_FEDERATED_MECHANISM_MATRIX
     masked = replace(
         default.protocol(MASKED),
-        secure_operations=frozenset({"aggregation_rule:coordinate_median"}),
+        secure_operations=frozenset({"aggregation_rule:coordinate_trimmed_mean"}),
     )
     reviewed = default.reviewed + (
         FederatedReviewedCombination(
-            combination_id="masked-secure-median",
+            combination_id="masked-secure-trimmed-mean",
             protocol=MASKED,
-            aggregation_rules=frozenset({FederatedAggregationRule.COORDINATE_MEDIAN}),
+            aggregation_rules=frozenset(
+                {FederatedAggregationRule.COORDINATE_TRIMMED_MEAN}
+            ),
             contribution_scoring=frozenset({FederatedContributionScoring.NONE}),
             clipping=frozenset({FederatedClippingPlacement.CLIENT}),
             noise=frozenset({FederatedNoisePlacement.NONE}),
@@ -391,23 +398,25 @@ def _matrix_with_secure_median() -> FederatedMechanismMatrix:
 
 def test_only_a_matrix_with_a_reviewed_secure_operation_admits_it() -> None:
     configuration = _masked(
-        aggregation_rule=FederatedAggregationRule.COORDINATE_MEDIAN,
+        aggregation_rule=FederatedAggregationRule.COORDINATE_TRIMMED_MEAN,
         noise=FederatedNoisePlacement.NONE,
     )
     rejected = _check(configuration, manifest=_UNNOISED_MANIFEST)
     assert rejected.reason_codes == ("individual_updates_unavailable",)
-    matrix = _matrix_with_secure_median()
+    matrix = _matrix_with_secure_trimmed_mean()
     admitted = _check(configuration, manifest=_UNNOISED_MANIFEST, matrix=matrix)
     assert admitted.compatible
-    assert admitted.reviewed_combination == "masked-secure-median"
+    assert admitted.reviewed_combination == "masked-secure-trimmed-mean"
     assert admitted.matrix_digest == matrix.digest != REFERENCE_MATRIX_DIGEST
     # The operation does not extend to other robust rules.
-    krum = _check(
-        replace(configuration, aggregation_rule=FederatedAggregationRule.KRUM),
+    clipped = _check(
+        replace(
+            configuration, aggregation_rule=FederatedAggregationRule.NORM_CLIPPED_MEAN
+        ),
         manifest=_UNNOISED_MANIFEST,
         matrix=matrix,
     )
-    assert krum.reason_codes == ("individual_updates_unavailable",)
+    assert clipped.reason_codes == ("individual_updates_unavailable",)
 
 
 # Compatibility never weakens anything implicitly ------------------------
@@ -643,7 +652,7 @@ def test_configuration_json_round_trips_strictly() -> None:
 def test_decision_records_carry_only_controlled_tokens_and_digests() -> None:
     decision = _check(
         _masked(
-            aggregation_rule=FederatedAggregationRule.KRUM,
+            aggregation_rule=FederatedAggregationRule.NORM_CLIPPED_MEAN,
             secure_aggregation_threshold=5,
             fixed_point_codec_digest=None,
         )
@@ -715,3 +724,37 @@ def test_default_matrix_declares_the_information_access_of_each_protocol() -> No
     assert FederatedObservation.INDIVIDUAL_UPDATES in plain.observations
     assert not plain.masks_individual_updates
     assert masked.trust_assumptions <= set(PROFILE.trust_assumptions)
+
+
+# Rules without an implementation are not offered -------------------------
+
+
+def test_every_aggregation_rule_token_has_an_implementation() -> None:
+    tokens = {rule.value for rule in FederatedAggregationRule}
+    assert tokens == {"sum", "mean", *ROBUST_AGGREGATION_STRATEGIES}
+    for strategy in ROBUST_AGGREGATION_STRATEGIES:
+        function = RobustAggregationFunction(RobustAggregationConfig(strategy, 1))
+        assert FederatedAggregationRule(function.rule_id).value == strategy
+    keys = {row.mechanism for row in DEFAULT_FEDERATED_MECHANISM_MATRIX.requirements}
+    assert {key for key in keys if key.startswith("aggregation_rule:")} == {
+        f"aggregation_rule:{token}" for token in tokens
+    }
+
+
+@pytest.mark.parametrize("token", ["coordinate_median", "krum", "multi_krum"])
+def test_unimplemented_robust_rules_are_refused(token: str) -> None:
+    with pytest.raises(FederatedMechanismCompatibilityError) as error:
+        _plain(aggregation_rule=token, noise=FederatedNoisePlacement.NONE)
+    assert error.value.code == "invalid_configuration"
+    payload = json.loads(_plain().to_json())
+    payload["aggregation_rule"] = token
+    with pytest.raises(FederatedMechanismCompatibilityError) as error:
+        FederatedAggregationConfiguration.from_json(json.dumps(payload))
+    assert error.value.code == "invalid_configuration"
+    assert token not in str(error.value)
+    with pytest.raises(FederatedMechanismCompatibilityError) as error:
+        replace(
+            DEFAULT_FEDERATED_MECHANISM_MATRIX.protocol(MASKED),
+            secure_operations=frozenset({f"aggregation_rule:{token}"}),
+        )
+    assert error.value.code == "invalid_matrix"

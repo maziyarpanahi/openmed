@@ -8,8 +8,8 @@
 
 [Secure aggregation](federated-secure-aggregation.md) hides every individual
 update and shows the coordinator only their sum. Coordinate trimming, the
-median, Krum, per-client contribution scoring and coordinator-side clipping
-all need individual updates, so they cannot run on top of it. Noise that
+norm-clipped mean, per-client contribution scoring and coordinator-side
+clipping all need individual updates, so they cannot run on top of it. Noise that
 clients add in shares protects only once the shares are summed under a mask.
 This module turns those facts into an executable check that runs before a
 round starts. Independent features therefore cannot be combined under
@@ -41,7 +41,7 @@ decision.noise_trust_boundary  # coordinator_and_release
 | Field | Values |
 | --- | --- |
 | `secure_aggregation` | `none` (plaintext updates) or `pairwise_masked_sum_v1`. |
-| `aggregation_rule` | `sum`, `mean`, `coordinate_trimmed_mean`, `norm_clipped_mean`, `coordinate_median`, `krum`, `multi_krum`. |
+| `aggregation_rule` | `sum`, `mean`, `coordinate_trimmed_mean` or `norm_clipped_mean`. |
 | `contribution_scoring` | `none`, `per_client` or `aggregate_only`. |
 | `clipping` | `none`, `client` or `coordinator`. |
 | `noise` | `none`, `central` (the coordinator adds Gaussian noise to the aggregate) or `distributed` (each client adds a share before masking). |
@@ -50,6 +50,12 @@ decision.noise_trust_boundary  # coordinator_and_release
 
 The configuration is frozen, versioned and has a `sha256:` digest.
 `from_json()` rejects duplicate keys, fractional numbers and unknown tokens.
+
+Only implemented rules have a token: the sum and mean, and the two
+[robust strategies](../private-learning/robust-aggregation.md). A rule such
+as the coordinate median or Krum is refused as an unknown token
+(`invalid_configuration`) until it has an implementation, and its token then
+comes with a new matrix version.
 
 ## The matrix
 
@@ -69,7 +75,7 @@ What each mechanism needs:
 | --- | --- | --- |
 | `sum` | `aggregate_sum` | |
 | `mean` | `aggregate_sum`, `contributor_count` | |
-| trimmed mean, norm-clipped mean, median, Krum, multi-Krum | `individual_updates` | |
+| `coordinate_trimmed_mean`, `norm_clipped_mean` | `individual_updates` | |
 | `per_client` scoring | `individual_updates` | |
 | `aggregate_only` scoring | `aggregate_sum` | |
 | `client` clipping | nothing at the coordinator | `l2_update_clipping` |
@@ -112,10 +118,10 @@ change the configuration. The check:
 | `parameters_mismatch` | Supplied secure-aggregation parameters belong to another round or threshold. |
 | `combination_not_reviewed` | Every rule holds, but no reviewed family admits the combination. |
 
-Each finding names a controlled subject, such as `aggregation_rule:krum` or
-`gaussian_dp_noise`, never a value. A decision carries the configuration,
-matrix, manifest and profile digests, so it applies to exactly those
-versions. It contains no suggested alternative: an incompatible masked
+Each finding names a controlled subject, such as
+`aggregation_rule:coordinate_trimmed_mean` or `gaussian_dp_noise`, never a
+value. A decision carries the configuration, matrix, manifest and profile
+digests, so it applies to exactly those versions. It contains no suggested alternative: an incompatible masked
 configuration is rejected, not downgraded to plaintext, and a weak threshold
 is rejected, not raised.
 
