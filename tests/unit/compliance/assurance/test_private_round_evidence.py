@@ -10,6 +10,7 @@ import pytest
 
 from openmed.compliance.assurance import private_round_evidence as pre
 from openmed.core.key_provider import InMemoryKeyProvider, KeyState
+from openmed.utils.stability import read_module_stability
 from tests.fixtures.private_learning_forbidden import FORBIDDEN_FIELD_CASES
 
 PURPOSE = pre.PRIVATE_ROUND_EVIDENCE_KEY_PURPOSE
@@ -414,3 +415,13 @@ def test_no_private_round_schema_is_registered() -> None:
     assert [path for path in packaged_schema_paths() if "private_round" in path] == []
     assert not [name for name in SCHEMA_NAMES if "private_round" in name]
     assert not [name for name in SCHEMA_NAMES if name.startswith("private_learning")]
+
+
+def test_module_declares_the_private_learning_stability_literal() -> None:
+    declared = read_module_stability(pre.__file__)
+
+    assert declared == {
+        "level": "experimental",
+        "feature": "private_learning",
+        "ga_target": "7.0",
+    }

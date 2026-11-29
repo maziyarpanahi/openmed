@@ -76,6 +76,12 @@ from openmed.training.federated_update_metadata import (
 
 from ._output import EXIT_ERROR, EXIT_USAGE, CliError, add_json_flag, emit
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 TRAINING_ROUND_CLI_SCHEMA_VERSION: Final = "openmed.cli.training_round.v1"
 """Version of the ``data`` object every ``training round`` command emits."""
 

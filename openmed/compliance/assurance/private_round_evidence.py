@@ -69,6 +69,12 @@ from openmed.core.schemas.policy_receipt import (
     verify_policy_receipt,
 )
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 PRIVATE_ROUND_EVIDENCE_SCHEMA_VERSION: Final = (
     "openmed.compliance.private_round_evidence.v2"
 )

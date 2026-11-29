@@ -72,6 +72,7 @@ from openmed.training.federated_status import (
     FederatedRoundStatus,
     build_federated_round_status,
 )
+from openmed.utils.stability import read_module_stability
 from tests.fixtures.private_learning_forbidden import FORBIDDEN_FIELD_CASES
 
 pytestmark = pytest.mark.filterwarnings(
@@ -922,3 +923,13 @@ def test_every_projection_is_byte_stable_across_runs() -> None:
     assert json.loads(outputs.pop()) == [
         envelope.to_dict() for envelope in _all_projected()
     ]
+
+
+def test_module_declares_the_private_learning_stability_literal() -> None:
+    declared = read_module_stability(plr.__file__)
+
+    assert declared == {
+        "level": "experimental",
+        "feature": "private_learning",
+        "ga_target": "7.0",
+    }

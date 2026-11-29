@@ -75,6 +75,12 @@ from openmed.training.federated_metrics import (
 )
 from openmed.training.federated_status import FederatedRoundStatus
 
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 PRIVATE_LEARNING_RECEIPT_PACKAGES: Final = (
     "openmed.training.federated",
     "openmed.compliance.governance",

@@ -39,6 +39,7 @@ from openmed.training.federated_round import (
     FederatedRoundState,
 )
 from openmed.training.federated_schedule import FederatedRoundSchedule
+from openmed.utils.stability import read_module_stability
 from tests.fixtures.private_learning_forbidden import FORBIDDEN_FIELD_CASES
 
 S = FederatedRoundState
@@ -1094,3 +1095,13 @@ def test_text_mode_writes_no_paths(workdir: Path) -> None:
     assert code == 0
     assert "training round inspect" in out.getvalue()
     assert CANARY not in out.getvalue()
+
+
+def test_module_declares_the_private_learning_stability_literal() -> None:
+    declared = read_module_stability(training_rounds.__file__)
+
+    assert declared == {
+        "level": "experimental",
+        "feature": "private_learning",
+        "ga_target": "7.0",
+    }
