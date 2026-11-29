@@ -518,3 +518,11 @@ def test_dataclass_input_is_accepted() -> None:
 
     assert summary.consumption_count == 0
     assert summary.cells[0].suppressed is True
+
+
+def test_summary_error_is_rooted_in_the_openmed_hierarchy() -> None:
+    from openmed.core.errors import OpenMedError
+
+    assert issubclass(DpBudgetSummaryError, ValueError)
+    assert issubclass(DpBudgetSummaryError, OpenMedError)
+    assert DpBudgetSummaryError.__mro__[1] is ValueError

@@ -30,6 +30,8 @@ from dataclasses import dataclass
 from math import fsum
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
+
 DP_BUDGET_SUMMARY_SCHEMA_VERSION: Final = "openmed.training.dp_budget_summary.v1"
 
 #: Smallest count reported exactly; anything below it is suppressed.
@@ -68,7 +70,7 @@ _RECORD_FIELDS: Final[frozenset[str]] = frozenset(
 _FAMILY_LABEL_RE: Final = re.compile(r"^[a-z][a-z0-9._-]{0,63}$")
 
 
-class DpBudgetSummaryError(ValueError):
+class DpBudgetSummaryError(ValueError, LegacyRootedError):
     """Raised when consumption metadata cannot be summarized safely."""
 
 
