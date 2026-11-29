@@ -925,6 +925,7 @@ classification:
     - leaderboard/index.md
     - model-cards/registry/pii-small-mlx-fp-last-green.md
     - model-cards/registry/pii-small-mlx-fp-latest.md
+    - private-learning/site-budget-allocation.md
     - security/dependency-policy.md
     - security/federated-learning-threat-model.md
     - security/secret-handling.md
