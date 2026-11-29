@@ -20,6 +20,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, cast
 
+from openmed.core.errors import LegacyRootedError
+
 UPDATE_CLIPPING_SCHEMA_VERSION = "openmed.training.federated.update_clipping.v1"
 
 MAX_CLIPPING_LAYERS: Final = 1024
@@ -53,7 +55,7 @@ _POLICY_FIELDS: Final = frozenset(
 _BOUND_ENTRY_FIELDS: Final = frozenset({"layer", "norm_bound"})
 
 
-class FederatedUpdateClippingError(ValueError):
+class FederatedUpdateClippingError(ValueError, LegacyRootedError):
     """Raised for invalid clipping input without including submitted values."""
 
 

@@ -927,3 +927,11 @@ def test_package_surface_re_exports_the_clipping_contract() -> None:
         assert getattr(federated_package, name) is getattr(clipping, name)
     assert training.__all__.count("FederatedClippingPolicy") == 1
     assert training.clip_federated_update is clipping.clip_federated_update
+
+
+def test_clipping_error_is_rooted_in_the_openmed_hierarchy() -> None:
+    from openmed.core.errors import OpenMedError
+
+    assert issubclass(clipping.FederatedUpdateClippingError, ValueError)
+    assert issubclass(clipping.FederatedUpdateClippingError, OpenMedError)
+    assert clipping.FederatedUpdateClippingError.__mro__[1] is ValueError
