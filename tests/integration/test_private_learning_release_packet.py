@@ -6,26 +6,28 @@ import hashlib
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 from openmed.eval.suites.private_learning_release import (
-    NOT_READY,
+    BLOCKED,
     PRIVATE_LEARNING_RELEASE_CATALOGS,
     PRIVATE_LEARNING_RELEASE_EVIDENCE_SCHEMA_VERSION,
     PRIVATE_LEARNING_RELEASE_MANIFEST_SCHEMA_VERSION,
     READY,
-    PrivateLearningReleasePacket,
     evaluate_private_learning_release,
+    evidence_ref_for_item,
+    packet_from_json,
+    packet_to_json,
     sign_private_learning_evidence,
+    verify_private_learning_release_packet,
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
 _EVIDENCE_KEY = b"integration-evidence-key-0123456789abcdef"
-_SIGNING_KEY = b"integration-packet-key-0123456789abcdefgh"
-_NOW = datetime(2026, 11, 1, 12, 0, 0, tzinfo=timezone.utc)
+_PACKET_KEY = b"integration-packet-key-0123456789abcdefgh"
+_EVALUATED_AT = "2026-11-29T12:00:00Z"
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -37,7 +39,7 @@ def _git(repo: Path, *args: str) -> str:
         "GIT_COMMITTER_EMAIL": "synthetic@example.invalid",
     }
     return subprocess.run(
-        ["git", *args],
+        ["git", "-c", "commit.gpgsign=false", *args],
         cwd=repo,
         check=True,
         capture_output=True,
@@ -51,21 +53,29 @@ def _digest(label: str) -> str:
 
 
 def _inputs(commit: str) -> tuple[dict, list[dict]]:
-    catalog = PRIVATE_LEARNING_RELEASE_CATALOGS["v3.3"]
+    catalog = PRIVATE_LEARNING_RELEASE_CATALOGS["v4.2"]
+    refs = {
+        spec.item_id: evidence_ref_for_item(
+            spec.item_id,
+            _digest(spec.item_id),
+            f"openmed.release.{spec.item_id}.v1",
+        ).to_dict()
+        for spec in catalog.items
+        if not spec.ga_only
+    }
     manifest = {
         "schema_version": PRIVATE_LEARNING_RELEASE_MANIFEST_SCHEMA_VERSION,
-        "release": {"release_id": "v3.3", "git_commit": commit},
+        "release": {"release_id": "v4.2", "git_commit": commit},
         "policy": {"max_evidence_age_seconds": 86_400},
         "items": [
             {
+                **spec.contract(),
                 "item_id": spec.item_id,
-                "priority": spec.priority,
-                "privacy_invariant": spec.privacy_invariant,
                 "non_compensable": True,
-                "required_schema_version": f"openmed.release.{spec.item_id}.v1",
-                "required_evidence_digest": _digest(spec.item_id),
+                # GA-only items stay open in an experimental release.
+                "required_evidence": refs.get(spec.item_id),
             }
-            for spec in catalog
+            for spec in catalog.items
         ],
         "moved_work": [],
     }
@@ -73,16 +83,15 @@ def _inputs(commit: str) -> tuple[dict, list[dict]]:
         sign_private_learning_evidence(
             {
                 "schema_version": PRIVATE_LEARNING_RELEASE_EVIDENCE_SCHEMA_VERSION,
-                "item_id": spec.item_id,
-                "evidence_schema_version": f"openmed.release.{spec.item_id}.v1",
-                "evidence_digest": _digest(spec.item_id),
+                "item_id": item_id,
+                "evidence": ref,
                 "source_commit": commit,
-                "generated_at": "2026-11-01T10:00:00Z",
+                "generated_at": "2026-11-29T10:00:00Z",
                 "status": "passed",
             },
             _EVIDENCE_KEY,
         )
-        for spec in catalog
+        for item_id, ref in refs.items()
     ]
     return manifest, evidence
 
@@ -104,25 +113,26 @@ def test_packet_binds_checkout_commit_and_verifies_in_a_fresh_process(
         manifest,
         evidence,
         source_commit=commit,
+        evaluated_at=_EVALUATED_AT,
         evidence_key=_EVIDENCE_KEY,
-        signing_key=_SIGNING_KEY,
-        clock=lambda: _NOW,
+        packet_key=_PACKET_KEY,
     )
-    assert packet.decision == READY
+    assert packet["tag_decision"] == READY
+    assert packet["ga_decision"] == BLOCKED
 
     packet_path = tmp_path / "packet.json"
     key_path = tmp_path / "packet.key"
-    packet_path.write_text(packet.to_json(), encoding="utf-8")
-    key_path.write_bytes(_SIGNING_KEY)
+    packet_path.write_text(packet_to_json(packet), encoding="utf-8")
+    key_path.write_bytes(_PACKET_KEY)
     script = (
         "import sys\n"
         "from pathlib import Path\n"
-        "from openmed.eval.suites.private_learning_release import "
-        "PrivateLearningReleasePacket\n"
-        "packet = PrivateLearningReleasePacket.from_json("
-        "Path(sys.argv[1]).read_text('utf-8'))\n"
-        "ok = packet.verify(Path(sys.argv[2]).read_bytes())\n"
-        "print(packet.decision if ok else 'UNVERIFIED')\n"
+        "from openmed.eval.suites.private_learning_release import (\n"
+        "    packet_from_json, verify_private_learning_release_packet)\n"
+        "packet = packet_from_json(Path(sys.argv[1]).read_text('utf-8'))\n"
+        "ok = verify_private_learning_release_packet(\n"
+        "    packet, Path(sys.argv[2]).read_bytes())\n"
+        "print(packet['tag_decision'] if ok else 'UNVERIFIED')\n"
     )
     completed = subprocess.run(
         [sys.executable, "-c", script, str(packet_path), str(key_path)],
@@ -142,12 +152,14 @@ def test_packet_binds_checkout_commit_and_verifies_in_a_fresh_process(
         manifest,
         evidence,
         source_commit=moved_head,
+        evaluated_at=_EVALUATED_AT,
         evidence_key=_EVIDENCE_KEY,
-        signing_key=_SIGNING_KEY,
-        clock=lambda: _NOW,
+        packet_key=_PACKET_KEY,
     )
-    assert rebound.decision == NOT_READY
-    assert rebound.to_dict()["reason_codes"] == ["release_commit_mismatch"]
-    assert PrivateLearningReleasePacket.from_json(rebound.to_json()).verify(
-        _SIGNING_KEY
+    assert rebound["tag_decision"] == BLOCKED
+    assert rebound["reason_codes"] == ["release_commit_mismatch"]
+    assert rebound["source_commit"] == moved_head
+    assert rebound["release"]["git_commit"] == commit
+    assert verify_private_learning_release_packet(
+        packet_from_json(packet_to_json(rebound)), _PACKET_KEY
     )

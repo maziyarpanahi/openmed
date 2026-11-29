@@ -1,46 +1,98 @@
-"""Non-compensable v3.3 private-learning release gate and signed packet.
+"""Private-learning release gate: one signed packet per release candidate.
 
-The evaluator is offline and metadata-only.  A versioned release-evidence
-manifest lists every definition-of-done item with its required evidence digest,
-schema version and non-compensable status, plus a moved-work section with
-recorded rationale.  Producers of the underlying evidence (protocol profile,
-site lifecycle, chaos suite, DP utility study, language cohort, synthetic
-controls, compatibility matrix and the release-assurance artifacts) are not
-imported: each one is referenced only by digest and schema version and is
-supplied as an HMAC-signed evidence entry.
+The gate turns the private-learning definition of done of one release into a
+signed, offline-verifiable evidence packet. Each release has a closed,
+versioned catalog of items:
 
-Every item passes or fails separately with stable reason codes.  Items are
-never collapsed into a score, and a ``READY`` packet is not release authority:
-tagging and publishing still require separate explicit authorization.
+``v3.3``
+    The original definition of done (#3852). It has no GA-only items, so its
+    tag and GA decisions are always equal.
+``v4.2``
+    The experimental release (#5306). Items that shipped in v3.2 are dropped,
+    the three outside-party gates (sealed evaluation at independent sites, the
+    reviewed protocol profile and the pre-registered DP utility study) are
+    GA-only, and the exit gates block the tag.
+
+Every packet reports two decisions:
+
+``tag_decision``
+    ``READY`` when every item that is not GA-only passed, including the exit
+    gates, and the manifest has no release-level failure.
+``ga_decision``
+    ``READY`` only when the tag is ready *and* every GA-only item passed.
+
+``stability_label`` stays ``experimental`` while any GA-only item is open or
+failed. GA-only items appear in every packet with their evidence status: they
+may stay open, but omitting one or moving it to another milestone fails with
+a stable reason code.
+
+The evaluator is offline and metadata-only. Evidence producers are never
+imported: the versioned manifest declares each item non-compensable and names
+its evidence by a digest-kind
+:class:`~openmed.core.schemas.evidence_ref.EvidenceRef` (the digest and schema
+identifier of that evidence), and each result arrives as an evidence entry
+carrying the same reference, signed with a caller-supplied HMAC key. Items
+pass or fail separately with stable reason codes and are never collapsed into
+a score.
+
+The packet decision is one canonical
+:class:`~openmed.core.schemas.policy_receipt.PolicyReceipt` bound to the
+manifest commit and the evaluated source commit and signed with the caller's
+packet key (#5311). The packet is a view over that receipt, and verification
+rebuilds the receipt from the view. A ``READY`` packet grants no tagging or
+publishing authority. The gate registers no evidence-reference or receipt
+schema of its own.
 """
 
 from __future__ import annotations
 
 import hashlib
 import hmac
-import json
 import re
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Final
 
-from openmed.core.audit import stable_hash
 from openmed.core.errors import LegacyRootedError
+from openmed.core.portable_bundle import PortableBundleError, canonical_json_bytes
+from openmed.core.schemas.evidence_ref import (
+    EVIDENCE_REF_KIND_DIGEST,
+    EvidenceRef,
+    EvidenceRefError,
+    strict_json_object,
+)
+from openmed.core.schemas.policy_receipt import (
+    RECEIPT_UNSIGNED,
+    VERIFIED,
+    PolicyReceipt,
+    PolicyReceiptError,
+    ReceiptPolicy,
+    verify_policy_receipt,
+)
 
 PRIVATE_LEARNING_RELEASE_MANIFEST_SCHEMA_VERSION: Final = (
-    "openmed.eval.private_learning_release_manifest.v1"
+    "openmed.eval.private_learning_release_manifest.v2"
 )
 PRIVATE_LEARNING_RELEASE_EVIDENCE_SCHEMA_VERSION: Final = (
-    "openmed.eval.private_learning_release_evidence.v1"
+    "openmed.eval.private_learning_release_evidence.v2"
 )
 PRIVATE_LEARNING_RELEASE_PACKET_SCHEMA_VERSION: Final = (
-    "openmed.eval.private_learning_release_packet.v1"
+    "openmed.eval.private_learning_release_packet.v2"
 )
+PRIVATE_LEARNING_RELEASE_MANIFEST_SCHEMA_VERSION_V1: Final = (
+    "openmed.eval.private_learning_release_manifest.v1"
+)
+RECEIPT_TYPE: Final = "private_learning.release_readiness"
+RECEIPT_POLICY_ID: Final = "private_learning.release_readiness"
+DEFAULT_PACKET_KEY_ID: Final = "private-learning-release"
 
 READY: Final = "READY"
-NOT_READY: Final = "NOT_READY"
+BLOCKED: Final = "BLOCKED"
+STABILITY_EXPERIMENTAL: Final = "experimental"
+STABILITY_GA_CANDIDATE: Final = "ga_candidate"
+RELEASE_AUTHORITY_NOT_GRANTED: Final = "not_granted"
 
 P0: Final = "P0"
 P1: Final = "P1"
@@ -49,9 +101,7 @@ PRIORITIES: Final = (P0, P1, P2)
 
 PASSED: Final = "passed"
 FAILED: Final = "failed"
-MOVED: Final = "moved"
-
-RELEASE_AUTHORITY_NOT_GRANTED: Final = "not_granted"
+OPEN: Final = "open"
 
 MOVE_RATIONALE_CODES: Final = frozenset(
     {
@@ -61,7 +111,6 @@ MOVE_RATIONALE_CODES: Final = frozenset(
         "superseded_by_later_work",
     }
 )
-
 ITEM_REASON_CODES: Final = frozenset(
     {
         "evidence_commit_mismatch",
@@ -75,6 +124,8 @@ ITEM_REASON_CODES: Final = frozenset(
         "evidence_signature_invalid",
         "evidence_stale",
         "evidence_unsigned",
+        "ga_evidence_open",
+        "ga_item_omitted",
         "item_compensable",
         "item_contract_mismatch",
         "item_declared_twice",
@@ -86,6 +137,8 @@ MOVED_REASON_CODES: Final = frozenset(
     {
         "moved_contract_mismatch",
         "moved_duplicate",
+        "moved_exit_gate_refused",
+        "moved_ga_item_refused",
         "moved_item_still_declared",
         "moved_p0_refused",
         "moved_privacy_invariant_refused",
@@ -98,6 +151,7 @@ RELEASE_REASON_CODES: Final = frozenset(
     {
         "evidence_invalid",
         "evidence_unexpected_item",
+        "ga_item_omitted",
         "manifest_item_duplicate",
         "manifest_item_order_invalid",
         "manifest_item_unknown",
@@ -105,24 +159,42 @@ RELEASE_REASON_CODES: Final = frozenset(
         "release_commit_mismatch",
     }
 )
+PACKET_VERIFIED: Final = "packet_verified"
+PACKET_INVALID: Final = "packet_invalid"
+PACKET_UNSIGNED: Final = "packet_unsigned"
+PACKET_DIGEST_MISMATCH: Final = "packet_digest_mismatch"
+PACKET_SIGNATURE_INVALID: Final = "packet_signature_invalid"
 
-_SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
-_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
-_ITEM_ID = re.compile(r"[a-z][a-z0-9_]{0,63}")
-_WORK_REF = re.compile(r"gh-[1-9][0-9]{0,6}")
-_MILESTONE = re.compile(r"v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
-_SCHEMA = re.compile(r"openmed(?:\.[a-z0-9_]{1,64}){1,6}\.v[1-9][0-9]{0,3}")
-_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
-_TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-_MAX_AGE_SECONDS = 31_536_000
-_MIN_KEY_BYTES = 32
+_SHA: Final = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+_DIGEST: Final = re.compile(r"sha256:[0-9a-f]{64}")
+_SIGNATURE: Final = re.compile(r"hmac-sha256:[0-9a-f]{64}")
+_ITEM_ID: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_WORK_REF: Final = re.compile(r"gh-[1-9][0-9]{0,6}")
+_MILESTONE: Final = re.compile(r"v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
+_SCHEMA: Final = re.compile(r"openmed(?:\.[a-z0-9_]{1,64}){1,6}\.v[1-9][0-9]{0,3}")
+_TIMESTAMP: Final = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
+)
+_TIMESTAMP_FORMAT: Final = "%Y-%m-%dT%H:%M:%SZ"
+_MAX_AGE_SECONDS: Final = 31_536_000
+_MIN_KEY_BYTES: Final = 32
 
-_MANIFEST_FIELDS = frozenset(
+_MANIFEST_FIELDS: Final = frozenset(
     {"items", "moved_work", "policy", "release", "schema_version"}
 )
-_RELEASE_FIELDS = frozenset({"git_commit", "release_id"})
-_POLICY_FIELDS = frozenset({"max_evidence_age_seconds"})
-_ITEM_FIELDS = frozenset(
+_RELEASE_FIELDS: Final = frozenset({"git_commit", "release_id"})
+_POLICY_FIELDS: Final = frozenset({"max_evidence_age_seconds"})
+_CONTRACT_FIELDS: Final = ("exit_gate", "ga_only", "ga_target", "priority")
+_ITEM_FIELDS: Final = frozenset(
+    {
+        *_CONTRACT_FIELDS,
+        "item_id",
+        "non_compensable",
+        "privacy_invariant",
+        "required_evidence",
+    }
+)
+_V1_ITEM_FIELDS: Final = frozenset(
     {
         "item_id",
         "non_compensable",
@@ -132,7 +204,7 @@ _ITEM_FIELDS = frozenset(
         "required_schema_version",
     }
 )
-_MOVED_FIELDS = frozenset(
+_MOVED_FIELDS: Final = frozenset(
     {
         "priority",
         "privacy_invariant",
@@ -142,10 +214,9 @@ _MOVED_FIELDS = frozenset(
         "work_ref",
     }
 )
-_UNSIGNED_EVIDENCE_FIELDS = frozenset(
+_UNSIGNED_EVIDENCE_FIELDS: Final = frozenset(
     {
-        "evidence_digest",
-        "evidence_schema_version",
+        "evidence",
         "generated_at",
         "item_id",
         "schema_version",
@@ -153,153 +224,56 @@ _UNSIGNED_EVIDENCE_FIELDS = frozenset(
         "status",
     }
 )
-_EVIDENCE_FIELDS = _UNSIGNED_EVIDENCE_FIELDS | {"signature"}
-_EVIDENCE_STATUSES = frozenset({PASSED, FAILED})
-
-_PACKET_FIELDS = frozenset(
+_EVIDENCE_FIELDS: Final = _UNSIGNED_EVIDENCE_FIELDS | {"signature"}
+_EVIDENCE_STATUSES: Final = frozenset({PASSED, FAILED})
+_PACKET_FIELDS: Final = frozenset(
     {
         "catalog_digest",
-        "decision",
         "evidence_set_digest",
+        "ga_decision",
         "items",
         "manifest_digest",
         "moved_work",
-        "packet_digest",
         "reason_codes",
+        "receipt",
         "release",
         "release_authority",
         "schema_version",
-        "signature",
         "source_commit",
-    }
-)
-_PACKET_RELEASE_FIELDS = frozenset({"evaluated_at", "git_commit", "release_id"})
-_PACKET_ITEM_FIELDS = frozenset(
-    {
-        "entry_digest",
-        "item_id",
-        "priority",
-        "privacy_invariant",
-        "reason_codes",
-        "required_evidence_digest",
-        "required_schema_version",
-        "status",
-    }
-)
-_PACKET_MOVED_FIELDS = frozenset(
-    {
-        "accepted",
-        "priority",
-        "privacy_invariant",
-        "rationale_code",
-        "rationale_digest",
-        "reason_codes",
-        "target_milestone",
-        "work_ref",
+        "stability_label",
+        "tag_decision",
     }
 )
 
 
-class PrivateLearningReleaseError(ValueError, LegacyRootedError):
-    """Raised with a fixed, value-free code when configuration is invalid."""
+# ---------------------------------------------------------------------------
+# Primitive helpers
+# ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class DoneItemSpec:
-    """One closed definition-of-done item in a private-learning release.
-
-    Attributes:
-        item_id: Stable item identifier used by manifests, evidence and packets.
-        priority: Scope-policy priority (``P0``, ``P1`` or ``P2``).
-        privacy_invariant: Whether the item protects a privacy invariant and
-            therefore can never be moved out of the release.
-        source_ref: Public work reference that owns the evidence producer.
-    """
-
-    item_id: str
-    priority: str
-    privacy_invariant: bool
-    source_ref: str | None = None
-
-    def __post_init__(self) -> None:
-        if (
-            type(self.item_id) is not str
-            or _ITEM_ID.fullmatch(self.item_id) is None
-            or self.priority not in PRIORITIES
-            or type(self.privacy_invariant) is not bool
-            or (
-                self.source_ref is not None
-                and (
-                    type(self.source_ref) is not str
-                    or _WORK_REF.fullmatch(self.source_ref) is None
-                )
-            )
-        ):
-            raise PrivateLearningReleaseError("catalog_invalid")
-
-    def to_dict(self) -> dict[str, Any]:
-        """Return the published item contract."""
-        return {
-            "item_id": self.item_id,
-            "priority": self.priority,
-            "privacy_invariant": self.privacy_invariant,
-            "source_ref": self.source_ref,
-        }
+def _canonical(payload: Any) -> bytes:
+    try:
+        return canonical_json_bytes(payload)
+    except PortableBundleError:
+        raise PrivateLearningReleaseError("document_not_canonical") from None
 
 
-_V3_3_ITEMS: Final = (
-    DoneItemSpec("mvp_scope_closed", P0, False),
-    DoneItemSpec("protocol_profile", P0, True, "gh-3209"),
-    DoneItemSpec("site_lifecycle", P0, True, "gh-3210"),
-    DoneItemSpec("multi_node_chaos", P0, False, "gh-3211"),
-    DoneItemSpec("dp_utility_study", P0, True, "gh-3212"),
-    DoneItemSpec("language_cohort", P0, False, "gh-3213"),
-    DoneItemSpec("synthetic_release_controls", P0, True, "gh-3214"),
-    DoneItemSpec("compatibility_matrix", P1, False, "gh-3215"),
-    DoneItemSpec("promotion_privacy_gate", P0, True),
-    DoneItemSpec("promotion_leakage_gate", P0, True),
-    DoneItemSpec("promotion_utility_gate", P0, False),
-    DoneItemSpec("promotion_language_gate", P0, False),
-    DoneItemSpec("promotion_drift_gate", P0, False),
-    DoneItemSpec("promotion_lineage_gate", P0, False),
-    DoneItemSpec("promotion_evidence_gate", P0, False),
-    DoneItemSpec("release_notes", P0, False),
-    DoneItemSpec("migration_guidance", P0, False),
-    DoneItemSpec("api_protocol_diff", P0, False),
-    DoneItemSpec("security_privacy_evidence", P0, True),
-    DoneItemSpec("release_candidate_manifest", P0, False),
-)
-
-PRIVATE_LEARNING_RELEASE_CATALOGS: Final[Mapping[str, tuple[DoneItemSpec, ...]]] = {
-    "v3.3": _V3_3_ITEMS,
-}
-
-
-def _canonical(payload: Any) -> str:
-    return json.dumps(
-        payload,
-        allow_nan=False,
-        ensure_ascii=True,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
+def _digest(payload: Any) -> str:
+    return "sha256:" + hashlib.sha256(_canonical(payload)).hexdigest()
 
 
 def _hmac(payload: Mapping[str, Any], key: bytes) -> str:
-    value = hmac.new(key, _canonical(payload).encode("utf-8"), hashlib.sha256)
-    return "sha256:" + value.hexdigest()
+    value = hmac.new(key, _canonical(payload), hashlib.sha256).hexdigest()
+    return f"hmac-sha256:{value}"
 
 
-def _valid_key(key: Any) -> bool:
-    return isinstance(key, bytes) and len(key) >= _MIN_KEY_BYTES
+def _require_key(key: Any, code: str) -> None:
+    if not isinstance(key, bytes) or len(key) < _MIN_KEY_BYTES:
+        raise PrivateLearningReleaseError(code)
 
 
 def _matches(pattern: re.Pattern[str], value: Any) -> bool:
     return type(value) is str and pattern.fullmatch(value) is not None
-
-
-def _is_list(value: Any) -> bool:
-    return isinstance(value, list)
 
 
 def _exact(value: Any, fields: frozenset[str]) -> bool:
@@ -309,78 +283,704 @@ def _exact(value: Any, fields: frozenset[str]) -> bool:
 def _parse_timestamp(value: Any) -> datetime | None:
     if not _matches(_TIMESTAMP, value):
         return None
-    parsed = None
     try:
         parsed = datetime.strptime(value, _TIMESTAMP_FORMAT)
     except ValueError:
-        pass
-    return parsed.replace(tzinfo=timezone.utc) if parsed is not None else None
+        return None
+    return parsed.replace(tzinfo=timezone.utc)
 
 
 def _format_timestamp(value: datetime) -> str:
     return value.astimezone(timezone.utc).strftime(_TIMESTAMP_FORMAT)
 
 
-def _milestone(value: str) -> tuple[int, int]:
-    major, minor = value[1:].split(".")
+def _release_tuple(value: str) -> tuple[int, int]:
+    """Return ``(major, minor)`` of a ``vX.Y`` milestone or an ``X.Y`` version."""
+
+    major, minor = value.removeprefix("v").split(".")
     return int(major), int(minor)
 
 
-def _catalog_digest(release_id: str) -> str:
-    return stable_hash(
-        {
-            "items": [
-                spec.to_dict() for spec in PRIVATE_LEARNING_RELEASE_CATALOGS[release_id]
-            ],
-            "release_id": release_id,
+class PrivateLearningReleaseError(ValueError, LegacyRootedError):
+    """Raised with a fixed, value-free code when configuration is invalid."""
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseItemSpec:
+    """One closed definition-of-done item of a private-learning release.
+
+    Attributes:
+        item_id: Stable identifier used by manifests, evidence and packets.
+        priority: Scope-policy priority (``P0``, ``P1`` or ``P2``).
+        privacy_invariant: Whether the item protects a privacy invariant and
+            therefore can never be moved out of the release.
+        source_ref: Public work reference that owns the evidence producer.
+        exit_gate: Whether the item is an explicit tag-blocking exit gate. An
+            exit gate can never be moved and can never be GA-only.
+        ga_only: Whether the item gates general availability but not the
+            experimental tag.
+        ga_target: Milestone the GA-only item is expected to close by.
+    """
+
+    item_id: str
+    priority: str
+    privacy_invariant: bool
+    source_ref: str | None = None
+    exit_gate: bool = False
+    ga_only: bool = False
+    ga_target: str | None = None
+
+    def __post_init__(self) -> None:
+        valid = (
+            _matches(_ITEM_ID, self.item_id)
+            and self.priority in PRIORITIES
+            and type(self.privacy_invariant) is bool
+            and type(self.exit_gate) is bool
+            and type(self.ga_only) is bool
+            and (self.source_ref is None or _matches(_WORK_REF, self.source_ref))
+            and not (self.exit_gate and self.ga_only)
+            and (
+                _matches(_MILESTONE, self.ga_target)
+                if self.ga_only
+                else self.ga_target is None
+            )
+        )
+        if not valid:
+            raise PrivateLearningReleaseError("catalog_invalid")
+
+    def contract(self) -> dict[str, Any]:
+        """Return the fields a manifest must declare identically."""
+
+        return {
+            "exit_gate": self.exit_gate,
+            "ga_only": self.ga_only,
+            "ga_target": self.ga_target,
+            "priority": self.priority,
+            "privacy_invariant": self.privacy_invariant,
         }
-    )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the published item contract."""
+
+        return {
+            **self.contract(),
+            "item_id": self.item_id,
+            "source_ref": self.source_ref,
+        }
 
 
-def _validate_unsigned_entry(entry: Any) -> bool:
-    return (
-        _exact(entry, _UNSIGNED_EVIDENCE_FIELDS)
-        and entry["schema_version"] == PRIVATE_LEARNING_RELEASE_EVIDENCE_SCHEMA_VERSION
-        and _matches(_ITEM_ID, entry["item_id"])
-        and _matches(_SCHEMA, entry["evidence_schema_version"])
-        and _matches(_DIGEST, entry["evidence_digest"])
-        and _matches(_SHA, entry["source_commit"])
-        and _parse_timestamp(entry["generated_at"]) is not None
-        and entry["status"] in _EVIDENCE_STATUSES
-    )
+@dataclass(frozen=True, slots=True)
+class ReleaseCatalog:
+    """The closed definition-of-done catalog of one release.
+
+    Attributes:
+        release_id: Release milestone, for example ``v4.2``.
+        items: Items in their canonical order.
+    """
+
+    release_id: str
+    items: tuple[ReleaseItemSpec, ...]
+
+    def __post_init__(self) -> None:
+        items = tuple(self.items)
+        ids = [item.item_id for item in items]
+        if (
+            not _matches(_MILESTONE, self.release_id)
+            or not items
+            or any(not isinstance(item, ReleaseItemSpec) for item in items)
+            or len(set(ids)) != len(ids)
+            or any(
+                item.ga_only
+                and _release_tuple(str(item.ga_target))
+                <= _release_tuple(self.release_id)
+                for item in items
+            )
+        ):
+            raise PrivateLearningReleaseError("catalog_invalid")
+        object.__setattr__(self, "items", items)
+
+    @property
+    def digest(self) -> str:
+        """Digest of the canonical catalog contract."""
+
+        return _digest(
+            {
+                "items": [item.to_dict() for item in self.items],
+                "release_id": self.release_id,
+            }
+        )
+
+    @property
+    def ga_items(self) -> tuple[ReleaseItemSpec, ...]:
+        """Items that gate GA but not the tag."""
+
+        return tuple(item for item in self.items if item.ga_only)
+
+    def spec_for(self, ref: str) -> ReleaseItemSpec | None:
+        """Return the item with ``ref`` as its id or source reference."""
+
+        for item in self.items:
+            if ref in (item.item_id, item.source_ref):
+                return item
+        return None
+
+
+V3_3_CATALOG: Final = ReleaseCatalog(
+    "v3.3",
+    (
+        ReleaseItemSpec("mvp_scope_closed", P0, False),
+        ReleaseItemSpec("protocol_profile", P0, True, "gh-3209"),
+        ReleaseItemSpec("site_lifecycle", P0, True, "gh-3210"),
+        ReleaseItemSpec("multi_node_chaos", P0, False, "gh-3211"),
+        ReleaseItemSpec("dp_utility_study", P0, True, "gh-3212"),
+        ReleaseItemSpec("language_cohort", P0, False, "gh-3213"),
+        ReleaseItemSpec("synthetic_release_controls", P0, True, "gh-3214"),
+        ReleaseItemSpec("compatibility_matrix", P1, False, "gh-3215"),
+        ReleaseItemSpec("promotion_privacy_gate", P0, True),
+        ReleaseItemSpec("promotion_leakage_gate", P0, True),
+        ReleaseItemSpec("promotion_utility_gate", P0, False),
+        ReleaseItemSpec("promotion_language_gate", P0, False),
+        ReleaseItemSpec("promotion_drift_gate", P0, False),
+        ReleaseItemSpec("promotion_lineage_gate", P0, False),
+        ReleaseItemSpec("promotion_evidence_gate", P0, False),
+        ReleaseItemSpec("release_notes", P0, False),
+        ReleaseItemSpec("migration_guidance", P0, False),
+        ReleaseItemSpec("api_protocol_diff", P0, False),
+        ReleaseItemSpec("security_privacy_evidence", P0, True),
+        ReleaseItemSpec("release_candidate_manifest", P0, False),
+    ),
+)
+"""v3.3 catalog (#3852). It has no GA-only items or exit gates."""
+
+_GA_TARGET: Final = "v7.0"
+
+V4_2_CATALOG: Final = ReleaseCatalog(
+    "v4.2",
+    (
+        ReleaseItemSpec("p0_scope_closed", P0, False),
+        ReleaseItemSpec("protocol_profile", P0, True, "gh-3209", ga_only=True, ga_target=_GA_TARGET),
+        ReleaseItemSpec("site_lifecycle", P0, True, "gh-3210"),
+        ReleaseItemSpec("multi_node_chaos", P0, False, "gh-3211", exit_gate=True),
+        ReleaseItemSpec("dp_utility_study", P0, True, "gh-3212", ga_only=True, ga_target=_GA_TARGET),
+        ReleaseItemSpec("sealed_site_evaluation", P0, False, "gh-2876", ga_only=True, ga_target=_GA_TARGET),
+        ReleaseItemSpec("promotion_gate", P0, True, "gh-2880"),
+        ReleaseItemSpec("forbidden_data_audit", P1, True, "gh-3013", exit_gate=True),
+        ReleaseItemSpec("aggregation_encoding_properties", P1, True, "gh-3689", exit_gate=True),
+        ReleaseItemSpec("noise_sampling_properties", P2, True, "gh-3875", exit_gate=True),
+        ReleaseItemSpec("metadata_parser_properties", P2, False, "gh-3880", exit_gate=True),
+        ReleaseItemSpec("compatibility_matrix", P1, False, "gh-3215"),
+        ReleaseItemSpec("release_notes", P0, False),
+        ReleaseItemSpec("migration_guidance", P0, False),
+        ReleaseItemSpec("api_protocol_diff", P0, False),
+        ReleaseItemSpec("security_privacy_evidence", P0, True),
+        ReleaseItemSpec("release_candidate_manifest", P0, False),
+    ),
+)  # fmt: skip
+"""v4.2 catalog (#5306). Items that shipped in v3.2 (language cohort,
+synthetic release controls) are not listed, and the three outside-party gates
+are GA-only. The exit gates are the chaos suite (#3211), the forbidden-data
+audit (#3013) and the property tests for fixed-point encoding (#3689),
+noise sampling (#3875) and metadata parsers (#3880)."""
+
+PRIVATE_LEARNING_RELEASE_CATALOGS: Final[Mapping[str, ReleaseCatalog]] = {
+    V3_3_CATALOG.release_id: V3_3_CATALOG,
+    V4_2_CATALOG.release_id: V4_2_CATALOG,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class PacketVerification:
+    """Outcome of :func:`verify_private_learning_release_packet`."""
+
+    valid: bool
+    reason_code: str
+
+    def __bool__(self) -> bool:
+        return self.valid
+
+
+# ---------------------------------------------------------------------------
+# Evidence entries
+# ---------------------------------------------------------------------------
 
 
 def sign_private_learning_evidence(
     entry: Mapping[str, Any],
     evidence_key: bytes,
 ) -> dict[str, Any]:
-    """Return a copy of an evidence entry with its HMAC-SHA256 signature.
+    """Return a copy of one evidence entry with its HMAC-SHA256 signature.
 
-    Producers call this with a caller-controlled key to attest one
-    definition-of-done result.  The entry carries only codes, digests, the
-    source commit and a UTC timestamp; any other field is refused.
+    A producer calls this with a caller-controlled key to attest one
+    definition-of-done result. The entry carries codes, digests, the source
+    commit and a UTC timestamp only; any other field is refused.
 
     Args:
-        entry: Unsigned evidence fields: ``schema_version``, ``item_id``,
-            ``evidence_schema_version``, ``evidence_digest``,
-            ``source_commit``, ``generated_at`` and ``status``.
-        evidence_key: Injected HMAC key of at least 32 bytes.
+        entry: ``schema_version``, ``item_id``, ``evidence`` (a digest-kind
+            ``EvidenceRef`` object with an ``evidence_schema``),
+            ``source_commit``, ``generated_at`` and ``status`` (``passed`` or
+            ``failed``).
+        evidence_key: Caller-supplied HMAC key of at least 32 bytes.
 
     Returns:
         A new mapping containing the entry and its ``signature``.
 
     Raises:
-        PrivateLearningReleaseError: The key or the entry schema is invalid.
+        PrivateLearningReleaseError: ``evidence_key_invalid`` or
+            ``evidence_invalid``.
     """
-    if not _valid_key(evidence_key):
-        raise PrivateLearningReleaseError("evidence_key_invalid")
-    if not _validate_unsigned_entry(entry):
+
+    _require_key(evidence_key, "evidence_key_invalid")
+    if not _valid_unsigned_entry(entry):
         raise PrivateLearningReleaseError("evidence_invalid")
-    unsigned = {field: entry[field] for field in sorted(_UNSIGNED_EVIDENCE_FIELDS)}
+    unsigned = {name: entry[name] for name in sorted(_UNSIGNED_EVIDENCE_FIELDS)}
+    ref = _digest_ref(entry["evidence"])
+    if ref is None:
+        raise PrivateLearningReleaseError("evidence_invalid")
+    unsigned["evidence"] = ref.to_dict()
     return {**unsigned, "signature": _hmac(unsigned, evidence_key)}
 
 
-def _validate_manifest(manifest: Any) -> dict[str, Any]:
+def evidence_ref_for_item(
+    item_id: str, evidence_digest: str, evidence_schema: str
+) -> EvidenceRef:
+    """Return the digest-kind reference the gate expects for one item.
+
+    Args:
+        item_id: Catalog item id, used as the ``evidence_type``.
+        evidence_digest: ``sha256:`` digest of the producer's evidence.
+        evidence_schema: Schema identifier of that evidence, for example
+            ``openmed.eval.synthetic_evidence.v1``.
+
+    Returns:
+        A ``digest``-kind :class:`EvidenceRef`.
+
+    Raises:
+        PrivateLearningReleaseError: ``evidence_invalid`` when the reference
+            is not a ``sha256:`` digest with a gate schema identifier.
+    """
+
+    try:
+        ref = EvidenceRef.for_digest(
+            item_id, evidence_digest, evidence_schema=evidence_schema
+        )
+    except (EvidenceRefError, TypeError):
+        raise PrivateLearningReleaseError("evidence_invalid") from None
+    if _digest_ref(ref.to_dict()) is None:
+        raise PrivateLearningReleaseError("evidence_invalid")
+    return ref
+
+
+def _digest_ref(value: Any) -> EvidenceRef | None:
+    """Parse a digest-kind reference with a gate schema id, else ``None``."""
+
+    if not isinstance(value, Mapping):
+        return None
+    try:
+        ref = EvidenceRef.from_dict(value)
+    except EvidenceRefError:
+        return None
+    if (
+        ref.kind != EVIDENCE_REF_KIND_DIGEST
+        or not _matches(_DIGEST, ref.digest)
+        or not _matches(_SCHEMA, ref.evidence_schema)
+    ):
+        return None
+    return ref
+
+
+def _valid_unsigned_entry(entry: Any) -> bool:
+    return (
+        _exact(entry, _UNSIGNED_EVIDENCE_FIELDS)
+        and entry["schema_version"] == PRIVATE_LEARNING_RELEASE_EVIDENCE_SCHEMA_VERSION
+        and _matches(_ITEM_ID, entry["item_id"])
+        and _digest_ref(entry["evidence"]) is not None
+        and _matches(_SHA, entry["source_commit"])
+        and _parse_timestamp(entry["generated_at"]) is not None
+        and type(entry["status"]) is str
+        and entry["status"] in _EVIDENCE_STATUSES
+    )
+
+
+# ---------------------------------------------------------------------------
+# Evaluation
+# ---------------------------------------------------------------------------
+
+
+def evaluate_private_learning_release(
+    manifest: Mapping[str, Any],
+    evidence: Sequence[Mapping[str, Any]],
+    *,
+    source_commit: str,
+    evaluated_at: str,
+    evidence_key: bytes,
+    packet_key: bytes,
+    packet_key_id: str = DEFAULT_PACKET_KEY_ID,
+    catalogs: Mapping[str, ReleaseCatalog] | None = None,
+) -> dict[str, Any]:
+    """Evaluate a release manifest and its evidence into a signed packet.
+
+    Every catalog item is evaluated independently and in catalog order, and
+    failures never short-circuit each other. An item passes only when it has
+    exactly one signed, fresh, passing entry for the manifest commit whose
+    evidence reference matches the manifest. A GA-only item declared with no
+    required evidence is reported ``open``.
+
+    Args:
+        manifest: Versioned release-evidence manifest.
+        evidence: Signed evidence entries, in any order. Malformed entries
+            become reason codes, not exceptions.
+        source_commit: Exact commit being evaluated; must equal the manifest's
+            ``release.git_commit`` for the tag to be ready.
+        evaluated_at: Injected UTC evaluation time (``YYYY-MM-DDTHH:MM:SSZ``).
+        evidence_key: HMAC key the evidence entries were signed with.
+        packet_key: HMAC key the packet receipt is signed with. It may equal
+            ``evidence_key``.
+        packet_key_id: Non-secret key id recorded on the receipt signature.
+        catalogs: Catalogs by release id; defaults to
+            :data:`PRIVATE_LEARNING_RELEASE_CATALOGS`.
+
+    Returns:
+        The packet: a view with ``tag_decision``, ``ga_decision`` and
+        ``stability_label`` over the signed ``receipt``. It never grants
+        release authority.
+
+    Raises:
+        PrivateLearningReleaseError: A key, the evaluation inputs, a catalog
+            or the manifest structure is invalid (``manifest_invalid``,
+            ``release_unsupported``, ...).
+    """
+
+    _require_key(evidence_key, "evidence_key_invalid")
+    _require_key(packet_key, "packet_key_invalid")
+    evaluated = _parse_timestamp(evaluated_at)
+    if evaluated is None or not _matches(_SHA, source_commit):
+        raise PrivateLearningReleaseError("evaluation_input_invalid")
+    if isinstance(evidence, (str, bytes)) or not isinstance(evidence, Sequence):
+        raise PrivateLearningReleaseError("evidence_invalid")
+    available = PRIVATE_LEARNING_RELEASE_CATALOGS if catalogs is None else catalogs
+    if not isinstance(available, Mapping) or any(
+        not isinstance(catalog, ReleaseCatalog) or catalog.release_id != release_id
+        for release_id, catalog in available.items()
+    ):
+        raise PrivateLearningReleaseError("catalog_invalid")
+    normalized = _validate_manifest(manifest, available)
+    catalog = available[normalized["release"]["release_id"]]
+    release_reasons: set[str] = set()
+    if source_commit != normalized["release"]["git_commit"]:
+        release_reasons.add("release_commit_mismatch")
+
+    declared, declared_twice = _declared_items(
+        normalized["items"], catalog, release_reasons
+    )
+    moved = _evaluate_moved(normalized, catalog, set(declared))
+    if any(not row["accepted"] for row in moved):
+        release_reasons.add("moved_work_refused")
+    accepted_moves = _moved_item_ids(moved, catalog, accepted=True)
+    refused_moves = _moved_item_ids(moved, catalog, accepted=False)
+    by_item, entry_digests = _classify_evidence(
+        evidence, set(declared), release_reasons
+    )
+    context = {
+        "commit": normalized["release"]["git_commit"],
+        "declared_twice": declared_twice,
+        "evaluated": evaluated,
+        "evidence_key": evidence_key,
+        "max_age": normalized["policy"]["max_evidence_age_seconds"],
+    }
+
+    items: list[dict[str, Any]] = []
+    for spec in catalog.items:
+        row = declared.get(spec.item_id)
+        if row is None:
+            if spec.item_id in accepted_moves:
+                continue
+            code = "ga_item_omitted" if spec.ga_only else "item_undeclared"
+            if spec.ga_only:
+                release_reasons.add(code)
+            codes = {code}
+            if spec.item_id in refused_moves:
+                # A refused move never removes the item; it stays required.
+                codes.add("item_move_refused")
+            items.append(_item_result(spec, None, FAILED, codes, None))
+            continue
+        items.append(_evaluate_item(spec, row, by_item.get(spec.item_id, []), context))
+
+    tag_ready = not release_reasons and all(
+        item["status"] == PASSED for item in items if not item["ga_only"]
+    )
+    ga_ready = tag_ready and all(
+        item["status"] == PASSED for item in items if item["ga_only"]
+    )
+    packet: dict[str, Any] = {
+        "catalog_digest": catalog.digest,
+        "evidence_set_digest": _digest(sorted(entry_digests)),
+        "ga_decision": READY if ga_ready else BLOCKED,
+        "items": items,
+        "manifest_digest": _digest(normalized),
+        "moved_work": moved,
+        "reason_codes": sorted(release_reasons),
+        "release": {
+            "evaluated_at": _format_timestamp(evaluated),
+            "git_commit": normalized["release"]["git_commit"],
+            "release_id": catalog.release_id,
+        },
+        "release_authority": RELEASE_AUTHORITY_NOT_GRANTED,
+        "schema_version": PRIVATE_LEARNING_RELEASE_PACKET_SCHEMA_VERSION,
+        "source_commit": source_commit,
+        "stability_label": (
+            STABILITY_GA_CANDIDATE if ga_ready else STABILITY_EXPERIMENTAL
+        ),
+        "tag_decision": READY if tag_ready else BLOCKED,
+    }
+    try:
+        receipt = _receipt_for_view(packet).sign(packet_key, key_id=packet_key_id)
+    except PolicyReceiptError:
+        raise PrivateLearningReleaseError("packet_key_id_invalid") from None
+    packet["receipt"] = receipt.to_dict()
+    return packet
+
+
+def verify_private_learning_release_packet(
+    packet: Mapping[str, Any],
+    packet_key: bytes,
+) -> PacketVerification:
+    """Verify a packet's receipt signature and view offline.
+
+    The embedded receipt must verify with ``packet_key`` and must equal the
+    receipt rebuilt from the packet's view fields, so editing either side is
+    detected. Verification needs only the packet and the key: no Git, network
+    or model provider. HMAC needs the shared secret, so it is not a
+    public-key attestation.
+
+    Args:
+        packet: A packet from :func:`evaluate_private_learning_release`, or
+            one restored with :func:`packet_from_json`.
+        packet_key: The caller-controlled packet key (at least 32 bytes).
+
+    Returns:
+        ``packet_verified``, ``packet_invalid``, ``packet_unsigned``,
+        ``packet_digest_mismatch`` (the view no longer matches the receipt) or
+        ``packet_signature_invalid``.
+
+    Raises:
+        PrivateLearningReleaseError: ``packet_key_invalid``.
+    """
+
+    _require_key(packet_key, "packet_key_invalid")
+    if not _exact(packet, _PACKET_FIELDS) or (
+        packet["schema_version"] != PRIVATE_LEARNING_RELEASE_PACKET_SCHEMA_VERSION
+    ):
+        return PacketVerification(False, PACKET_INVALID)
+    try:
+        receipt = PolicyReceipt.from_dict(packet["receipt"])
+    except (PolicyReceiptError, EvidenceRefError, TypeError):
+        return PacketVerification(False, PACKET_INVALID)
+    result = verify_policy_receipt(receipt, packet_key)
+    if result.reason_code == RECEIPT_UNSIGNED:
+        return PacketVerification(False, PACKET_UNSIGNED)
+    if result.reason_code != VERIFIED:
+        return PacketVerification(False, PACKET_SIGNATURE_INVALID)
+    try:
+        expected = _receipt_for_view(packet)
+    except (PrivateLearningReleaseError, PolicyReceiptError, EvidenceRefError):
+        return PacketVerification(False, PACKET_DIGEST_MISMATCH)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return PacketVerification(False, PACKET_INVALID)
+    if expected.unsigned_dict() != receipt.unsigned_dict():
+        return PacketVerification(False, PACKET_DIGEST_MISMATCH)
+    return PacketVerification(True, PACKET_VERIFIED)
+
+
+def packet_receipt(packet: Mapping[str, Any]) -> PolicyReceipt:
+    """Return the canonical receipt a packet is a view over.
+
+    Args:
+        packet: A packet; verify it first.
+
+    Returns:
+        The embedded :class:`PolicyReceipt`.
+
+    Raises:
+        PrivateLearningReleaseError: ``packet_invalid`` when the packet has
+            no well-formed receipt.
+    """
+
+    if not isinstance(packet, Mapping) or "receipt" not in packet:
+        raise PrivateLearningReleaseError("packet_invalid")
+    try:
+        return PolicyReceipt.from_dict(packet["receipt"])
+    except (PolicyReceiptError, EvidenceRefError, TypeError):
+        raise PrivateLearningReleaseError("packet_invalid") from None
+
+
+def packet_to_json(packet: Mapping[str, Any]) -> str:
+    """Return a packet as byte-stable canonical JSON (RFC 8785).
+
+    Args:
+        packet: A packet from :func:`evaluate_private_learning_release`.
+
+    Returns:
+        The canonical JSON text, identical for identical packets.
+
+    Raises:
+        PrivateLearningReleaseError: ``packet_invalid`` when ``packet`` is not
+            a mapping, or ``document_not_canonical``.
+    """
+
+    if not isinstance(packet, Mapping):
+        raise PrivateLearningReleaseError("packet_invalid")
+    return _canonical(dict(packet)).decode("utf-8")
+
+
+def packet_from_json(text: str | bytes) -> dict[str, Any]:
+    """Parse stored packet JSON, refusing duplicate keys, floats and NaN.
+
+    Parsing does not authenticate the packet; pass the result to
+    :func:`verify_private_learning_release_packet`.
+
+    Args:
+        text: Packet JSON text or UTF-8 bytes.
+
+    Returns:
+        The packet mapping.
+
+    Raises:
+        PrivateLearningReleaseError: ``packet_invalid`` for anything that is
+            not one strict JSON object.
+    """
+
+    try:
+        return strict_json_object(text, error=PrivateLearningReleaseError)
+    except PrivateLearningReleaseError:
+        raise PrivateLearningReleaseError("packet_invalid") from None
+
+
+def upgrade_manifest_v1(manifest: Mapping[str, Any]) -> dict[str, Any]:
+    """Convert a v1 manifest to the v2 shape with ``EvidenceRef`` items.
+
+    Each item's ``required_evidence_digest`` and ``required_schema_version``
+    pair becomes a digest-kind ``required_evidence`` reference with the item
+    id as ``evidence_type``. v1 had no exit gates or GA-only items, so the
+    upgraded items declare ``exit_gate: false``, ``ga_only: false`` and
+    ``ga_target: null``; ``non_compensable`` is kept as declared. Evidence
+    entries are not converted: producers re-sign them in the v2 shape.
+
+    Args:
+        manifest: A ``openmed.eval.private_learning_release_manifest.v1``
+            manifest.
+
+    Returns:
+        The v2 manifest. The evaluator still validates it.
+
+    Raises:
+        PrivateLearningReleaseError: ``manifest_invalid`` for anything that
+            is not a structurally valid v1 manifest.
+    """
+
+    if not _exact(manifest, _MANIFEST_FIELDS) or (
+        manifest["schema_version"]
+        != PRIVATE_LEARNING_RELEASE_MANIFEST_SCHEMA_VERSION_V1
+    ):
+        raise PrivateLearningReleaseError("manifest_invalid")
+    items = manifest["items"]
+    if not isinstance(items, list):
+        raise PrivateLearningReleaseError("manifest_invalid")
+    upgraded = []
+    for item in items:
+        if not _exact(item, _V1_ITEM_FIELDS):
+            raise PrivateLearningReleaseError("manifest_invalid")
+        try:
+            ref = evidence_ref_for_item(
+                item["item_id"],
+                item["required_evidence_digest"],
+                item["required_schema_version"],
+            )
+        except PrivateLearningReleaseError:
+            raise PrivateLearningReleaseError("manifest_invalid") from None
+        upgraded.append(
+            {
+                "exit_gate": False,
+                "ga_only": False,
+                "ga_target": None,
+                "item_id": item["item_id"],
+                "non_compensable": item["non_compensable"],
+                "priority": item["priority"],
+                "privacy_invariant": item["privacy_invariant"],
+                "required_evidence": ref.to_dict(),
+            }
+        )
+    return {
+        "items": upgraded,
+        "moved_work": manifest["moved_work"],
+        "policy": manifest["policy"],
+        "release": manifest["release"],
+        "schema_version": PRIVATE_LEARNING_RELEASE_MANIFEST_SCHEMA_VERSION,
+    }
+
+
+def _receipt_for_view(view: Mapping[str, Any]) -> PolicyReceipt:
+    """Build the unsigned decision receipt from a packet view."""
+
+    items = view["items"]
+    moved = view["moved_work"]
+    release = view["release"]
+    statuses = Counter(item["status"] for item in items)
+    reason_codes = set(view["reason_codes"])
+    for row in (*items, *moved):
+        reason_codes.update(row["reason_codes"])
+    evidence = [
+        EvidenceRef.from_dict(item["required_evidence"])
+        for item in items
+        if item["required_evidence"] is not None
+    ]
+    return PolicyReceipt(
+        receipt_type=RECEIPT_TYPE,
+        decision=view["tag_decision"].lower(),
+        source_schema=PRIVATE_LEARNING_RELEASE_PACKET_SCHEMA_VERSION,
+        policy=ReceiptPolicy(
+            policy_id=RECEIPT_POLICY_ID,
+            version=release["release_id"],
+            digest=view["catalog_digest"],
+        ),
+        reason_codes=tuple(reason_codes),
+        counts={
+            "items_failed": statuses[FAILED],
+            "items_open": statuses[OPEN],
+            "items_passed": statuses[PASSED],
+            "moved_accepted": sum(1 for row in moved if row["accepted"]),
+            "moved_refused": sum(1 for row in moved if not row["accepted"]),
+        },
+        digests={
+            "catalog": view["catalog_digest"],
+            "evidence_set": view["evidence_set_digest"],
+            "items": _digest(items),
+            "manifest": view["manifest_digest"],
+            "moved_work": _digest(moved),
+            "reason_codes": _digest(view["reason_codes"]),
+        },
+        labels={
+            "ga_decision": view["ga_decision"].lower(),
+            "manifest_commit": release["git_commit"],
+            "release_authority": view["release_authority"],
+            "release_id": release["release_id"],
+            "source_commit": view["source_commit"],
+            "stability_label": view["stability_label"],
+            "tag_decision": view["tag_decision"].lower(),
+        },
+        flags={"release_authority_granted": False},
+        evidence=tuple(evidence),
+        issued_at=release["evaluated_at"],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Manifest, moved work and evidence helpers
+# ---------------------------------------------------------------------------
+
+
+def _validate_manifest(
+    manifest: Any, catalogs: Mapping[str, ReleaseCatalog]
+) -> dict[str, Any]:
     if not _exact(manifest, _MANIFEST_FIELDS) or (
         manifest["schema_version"] != PRIVATE_LEARNING_RELEASE_MANIFEST_SCHEMA_VERSION
     ):
@@ -390,59 +990,28 @@ def _validate_manifest(manifest: Any) -> dict[str, Any]:
         _SHA, release["git_commit"]
     ):
         raise PrivateLearningReleaseError("manifest_invalid")
-    if (
-        not _matches(_MILESTONE, release["release_id"])
-        or release["release_id"] not in PRIVATE_LEARNING_RELEASE_CATALOGS
-    ):
+    if type(release["release_id"]) is not str:
+        raise PrivateLearningReleaseError("manifest_invalid")
+    if release["release_id"] not in catalogs:
         raise PrivateLearningReleaseError("release_unsupported")
+    catalog = catalogs[release["release_id"]]
     policy = manifest["policy"]
     age = (
         policy.get("max_evidence_age_seconds") if _exact(policy, _POLICY_FIELDS) else 0
     )
     if type(age) is not int or not 1 <= age <= _MAX_AGE_SECONDS:
         raise PrivateLearningReleaseError("manifest_invalid")
-    catalog_ids = {
-        spec.item_id
-        for spec in PRIVATE_LEARNING_RELEASE_CATALOGS[release["release_id"]]
-    }
-    items = manifest["items"]
-    moved = manifest["moved_work"]
-    if not _is_list(items) or not _is_list(moved):
+    items, moved = manifest["items"], manifest["moved_work"]
+    if not isinstance(items, list) or not isinstance(moved, list):
         raise PrivateLearningReleaseError("manifest_invalid")
-    for item in items:
-        if not (
-            _exact(item, _ITEM_FIELDS)
-            and _matches(_ITEM_ID, item["item_id"])
-            and item["priority"] in PRIORITIES
-            and type(item["privacy_invariant"]) is bool
-            and type(item["non_compensable"]) is bool
-            and _matches(_SCHEMA, item["required_schema_version"])
-            and _matches(_DIGEST, item["required_evidence_digest"])
-        ):
-            raise PrivateLearningReleaseError("manifest_invalid")
-    for row in moved:
-        if not (
-            _exact(row, _MOVED_FIELDS)
-            and (_matches(_WORK_REF, row["work_ref"]) or row["work_ref"] in catalog_ids)
-            and row["priority"] in PRIORITIES
-            and type(row["privacy_invariant"]) is bool
-            and _matches(_MILESTONE, row["target_milestone"])
-            and (
-                row["rationale_code"] is None
-                or _matches(_ITEM_ID, row["rationale_code"])
-            )
-            and (
-                row["rationale_digest"] is None
-                or _matches(_DIGEST, row["rationale_digest"])
-            )
-        ):
-            raise PrivateLearningReleaseError("manifest_invalid")
+    if not all(_valid_manifest_item(item) for item in items) or not all(
+        _valid_moved_row(row, catalog) for row in moved
+    ):
+        raise PrivateLearningReleaseError("manifest_invalid")
     return {
-        "items": [
-            {field: item[field] for field in sorted(_ITEM_FIELDS)} for item in items
-        ],
+        "items": [_normalized_item(item) for item in items],
         "moved_work": [
-            {field: row[field] for field in sorted(_MOVED_FIELDS)} for row in moved
+            {name: row[name] for name in sorted(_MOVED_FIELDS)} for row in moved
         ],
         "policy": {"max_evidence_age_seconds": age},
         "release": {
@@ -453,22 +1022,100 @@ def _validate_manifest(manifest: Any) -> dict[str, Any]:
     }
 
 
+def _normalized_item(item: Mapping[str, Any]) -> dict[str, Any]:
+    row = {name: item[name] for name in sorted(_ITEM_FIELDS)}
+    ref = _digest_ref(item["required_evidence"])
+    row["required_evidence"] = None if ref is None else ref.to_dict()
+    return row
+
+
+def _valid_manifest_item(item: Any) -> bool:
+    if not _exact(item, _ITEM_FIELDS):
+        return False
+    required = item["required_evidence"]
+    open_ga = item["ga_only"] is True and required is None
+    return (
+        _matches(_ITEM_ID, item["item_id"])
+        and item["priority"] in PRIORITIES
+        and all(
+            type(item[name]) is bool
+            for name in ("exit_gate", "ga_only", "non_compensable", "privacy_invariant")
+        )
+        and (item["ga_target"] is None or _matches(_MILESTONE, item["ga_target"]))
+        and (open_ga or _digest_ref(required) is not None)
+    )
+
+
+def _valid_moved_row(row: Any, catalog: ReleaseCatalog) -> bool:
+    if not _exact(row, _MOVED_FIELDS):
+        return False
+    work_ref = row["work_ref"]
+    return (
+        (
+            _matches(_WORK_REF, work_ref)
+            or (_matches(_ITEM_ID, work_ref) and catalog.spec_for(work_ref) is not None)
+        )
+        and row["priority"] in PRIORITIES
+        and type(row["privacy_invariant"]) is bool
+        and _matches(_MILESTONE, row["target_milestone"])
+        and (row["rationale_code"] is None or _matches(_ITEM_ID, row["rationale_code"]))
+        and (
+            row["rationale_digest"] is None
+            or _matches(_DIGEST, row["rationale_digest"])
+        )
+    )
+
+
+def _declared_items(
+    rows: Sequence[Mapping[str, Any]],
+    catalog: ReleaseCatalog,
+    release_reasons: set[str],
+) -> tuple[dict[str, Mapping[str, Any]], frozenset[str]]:
+    order = {spec.item_id: index for index, spec in enumerate(catalog.items)}
+    declared: dict[str, Mapping[str, Any]] = {}
+    twice: set[str] = set()
+    for row in rows:
+        item_id = row["item_id"]
+        if item_id not in order:
+            release_reasons.add("manifest_item_unknown")
+        elif item_id in declared:
+            # The first declaration is evaluated; the repeat fails the item.
+            twice.add(item_id)
+            release_reasons.add("manifest_item_duplicate")
+        else:
+            declared[item_id] = row
+    known = [order[row["item_id"]] for row in rows if row["item_id"] in order]
+    if known != sorted(known):
+        release_reasons.add("manifest_item_order_invalid")
+    return declared, frozenset(twice)
+
+
+def _moved_item_ids(
+    moved: Sequence[Mapping[str, Any]], catalog: ReleaseCatalog, *, accepted: bool
+) -> set[str]:
+    return {
+        spec.item_id
+        for row in moved
+        if row["accepted"] is accepted
+        and (spec := catalog.spec_for(row["work_ref"])) is not None
+    }
+
+
 def _evaluate_moved(
     manifest: Mapping[str, Any],
-    catalog: Mapping[str, DoneItemSpec],
+    catalog: ReleaseCatalog,
     declared_ids: set[str],
 ) -> list[dict[str, Any]]:
-    release_id = manifest["release"]["release_id"]
     rows = manifest["moved_work"]
     counts = Counter(row["work_ref"] for row in rows)
+    release_id = manifest["release"]["release_id"]
     results: list[dict[str, Any]] = []
     for row in rows:
-        ref = row["work_ref"]
         reasons: set[str] = set()
         priorities = {row["priority"]}
         privacy = row["privacy_invariant"]
-        spec = catalog.get(ref)
-        if counts[ref] > 1:
+        spec = catalog.spec_for(row["work_ref"])
+        if counts[row["work_ref"]] > 1:
             reasons.add("moved_duplicate")
         if spec is not None:
             if (
@@ -478,8 +1125,12 @@ def _evaluate_moved(
                 reasons.add("moved_contract_mismatch")
             priorities.add(spec.priority)
             privacy = privacy or spec.privacy_invariant
-            if ref in declared_ids:
+            if spec.item_id in declared_ids:
                 reasons.add("moved_item_still_declared")
+            if spec.ga_only:
+                reasons.add("moved_ga_item_refused")
+            if spec.exit_gate:
+                reasons.add("moved_exit_gate_refused")
         if P0 in priorities:
             reasons.add("moved_p0_refused")
         if privacy:
@@ -489,20 +1140,20 @@ def _evaluate_moved(
             reasons.add("moved_rationale_missing")
         elif rationale not in MOVE_RATIONALE_CODES:
             reasons.add("moved_rationale_invalid")
-        if _milestone(row["target_milestone"]) <= _milestone(release_id):
+        if _release_tuple(row["target_milestone"]) <= _release_tuple(release_id):
             reasons.add("moved_target_not_later")
         results.append(
             {
                 "accepted": not reasons,
                 "priority": row["priority"],
                 "privacy_invariant": row["privacy_invariant"],
-                "rationale_code": (
-                    rationale if rationale in MOVE_RATIONALE_CODES else None
-                ),
+                "rationale_code": rationale
+                if rationale in MOVE_RATIONALE_CODES
+                else None,
                 "rationale_digest": row["rationale_digest"],
                 "reason_codes": sorted(reasons),
                 "target_milestone": row["target_milestone"],
-                "work_ref": ref,
+                "work_ref": row["work_ref"],
             }
         )
     return sorted(results, key=lambda item: (item["work_ref"], _canonical(item)))
@@ -510,519 +1161,168 @@ def _evaluate_moved(
 
 def _classify_evidence(
     evidence: Sequence[Any],
-    catalog: Mapping[str, DoneItemSpec],
-) -> tuple[dict[str, list[tuple[Mapping[str, Any], bool]]], set[str]]:
-    by_item: dict[str, list[tuple[Mapping[str, Any], bool]]] = {}
-    release_reasons: set[str] = set()
+    declared_ids: set[str],
+    release_reasons: set[str],
+) -> tuple[dict[str, list[Mapping[str, Any]]], list[str]]:
+    by_item: dict[str, list[Mapping[str, Any]]] = {}
+    digests: list[str] = []
     for raw in evidence:
         item_id = raw.get("item_id") if isinstance(raw, Mapping) else None
         if not _matches(_ITEM_ID, item_id):
             release_reasons.add("evidence_invalid")
             continue
-        if item_id not in catalog:
+        if item_id not in declared_ids:
             release_reasons.add("evidence_unexpected_item")
             continue
-        fields = set(raw)
-        unsigned = {
-            field: raw[field] for field in _UNSIGNED_EVIDENCE_FIELDS if field in raw
-        }
-        signature = raw.get("signature")
-        valid = (
-            fields in (_EVIDENCE_FIELDS, _UNSIGNED_EVIDENCE_FIELDS)
-            and _validate_unsigned_entry(unsigned)
-            and (signature is None or _matches(_DIGEST, signature))
-        )
-        by_item.setdefault(item_id, []).append((raw, valid))
-    return by_item, release_reasons
+        try:
+            digests.append(_digest(dict(raw)))
+        except PrivateLearningReleaseError:
+            release_reasons.add("evidence_invalid")
+            continue
+        by_item.setdefault(item_id, []).append(raw)
+    return by_item, digests
+
+
+def _evaluate_item(
+    spec: ReleaseItemSpec,
+    row: Mapping[str, Any],
+    entries: list[Mapping[str, Any]],
+    context: Mapping[str, Any],
+) -> dict[str, Any]:
+    reasons: set[str] = set()
+    if any(row[name] != value for name, value in spec.contract().items()):
+        reasons.add("item_contract_mismatch")
+    if row["non_compensable"] is not True:
+        reasons.add("item_compensable")
+    if spec.item_id in context["declared_twice"]:
+        reasons.add("item_declared_twice")
+    entry = entries[0] if len(entries) == 1 else None
+    if row["required_evidence"] is None:
+        # A GA-only item may stay open; it is reported, never dropped.
+        if entries:
+            reasons.add("evidence_digest_mismatch")
+        status = FAILED if reasons else OPEN
+        return _item_result(spec, row, status, reasons or {"ga_evidence_open"}, None)
+    if not entries:
+        reasons.add("evidence_missing")
+    elif len(entries) > 1:
+        reasons.add("evidence_duplicate")
+    else:
+        reasons |= _entry_reasons(entry, row, context)
+    status = FAILED if reasons else PASSED
+    entry_digest = None if entry is None else _digest(dict(entry))
+    return _item_result(spec, row, status, reasons, entry_digest)
 
 
 def _entry_reasons(
     entry: Mapping[str, Any],
-    declared: Mapping[str, Any] | None,
-    *,
-    git_commit: str,
-    evaluated_at: datetime,
-    max_age_seconds: int,
-    evidence_key: bytes,
+    row: Mapping[str, Any],
+    context: Mapping[str, Any],
 ) -> set[str]:
+    if set(entry) == _UNSIGNED_EVIDENCE_FIELDS or entry.get("signature") is None:
+        unsigned_ok = _valid_unsigned_entry(
+            {name: entry.get(name) for name in _UNSIGNED_EVIDENCE_FIELDS}
+        )
+        return {"evidence_unsigned"} if unsigned_ok else {"evidence_invalid"}
+    if not _exact(entry, _EVIDENCE_FIELDS):
+        return {"evidence_invalid"}
+    unsigned = {name: entry[name] for name in _UNSIGNED_EVIDENCE_FIELDS}
+    if not _valid_unsigned_entry(unsigned) or not _matches(
+        _SIGNATURE, entry["signature"]
+    ):
+        return {"evidence_invalid"}
+    if not hmac.compare_digest(
+        _hmac(unsigned, context["evidence_key"]), entry["signature"]
+    ):
+        # Content that fails authentication is not interpreted further.
+        return {"evidence_signature_invalid"}
     reasons: set[str] = set()
-    unsigned = {field: entry[field] for field in _UNSIGNED_EVIDENCE_FIELDS}
-    signature = entry.get("signature")
-    if signature is None:
-        reasons.add("evidence_unsigned")
-    elif not hmac.compare_digest(signature, _hmac(unsigned, evidence_key)):
-        reasons.add("evidence_signature_invalid")
-    if declared is not None:
-        if not hmac.compare_digest(
-            entry["evidence_digest"], declared["required_evidence_digest"]
-        ):
-            reasons.add("evidence_digest_mismatch")
-        if entry["evidence_schema_version"] != declared["required_schema_version"]:
-            reasons.add("evidence_schema_mismatch")
-    if entry["source_commit"] != git_commit:
+    ref = _digest_ref(entry["evidence"])
+    required = _digest_ref(row["required_evidence"])
+    if ref is None or required is None:
+        return {"evidence_invalid"}
+    if ref.digest != required.digest or (
+        ref.evidence_type,
+        ref.media_type,
+        ref.locator,
+    ) != (required.evidence_type, required.media_type, required.locator):
+        reasons.add("evidence_digest_mismatch")
+    if ref.evidence_schema != required.evidence_schema:
+        reasons.add("evidence_schema_mismatch")
+    if entry["source_commit"] != context["commit"]:
         reasons.add("evidence_commit_mismatch")
-    generated_at = _parse_timestamp(entry["generated_at"])
-    age = (evaluated_at - generated_at).total_seconds() if generated_at else -1
+    generated = _parse_timestamp(entry["generated_at"])
+    if generated is None:
+        return {"evidence_invalid"}
+    age = (context["evaluated"] - generated).total_seconds()
     if age < 0:
         reasons.add("evidence_from_future")
-    elif age > max_age_seconds:
+    elif age > context["max_age"]:
         reasons.add("evidence_stale")
     if entry["status"] != PASSED:
         reasons.add("evidence_failed")
     return reasons
 
 
-def evaluate_private_learning_release(
-    manifest: Mapping[str, Any],
-    evidence: Sequence[Mapping[str, Any]],
-    *,
-    source_commit: str,
-    evidence_key: bytes,
-    signing_key: bytes,
-    clock: Callable[[], datetime] | None = None,
-) -> PrivateLearningReleasePacket:
-    """Evaluate a private-learning release manifest into a signed packet.
-
-    Every definition-of-done item is evaluated independently and in catalog
-    order.  The packet is ``READY`` only when each required item has exactly
-    one signed, fresh, passing entry for the manifest commit whose digest and
-    schema version match the manifest, every moved item has an accepted move,
-    and no release-level blocker exists.  Failures never short-circuit: all
-    applicable reason codes are reported.
-
-    Args:
-        manifest: Versioned release-evidence manifest.
-        evidence: Signed evidence entries from independent producers, in any
-            order.  Malformed entries become reason codes, not exceptions.
-        source_commit: Full lowercase commit SHA of the evaluated checkout.
-        evidence_key: Caller-controlled HMAC key that verifies evidence
-            entries (at least 32 bytes).
-        signing_key: Caller-controlled HMAC key that signs the packet (at
-            least 32 bytes).  It may equal ``evidence_key``.
-        clock: Injected UTC clock.  Defaults to the system UTC clock.
-
-    Returns:
-        A signed, canonical packet, including ``NOT_READY`` decisions.
-
-    Raises:
-        PrivateLearningReleaseError: A key, commit, clock or the manifest
-            structure is invalid.  Messages are fixed codes.
-    """
-    if not _valid_key(signing_key):
-        raise PrivateLearningReleaseError("signing_key_invalid")
-    if not _valid_key(evidence_key):
-        raise PrivateLearningReleaseError("evidence_key_invalid")
-    if not _matches(_SHA, source_commit):
-        raise PrivateLearningReleaseError("source_commit_invalid")
-    if not isinstance(evidence, Sequence) or isinstance(evidence, (str, bytes)):
-        raise PrivateLearningReleaseError("evidence_invalid")
-    now = (clock or (lambda: datetime.now(timezone.utc)))()
-    if not isinstance(now, datetime) or now.utcoffset() is None:
-        raise PrivateLearningReleaseError("clock_invalid")
-    evaluated_at = now.astimezone(timezone.utc).replace(microsecond=0)
-
-    normalized = _validate_manifest(manifest)
-    release = normalized["release"]
-    specs = PRIVATE_LEARNING_RELEASE_CATALOGS[release["release_id"]]
-    catalog = {spec.item_id: spec for spec in specs}
-    order = {spec.item_id: index for index, spec in enumerate(specs)}
-    release_reasons: set[str] = set()
-    if release["git_commit"] != source_commit:
-        release_reasons.add("release_commit_mismatch")
-
-    declared: dict[str, Mapping[str, Any]] = {}
-    declared_twice: set[str] = set()
-    for item in normalized["items"]:
-        item_id = item["item_id"]
-        if item_id not in catalog:
-            release_reasons.add("manifest_item_unknown")
-        elif item_id in declared:
-            declared_twice.add(item_id)
-            release_reasons.add("manifest_item_duplicate")
-        else:
-            declared[item_id] = item
-    declared_order = [order[item_id] for item_id in declared]
-    if declared_order != sorted(declared_order):
-        release_reasons.add("manifest_item_order_invalid")
-
-    moved_rows = _evaluate_moved(normalized, catalog, set(declared))
-    moved_items = {
-        row["work_ref"]
-        for row in moved_rows
-        if row["accepted"] and row["work_ref"] in catalog
+def _item_result(
+    spec: ReleaseItemSpec,
+    row: Mapping[str, Any] | None,
+    status: str,
+    reasons: set[str],
+    entry_digest: str | None,
+) -> dict[str, Any]:
+    return {
+        **spec.contract(),
+        "entry_digest": entry_digest,
+        "item_id": spec.item_id,
+        "reason_codes": sorted(reasons),
+        "required_evidence": None if row is None else row["required_evidence"],
+        "status": status,
     }
-    refused_items = {
-        row["work_ref"]
-        for row in moved_rows
-        if not row["accepted"] and row["work_ref"] in catalog
-    }
-    if any(not row["accepted"] for row in moved_rows):
-        release_reasons.add("moved_work_refused")
-
-    by_item, evidence_reasons = _classify_evidence(evidence, catalog)
-    release_reasons |= evidence_reasons
-    if moved_items & set(by_item):
-        release_reasons.add("evidence_unexpected_item")
-
-    item_rows: list[dict[str, Any]] = []
-    for spec in specs:
-        item_id = spec.item_id
-        row: dict[str, Any] = {
-            "entry_digest": None,
-            "item_id": item_id,
-            "priority": spec.priority,
-            "privacy_invariant": spec.privacy_invariant,
-            "reason_codes": [],
-            "required_evidence_digest": None,
-            "required_schema_version": None,
-            "status": MOVED,
-        }
-        if item_id in moved_items:
-            item_rows.append(row)
-            continue
-        reasons: set[str] = set()
-        item = declared.get(item_id)
-        if item is None:
-            # A refused move never removes the item; it stays required.
-            reasons.add("item_undeclared")
-            if item_id in refused_items:
-                reasons.add("item_move_refused")
-        else:
-            row["required_evidence_digest"] = item["required_evidence_digest"]
-            row["required_schema_version"] = item["required_schema_version"]
-            if item_id in declared_twice:
-                reasons.add("item_declared_twice")
-            if (
-                item["priority"] != spec.priority
-                or item["privacy_invariant"] is not spec.privacy_invariant
-            ):
-                reasons.add("item_contract_mismatch")
-            if item["non_compensable"] is not True:
-                reasons.add("item_compensable")
-        entries = by_item.get(item_id, [])
-        if not entries:
-            reasons.add("evidence_missing")
-        elif len(entries) > 1:
-            reasons.add("evidence_duplicate")
-            if not all(valid for _, valid in entries):
-                reasons.add("evidence_invalid")
-        elif not entries[0][1]:
-            reasons.add("evidence_invalid")
-        else:
-            entry = entries[0][0]
-            reasons |= _entry_reasons(
-                entry,
-                item,
-                git_commit=release["git_commit"],
-                evaluated_at=evaluated_at,
-                max_age_seconds=normalized["policy"]["max_evidence_age_seconds"],
-                evidence_key=evidence_key,
-            )
-            row["entry_digest"] = stable_hash(dict(entry))
-        row["reason_codes"] = sorted(reasons)
-        row["status"] = FAILED if reasons else PASSED
-        item_rows.append(row)
-
-    entry_digests = sorted(
-        stable_hash(dict(entry))
-        for entries in by_item.values()
-        for entry, valid in entries
-        if valid
-    )
-    decision = (
-        READY
-        if not release_reasons
-        and all(row["status"] in (PASSED, MOVED) for row in item_rows)
-        else NOT_READY
-    )
-    unsigned = {
-        "catalog_digest": _catalog_digest(release["release_id"]),
-        "decision": decision,
-        "evidence_set_digest": stable_hash(entry_digests),
-        "items": item_rows,
-        "manifest_digest": stable_hash(normalized),
-        "moved_work": moved_rows,
-        "reason_codes": sorted(release_reasons),
-        "release": {
-            "evaluated_at": _format_timestamp(evaluated_at),
-            "git_commit": release["git_commit"],
-            "release_id": release["release_id"],
-        },
-        "release_authority": RELEASE_AUTHORITY_NOT_GRANTED,
-        "schema_version": PRIVATE_LEARNING_RELEASE_PACKET_SCHEMA_VERSION,
-        "source_commit": source_commit,
-    }
-    signed = {**unsigned, "packet_digest": stable_hash(unsigned)}
-    return PrivateLearningReleasePacket.from_dict(
-        {**signed, "signature": _hmac(signed, signing_key)}
-    )
-
-
-def _valid_reason_list(value: Any, allowed: frozenset[str]) -> bool:
-    return (
-        _is_list(value)
-        and all(type(code) is str and code in allowed for code in value)
-        and value == sorted(set(value))
-    )
-
-
-def _valid_packet_item(row: Any, spec: DoneItemSpec) -> bool:
-    if not (
-        _exact(row, _PACKET_ITEM_FIELDS)
-        and row["item_id"] == spec.item_id
-        and row["priority"] == spec.priority
-        and row["privacy_invariant"] is spec.privacy_invariant
-        and _valid_reason_list(row["reason_codes"], ITEM_REASON_CODES)
-    ):
-        return False
-    status = row["status"]
-    digests = (row["required_evidence_digest"], row["entry_digest"])
-    if status == MOVED:
-        return (
-            not row["reason_codes"]
-            and spec.priority != P0
-            and not spec.privacy_invariant
-            and digests == (None, None)
-            and row["required_schema_version"] is None
-        )
-    if any(value is not None and not _matches(_DIGEST, value) for value in digests):
-        return False
-    schema = row["required_schema_version"]
-    if schema is not None and not _matches(_SCHEMA, schema):
-        return False
-    if status == PASSED:
-        return (
-            not row["reason_codes"]
-            and all(value is not None for value in digests)
-            and schema is not None
-        )
-    return status == FAILED and bool(row["reason_codes"])
-
-
-def _valid_packet_moved(row: Any) -> bool:
-    return (
-        _exact(row, _PACKET_MOVED_FIELDS)
-        and (
-            _matches(_WORK_REF, row["work_ref"]) or _matches(_ITEM_ID, row["work_ref"])
-        )
-        and row["priority"] in PRIORITIES
-        and type(row["privacy_invariant"]) is bool
-        and _matches(_MILESTONE, row["target_milestone"])
-        and (
-            row["rationale_code"] is None
-            or row["rationale_code"] in MOVE_RATIONALE_CODES
-        )
-        and (
-            row["rationale_digest"] is None
-            or _matches(_DIGEST, row["rationale_digest"])
-        )
-        and _valid_reason_list(row["reason_codes"], MOVED_REASON_CODES)
-        and row["accepted"] is (not row["reason_codes"])
-    )
-
-
-def _validate_packet(payload: Any) -> None:
-    if not _exact(payload, _PACKET_FIELDS):
-        raise PrivateLearningReleaseError("packet_invalid")
-    release = payload["release"]
-    if not (
-        payload["schema_version"] == PRIVATE_LEARNING_RELEASE_PACKET_SCHEMA_VERSION
-        and payload["release_authority"] == RELEASE_AUTHORITY_NOT_GRANTED
-        and _exact(release, _PACKET_RELEASE_FIELDS)
-        and release["release_id"] in PRIVATE_LEARNING_RELEASE_CATALOGS
-        and _matches(_SHA, release["git_commit"])
-        and _parse_timestamp(release["evaluated_at"]) is not None
-        and _matches(_SHA, payload["source_commit"])
-        and all(
-            _matches(_DIGEST, payload[field])
-            for field in (
-                "catalog_digest",
-                "evidence_set_digest",
-                "manifest_digest",
-                "packet_digest",
-                "signature",
-            )
-        )
-        and _valid_reason_list(payload["reason_codes"], RELEASE_REASON_CODES)
-        and _is_list(payload["items"])
-        and _is_list(payload["moved_work"])
-    ):
-        raise PrivateLearningReleaseError("packet_invalid")
-    specs = PRIVATE_LEARNING_RELEASE_CATALOGS[release["release_id"]]
-    items = payload["items"]
-    moved = payload["moved_work"]
-    if (
-        len(items) != len(specs)
-        or not all(_valid_packet_item(row, spec) for row, spec in zip(items, specs))
-        or not all(_valid_packet_moved(row) for row in moved)
-        or moved != sorted(moved, key=lambda row: (row["work_ref"], _canonical(row)))
-    ):
-        raise PrivateLearningReleaseError("packet_invalid")
-    accepted = {row["work_ref"] for row in moved if row["accepted"]}
-    if any(row["status"] == MOVED and row["item_id"] not in accepted for row in items):
-        raise PrivateLearningReleaseError("packet_invalid")
-    expected = (
-        READY
-        if not payload["reason_codes"]
-        and all(row["status"] != FAILED for row in items)
-        and all(row["accepted"] for row in moved)
-        else NOT_READY
-    )
-    if payload["decision"] != expected:
-        raise PrivateLearningReleaseError("packet_invalid")
-
-
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate_key")
-        result[key] = value
-    return result
-
-
-def _reject_constant(value: str) -> None:
-    raise ValueError("non_finite")
-
-
-@dataclass(frozen=True, slots=True)
-class PrivateLearningReleasePacket:
-    """Immutable canonical release packet with offline HMAC verification."""
-
-    _json: str
-
-    @classmethod
-    def from_dict(cls, payload: Mapping[str, Any]) -> PrivateLearningReleasePacket:
-        """Restore a packet after checking its closed schema.
-
-        The schema check enforces catalog item order, closed reason codes and
-        decision consistency.  Authenticity must separately pass ``verify``.
-
-        Args:
-            payload: Serialized packet fields.
-
-        Returns:
-            The canonical packet.
-
-        Raises:
-            PrivateLearningReleaseError: The packet schema is invalid.
-        """
-        canonical = None
-        try:
-            _validate_packet(payload)
-            canonical = _canonical(payload)
-        except (
-            PrivateLearningReleaseError,
-            TypeError,
-            ValueError,
-            KeyError,
-            RecursionError,
-        ):
-            pass
-        if canonical is None:
-            raise PrivateLearningReleaseError("packet_invalid")
-        return cls(canonical)
-
-    @classmethod
-    def from_json(cls, text: str) -> PrivateLearningReleasePacket:
-        """Parse stored packet JSON, rejecting duplicate keys and NaN.
-
-        Args:
-            text: Packet JSON text.
-
-        Returns:
-            The canonical packet.
-
-        Raises:
-            PrivateLearningReleaseError: The text is not a valid packet.
-        """
-        payload = None
-        try:
-            payload = json.loads(
-                text,
-                object_pairs_hook=_reject_duplicate_keys,
-                parse_constant=_reject_constant,
-            )
-        except (TypeError, ValueError, RecursionError):
-            pass
-        if not isinstance(payload, dict):
-            raise PrivateLearningReleaseError("packet_invalid")
-        return cls.from_dict(payload)
-
-    def to_dict(self) -> dict[str, Any]:
-        """Return an independent copy of the value-free packet."""
-        return json.loads(self._json)
-
-    def to_json(self) -> str:
-        """Return byte-stable canonical JSON."""
-        return self._json
-
-    @property
-    def decision(self) -> str:
-        """Return ``READY`` or ``NOT_READY``."""
-        return self.to_dict()["decision"]
-
-    @property
-    def packet_digest(self) -> str:
-        """Return the digest of every unsigned packet field."""
-        return self.to_dict()["packet_digest"]
-
-    def failing_items(self) -> tuple[dict[str, Any], ...]:
-        """Return every failed item row in catalog order."""
-        return tuple(row for row in self.to_dict()["items"] if row["status"] == FAILED)
-
-    def verify(self, signing_key: bytes) -> bool:
-        """Verify the packet digest and HMAC signature offline.
-
-        Args:
-            signing_key: The caller-controlled packet key (at least 32 bytes).
-
-        Returns:
-            Whether the closed schema, packet digest and signature are intact.
-        """
-        if not _valid_key(signing_key):
-            return False
-        try:
-            payload = self.to_dict()
-            _validate_packet(payload)
-            signature = payload.pop("signature")
-            expected_signature = _hmac(payload, signing_key)
-            packet_digest = payload.pop("packet_digest")
-            return hmac.compare_digest(
-                packet_digest, stable_hash(payload)
-            ) and hmac.compare_digest(signature, expected_signature)
-        except (
-            PrivateLearningReleaseError,
-            TypeError,
-            ValueError,
-            KeyError,
-            RecursionError,
-        ):
-            return False
 
 
 __all__ = [
+    "BLOCKED",
+    "DEFAULT_PACKET_KEY_ID",
     "FAILED",
     "ITEM_REASON_CODES",
-    "MOVED",
     "MOVED_REASON_CODES",
     "MOVE_RATIONALE_CODES",
-    "NOT_READY",
+    "OPEN",
     "P0",
     "P1",
     "P2",
+    "PACKET_DIGEST_MISMATCH",
+    "PACKET_INVALID",
+    "PACKET_SIGNATURE_INVALID",
+    "PACKET_UNSIGNED",
+    "PACKET_VERIFIED",
     "PASSED",
     "PRIORITIES",
     "PRIVATE_LEARNING_RELEASE_CATALOGS",
     "PRIVATE_LEARNING_RELEASE_EVIDENCE_SCHEMA_VERSION",
     "PRIVATE_LEARNING_RELEASE_MANIFEST_SCHEMA_VERSION",
+    "PRIVATE_LEARNING_RELEASE_MANIFEST_SCHEMA_VERSION_V1",
     "PRIVATE_LEARNING_RELEASE_PACKET_SCHEMA_VERSION",
     "READY",
+    "RECEIPT_POLICY_ID",
+    "RECEIPT_TYPE",
     "RELEASE_AUTHORITY_NOT_GRANTED",
     "RELEASE_REASON_CODES",
-    "DoneItemSpec",
+    "STABILITY_EXPERIMENTAL",
+    "STABILITY_GA_CANDIDATE",
+    "V3_3_CATALOG",
+    "V4_2_CATALOG",
+    "PacketVerification",
     "PrivateLearningReleaseError",
-    "PrivateLearningReleasePacket",
+    "ReleaseCatalog",
+    "ReleaseItemSpec",
     "evaluate_private_learning_release",
+    "evidence_ref_for_item",
+    "packet_from_json",
+    "packet_receipt",
+    "packet_to_json",
     "sign_private_learning_evidence",
+    "upgrade_manifest_v1",
+    "verify_private_learning_release_packet",
 ]
