@@ -94,6 +94,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or is not, in the accepted set without revealing tensor values, pseudonyms
   or site identity, and `verify_aggregate_commitment()` lets an auditor
   recompute the whole commitment. It needs `hashlib` only (#2830).
+- Publish the experimental private-learning compatibility and schema-migration
+  matrix (`openmed.training.federated.compatibility`): a frozen,
+  digest-identified `FederatedCompatibilityMatrix` that declares the supported
+  protocol versions, the released and experimental record families with
+  pinned field sets and structure digests, the backend, adapter-format and
+  update-precision combinations, the pinned cryptographic primitives and the
+  accepted privacy accountant. `check_artifact_import()`,
+  `check_enrollment_compatibility()` and `negotiate_compatibility()` refuse
+  unknown or unsafe combinations with stable value-free reason codes,
+  `detect_schema_drift()` catches a schema that changes without a new
+  version, and `migrate_federated_record()` runs only declared migrations
+  through the stored-record migration registry, each version change backed by
+  an explicit major-version decision (#3215).
 - Add immutable federated round manifests
   (`openmed.training.federated.round_manifest`): a frozen, versioned
   `FederatedRoundManifest` that records the base model and adapter

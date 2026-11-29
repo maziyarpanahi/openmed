@@ -127,6 +127,8 @@ availability:
   value-free accept, review or quarantine decisions for each update from
   declared metadata, screened tensors and aggregate-level signals, never
   examples.
+- [Private-learning compatibility matrix](federated-compatibility-matrix.md):
+  the supported version combinations, migrations and major-version decisions.
 
 To bind a finished round's manifest, quorum, privacy account, aggregate
 commitment, tests and checkpoint into one signed record, see
