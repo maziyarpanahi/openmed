@@ -182,10 +182,13 @@ them has to be merged first:
   `clipped_layer_count`. The clipping report from #2825 has this shape. Set
   `clipping_policy_digest` in the policy to require a specific clipping
   policy.
-- `FederatedAggregationRule`: a `rule_id` and `aggregate(updates)` over flat
-  updates in the manifest's parameter order. Robust rules from #2832, such as
-  a trimmed or norm-clipped mean, plug in here. `FederatedMeanAggregation` is
-  the default; with it, leave-one-out aggregates come from one exact sum.
+- `FederatedAggregationFunction`: a `rule_id` and `aggregate(updates)` over
+  flat updates in the manifest's parameter order. Robust rules from #2832,
+  such as a trimmed or norm-clipped mean, plug in here.
+  `FederatedMeanAggregation` is the default; with it, leave-one-out aggregates
+  come from one exact sum. The `rule_id` is recorded in the report; use the
+  round's [aggregation rule token](federated-mechanism-compatibility.md), such
+  as `mean`, so the report and the mechanism check name the same rule.
 - `FederatedChallengeEvaluator`: a `challenge_set_digest` and
   `evaluate(candidate)`, where the candidate maps each allowlisted parameter
   to a `FederatedDenseTensor`.

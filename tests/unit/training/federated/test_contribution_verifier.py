@@ -17,7 +17,7 @@ from openmed.core.errors import OpenMedError
 from openmed.training.federated.contribution_verifier import (
     FEDERATED_CONTRIBUTION_ERROR_CODES,
     FEDERATED_CONTRIBUTION_REASON_DECISIONS,
-    FederatedAggregationRule,
+    FederatedAggregationFunction,
     FederatedAlignmentBand,
     FederatedChallengeBand,
     FederatedChallengeEvaluator,
@@ -712,8 +712,8 @@ def test_robust_rule_plugs_in_through_the_protocol() -> None:
     assert report.aggregation_rule == "coordinate_median"
     assert rule.calls == [11] + [10] * 11
     assert _by_site(report, 10)["decision"] == "quarantine"
-    assert isinstance(rule, FederatedAggregationRule)
-    assert isinstance(FederatedMeanAggregation(), FederatedAggregationRule)
+    assert isinstance(rule, FederatedAggregationFunction)
+    assert isinstance(FederatedMeanAggregation(), FederatedAggregationFunction)
 
 
 def test_mean_rule_fast_path_matches_the_generic_leave_one_out() -> None:

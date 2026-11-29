@@ -18,7 +18,7 @@ unmasked cohort aggregate as a whole. Leave-one-out never runs under secure
 aggregation: the full sum minus the sum of everyone else is the site's update.
 
 Clipping (#2825) and robust aggregation (#2832) plug in through the small
-:class:`FederatedClippingEvidence` and :class:`FederatedAggregationRule`
+:class:`FederatedClippingEvidence` and :class:`FederatedAggregationFunction`
 protocols. Challenge slices are scored through
 :class:`FederatedChallengeEvaluator`, which the coordinator owns.
 
@@ -343,11 +343,13 @@ class FederatedClippingEvidence(Protocol):
 
 
 @runtime_checkable
-class FederatedAggregationRule(Protocol):
-    """Aggregation rule the verifier scores contributions against.
+class FederatedAggregationFunction(Protocol):
+    """Aggregation function the verifier scores contributions against.
 
     Robust rules from #2832, such as a trimmed or norm-clipped mean, plug in
     through this protocol. :class:`FederatedMeanAggregation` is the default.
+    ``rule_id`` should be the rule's ``FederatedAggregationRule`` token from
+    :mod:`openmed.training.federated.mechanism_compatibility`.
     """
 
     @property
@@ -734,7 +736,7 @@ class FederatedContributionVerifier:
         manifest: FederatedRoundManifest,
         *,
         policy: FederatedContributionPolicy | None = None,
-        aggregation: FederatedAggregationRule | None = None,
+        aggregation: FederatedAggregationFunction | None = None,
         challenge: FederatedChallengeEvaluator | None = None,
     ) -> None:
         if type(manifest) is not FederatedRoundManifest:
@@ -1460,7 +1462,7 @@ __all__ = [
     "MIN_CHALLENGE_SLICES",
     "MIN_SCORING_COHORT",
     "FederatedAggregateScore",
-    "FederatedAggregationRule",
+    "FederatedAggregationFunction",
     "FederatedAlignmentBand",
     "FederatedChallengeBand",
     "FederatedChallengeEvaluator",
