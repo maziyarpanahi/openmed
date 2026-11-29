@@ -35,6 +35,7 @@ from dataclasses import InitVar, dataclass
 from enum import Enum
 from typing import Any, Final, NoReturn, Protocol, Sequence
 
+from openmed.core.errors import LegacyRootedError
 from openmed.core.labels import (
     CANONICAL_LABELS,
     DIRECT_IDENTIFIER,
@@ -97,7 +98,7 @@ class FederatedLabelCoverageReasonCode(str, Enum):
         return self.value
 
 
-class FederatedLabelCoverageError(ValueError):
+class FederatedLabelCoverageError(ValueError, LegacyRootedError):
     """Raised with a stable reason code and a field name, never input values.
 
     Args:
