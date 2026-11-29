@@ -25,7 +25,7 @@ address rather than this protocol.
 | A1 site data | Records, examples, and labels held by a site. They never leave it. |
 | A2 client updates | Adapter deltas a site submits. They can reveal training data through inversion or membership inference. |
 | A3 aggregate model | The aggregated adapter and the checkpoints derived from it. |
-| A4 signing keys | Each site's Ed25519 signing key, and any operator key that signs enrollment or round records on the coordinator's side. |
+| A4 signing keys | Each site's Ed25519 signing key, and the operator key of the identity authority that signs enrollment records (#3210). |
 | A5 round metadata | Participation, counts, timing, and state, which can reveal which sites took part. |
 | A6 evidence | Manifests, digests, and audit records used to reproduce and review a round. |
 
