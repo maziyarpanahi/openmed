@@ -262,7 +262,8 @@ class DPBudgetPolicy:
         exhaustion: Behavior once the budget is exhausted.
         delta_prime: Advanced-composition slack, zero for basic composition.
         min_rounds: Inclusive lower bound on the rounds the policy covers.
-        max_rounds: Optional inclusive upper bound; ``None`` means unbounded.
+        max_rounds: Optional inclusive upper bound; ``None`` means unbounded
+            and is only accepted when both bounds are ``total``.
         schema_version: Schema version of this contract.
 
     Raises:
@@ -652,6 +653,15 @@ def _collect_findings(
                             "invalid_round_bounds", field, observed=value
                         )
                     )
+
+    # A per-round bound only caps the total spend when the round count is
+    # capped too; without max_rounds the policy would grant unbounded loss.
+    per_round = any(
+        _enum_member(DPBudgetScope, payload.get(field)) is DPBudgetScope.PER_ROUND
+        for field in ("epsilon_scope", "delta_scope")
+    )
+    if per_round and payload.get("max_rounds", None) is None:
+        findings.append(DPBudgetPolicyFinding("invalid_round_bounds", "max_rounds"))
 
     return _sorted_findings(tuple(findings))
 

@@ -46,7 +46,7 @@ print(report.policy_digest)
 | `exhaustion` | enum | `fail_closed`, `refuse_round`, `require_review` |
 | `delta_prime` | number | `0 <= delta_prime < max_delta`, non-zero for `advanced` |
 | `min_rounds` | integer | `>= 1` |
-| `max_rounds` | integer or null | unset, or `>= min_rounds` |
+| `max_rounds` | integer or null | `>= min_rounds`; unset only when both scopes are `total` |
 | `schema_version` | string | `openmed.training.dp_budget_policy.v1` |
 
 `epsilon_scope`, `delta_scope`, `accountant`, `composition`, and `exhaustion`
@@ -71,7 +71,9 @@ vocabulary `DP_BUDGET_POLICY_REASON_CODES`:
 Floating-point bounds must be finite, so `NaN`, positive infinity, and negative
 infinity are rejected, and a boolean is never accepted as a number. An
 `advanced` composition requires a positive `delta_prime`, while a `basic`
-composition requires it to be exactly zero.
+composition requires it to be exactly zero. A `per_round` scope on either
+bound requires `max_rounds`: a per-round bound with no round cap would not
+bound the total privacy loss, so it is rejected with `invalid_round_bounds`.
 
 `build_dp_budget_policy()` and the `DPBudgetPolicy` constructor are strict: a
 rejected policy raises `DPBudgetPolicyRejected`, which is a

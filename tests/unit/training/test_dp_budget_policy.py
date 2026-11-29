@@ -63,7 +63,7 @@ BOUNDARY = {
     "accountant": "zcdp",
     "composition": "basic",
     "exhaustion": "refuse_round",
-    "max_rounds": None,
+    "max_rounds": 1_000,
 }
 
 VALID_POLICIES = [MINIMAL, ADVANCED, BOUNDARY]
@@ -74,7 +74,7 @@ GOLDEN_DIGESTS = {
         "sha256:177d74e2c4f468e6f7730e8497fa97638eb3720b02cee6ae33282e1b13f6d120"
     ),
     "boundary-policy": (
-        "sha256:b8b1fca54b67b0bacad01ff7af9f2dadf0e0084e18c6ff0be7d6ddc832acd31f"
+        "sha256:a26c15e1efb0a06056ffbf5f4d5a678c26756ea7f4b969ca52306d72b65d2ca7"
     ),
 }
 
@@ -506,7 +506,21 @@ def test_ambiguous_unit_scopes_are_rejected(scope_field: str, value: object) -> 
     "value", ["total", "per_round", DPBudgetScope.TOTAL, DPBudgetScope.PER_ROUND]
 )
 def test_declared_unit_scopes_are_accepted(value: object) -> None:
-    assert _report(epsilon_scope=value, delta_scope=value).valid is True
+    assert _report(epsilon_scope=value, delta_scope=value, max_rounds=10).valid is True
+
+
+@pytest.mark.parametrize("scope_field", ["epsilon_scope", "delta_scope"])
+def test_per_round_bounds_require_a_round_cap(scope_field: str) -> None:
+    unbounded = _report(**{scope_field: DPBudgetScope.PER_ROUND})
+
+    assert unbounded.valid is False
+    assert _fields(**{scope_field: DPBudgetScope.PER_ROUND}) == {
+        "max_rounds": "invalid_round_bounds"
+    }
+    assert _report(**{scope_field: "per_round", "max_rounds": None}).valid is False
+    assert _report(**{scope_field: "per_round", "max_rounds": 12}).valid is True
+    with pytest.raises(DPBudgetPolicyRejected):
+        build_dp_budget_policy(**_payload(**{scope_field: DPBudgetScope.PER_ROUND}))
 
 
 @pytest.mark.parametrize("value", ["rdp", "Renyi", "", None, 3])
