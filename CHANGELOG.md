@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added differential-privacy budget summaries that aggregate already-validated
+  consumption metadata by model family and composition method, with a
+  configurable minimum-cell floor, bucketized epsilon counts and byte-stable
+  JSON/Markdown rendering, plus offline golden tests (#3097).
 - Deterministic Draft 2020-12 JSON Schema export for committed differential-privacy
   budget policies, with finite numeric bounds, closed composition and schema-version
   fields, and offline drift tests (#3121).

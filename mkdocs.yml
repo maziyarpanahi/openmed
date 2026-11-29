@@ -393,6 +393,7 @@ nav:
           - Federated Aggregate Metrics: training/federated-metrics.md
           - Federated Round Status: training/federated-round-status.md
           - Federated Preflight: training/federated-preflight.md
+          - Differential-Privacy Budget Summaries: training/dp-budget-summaries.md
       - Parallel Corpus Governance: languages/parallel-corpus-governance.md
       - Private-Training JSON Schemas: training/private-training-schemas.md
       - Synthetic Data:
