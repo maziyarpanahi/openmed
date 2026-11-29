@@ -932,6 +932,7 @@ classification:
     - generative-model-policy.md
     - api-reference.md
   link_only:
+    - api/policy-receipts.md
     - release/v3.2.0.md
     - migration/3.1-to-3.2.md
     - privacy/clinical-preserve.md

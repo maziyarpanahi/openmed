@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the canonical value-free `PolicyReceipt` envelope and `EvidenceRef`
+  record in `openmed.core.schemas`, with Draft 2020-12 schemas registered as
+  `policy_receipt` and `evidence_ref`: RFC 8785 canonical bytes and digests,
+  HMAC-SHA256 signing and offline verification with a caller-supplied key and
+  stable reason codes, value-free validation errors, and a projection registry
+  that bespoke receipt classes register with (refs #5309, #5310, #5311).
 - Add a `federated` profile to `scripts/install/smoke_check.py` that installs
   the built wheel and sdist with only `[federated]`, then runs an offline,
   metadata-only probe: it builds a synthetic round lifecycle, schedule, status
