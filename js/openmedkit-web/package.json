@@ -96,7 +96,7 @@
   },
   "devDependencies": {
     "@huggingface/tokenizers": "0.2.0",
-    "@microsoft/api-extractor": "7.60.1",
+    "@microsoft/api-extractor": "7.60.2",
     "@types/node": "^22.10.2",
     "tsup": "^8.3.5",
     "tsx": "^4.19.2",
