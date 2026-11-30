@@ -112,6 +112,21 @@ def test_partial_sig_flags_missing_dose():
     assert "dose" in sig["missing"]
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "take 0,5 mg PO BID",
+        "take 1,000 mg PO BID",
+    ],
+)
+def test_unsupported_comma_quantity_does_not_parse_a_numeric_suffix(text):
+    sig = parse_sig(text)
+
+    assert sig["dose"] is None
+    assert sig["unit"] is None
+    assert "dose" in sig["missing"]
+
+
 def test_empty_sig_flags_everything_missing():
     sig = parse_sig("")
 
