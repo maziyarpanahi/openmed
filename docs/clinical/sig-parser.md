@@ -59,6 +59,13 @@ Malformed or partial sigs parse what is present and flag the rest:
 parse_sig("PO daily")["missing"]   # ['dose']
 ```
 
+Number punctuation that is not supported by the full-sig parser also fails
+closed, so a fractional or grouped tail is never reported as a complete dose:
+
+```python
+parse_sig("0,5 mg PO BID")["missing"]   # ['dose']
+```
+
 ## Span-attached variant
 
 `parse_sigs(text, spans)` parses the sig covered by each medication span and
