@@ -198,7 +198,7 @@ test("web results project to the canonical bytes of every vector", async () => {
     assert.equal(sha256(actual), vector.result_sha256, vector.id);
     assert.equal(sha256(vector.deidentified_text), vector.deidentified_sha256);
 
-    // The web package's own redaction routine works on UTF-16 offsets and
+    // The web package's own redaction routine works on scalar offsets and
     // leaves `keep` spans in place, so it receives every span unfiltered.
     assert.equal(
       Buffer.compare(
@@ -323,9 +323,9 @@ test("an altered offset, label, action, order, or byte fails the gate", async ()
 
   const mixedUnits = webResult(vector);
   mixedUnits.spans = vector.spans.map((span) => ({
-    ...webSpan(vector.text, span),
-    // A surface that leaked scalar offsets into UTF-16 coordinates.
-    start: span.start,
+    ...webSpan(span),
+    // Shift an in-range scalar coordinate to its old UTF-16 value.
+    start: span.utf16_start,
     end: span.end,
   }));
   assert.notEqual(project(mixedUnits), vector.result_json);
@@ -336,28 +336,28 @@ test("web projection rejects actions and offsets outside the profile", async () 
   const vector = fixture.vectors.find((item) => item.id === "emoji_sequences")!;
 
   const formatPreserve = webResult(vector);
-  formatPreserve.spans = [{ ...webSpan(vector.text, vector.spans[0]!), action: "format_preserve" }];
+  formatPreserve.spans = [{ ...webSpan(vector.spans[0]!), action: "format_preserve" }];
   assert.throws(() => toKitParityResult(formatPreserve), {
     code: "action_unknown",
     fieldPath: "$.spans[0].action",
   });
 
   const emojiText = "\u{1F600}x";
-  const splitSurrogate: OpenMedDeidentifyResult = {
+  const pastEnd: OpenMedDeidentifyResult = {
     text: emojiText,
     deidentifiedText: "[PERSON]",
     spans: [
-      { ...webSpan(emojiText, { ...vector.spans[0]!, start: 0, end: 2 }), start: 1, end: 3 },
+      { ...webSpan({ ...vector.spans[0]!, start: 0, end: 2 }), start: 1, end: 3 },
     ],
   };
-  assert.throws(() => toKitParityResult(splitSurrogate), {
-    code: "offset_not_scalar_boundary",
-    fieldPath: "$.spans[0].start",
+  assert.throws(() => toKitParityResult(pastEnd), {
+    code: "offset_out_of_bounds",
+    fieldPath: "$.spans[0].end",
   });
 
   const unknownLabel = webResult(vector);
   unknownLabel.spans = [
-    { ...webSpan(vector.text, vector.spans[0]!), canonical_label: "kitparity" as OpenMedSpan["canonical_label"] },
+    { ...webSpan(vector.spans[0]!), canonical_label: "kitparity" as OpenMedSpan["canonical_label"] },
   ];
   assert.throws(() => toKitParityResult(unknownLabel), (error: unknown) => {
     assert.ok(error instanceof KitParityError);
@@ -366,7 +366,7 @@ test("web projection rejects actions and offsets outside the profile", async () 
   });
 
   const noScore = webResult(vector);
-  noScore.spans = [{ ...webSpan(vector.text, vector.spans[0]!), score: null }];
+  noScore.spans = [{ ...webSpan(vector.spans[0]!), score: null }];
   noScore.deidentifiedText = vector.text.slice(0, scalarToUtf16Offset(vector.text, vector.spans[0]!.start)) +
     "[PERSON]" + vector.text.slice(scalarToUtf16Offset(vector.text, vector.spans[0]!.end));
   const projected = toKitParityResult(noScore);

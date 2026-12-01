@@ -56,6 +56,108 @@ test("deidentify returns OpenMedSpan records matching the Python golden", async 
   assertSpansClose(result.spans, expected.spans);
 });
 
+test("decoded spans index whole source graphemes in code points", async () => {
+  const api = await loadApi();
+  const text = "😀 ae\u0301 / ⿰木⿱日日 z";
+  const result = await api.deidentify(text, {
+    pipeline: () => [
+      { entity: "S-NAME", start: 5, end: 6 },
+      { entity: "S-OTHER", start: 11, end: 12 },
+    ],
+    hashSecret: "synthetic-offset-test",
+    replacement: (span: OpenMedSpan) => span.canonical_label === "PERSON" ? "X" : "[cluster]",
+  });
+  assert.deepEqual(
+    result.spans.map((span: OpenMedSpan) => [span.start, span.end]),
+    [[3, 5], [8, 13]],
+  );
+  assert.equal(result.deidentifiedText, "😀 aX / [cluster] z");
+  for (const [index, expected] of ["e\u0301", "⿰木⿱日日"].entries()) {
+    const span = result.spans[index]!;
+    assert.equal(text.slice(
+      api.scalarToUtf16Offset(text, span.start),
+      api.scalarToUtf16Offset(text, span.end),
+    ), expected);
+    assert.equal(span.text_hash, await api.hmacTextHash(expected, "synthetic-offset-test"));
+  }
+});
+
+test("grapheme snapping follows the Python classes at ICU differences", async () => {
+  const api = await loadApi();
+  for (const [text, surface] of [
+    ["\u1000\u102cX", "\u1000\u102c"],
+    ["\u0e01\u0e33X", "\u0e01"],
+    ["⌘\u200d⌘X", "⌘\u200d⌘"],
+    ["©\u200d©X", "©\u200d"],
+  ] as const) {
+    const result = await api.deidentify(text, {
+      pipeline: () => [{ entity: "S-NAME", start: 0, end: 1 }],
+    });
+    assert.deepEqual(result.spans.map(({ start, end }: OpenMedSpan) => [start, end]),
+      [[0, Array.from(surface).length]]);
+    assert.equal(result.deidentifiedText, "[PERSON]" + text.slice(surface.length));
+  }
+});
+
+test("token refinement starts and ends on whole source graphemes", async () => {
+  const api = await loadApi();
+  for (const [text, end, startExpected, endExpected, rendered] of [
+    ["X and\u0301!", 5, 0, 6, "[PERSON]!"],
+    ["X and\u0301!", 6, 0, 6, "[PERSON]!"],
+    [" \u093e!", 1, 0, 2, "[PERSON]!"],
+    [" \u093e!", 2, 0, 2, "[PERSON]!"],
+    [" \u0301AB", 4, 2, 4, " \u0301[PERSON]"],
+  ] as const) {
+    const result = await api.deidentify(text, {
+      pipeline: () => [{ entity: "S-NAME", start: 0, end }],
+    });
+    assert.deepEqual(result.spans.map(({ start, end }: OpenMedSpan) => [start, end]),
+      [[startExpected, endExpected]]);
+    assert.equal(result.deidentifiedText, rendered);
+    api.verifyKitParityResult(api.toKitParityResult(result), text);
+  }
+});
+
+test("overlapping labels remain available to extraction and cannot yield an ambiguous redaction", async () => {
+  const api = await loadApi();
+  const text = "e\u0301X";
+  const options = {
+    pipeline: () => [
+      { entity: "S-DATE", start: 0, end: 1 },
+      { entity: "S-ID", start: 1, end: 2 },
+    ],
+  };
+  const spans = await api.extractPii(text, options);
+  assert.deepEqual(spans.map((span: OpenMedSpan) => [span.canonical_label, span.start, span.end]),
+    [["DATE", 0, 2], ["ID_NUM", 0, 2]]);
+  await assert.rejects(api.deidentify(text, options), { code: "inference_error" });
+  const [date, id] = spans;
+  const redactId = { ...id, action: "redact", replacement: "[ID_NUM]" };
+  assert.equal(api.spansToRedactedText(text, [date, redactId]), "[ID_NUM]X");
+  assert.throws(() => api.spansToRedactedText(text, [{ ...date, action: "mask" }, redactId]),
+    { code: "inference_error" });
+  const merged = await api.deidentify("a\u0301\u0302bX", {
+    pipeline: () => [
+      { entity: "S-NAME", start: 0, end: 1 },
+      { entity: "S-NAME", start: 2, end: 4 },
+    ],
+    hashSecret: "synthetic-overlap",
+  });
+  assert.equal(merged.deidentifiedText, "[PERSON]X");
+  assert.equal(merged.spans.length, 1);
+  assert.equal(merged.spans[0].text_hash, await api.hmacTextHash("a\u0301\u0302b", "synthetic-overlap"));
+  api.verifyKitParityResult(api.toKitParityResult(merged), merged.text);
+  for (const end of [1, 2]) {
+    const adjacent = await api.deidentify("e\u0301 Z!", {
+      pipeline: () => [
+        { entity: "S-NAME", start: 0, end },
+        { entity: "S-NAME", start: 3, end: 4 },
+      ],
+    });
+    assert.equal(adjacent.deidentifiedText, "[PERSON]!");
+  }
+});
+
 test("public runtime surface is snapshot-tested", async () => {
   const api = await loadApi();
   const snapshot = JSON.parse(
@@ -674,7 +776,7 @@ test("alignment preserves decomposed accents and supplementary Unicode letters",
     });
     assert.equal(result.deidentifiedText, "Name [PERSON]");
     assert.deepEqual(result.spans.map((span) => [span.start, span.end]), [
-      [5, text.length],
+      [5, Array.from(text).length],
     ]);
   }
 });

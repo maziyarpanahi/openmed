@@ -1,9 +1,8 @@
 // Shared helpers for tests/fixtures/parity/kit_parity_vectors.json: the
 // fixture's types and the projection of a vector into the web package's own
-// UTF-16 result shape. Used by test_kit_parity.spec.ts and the contract-gate
+// Unicode scalar result shape. Used by test_kit_parity.spec.ts and the contract-gate
 // reporter.
 import {
-  scalarToUtf16Offset,
   type OpenMedDeidentifyResult,
   type OpenMedSpan,
 } from "../../js/openmedkit-web/src/index";
@@ -71,12 +70,12 @@ export interface Vectors {
   }[];
 }
 
-export function webSpan(text: string, span: VectorSpan): OpenMedSpan {
+export function webSpan(span: VectorSpan): OpenMedSpan {
   return {
     schema_version: 1,
     doc_id: "kit-parity",
-    start: scalarToUtf16Offset(text, span.start),
-    end: scalarToUtf16Offset(text, span.end),
+    start: span.start,
+    end: span.end,
     text_hash: "hmac-sha256:00",
     entity_type: span.label,
     canonical_label: span.canonical_label as OpenMedSpan["canonical_label"],
@@ -99,6 +98,6 @@ export function webResult(vector: Vector): OpenMedDeidentifyResult {
     text: vector.text,
     deidentifiedText: vector.deidentified_text,
     // Reverse the order so the projection's own sort is exercised.
-    spans: vector.spans.map((span) => webSpan(vector.text, span)).reverse(),
+    spans: vector.spans.map(webSpan).reverse(),
   };
 }

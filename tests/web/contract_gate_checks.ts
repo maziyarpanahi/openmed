@@ -205,15 +205,6 @@ function closeEnough(actual: unknown, expected: unknown, tolerance: number): boo
   }
 }
 
-/** Reason codes the offset_contract checker writes. */
-export const OFFSET_CONTRACT_REASONS = [
-  "span_count_mismatch",
-  "offset_not_scalar_boundary",
-  "grapheme_boundary_mismatch",
-  "offset_unit_mismatch",
-  "redaction_mismatch",
-] as const;
-
 interface OffsetCase {
   id: string;
   text: string;
@@ -249,16 +240,17 @@ async function checkOffsetCase(item: OffsetCase): Promise<void> {
   });
   expectCase(result.spans.length === 1, "span_count_mismatch");
   const span = result.spans[0]!;
-  const scalarStart = attempt(() => utf16ToScalarOffset(text, span.start), "offset_not_scalar_boundary");
-  const scalarEnd = attempt(() => utf16ToScalarOffset(text, span.end), "offset_not_scalar_boundary");
-  expectCase(
-    scalarStart === item.expected_start && scalarEnd === item.expected_end,
-    "grapheme_boundary_mismatch",
-  );
+  const expectedStart = scalarToUtf16Offset(text, item.expected_start);
+  const expectedEnd = scalarToUtf16Offset(text, item.expected_end);
   expectCase(
     span.start === item.expected_start && span.end === item.expected_end,
-    "offset_unit_mismatch",
+    span.start === expectedStart && span.end === expectedEnd
+      ? "offset_unit_mismatch"
+      : "grapheme_boundary_mismatch",
   );
+  const surface = text.slice(expectedStart, expectedEnd);
+  const digest = createHmac("sha256", OFFSET_HASH_SECRET).update(surface).digest("hex");
+  expectCase(span.text_hash === `hmac-sha256:${digest}`, "surface_hash_mismatch");
   expectCase(sameUtf8(result.deidentifiedText, item.expected_redacted), "redaction_mismatch");
 }
 

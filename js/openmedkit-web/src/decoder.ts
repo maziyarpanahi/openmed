@@ -1,3 +1,4 @@
+import { graphemeOffsets } from "./graphemes";
 import { alignTokenOffsets } from "./offsets";
 import {
   CANONICAL_LABELS,
@@ -246,14 +247,14 @@ export function decodeBioTokenSpans(
   for (const token of tokens) {
     if (previousIndex !== null && token.index !== previousIndex + 1) {
       if (current !== null) {
-        pushDecodedSpan(spans, current, text, threshold);
+        pushDecodedSpan(spans, current, threshold);
         current = null;
       }
     }
 
     if (token.boundary === null) {
       if (current !== null) {
-        pushDecodedSpan(spans, current, text, threshold);
+        pushDecodedSpan(spans, current, threshold);
         current = null;
       }
       previousIndex = token.index;
@@ -262,13 +263,13 @@ export function decodeBioTokenSpans(
 
     if (token.boundary === "S") {
       if (current !== null) {
-        pushDecodedSpan(spans, current, text, threshold);
+        pushDecodedSpan(spans, current, threshold);
       }
-      pushDecodedSpan(spans, activeSpanFromToken(token), text, threshold);
+      pushDecodedSpan(spans, activeSpanFromToken(token), threshold);
       current = null;
     } else if (token.boundary === "B") {
       if (current !== null) {
-        pushDecodedSpan(spans, current, text, threshold);
+        pushDecodedSpan(spans, current, threshold);
       }
       current = activeSpanFromToken(token);
     } else if (
@@ -283,15 +284,15 @@ export function decodeBioTokenSpans(
       current.baseLabel === token.baseLabel
     ) {
       appendTokenToActiveSpan(current, token);
-      pushDecodedSpan(spans, current, text, threshold);
+      pushDecodedSpan(spans, current, threshold);
       current = null;
     } else {
       if (current !== null) {
-        pushDecodedSpan(spans, current, text, threshold);
+        pushDecodedSpan(spans, current, threshold);
       }
       current = activeSpanFromToken(token);
       if (token.boundary === "E") {
-        pushDecodedSpan(spans, current, text, threshold);
+        pushDecodedSpan(spans, current, threshold);
         current = null;
       }
     }
@@ -300,9 +301,10 @@ export function decodeBioTokenSpans(
   }
 
   if (current !== null) {
-    pushDecodedSpan(spans, current, text, threshold);
+    pushDecodedSpan(spans, current, threshold);
   }
-  return mergeAdjacentSpans(spans, text);
+  if (!spans.length) return spans;
+  return refineAndMergeSpans(spans, text);
 }
 
 export function flattenTokenClassificationOutput(
@@ -346,7 +348,17 @@ export function refinePrivacyFilterSpan(
   end: number,
   text: string,
 ): { start: number; end: number } {
-  const trimmed = trimSpanWhitespace(start, end, text);
+  return refineSpan(label, start, end, text, (from, to) => trimSpanWhitespace(from, to, text));
+}
+
+function refineSpan(
+  label: string,
+  start: number,
+  end: number,
+  text: string,
+  trim: (from: number, to: number) => { start: number; end: number },
+): { start: number; end: number } {
+  const trimmed = trim(start, end);
   const spanText = text.slice(trimmed.start, trimmed.end);
   const normalized = label.toLowerCase();
   const structuredPatterns: Array<[string, RegExp]> = [
@@ -361,10 +373,8 @@ export function refinePrivacyFilterSpan(
     }
     const match = pattern.exec(spanText);
     if (match?.index !== undefined) {
-      return {
-        start: trimmed.start + match.index,
-        end: trimmed.start + match.index + match[0].length,
-      };
+      const matchStart = trimmed.start + match.index;
+      return trim(matchStart, matchStart + match[0].length);
     }
   }
 
@@ -376,7 +386,7 @@ export function refinePrivacyFilterSpan(
       break;
     }
   }
-  return trimSpanWhitespace(trimmed.start, nextEnd, text);
+  return trim(trimmed.start, nextEnd);
 }
 
 function prepareToken(
@@ -384,8 +394,8 @@ function prepareToken(
   fallbackIndex: number,
 ): PreparedToken | null {
   const label = token.entity_group ?? token.entity ?? "";
-  const start = Number(token.start);
-  const end = Number(token.end);
+  const start = Math.trunc(Number(token.start));
+  const end = Math.trunc(Number(token.end));
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
     return null;
   }
@@ -427,13 +437,8 @@ function appendTokenToActiveSpan(span: ActiveSpan, token: PreparedToken): void {
 function pushDecodedSpan(
   spans: DecodedEntitySpan[],
   span: ActiveSpan,
-  text: string,
   threshold: number,
 ): void {
-  const refined = refinePrivacyFilterSpan(span.baseLabel, span.start, span.end, text);
-  if (refined.end <= refined.start) {
-    return;
-  }
   const score =
     span.scores.length > 0
       ? span.scores.reduce((total, value) => total + value, 0) /
@@ -446,8 +451,8 @@ function pushDecodedSpan(
     entity_type: span.baseLabel,
     canonical_label: span.canonicalLabel,
     policy_label: span.policyLabel,
-    start: refined.start,
-    end: refined.end,
+    start: span.start,
+    end: span.end,
     score,
     token_count: span.tokenCount,
   });
@@ -474,20 +479,28 @@ function labelKey(label: string): string {
   return stripped.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-function mergeAdjacentSpans(
+function refineAndMergeSpans(
   spans: DecodedEntitySpan[],
   text: string,
 ): DecodedEntitySpan[] {
-  const merged: DecodedEntitySpan[] = [];
+  const { floor, ceil, points, trimNative } = graphemeOffsets(text);
+  const aligned: DecodedEntitySpan[] = [];
   for (const span of spans) {
+    const range = refineSpan(span.entity_type, span.start, span.end, text, trimNative);
+    if (range.start < range.end) {
+      aligned.push({ ...span, start: floor[range.start]!, end: ceil[range.end]! });
+    }
+  }
+  const merged: DecodedEntitySpan[] = [];
+  for (const span of aligned.sort((left, right) => left.start - right.start)) {
     const previous = merged.at(-1);
+    const { start, end } = span;
     if (
       previous &&
       previous.entity_type === span.entity_type &&
-      previous.end <= span.start &&
-      text.slice(previous.end, span.start).trim() === ""
+      (start <= previous.end || points.slice(previous.end, start).join("").trim() === "")
     ) {
-      previous.end = span.end;
+      previous.end = Math.max(previous.end, end);
       previous.token_count += span.token_count;
       if (previous.score !== null && span.score !== null) {
         previous.score =
@@ -497,7 +510,7 @@ function mergeAdjacentSpans(
       }
       continue;
     }
-    merged.push({ ...span });
+    merged.push(span);
   }
   return merged;
 }

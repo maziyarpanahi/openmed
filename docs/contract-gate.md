@@ -63,9 +63,7 @@ the `command` that writes them, or `pending` with a `tracking` issue while its
 reporter is being built. A `required` cell of an `active` runtime must name at
 least one consumer. A `required` cell of a `pending` runtime may have an empty
 `consumers` list: the cell is still part of the contract and the runtime's
-reporter has to cover it when it becomes active. Python, Swift and Kotlin are
-active. The web reporter runs in CI but stays `pending` until the web offset
-fix tracked in #5825.
+reporter has to cover it when it becomes active. Python, Swift, Kotlin and web are active.
 
 ## Case ids
 
@@ -263,7 +261,7 @@ Besides the shared codes above (`consumer_error` for an unexpected exception,
 
 | Fixture | Codes |
 | --- | --- |
-| `offset_contract` | `grapheme_boundary_mismatch` (the span is not on the expected grapheme-cluster boundaries), `offset_unit_mismatch` (the boundaries match but the span reports UTF-16 offsets, not Unicode scalars), `offset_not_scalar_boundary`, `span_count_mismatch`, `redaction_mismatch` |
+| `offset_contract` | `grapheme_boundary_mismatch` (the span is not on the expected grapheme-cluster boundaries), `offset_unit_mismatch` (the boundaries match but the span reports UTF-16 offsets, not Unicode scalars), `surface_hash_mismatch`, `span_count_mismatch`, `redaction_mismatch` |
 | `kit_parity_vectors` | `canonical_bytes_mismatch`, `result_digest_mismatch`, `deidentified_digest_mismatch`, `redaction_mismatch`, `round_trip_mismatch`, `verification_failed`, `projection_rejected`, `parse_rejected`, `rejection_not_raised`, `rejection_type_mismatch`, `reason_mismatch`, `field_path_mismatch`, `message_leaks_value`, `compatibility_mismatch` |
 | `portable_policy_vectors` | `canonical_bytes_mismatch`, `result_digest_mismatch`, `redaction_mismatch`, `decision_mismatch`, `policy_digest_mismatch`, `policy_name_mismatch`, `capabilities_mismatch`, `decision_rejected`, `unexpected_rejection`, plus the rejection codes above |
 | `decision_encoder_v1` | `result_mismatch`, `review_contract_mismatch`, `encoder_call_count_mismatch`, `encoder_input_mismatch`, `encoder_logits_mismatch`, `runtime_settings_missing`, plus the rejection codes above |
@@ -279,15 +277,11 @@ The receipt checker reads each report from the fixture text as the generator
 wrote it, because Python's float literals (`1.0`, `1e-07`) are part of the
 signed bytes and do not survive a JSON re-encoding.
 
-The `offset_contract` checker passes a synthetic prediction over each case's
-input span through `deidentify()` with an injected pipeline. The web package
-does not snap spans to grapheme clusters and reports UTF-16 offsets, so today
-the cases that need snapping fail with `grapheme_boundary_mismatch`, the
-supplementary-plane cases fail with `offset_unit_mismatch`, and the rest pass.
-The web reporter therefore stays `pending` until the web offset fix tracked in
-#5825: the gate lists those failed cases in the summary without blocking on
-them. That fix switches the web reporter to `active`, after which a failed web
-cell blocks the gate.
+The `offset_contract` checker converts the fixture input to native UTF-16 token
+offsets and calls `deidentify()` with an injected pipeline. It checks the
+returned code point offsets against the fixture's grapheme boundaries, verifies
+the HMAC of the expected source slice and compares the rendered UTF-8 bytes.
+A failed or missing required web case blocks the gate.
 
 ## Writing a reporter for another runtime
 

@@ -15,7 +15,7 @@ import { bundledPhiPipeline } from "../../web/extension/src/detector";
 const repositoryDir = resolve(process.cwd(), "../..");
 const extensionDir = resolve(repositoryDir, "web/extension/dist");
 const syntheticNote =
-  "Patient Alice Nguyen, DOB 1979-04-12, email alice@example.org.";
+  "🧪 Patient Alice Nguyen, DOB 1979-04-12, email alice@example.org.";
 
 test("extension matches local model spans, masks without network, and honors site controls", async () => {
   const manifest = JSON.parse(
@@ -54,19 +54,22 @@ test("extension matches local model spans, masks without network, and honors sit
       ],
     });
     const extensionWorker = await waitForExtensionWorker(context);
-    await extensionWorker.evaluate(() => {
+    const releaseInitialSettings = await extensionWorker.evaluateHandle(() => {
       const storage = chrome.storage.local as unknown as {
         get: (keys?: unknown) => Promise<Record<string, unknown>>;
       };
       const originalGet = storage.get.bind(storage);
+      let release!: () => void;
+      const initialSettings = new Promise<void>((resolve) => { release = resolve; });
       let firstRead = true;
       storage.get = async (keys?: unknown) => {
         if (firstRead) {
           firstRead = false;
-          await new Promise((resolveDelay) => setTimeout(resolveDelay, 500));
+          await initialSettings;
         }
         return originalGet(keys);
       };
+      return release;
     });
 
     const page = await context.newPage();
@@ -87,6 +90,7 @@ test("extension matches local model spans, masks without network, and honors sit
     }, syntheticNote);
     await expect(page.locator("#submit-count")).toHaveText("0");
     await note.fill("");
+    await releaseInitialSettings.evaluate((release) => release());
     await expect(status).toHaveText("OpenMed PHI Guard is ready.");
     await expect(mask).toBeDisabled();
 
@@ -139,7 +143,7 @@ test("extension matches local model spans, masks without network, and honors sit
     await expect(note).toHaveValue(syntheticNote);
     await mask.click();
     await expect(note).toHaveValue(
-      "Patient [PERSON], DOB [DATE_OF_BIRTH], email [EMAIL].",
+      "🧪 Patient [PERSON], DOB [DATE_OF_BIRTH], email [EMAIL].",
     );
     await expect(status).toContainText("PHI masked on-device");
     await expect(note).toHaveAttribute("data-openmed-phi-count", "0");
@@ -161,7 +165,9 @@ test("extension matches local model spans, masks without network, and honors sit
       "[data-openmed-text-redaction] mark[data-openmed-phi]",
     );
     await expect(textMarks).toHaveCount(modelOutput.length);
-    await expect(page.locator("#copy")).toContainText("[PERSON]");
+    await expect(page.locator("#copy")).toHaveText(
+      "🧪 Patient [PERSON], DOB [DATE_OF_BIRTH], email [EMAIL].",
+    );
     expect(outboundRequests).toEqual([]);
 
     await toggle.evaluate((element) => {

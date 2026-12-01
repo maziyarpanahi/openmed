@@ -313,8 +313,8 @@ export function verifyKitParityResult(
 /**
  * Project a web de-identification result into the kit-parity profile.
  *
- * Span offsets are converted from JavaScript UTF-16 indices to Unicode scalar
- * offsets against `result.text`; `entity_type` becomes `label`; a `null` score
+ * Span offsets use the source's Unicode code points. `entity_type` becomes
+ * `label`, and a `null` score
  * omits `confidence_ppm`. Actions outside the profile, such as
  * `format_preserve`, are rejected rather than mapped.
  */
@@ -322,8 +322,9 @@ export function toKitParityResult(result: OpenMedDeidentifyResult): KitParityRes
   const ordered = [...result.spans].sort(
     (left, right) => left.start - right.start || left.end - right.end,
   );
+  const length = scalarLength(result.text);
   const spans = ordered.map((span, index) =>
-    projectSpan(result.text, span, `$.spans[${index}]`),
+    projectSpan(length, span, `$.spans[${index}]`),
   );
   const projected: KitParityResult = {
     deidentified_text: result.deidentifiedText,
@@ -333,9 +334,9 @@ export function toKitParityResult(result: OpenMedDeidentifyResult): KitParityRes
   return projected;
 }
 
-function projectSpan(text: string, span: OpenMedSpan, path: string): KitParitySpan {
-  const start = convertNative(text, span.start, `${path}.start`);
-  const end = convertNative(text, span.end, `${path}.end`);
+function projectSpan(length: number, span: OpenMedSpan, path: string): KitParitySpan {
+  const start = checkedScalar(length, span.start, `${path}.start`);
+  const end = checkedScalar(length, span.end, `${path}.end`);
   if (!ACTION_SET.has(span.action)) {
     throw new KitParityError("action_unknown", `${path}.action`);
   }
@@ -358,15 +359,11 @@ function projectSpan(text: string, span: OpenMedSpan, path: string): KitParitySp
   return projected;
 }
 
-function convertNative(text: string, offset: number, path: string): number {
-  try {
-    return utf16ToScalarOffset(text, offset);
-  } catch (error) {
-    if (error instanceof KitParityError) {
-      throw new KitParityError(error.code, path);
-    }
-    throw error;
+function checkedScalar(length: number, offset: number, path: string): number {
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > length) {
+    throw new KitParityError("offset_out_of_bounds", path);
   }
+  return offset;
 }
 
 function convertConfidence(score: number, path: string): number {
