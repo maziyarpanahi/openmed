@@ -291,12 +291,43 @@ final class ConcurrencySafetyTests: XCTestCase {
             for input in inputs { group.addTask { try? await session.append(input) } }
             for _ in 0..<contention { group.addTask { _ = session.snapshot() } }
         }
+        let stateBeforeCancel = session.snapshot().state
         await session.cancel()
         let snapshot = session.snapshot()
         XCTAssertTrue(inputs.allSatisfy(\.isCleared))
-        XCTAssertEqual(snapshot.state, .cancelled)
+        XCTAssertEqual(snapshot.state, stateBeforeCancel == .failed ? .failed : .cancelled)
         XCTAssertFalse(snapshot.decoding)
         XCTAssertEqual(snapshot.bufferedFrames, 0)
+    }
+
+    func testStreamingSpeechSessionCancellationAfterFailureIsStableUnderContention() async throws {
+        let session = try StreamingSpeechSession(
+            engine: ImmediateSpeechEngine(), limits: SpeechSessionLimits(decodeStrideFrames: 160)
+        ) { _ in }
+        let outOfSequence = try speechBuffer(start: 1)
+        do {
+            try await session.append(outOfSequence)
+            XCTFail("out-of-sequence input admitted")
+        } catch {
+            XCTAssertEqual(error as? StreamingSpeechError, .sequence)
+        }
+
+        let snapshots = await withTaskGroup(of: SpeechSessionSnapshot.self, returning: [SpeechSessionSnapshot].self) { group in
+            for _ in 0..<contention {
+                group.addTask {
+                    await session.cancel()
+                    return session.snapshot()
+                }
+            }
+            return await group.reduce(into: []) { $0.append($1) }
+        }
+        XCTAssertEqual(snapshots.count, contention)
+        XCTAssertTrue(
+            snapshots.allSatisfy {
+                $0.state == .failed && $0.lifecycleState == .failed && $0.reason == .sequence
+                    && $0.bufferedFrames == 0 && !$0.decoding
+            })
+        XCTAssertTrue(outOfSequence.isCleared)
     }
 
     func testStreamingSpeechSessionSnapshotsDuringAValidStream() async throws {

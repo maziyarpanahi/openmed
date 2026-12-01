@@ -74,8 +74,7 @@ public final class StreamingSpeechSession: @unchecked Sendable, CustomStringConv
     private var work: Work?
     private var closing = false
     private var state: SpeechSessionState = .open {
-        // The first terminal state is the lifecycle outcome; later native
-        // changes, such as cancel() after a failure, cannot leave it.
+        // The first terminal state is the lifecycle outcome.
         didSet { if terminalLifecycle == nil, state != .open { terminalLifecycle = state.lifecycleState } }
     }
     private var terminalLifecycle: OpenMedSessionLifecycleState?
@@ -129,8 +128,7 @@ public final class StreamingSpeechSession: @unchecked Sendable, CustomStringConv
     /// It is the projection of the native state, except that the first
     /// terminal state is kept: `finish()`, `cancel()` and `requestCancellation()`
     /// never move a terminal session to another lifecycle state, so cancelling a
-    /// failed session still reports `failed` while ``snapshot()`` keeps the
-    /// native `cancelled`.
+    /// failed session still reports `failed` in both views.
     public var lifecycleState: OpenMedSessionLifecycleState {
         locked { terminalLifecycle ?? state.lifecycleState }
     }
@@ -190,7 +188,7 @@ public final class StreamingSpeechSession: @unchecked Sendable, CustomStringConv
     /// Fence delivery immediately; call cancel() to await decoder drain and cleanup.
     public func requestCancellation() {
         locked {
-            guard state != .finished else { return }
+            guard state == .open else { return }
             state = .cancelled
             reason = .cancelled
             generation &+= 1
