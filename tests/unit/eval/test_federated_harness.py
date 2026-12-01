@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from openmed.eval.harness import (
     BenchmarkFixture,
     FederatedDetectorSpec,
+    FederatedEvalReport,
     run_federated_leakage_eval,
 )
 from openmed.eval.metrics import EvalSpan
@@ -71,7 +75,8 @@ Path(os.environ["OPENMED_DETECTOR_OUTPUT"]).write_text(
     assert report.boundary_leakage.findings[0].text_hash in rendered
 
 
-def test_federated_harness_passes_clean_offset_only_detector(tmp_path: Path) -> None:
+@pytest.fixture
+def clean_signed_report(tmp_path: Path) -> FederatedEvalReport:
     fixture = _fixture("clean", "Morgan Lee")
     detector = _write_detector(
         tmp_path,
@@ -90,18 +95,66 @@ Path(os.environ["OPENMED_DETECTOR_OUTPUT"]).write_text(
 """.lstrip(),
     )
 
-    report = run_federated_leakage_eval(
+    return run_federated_leakage_eval(
         [fixture],
         detector=FederatedDetectorSpec(script_path=detector),
         generated_at="2026-06-29T00:00:00+00:00",
         signing_key=SIGNING_KEY,
     )
 
+
+def test_federated_harness_passes_clean_offset_only_detector(
+    clean_signed_report: FederatedEvalReport,
+) -> None:
+    report = clean_signed_report
+    assert report.verify(SIGNING_KEY)
     assert report.boundary_leakage.rate == 0.0
     assert report.boundary_leakage.findings == ()
     assert report.sandbox_violations == ()
     assert report.gate_passed is True
     assert evaluate_federated_boundary_gate(report.to_benchmark_report()).passed is True
+
+
+def test_federated_report_rejects_the_wrong_key(
+    clean_signed_report: FederatedEvalReport,
+) -> None:
+    assert clean_signed_report.verify("unrelated-test-key") is False
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["boundary_leakage", "gate_passed", "metadata", "resource_accounting"],
+)
+def test_federated_report_rejects_modified_signed_fields(
+    clean_signed_report: FederatedEvalReport, field: str
+) -> None:
+    report = clean_signed_report
+    changed_values = {
+        "boundary_leakage": replace(report.boundary_leakage, leaked_bytes=1),
+        "gate_passed": not report.gate_passed,
+        "metadata": {**report.metadata, "test_marker": "changed"},
+        "resource_accounting": {**report.resource_accounting, "test_counter": 100},
+    }
+    modified = replace(report, **{field: changed_values[field]})
+    # The reproducibility hash is public. Verification must still reject a
+    # changed signed field even when the artifact's hash matches its contents.
+    modified.repro_hash = modified.recompute_repro_hash()
+
+    assert modified.verify(SIGNING_KEY) is False
+
+
+def test_federated_report_requires_the_expected_signature_algorithm(
+    clean_signed_report: FederatedEvalReport,
+) -> None:
+    report = clean_signed_report
+    assert report.signature is not None
+    missing = replace(report, signature=None)
+    wrong_algorithm = replace(
+        report, signature=replace(report.signature, algorithm="unexpected")
+    )
+
+    assert missing.verify(SIGNING_KEY) is False
+    assert wrong_algorithm.verify(SIGNING_KEY) is False
 
 
 def test_federated_harness_reports_network_and_filesystem_violations(
