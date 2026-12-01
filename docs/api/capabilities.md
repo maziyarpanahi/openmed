@@ -26,6 +26,11 @@ The bundled JSON Schema is
 Backend and surface availability is probed with `importlib.util.find_spec`, so
 building the descriptor imports no optional package and loads no model.
 
+Backend names are lowercase ASCII snake-case tokens of at most 32 characters,
+such as `coreml` or `future_runtime_2`. The backend vocabulary is extensible
+within version 1. Consumers should treat unfamiliar backend names as strings
+and use the entries they recognize.
+
 ## Privacy
 
 The descriptor holds only controlled names, booleans, integers, public model

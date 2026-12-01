@@ -37,27 +37,9 @@
         ],
         "properties": {
           "name": {
-            "enum": [
-              "coreml",
-              "gliformer",
-              "gliner",
-              "gliner2",
-              "hf",
-              "langchain",
-              "llamaindex",
-              "mcp",
-              "medspacy",
-              "mlx",
-              "multimodal",
-              "onnx",
-              "openvino",
-              "philter",
-              "presidio",
-              "pydeid",
-              "service",
-              "spacy",
-              "triton"
-            ]
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*(?![\\s\\S])"
           },
           "extra": {
             "type": "string",
