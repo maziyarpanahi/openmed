@@ -58,6 +58,31 @@ hierarchy operators such as `is-a` and `descendent-of`, and terminology-specific
 properties raise `ValueSetExpansionUnsupportedError` instead of guessing. Send
 those definitions to a terminology server explicitly.
 
+## Filter and page a local expansion
+
+Use the local options to return a filtered page:
+
+```python
+page = expand_valueset(
+    valueset,
+    vocabularies={system: index},
+    filter="synthetic term",
+    offset=10,
+    count=10,
+    active_only=True,
+    include_designations=True,
+)
+expansion = page.to_dict()["expansion"]
+```
+
+The filter matches normalized display and designation text. Active-only
+selection excludes members explicitly marked inactive. The result contains
+FHIR-shaped `total`, `offset`, `parameter`, and `contains` fields. The response
+digest covers all selected members before pagination, so pages of the same
+selection share a digest. Use `count=0` to retrieve the total without member
+rows. Parameterized local results stay in memory, and the filter is returned
+to the calling process in `expansion.parameter`.
+
 ## Delegate FHIR `$expand` or ECL
 
 Supplying `endpoint` opts into an out-of-process request. A canonical URL calls

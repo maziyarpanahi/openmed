@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The license metadata now uses the PEP 639 SPDX form (#5400).
 - Document which optional extras install on Python 3.14 on Linux and macOS,
   with the date and commands used (#5426).
+- Support local ValueSet filtering, pagination, active-only selection and
+  designation output with a digest over the full selected membership (#4629).
 - Add a PII task pack to the openmed web package: `piiPack.resolve()` returns the pack's web candidates in the Python resolver's order from the bundled task pack manifest joined with the web ONNX catalog, and `piiPack.load()` loads the first available candidate through the ONNX loader from local files only unless `allowRemoteModels: true`, failing with a coded `TaskPackError` instead of fetching (#5406).
 - Declare portable PII, clinical-entity and medication task packs in one generated manifest (`openmed/core/data/task_packs.json`) with a JSON Schema, an offline `scripts/manifest/build_task_packs.py --check` generator and a download-free `openmed.core.task_packs.resolve(pack_id, runtime)`; the medication pack carries an extraction-only notice (#5379).
 - Add a `MedicationPack` to the Android OpenMedKit that runs a prepared PharmaDetect model and returns `MedicationMention` values (`CHEMICAL` label, Unicode scalar offsets, confidence, source model id) with the pack's extraction-only notice on every result; it has no dose, interaction or action field and triggers no follow-up action (#5405).
