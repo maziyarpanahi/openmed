@@ -156,6 +156,8 @@ config:
   throttle:
     rateLimitRps: 0
     rateLimitBurst: 0
+    # Set "process" to declare per-process limits in multi-replica deployments.
+    rateLimitScope: ""
     maxConcurrency: 0
     concurrencyWaitSeconds: 0.05
     # global, peer, or x-forwarded-for. x-forwarded-for honors the header only

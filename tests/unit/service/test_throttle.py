@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+import warnings
 from datetime import datetime
 from typing import Any
 
@@ -15,7 +16,7 @@ from fastapi.testclient import TestClient
 import openmed
 from openmed.processing.outputs import PredictionResult
 from openmed.service import runtime as service_runtime
-from openmed.service.app import create_app
+from openmed.service.app import create_app, replica_state_report
 
 LOOPBACK_BASE_URL = "http://127.0.0.1"
 # Bounds the wait for a model worker thread to start. A loaded runner can
@@ -42,6 +43,8 @@ _SERVICE_ENV_VARS = (
     "OPENMED_SERVICE_SHUTDOWN_DRAIN_SECONDS",
     "OPENMED_SERVICE_RATE_LIMIT_RPS",
     "OPENMED_SERVICE_RATE_LIMIT_BURST",
+    "OPENMED_SERVICE_RATE_LIMIT_SCOPE",
+    "OPENMED_SERVICE_REPLICA_MODE",
     "OPENMED_SERVICE_RATE_LIMIT_MAX_CONCURRENCY",
     "OPENMED_SERVICE_THROTTLE_KEY",
     "OPENMED_SERVICE_TRUSTED_PROXIES",
@@ -128,6 +131,50 @@ def test_service_throttle_config_reads_env(monkeypatch: pytest.MonkeyPatch) -> N
     assert config.max_concurrency == 3
     assert config.concurrency_wait_seconds == 0.125
     assert config.key_by == "x-forwarded-for"
+
+
+@pytest.mark.parametrize(
+    ("mode", "scope", "expect_note"),
+    [
+        ("single", None, False),
+        ("multi", None, True),
+        ("multi", "process", False),
+    ],
+)
+def test_explicit_rate_limit_scope_preserves_process_behavior(
+    monkeypatch: pytest.MonkeyPatch, mode: str, scope: str | None, expect_note: bool
+) -> None:
+    monkeypatch.setenv("OPENMED_SERVICE_RATE_LIMIT_RPS", "2")
+    monkeypatch.setenv("OPENMED_SERVICE_RATE_LIMIT_BURST", "4")
+    monkeypatch.setenv("OPENMED_SERVICE_REPLICA_MODE", mode)
+    if scope is not None:
+        monkeypatch.setenv("OPENMED_SERVICE_RATE_LIMIT_SCOPE", scope)
+
+    with warnings.catch_warnings(record=True) as captured:
+        warnings.simplefilter("always", DeprecationWarning)
+        runtime = service_runtime.ServiceRuntime.from_env()
+        app = create_app()
+        app.state.runtime = runtime
+        report = replica_state_report(app)
+        assert replica_state_report(app) == report
+
+    emitted = [
+        warning
+        for warning in captured
+        if "OPENMED_SERVICE_RATE_LIMIT_SCOPE" in str(warning.message)
+    ]
+    expected_notes = ["rate_limit_scope_implicit_process"] if expect_note else []
+    assert len(emitted) == int(expect_note)
+    assert report.readiness_details().get("notes", []) == expected_notes
+    assert runtime.throttle.rate_limit_enabled
+    assert runtime.throttle.rate_limit_rps == 2
+    assert runtime.throttle.rate_limit_burst == 4
+
+
+def test_cluster_rate_limit_scope_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENMED_SERVICE_RATE_LIMIT_SCOPE", "cluster")
+    with pytest.raises(ValueError, match="rate_limit_scope_cluster_unsupported"):
+        service_runtime.parse_service_throttle_config()
 
 
 def test_rate_limit_returns_429_with_retry_after(monkeypatch: pytest.MonkeyPatch):
