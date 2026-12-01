@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
+from jsonschema import Draft202012Validator, ValidationError
 
 from openmed.clinical.grounding import (
     FREE_VOCAB_SYSTEMS,
@@ -15,6 +17,7 @@ from openmed.clinical.grounding import (
     VocabularyChecksumError,
 )
 from openmed.core.offline import OfflineModeError
+from openmed.core.schemas import load_grounding_snapshot_manifest_schema
 
 
 def _write_fixture(path: Path, system: str) -> Path:
@@ -30,6 +33,45 @@ def _write_fixture(path: Path, system: str) -> Path:
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_imported_snapshot_matches_packaged_schema(tmp_path):
+    schema = load_grounding_snapshot_manifest_schema()
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    assert schema["properties"]["system"]["enum"] == list(FREE_VOCAB_SYSTEMS)
+    loader = VocabLoader(cache_dir=tmp_path / "cache", local_only=True)
+
+    for system in FREE_VOCAB_SYSTEMS:
+        fixture = _write_fixture(tmp_path, system)
+        manifest = loader.import_snapshot(system, fixture, version="synthetic-release")
+        payload = json.loads(
+            (loader.cache_dir / system / "manifest.json").read_text(encoding="utf-8")
+        )
+
+        assert payload == manifest.to_dict()
+        validator.validate(payload)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        {"system": "snomed"},
+        {"sha256": "sha256:invalid"},
+        {"sha256": "sha256:" + "a" * 64 + "\n"},
+        {"concepts": ["synthetic content"]},
+    ],
+    ids=["restricted-system", "bad-digest", "trailing-newline", "source-content"],
+)
+def test_snapshot_manifest_schema_rejects_invalid_metadata(tmp_path, mutation):
+    loader = VocabLoader(cache_dir=tmp_path / "cache", local_only=True)
+    fixture = _write_fixture(tmp_path, "rxnorm")
+    payload = loader.import_snapshot("rxnorm", fixture, version="synthetic").to_dict()
+
+    with pytest.raises(ValidationError):
+        Draft202012Validator(load_grounding_snapshot_manifest_schema()).validate(
+            payload | mutation
+        )
 
 
 def test_loader_indexes_fixture_for_all_free_systems(tmp_path):

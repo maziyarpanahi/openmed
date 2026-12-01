@@ -1567,6 +1567,28 @@
     ],
     "schema_version": "1.0.0"
   },
+  "openmed/core/schemas/json/grounding_snapshot_manifest.schema.json": {
+    "fingerprint": "sha256:f027a21fb3088cbe946e4161a6c269fd50ad0ce8a8815c0df20240c7f7d940df",
+    "properties": [
+      "artifact",
+      "format",
+      "license_note",
+      "sha256",
+      "system",
+      "system_uri",
+      "version"
+    ],
+    "required": [
+      "artifact",
+      "format",
+      "license_note",
+      "sha256",
+      "system",
+      "system_uri",
+      "version"
+    ],
+    "schema_version": "1.0.0"
+  },
   "openmed/core/schemas/json/identity_evidence.schema.json": {
     "fingerprint": "sha256:1afae12d3318cfb805844719cf7885f0d872244daa66df8f88a0825537067642",
     "properties": [

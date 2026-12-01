@@ -42,6 +42,21 @@ offline operation, pre-stage normalized vocabulary artifacts and use
 `local_only=True`. A download is attempted only when local-only mode is off and
 a source has an expected SHA-256; checksum-free downloads are refused.
 
+Consumers can validate the `manifest.json` written by `VocabLoader.import_snapshot()`
+offline using the bundled Draft 2020-12 schema. Pass the parsed JSON as
+`manifest_data`.
+
+```python
+from jsonschema import Draft202012Validator
+from openmed.core.schemas import load_grounding_snapshot_manifest_schema
+
+Draft202012Validator(load_grounding_snapshot_manifest_schema()).validate(manifest_data)
+```
+
+The schema checks the seven metadata fields, the supported free-system
+identifiers, and the labeled SHA-256 syntax. Comparing the recorded digest
+with the cached artifact remains a separate integrity check.
+
 ## Load a local RxNorm release
 
 RxNorm is freely redistributable, but its release files are not bundled with
