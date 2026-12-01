@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+from math import ceil
+from pathlib import Path
+from statistics import median
 
 import pytest
 
@@ -62,6 +65,58 @@ def test_cost_report_computes_local_cloud_and_breakeven_math():
     assert row.cloud_cost_per_million_characters_usd == 100.0
     assert row.savings_per_million_characters_usd == pytest.approx(99.996944444444)
     assert row.breakeven_characters == 10000028
+
+
+def test_note_length_profiles_come_from_committed_synthetic_corpora():
+    root = Path(__file__).resolve().parents[3]
+    eval_fixtures = root / "openmed" / "eval" / "fixtures"
+    sms = [
+        json.loads(line)
+        for line in (eval_fixtures / "sms_clinical.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    progress = [
+        row
+        for line in (eval_fixtures / "extraction_fairness_synthetic.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if (row := json.loads(line))["metadata"]["note_type"] == "progress_note"
+    ]
+    discharge = json.loads(
+        (root / "tests/fixtures/eval/summaries/discharge-gold.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert all(row["synthetic"] for row in sms + discharge)
+    assert all(row["metadata"]["source"] == "synthetic" for row in progress)
+    profiles = {
+        name: ceil(median(len(row["text"]) for row in rows))
+        for name, rows in (
+            ("short_message", sms),
+            ("progress_note", progress),
+            ("discharge_summary", discharge),
+        )
+    }
+    report = cost_vs_cloud_report(
+        _perf_report(), load_cloud_prices(), _hardware_cost_model()
+    )
+    payload = report.to_dict()
+    assert payload["note_length_profiles"] == profiles
+    local = payload["cost_per_100k_notes"]
+    assert set(local) == set(profiles)
+    for name, length in profiles.items():
+        assert local[name] == pytest.approx(
+            report.local_cost_per_million_characters_usd * length * 0.1
+        )
+        assert f"`{name}` ({length} chars)" in report.to_markdown()
+    for comparison, row in zip(report.comparisons, payload["comparisons"], strict=True):
+        assert set(row["cost_per_100k_notes"]) == set(profiles)
+        for name, length in profiles.items():
+            assert row["cost_per_100k_notes"][name] == pytest.approx(
+                comparison.cloud_cost_per_million_characters_usd * length * 0.1
+            )
+    assert "USD per 100,000 notes" in report.to_markdown()
 
 
 def test_breakeven_beyond_hardware_useful_life_is_never():
