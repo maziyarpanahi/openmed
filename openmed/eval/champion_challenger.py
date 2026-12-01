@@ -34,8 +34,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -48,6 +49,7 @@ from openmed.eval.release_gates import (
     GateReport,
 )
 from openmed.eval.rollout import _write_text_atomic
+from openmed.service._state_files import exclusive_lock
 
 #: Labels whose recall is treated as safety-critical for promotion. Sourced from
 #: the release-gate definition so the two never drift.
@@ -94,6 +96,8 @@ _AGGREGATE_F1_MARKERS = (
 )
 
 _ABS_TOL = 1e-12
+_RECORD_HASH = re.compile(r"sha256:[0-9a-f]{64}")
+_EXPECTATION_UNSET = object()
 
 ReportLike = GateReport | Mapping[str, Any] | str | Path
 
@@ -431,6 +435,15 @@ class ChampionPointer:
 
 
 @dataclass(frozen=True)
+class PointerConflict:
+    """Controlled conflict details for a stale promotion expectation."""
+
+    expected_hash: str | None
+    found_hash: str | None
+    code: str = field(default="pointer_conflict", init=False)
+
+
+@dataclass(frozen=True)
 class PromotionResult:
     """Outcome of applying a :class:`PromotionVerdict` to the pointer store."""
 
@@ -439,6 +452,7 @@ class PromotionResult:
     pointer_entry: ChampionPointerEntry | None = None
     record_path: Path | None = None
     issue_draft: Mapping[str, Any] | None = None
+    pointer_conflict: PointerConflict | None = None
 
 
 def compare_champion_challenger(
@@ -581,6 +595,7 @@ def apply_promotion(
     pointer_path: str | Path = CHAMPION_POINTER_PATH,
     record_path: str | Path | None = None,
     challenger_version: str | None = None,
+    expected_previous_record_hash: str | None | object = _EXPECTATION_UNSET,
 ) -> PromotionResult:
     """Advance the champion pointer only on ``PROMOTE``; otherwise leave it intact.
 
@@ -589,6 +604,11 @@ def apply_promotion(
     ``HOLD`` / ``REJECT`` the pointer store is not read or written at all -- the
     champion is left byte-for-byte unchanged -- and an offline issue draft is
     returned instead.
+
+    Supply *expected_previous_record_hash* to require the stored digest to
+    match under the pointer lock. Explicit ``None`` requires a missing entry
+    for that rollout key. Omission preserves the unconditional promotion API.
+    A conflict leaves both the pointer and optional comparison record untouched.
     """
 
     if not verdict.promoted:
@@ -598,26 +618,59 @@ def apply_promotion(
             issue_draft=build_promotion_issue_draft(verdict),
         )
 
-    written_record: Path | None = None
-    if record_path is not None:
-        written_record = write_comparison_record(verdict, record_path)
+    expected = expected_previous_record_hash
+    if (
+        expected is not _EXPECTATION_UNSET
+        and expected is not None
+        and (not isinstance(expected, str) or _RECORD_HASH.fullmatch(expected) is None)
+    ):
+        raise ValueError(
+            "expected_previous_record_hash must be a SHA-256 digest or None"
+        )
 
-    pointer = ChampionPointer.load(pointer_path)
-    previous = pointer.get(verdict.family, verdict.tier, verdict.format)
-    entry = ChampionPointerEntry(
-        family=verdict.family,
-        tier=verdict.tier,
-        format=verdict.format,
-        champion=(
-            challenger_version
-            if challenger_version is not None
-            else _version_hint(verdict.challenger_repo_id)
-        ),
-        record_hash=verdict.record_hash,
-        previous_champion=previous.champion if previous is not None else None,
-    )
-    pointer.set(entry)
-    pointer.save(pointer_path)
+    pointer_file = Path(pointer_path).resolve()
+    lock_path = pointer_file.with_name(f"{pointer_file.name}.lock")
+    if record_path is not None and Path(record_path).resolve() in {
+        pointer_file,
+        lock_path,
+    }:
+        raise ValueError("comparison record must use a separate path")
+
+    with exclusive_lock(lock_path):
+        pointer = ChampionPointer.load(pointer_file)
+        previous = pointer.get(verdict.family, verdict.tier, verdict.format)
+        found = None if previous is None else previous.record_hash
+        if expected is not _EXPECTATION_UNSET and expected != found:
+            return PromotionResult(
+                verdict=verdict,
+                promoted=False,
+                pointer_conflict=PointerConflict(
+                    expected_hash=expected if isinstance(expected, str) else None,
+                    found_hash=found
+                    if found and _RECORD_HASH.fullmatch(found)
+                    else None,
+                ),
+            )
+
+        written_record = (
+            write_comparison_record(verdict, record_path)
+            if record_path is not None
+            else None
+        )
+        entry = ChampionPointerEntry(
+            family=verdict.family,
+            tier=verdict.tier,
+            format=verdict.format,
+            champion=(
+                challenger_version
+                if challenger_version is not None
+                else _version_hint(verdict.challenger_repo_id)
+            ),
+            record_hash=verdict.record_hash,
+            previous_champion=previous.champion if previous is not None else None,
+        )
+        pointer.set(entry)
+        pointer.save(pointer_file)
     return PromotionResult(
         verdict=verdict,
         promoted=True,
@@ -979,6 +1032,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Advance the champion pointer on PROMOTE (default: dry run).",
     )
     parser.add_argument(
+        "--expected-previous-record-hash",
+        default=_EXPECTATION_UNSET,
+        help="Require this stored SHA-256 digest on --apply, or use 'none' for bootstrap.",
+    )
+    parser.add_argument(
         "--issue-output",
         help="Optional path to write the offline issue draft on HOLD/REJECT.",
     )
@@ -990,6 +1048,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = build_arg_parser()
     args = parser.parse_args(argv)
+    if args.expected_previous_record_hash is not _EXPECTATION_UNSET and not args.apply:
+        parser.error("--expected-previous-record-hash requires --apply")
 
     try:
         verdict = compare_champion_challenger(args.champion, args.challenger)
@@ -1001,12 +1061,24 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if verdict.promoted:
         if args.apply:
-            apply_promotion(
-                verdict,
-                pointer_path=args.pointer,
-                record_path=args.record,
-                challenger_version=args.challenger_version,
-            )
+            try:
+                result = apply_promotion(
+                    verdict,
+                    pointer_path=args.pointer,
+                    record_path=args.record,
+                    challenger_version=args.challenger_version,
+                    expected_previous_record_hash=(
+                        None
+                        if args.expected_previous_record_hash == "none"
+                        else args.expected_previous_record_hash
+                    ),
+                )
+            except (OSError, ValueError):
+                print("champion-challenger pointer update failed", file=sys.stderr)
+                return 2
+            if result.pointer_conflict is not None:
+                print(json.dumps(asdict(result.pointer_conflict)), file=sys.stderr)
+                return 1
         elif args.record is not None:
             write_comparison_record(verdict, args.record)
         return 0
@@ -1042,6 +1114,7 @@ __all__ = [
     "ChampionPointer",
     "ChampionPointerEntry",
     "GateLedgerEntry",
+    "PointerConflict",
     "PromotionResult",
     "PromotionVerdict",
     "apply_promotion",

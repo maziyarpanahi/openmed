@@ -345,6 +345,95 @@ def test_promote_writes_pointer_and_record(tmp_path: Path) -> None:
     assert entry.record_hash == verdict.record_hash
 
 
+def test_stale_pointer_expectation_leaves_pointer_and_record_untouched(
+    tmp_path: Path,
+) -> None:
+    pointer_path = tmp_path / "champion.json"
+    record_path = tmp_path / "comparison.json"
+    first = compare_champion_challenger(None, _report(repo_id="Synthetic/first"))
+    applied = apply_promotion(
+        first, pointer_path=pointer_path, expected_previous_record_hash=None
+    )
+    assert applied.promoted
+    before = pointer_path.read_bytes()
+
+    second = compare_champion_challenger(
+        _report(residual_leakage_rate=0.0020), _report(residual_leakage_rate=0.0010)
+    )
+    expected = "sha256:" + "0" * 64
+    refused = apply_promotion(
+        second,
+        pointer_path=pointer_path,
+        record_path=record_path,
+        expected_previous_record_hash=expected,
+    )
+    assert not refused.promoted
+    assert refused.pointer_conflict is not None
+    assert refused.pointer_conflict.expected_hash == expected
+    assert refused.pointer_conflict.found_hash == first.record_hash
+    assert pointer_path.read_bytes() == before
+    assert not record_path.exists()
+
+    advanced = apply_promotion(
+        second,
+        pointer_path=pointer_path,
+        expected_previous_record_hash=first.record_hash,
+    )
+    assert advanced.promoted
+    assert advanced.pointer_entry is not None
+    assert advanced.pointer_entry.previous_champion == "Synthetic/first"
+
+
+def test_concurrent_cli_bootstrap_promotions_allow_only_one_writer(
+    tmp_path: Path,
+) -> None:
+    pointer_path = tmp_path / "champion.json"
+    command = [
+        sys.executable,
+        str(_WORKTREE_ROOT / "scripts/release/champion_challenger.py"),
+    ]
+    processes = []
+    paths = []
+    for name in ("first", "second"):
+        challenger_path = tmp_path / f"{name}-report.json"
+        challenger_path.write_text(
+            json.dumps(_report(repo_id=f"Synthetic/{name}").to_dict())
+        )
+        record = tmp_path / f"{name}-comparison.json"
+        paths.append(record)
+        processes.append(
+            subprocess.Popen(
+                [
+                    *command,
+                    "--challenger",
+                    str(challenger_path),
+                    "--pointer",
+                    str(pointer_path),
+                    "--record",
+                    str(record),
+                    "--apply",
+                    "--expected-previous-record-hash",
+                    "none",
+                ],
+                cwd=_WORKTREE_ROOT,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+        )
+
+    outputs = [process.communicate(timeout=60) for process in processes]
+    assert sorted(process.returncode for process in processes) == [0, 1], outputs
+    assert sum(path.is_file() for path in paths) == 1
+    loser = next(index for index, proc in enumerate(processes) if proc.returncode == 1)
+    conflict = json.loads(outputs[loser][1])
+    assert conflict["code"] == "pointer_conflict"
+    assert conflict["expected_hash"] is None
+    winner = ChampionPointer.load(pointer_path).get("pii", "tiny", "mlx-fp")
+    assert winner is not None
+    assert conflict["found_hash"] == winner.record_hash
+
+
 def test_hold_or_reject_never_advances_pointer(subtests, tmp_path) -> None:
     """A HOLD/REJECT verdict leaves the committed champion pointer untouched."""
     case_root = tmp_path
