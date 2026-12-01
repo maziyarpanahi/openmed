@@ -29,7 +29,7 @@ from openmed.core.schemas.span import SCHEMA_NAMES, load_schema
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def test_schema_is_draft_2020_12_and_closes_the_vocabulary() -> None:
+def test_schema_is_draft_2020_12_and_closes_surface_vocabulary() -> None:
     schema = load_capability_descriptor_schema()
     Draft202012Validator.check_schema(schema)
     properties = schema["properties"]
@@ -39,9 +39,7 @@ def test_schema_is_draft_2020_12_and_closes_the_vocabulary() -> None:
         CAPABILITY_DESCRIPTOR_SCHEMA_VERSION
     )
     assert schema["schema_version"] == CAPABILITY_DESCRIPTOR_SCHEMA_VERSION
-    backend_names = properties["backends"]["items"]["properties"]["name"]["enum"]
     surface_names = properties["surfaces"]["items"]["properties"]["name"]["enum"]
-    assert tuple(backend_names) == registered_backends()
     assert tuple(surface_names) == CAPABILITY_SURFACES
     assert schema["additionalProperties"] is False
     assert sorted(schema["required"]) == sorted(properties)
@@ -66,6 +64,30 @@ def test_descriptor_validates_and_lists_every_registered_capability() -> None:
         for name in sorted(SCHEMA_NAMES)
     ]
     assert descriptor["policy_profiles"] == sorted(list_policies())
+
+
+@pytest.mark.parametrize(
+    ("name", "valid"),
+    [
+        ("future_runtime_2", True),
+        ("Future_runtime", False),
+        ("future-runtime", False),
+        ("future__runtime", False),
+        ("_future_runtime", False),
+        ("runtime_", False),
+        ("runtime\n", False),
+        ("a" * 33, False),
+    ],
+)
+def test_backend_name_is_an_extensible_snake_case_token(name: str, valid: bool) -> None:
+    descriptor = capability_descriptor()
+    descriptor["backends"] = [{"name": name, "extra": "runtime", "available": False}]
+    descriptor["digest"] = capability_descriptor_digest(descriptor)
+    if valid:
+        validate_capability_descriptor(descriptor)
+    else:
+        with pytest.raises(ValueError, match="capability descriptor"):
+            validate_capability_descriptor(descriptor)
 
 
 def test_backend_availability_mirrors_the_importless_probe() -> None:
