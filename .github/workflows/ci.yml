@@ -71,6 +71,10 @@ jobs:
           echo "should_run=true" >> "$GITHUB_OUTPUT"
         fi
 
+    - name: Require record migrators for schema version bumps
+      if: github.event_name == 'pull_request'
+      run: uv run --frozen python scripts/release/record_migration_gate.py
+
     - name: Enforce repo file policy
       run: |
         python scripts/release/check_repo_policy.py

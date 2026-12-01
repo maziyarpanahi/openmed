@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from openmed.core.record_migrations import MIGRATION_FIXTURE_ROOT, MigratorRegistry
 
@@ -127,6 +128,29 @@ def _run(repo: Path, exemptions: Path, registry: MigratorRegistry, *extra: str) 
         ],
         registry=registry,
     )
+
+
+def test_pull_request_ci_runs_record_migration_gate_with_full_history() -> None:
+    workflow = yaml.load(
+        (ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader
+    )
+    assert "pull_request" in workflow["on"]
+    steps = workflow["jobs"]["repo-policy"]["steps"]
+    checkout = next(
+        step for step in steps if step.get("uses", "").startswith("actions/checkout@")
+    )
+    assert checkout["with"]["fetch-depth"] == "0"
+    gate_step = next(
+        (
+            step
+            for step in steps
+            if "python scripts/release/record_migration_gate.py" in step.get("run", "")
+        ),
+        None,
+    )
+    assert gate_step is not None, "the record migration gate is missing from PR CI"
+    assert gate_step["if"] == "github.event_name == 'pull_request'"
+    assert gate_step.get("continue-on-error", "false") == "false"
 
 
 def test_bump_without_migrator_or_exemption_fails(

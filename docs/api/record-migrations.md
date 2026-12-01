@@ -144,8 +144,9 @@ with neither a migrator nor an exemption, an exemption without a reason, a
 malformed exemption, or a missing fixture. Unreadable refs or exemption files
 exit with code 2, including a shallow clone without tags. Exemptions that match
 no bump, and exemptions for bumps that also have a migrator, are reported
-without failing so they can be cleaned up. The `Model Release Gates` workflow
-runs the gate on every manual release run:
+without failing so they can be cleaned up. Pull requests run the gate in the
+CI repository-policy job using a checkout with full history and release tags.
+The `Model Release Gates` workflow also runs it on every manual release run:
 
 ```bash
 python scripts/release/record_migration_gate.py --json report.json
