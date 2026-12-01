@@ -21,6 +21,14 @@ COST_REPORT_SCHEMA_VERSION = 1
 CLOUD_PRICE_SCHEMA_VERSION = 1
 DEFAULT_CLOUD_PRICE_RESOURCE = "data/cloud_prices.json"
 MILLION_CHARACTERS = 1_000_000
+_NOTES_PER_SCENARIO = 100_000
+# Median Unicode character counts of synthetic corpora, rounded up.
+# See docs/benchmarks/cost-vs-cloud.md for fixture selections and sample counts.
+_NOTE_LENGTH_PROFILES = {
+    "short_message": 106,
+    "progress_note": 137,
+    "discharge_summary": 296,
+}
 _MAX_HARDWARE_COST_USD = 1_000_000_000.0
 _MAX_INPUT_BYTES = 4 * 1024 * 1024
 _MAX_MAPPING_FIELDS = 128
@@ -70,6 +78,9 @@ class CloudCostComparison:
             "local_cost_per_million_characters_usd": _rounded(
                 self.local_cost_per_million_characters_usd
             ),
+            "cost_per_100k_notes": _note_costs(
+                self.cloud_cost_per_million_characters_usd
+            ),
             "maximum_monthly_characters": self.maximum_monthly_characters,
             "minimum_monthly_characters": self.minimum_monthly_characters,
             "price_per_1000_characters_usd": _rounded(
@@ -115,6 +126,9 @@ class CostVsCloudReport:
             "chars_per_document": _rounded(self.chars_per_document),
             "chars_per_second": _rounded(self.chars_per_second),
             "comparisons": [row.to_dict() for row in self.comparisons],
+            "cost_per_100k_notes": _note_costs(
+                self.local_cost_per_million_characters_usd
+            ),
             "device": self.device,
             "docs_per_second": _rounded(self.docs_per_second),
             "electricity_usd_per_kwh": _rounded(self.electricity_usd_per_kwh),
@@ -125,6 +139,7 @@ class CostVsCloudReport:
                 self.local_cost_per_million_characters_usd
             ),
             "model_name": self.model_name,
+            "note_length_profiles": dict(_NOTE_LENGTH_PROFILES),
             "power_watts": _rounded(self.power_watts),
             "schema_version": COST_REPORT_SCHEMA_VERSION,
         }
@@ -190,8 +205,42 @@ class CostVsCloudReport:
                 f"{breakeven} | [captured {row.captured_at}]"
                 f"(<{_markdown_url(row.source_url)}>) |"
             )
+        profile_columns = " | ".join(
+            f"`{name}` ({length} chars)"
+            for name, length in _NOTE_LENGTH_PROFILES.items()
+        )
+        local_columns = " | ".join(
+            str(value)
+            for value in _note_costs(
+                self.local_cost_per_million_characters_usd
+            ).values()
+        )
         lines.extend(
             [
+                "",
+                "## USD per 100,000 notes",
+                "",
+                f"| Provider | Service | Region | Tier | {profile_columns} |",
+                "|---|---|---|---|" + "---:|" * len(_NOTE_LENGTH_PROFILES),
+                f"| Local | | | | {local_columns} |",
+            ]
+        )
+        for row in self.comparisons:
+            cloud_columns = " | ".join(
+                str(value)
+                for value in _note_costs(
+                    row.cloud_cost_per_million_characters_usd
+                ).values()
+            )
+            lines.append(
+                f"| {_markdown_cell(row.provider)} | {_markdown_cell(row.service)} | "
+                f"{_markdown_cell(row.region)} | {_markdown_cell(row.tier)} | {cloud_columns} |"
+            )
+        lines.extend(
+            [
+                "",
+                "Note lengths come from synthetic fixtures. Local estimates scale measured "
+                "character throughput. Cloud estimates apply each tier's marginal rate.",
                 "",
                 "Prices are dated snapshots, not quotes. Re-verify every row "
                 "against its source URL before publication or purchasing decisions.",
@@ -374,6 +423,7 @@ def cost_vs_cloud_report(
         "docs_per_second": docs_per_second,
         "hardware_cost_model": normalized_hardware,
         "model_name": model_name,
+        "note_length_profiles": _NOTE_LENGTH_PROFILES,
     }
     fingerprint = (
         "sha256:"
@@ -818,6 +868,16 @@ def _character_band(row: CloudCostComparison) -> str:
         else f"{row.maximum_monthly_characters:,}"
     )
     return f"{row.minimum_monthly_characters:,}–{maximum}"
+
+
+def _note_costs(cost_per_million_characters: float) -> dict[str, float]:
+    return {
+        name: _rounded(
+            cost_per_million_characters
+            * (length * _NOTES_PER_SCENARIO / MILLION_CHARACTERS)
+        )
+        for name, length in _NOTE_LENGTH_PROFILES.items()
+    }
 
 
 def _rounded(value: float) -> float:

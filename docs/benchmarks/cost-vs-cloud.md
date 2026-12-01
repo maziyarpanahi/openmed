@@ -35,6 +35,26 @@ plans, negotiated discounts, storage, data transfer, operator time, request
 rounding, and financing are deliberately excluded. Those exclusions make the
 result reproducible but require human review before a business decision.
 
+## Note-length scenarios
+
+The JSON report includes `note_length_profiles` and `cost_per_100k_notes` for
+local processing and every paid tier. The Markdown report includes a column
+for each profile. Each amount is the per-character rate multiplied by the
+profile length and 100,000. Local estimates hold measured character throughput
+constant. Cloud estimates apply the marginal rate of the displayed tier.
+
+The named lengths are the median Python `len(text)` of the selected synthetic
+fixtures, rounded up to whole Unicode characters.
+
+| Profile | Characters | Synthetic fixture selection |
+|---|---:|---|
+| `short_message` | 106 | All 12 texts in [sms_clinical.jsonl](../../openmed/eval/fixtures/sms_clinical.jsonl) |
+| `progress_note` | 137 | The four rows tagged `progress_note` in [extraction_fairness_synthetic.jsonl](../../openmed/eval/fixtures/extraction_fairness_synthetic.jsonl) |
+| `discharge_summary` | 296 | All three texts in [discharge-gold.json](../../tests/fixtures/eval/summaries/discharge-gold.json) |
+
+These are reproducible planning scenarios. For a deployment-specific estimate,
+use the observed character volume and throughput from that workload.
+
 ## Run the comparison
 
 Store the hardware model in the performance report as
