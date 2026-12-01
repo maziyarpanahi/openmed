@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`Requires-Python`, Python classifiers, `License-Expression` and shipped
   `License-File` entries) and run `twine check --strict` in the CI build job.
   The license metadata now uses the PEP 639 SPDX form (#5400).
+- Add `openmed grounding verify` to recheck cached snapshot digests locally
+  and report verification outcomes in the standard CLI envelope (#4658).
 - Document which optional extras install on Python 3.14 on Linux and macOS,
   with the date and commands used (#5426).
 - Add a PII task pack to the openmed web package: `piiPack.resolve()` returns the pack's web candidates in the Python resolver's order from the bundled task pack manifest joined with the web ONNX catalog, and `piiPack.load()` loads the first available candidate through the ONNX loader from local files only unless `allowRemoteModels: true`, failing with a coded `TaskPackError` instead of fetching (#5406).

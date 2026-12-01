@@ -37,6 +37,22 @@ command line at the same cache. Grounding defaults to `--offline`; the runtime
 installs a socket guard for that operation and never attempts a missing
 snapshot over the network.
 
+## Recheck cached snapshots
+
+After copying or restoring a cache, check that the files still match their
+imported manifests without opening a network connection:
+
+```bash
+openmed grounding verify --cache-dir /path/to/openmed-grounding --json
+openmed grounding verify --cache-dir /path/to/openmed-grounding --system icd10cm
+```
+
+The command reports each system, release label, cache-relative artifact name
+and status. An unfiltered check lists installed snapshots. Selecting a system
+explicitly also reports when its snapshot is missing. A missing, corrupt,
+unreadable, or invalid snapshot exits with status 1, while an all-clear check
+exits with status 0.
+
 ## Python facade and FHIR CodeableConcept
 
 Text and pre-extracted entity records use the same typed `GroundedSpan`

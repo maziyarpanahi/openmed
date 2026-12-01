@@ -2284,6 +2284,13 @@ def _add_grounding_snapshot_command(subparsers: argparse._SubParsersAction) -> N
     list_parser.add_argument("--cache-dir", type=Path, default=None)
     list_parser.set_defaults(handler=_handle_grounding_snapshot_list)
 
+    verify_parser = grounding_sub.add_parser(
+        "verify", help="Verify locally installed snapshot checksums without a network."
+    )
+    verify_parser.add_argument("--system", default=None)
+    verify_parser.add_argument("--cache-dir", type=Path, default=None)
+    verify_parser.set_defaults(handler=_handle_grounding_snapshot_verify)
+
 
 def _add_cohort_command(subparsers: argparse._SubParsersAction) -> None:
     """Add local phenotype resolution commands."""
@@ -6033,6 +6040,30 @@ def _handle_grounding_snapshot_list(args: argparse.Namespace) -> int:
         "snapshots": [manifest.to_dict() for manifest in loader.list_snapshots()]
     }
     return emit(args, payload, human=json.dumps(payload, indent=2, sort_keys=True))
+
+
+def _handle_grounding_snapshot_verify(args: argparse.Namespace) -> int:
+    """Verify locally cached snapshots through the standard CLI envelope."""
+    from ..clinical.grounding import VocabLoader
+    from ..clinical.grounding.vocab import VocabLoaderError
+
+    loader = VocabLoader(cache_dir=args.cache_dir, local_only=True)
+    try:
+        snapshots = loader.verify_snapshots(system=args.system)
+    except (OSError, ValueError, VocabLoaderError) as exc:
+        raise CliError(
+            "The local snapshot verification could not start.",
+            code="snapshot_verification_failed",
+            exit_code=EXIT_ERROR,
+        ) from exc
+    payload = {"snapshots": list(snapshots)}
+    failed = any(row["status"] != "ok" for row in snapshots)
+    return emit(
+        args,
+        payload,
+        human=json.dumps(payload, indent=2, sort_keys=True),
+        outcome="check_failed" if failed else None,
+    )
 
 
 def _handle_cohort_resolve(args: argparse.Namespace) -> int:
