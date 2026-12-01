@@ -631,9 +631,10 @@ export async function extractPii(
       threshold: options.threshold ?? 0,
     });
 
+    const points = Array.from(text);
     const spans: OpenMedSpan[] = [];
     for (const entity of decoded) {
-      const surface = text.slice(entity.start, entity.end);
+      const surface = points.slice(entity.start, entity.end).join("");
       spans.push({
         schema_version: OPENMED_SPAN_SCHEMA_VERSION,
         doc_id: options.docId ?? "document",
@@ -740,21 +741,29 @@ export const piiPack: TaskPack = /* @__PURE__ */ createTaskPack("pii", {
 });
 
 /**
- * Apply span replacements right to left at UTF-16 offsets.
+ * Apply span replacements at half-open Unicode code point offsets.
  *
  * Spans whose action is `keep` are left in the text: a kept span is an
  * explicit policy decision, never a redaction.
  */
 export function spansToRedactedText(text: string, spans: OpenMedSpan[]): string {
-  let redacted = text;
   const applied = spans.filter((span) => span.action !== "keep");
-  for (const span of applied.sort((left, right) => right.start - left.start)) {
-    redacted =
-      redacted.slice(0, span.start) +
-      (span.replacement ?? `[${span.canonical_label}]`) +
-      redacted.slice(span.end);
+  if (!applied.length) return text;
+  const points = Array.from(text);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const span of applied.sort((left, right) => left.start - right.start)) {
+    if (span.start < cursor) {
+      throw new OpenMedError("inference_error", "Overlapping span replacements require an explicit choice");
+    }
+    parts.push(
+      points.slice(cursor, span.start).join(""),
+      span.replacement ?? `[${span.canonical_label}]`,
+    );
+    cursor = span.end;
   }
-  return redacted;
+  parts.push(points.slice(cursor).join(""));
+  return parts.join("");
 }
 
 export async function hmacTextHash(

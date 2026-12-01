@@ -1204,7 +1204,7 @@ def test_committed_manifest_aggregates_active_and_lists_pending_reporters(
         for runtime, declaration in manifest.runtimes.items()
         if declaration.reporter == gate.REPORTER_ACTIVE
     )
-    assert {"python", "swift", "kotlin"} <= set(active)
+    assert {"python", "swift", "kotlin", "web"} <= set(active)
     paths = []
     for runtime in active:
         path = tmp_path / f"{runtime}.json"
@@ -1237,18 +1237,15 @@ def test_committed_manifest_aggregates_active_and_lists_pending_reporters(
         } == {("missing_result",)}
 
 
-def test_committed_web_results_are_shown_but_do_not_block_while_pending(
+def test_missing_or_failing_web_results_block_the_gate(
     tmp_path: Path,
 ) -> None:
-    # The web package fails offset_contract cases until the web offset fix in
-    # #5825, so its reporter stays pending: the gate evaluates and shows the
-    # uploaded web result, but neither its failures nor its absence block.
-    active = []
+    other_results = []
     for runtime, declaration in gate.load_manifest().runtimes.items():
-        if declaration.reporter == gate.REPORTER_ACTIVE:
+        if runtime != "web" and declaration.reporter == gate.REPORTER_ACTIVE:
             path = tmp_path / f"{runtime}.json"
             _write_json(path, _passing_result(ROOT, runtime, gate.DEFAULT_MANIFEST))
-            active.append(path)
+            other_results.append(path)
     web_result = _passing_result(ROOT, "web", gate.DEFAULT_MANIFEST)
     offsets = next(
         item
@@ -1265,24 +1262,21 @@ def test_committed_web_results_are_shown_but_do_not_block_while_pending(
     web = tmp_path / "web.json"
     _write_json(web, web_result)
 
-    report = gate.aggregate(results=[*active, web])
+    report = gate.aggregate(results=[*other_results, web])
     cell = _cell(report, "offset_contract", "web")
 
-    assert report.passed
+    assert not report.passed
     assert (cell.state, cell.blocking, cell.failed, cell.note) == (
         "failed",
-        False,
+        True,
         2,
-        "#5825",
+        None,
     )
     assert _cell(report, "kit_parity_vectors", "web").state == "passed"
-    assert "| `offset_contract` | web | failed | no |" in report.to_markdown()
-    active_only = gate.aggregate(results=active)
-    assert active_only.passed
-    assert {cell.state for cell in active_only.cells if cell.runtime == "web"} == {
-        "pending",
-        "not_applicable",
-    }
+    assert "| `offset_contract` | web | failed | yes |" in report.to_markdown()
+    without_web = gate.aggregate(results=other_results)
+    assert not without_web.passed
+    assert _cell(without_web, "offset_contract", "web").codes == ("missing_result",)
 
 
 def test_contract_gate_workflow_aggregates_every_runtime_job() -> None:
@@ -1372,9 +1366,8 @@ def test_web_reporter_is_wired_into_the_web_package() -> None:
     )
     reporter = "tests/web/test_contract_gate.spec.ts"
 
-    # The reporter runs in CI but stays pending until the web offset fix.
-    assert manifest.runtimes["web"].reporter == gate.REPORTER_PENDING
-    assert manifest.runtimes["web"].tracking == "#5825"
+    assert manifest.runtimes["web"].reporter == gate.REPORTER_ACTIVE
+    assert manifest.runtimes["web"].tracking is None
     assert "run contract-gate" in (manifest.runtimes["web"].command or "")
     assert "contract_gate_reporter.ts" in package["scripts"]["contract-gate"]
     assert f"../../{reporter}" in package["scripts"]["test:node"]

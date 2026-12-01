@@ -359,9 +359,10 @@ async function scanTextNode(node: Text): Promise<void> {
   }
   const wrapper = document.createElement("span");
   wrapper.dataset.openmedTextRedaction = "true";
+  const points = Array.from(text);
   let cursor = 0;
   for (const span of spans.sort((left, right) => left.start - right.start)) {
-    wrapper.append(text.slice(cursor, span.start));
+    wrapper.append(points.slice(cursor, span.start).join(""));
     const mark = document.createElement("mark");
     mark.dataset.openmedPhi = span.canonical_label;
     mark.title = `OpenMed masked ${span.canonical_label}`;
@@ -373,7 +374,7 @@ async function scanTextNode(node: Text): Promise<void> {
     wrapper.append(mark);
     cursor = span.end;
   }
-  wrapper.append(text.slice(cursor));
+  wrapper.append(points.slice(cursor).join(""));
   textRedactions.set(wrapper, text);
   node.replaceWith(wrapper);
 }

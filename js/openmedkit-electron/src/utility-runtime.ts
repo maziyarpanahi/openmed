@@ -297,7 +297,20 @@ export function createUtilityDeidentifyHandler(
         docId: "electron-document",
         detector: "electron-utility-process",
       });
-      const spans = result.spans.map(toRendererOpenMedSpan);
+      // The renderer IPC contract uses native JavaScript string indices.
+      const nativeOffsets = [0];
+      if (result.spans.length > 0) {
+        let offset = 0;
+        for (const point of message.text) {
+          offset += point.length;
+          nativeOffsets.push(offset);
+        }
+      }
+      const spans = result.spans.map((span) => ({
+        ...toRendererOpenMedSpan(span),
+        start: nativeOffsets[span.start]!,
+        end: nativeOffsets[span.end]!,
+      }));
       assertRendererSpans(spans, message.text.length);
       if (finish(message.requestId)) {
         return utilityFailure(message.requestId, "CANCELLED", generation);

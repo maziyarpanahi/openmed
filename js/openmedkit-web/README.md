@@ -284,18 +284,19 @@ OpenMed aligns every token back to the source text before decoding spans
 (case- and accent-insensitive, WordPiece `##`, SentencePiece `▁`, and
 byte-level `Ġ` markers handled), so `result.spans` always carry `start` and
 `end` into the original string. `alignTokenOffsets()` is exported for custom
-pipelines that need the same alignment. Offsets use JavaScript UTF-16 indices;
-decomposed accents remain attached to their source character. Unknown or
-unalignable tokens produce a content-free error instead of incomplete
-redaction. Custom tokenizers and filtered output should supply exact source
-offsets; treat an alignment error as a failed scan, not a PII-free document.
+pipelines that need the same alignment. Raw and aligned tokens use JavaScript
+UTF-16 offsets. The low-level `trimSpanWhitespace()` and
+`refinePrivacyFilterSpan()` helpers also take and return those native indices.
+Supply exact source offsets when the tokenizer cannot align a
+word. An alignment failure raises a content-free error.
 
-The cross-runtime offset contract uses Unicode scalar offsets snapped to
-grapheme-cluster boundaries. The web package does not snap spans and reports
-UTF-16 offsets, so the repository's contract gate records the shared offset
-cases that need either as failed (see `docs/contract-gate.md`). Convert with
-`utf16ToScalarOffset()` and `scalarToUtf16Offset()` when you exchange offsets
-with the Python, Swift or Kotlin runtimes.
+`decodeBioTokenSpans()`, `extractPii()` and `deidentify()` return half-open
+Unicode code point offsets into the original, unnormalized text. A prediction
+inside a grapheme expands to the whole cluster. To slice a source string,
+convert both endpoints with `scalarToUtf16Offset(text, offset)`.
+`spansToRedactedText()` accepts code point offsets directly. See the
+[4.0 to 4.1 migration guide](../../docs/migration/4.0-to-4.1.md#web-span-offsets)
+for converting stored results.
 
 Existing `TokenClassificationEntity` and `TokenClassificationPipeline` outputs
 retain required numeric offsets. Use the additive `RawTokenClassificationEntity`,

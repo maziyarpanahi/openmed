@@ -12,10 +12,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { scalarToUtf16Offset } from "../../js/openmedkit-web/src/index";
 import {
   ContractCaseFailure,
-  OFFSET_CONTRACT_REASONS,
   WEB_CONTRACT_CHECKERS,
   type FixtureReader,
 } from "./contract_gate_checks";
@@ -160,46 +158,13 @@ test("the web result covers every web-required fixture and validates against the
   }
 });
 
-test("offset cases that fail today are recorded as failed with a reason code", async () => {
+test("every shared offset case passes through the web de-identification API", async () => {
   const entry = await fixtureEntry("offset_contract");
-  const fixture = JSON.parse(await readFile(join(rootDir, entry.path), "utf8")) as {
-    cases: {
-      id: string;
-      text: string;
-      input_start: number;
-      input_end: number;
-      expected_start: number;
-      expected_end: number;
-    }[];
-  };
-  const item = only(await committedResult(), "offset_contract");
-  const failed = reasons(item);
-
-  for (const reason of failed.values()) {
-    assert.ok((OFFSET_CONTRACT_REASONS as readonly string[]).includes(reason), reason);
-  }
-  // The web package neither snaps spans to grapheme clusters nor reports
-  // Unicode scalar offsets yet: a case that needs snapping fails on its
-  // boundary, a supplementary-plane case on its offset unit, and the rest
-  // pass. Update this expectation in the change that fixes web offsets.
-  for (const testCase of fixture.cases) {
-    const caseId = `cases/${testCase.id}`;
-    const snaps =
-      testCase.input_start !== testCase.expected_start ||
-      testCase.input_end !== testCase.expected_end;
-    const shifts =
-      scalarToUtf16Offset(testCase.text, testCase.expected_start) !== testCase.expected_start ||
-      scalarToUtf16Offset(testCase.text, testCase.expected_end) !== testCase.expected_end;
-    const expected = snaps
-      ? "grapheme_boundary_mismatch"
-      : shifts
-        ? "offset_unit_mismatch"
-        : undefined;
-    assert.equal(failed.get(caseId), expected, caseId);
-    assert.equal(item.passed.includes(caseId), expected === undefined, caseId);
-  }
-  assert.ok(failed.size > 0);
-  assert.ok(item.passed.length > 0);
+  const document = JSON.parse(await readFile(join(rootDir, entry.path), "utf8"));
+  const item = only(await committedResult(), entry.id);
+  assert.deepEqual(item.failed, []);
+  assert.deepEqual(item.skipped, []);
+  assert.deepEqual([...item.passed].sort(), expectedCaseIds(entry, document).sort());
 });
 
 test("the result file carries ids, digests and codes but no fixture text", async () => {

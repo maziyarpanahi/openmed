@@ -99,13 +99,16 @@ test("deidentify redacts a synthetic session with stable keyed hashes", async ()
   assert.notEqual(webExpectedRedacted, hipaaCase.expected_redacted, "divergence_resolved");
   assert.deepEqual(
     first.spans.map((span) => [span.start, span.end, span.entity_type]),
-    hipaaCase.entities.map((entity) => [entity.utf16_start, entity.utf16_end, entity.label]),
+    hipaaCase.entities.map((entity) => [entity.start, entity.end, entity.label]),
   );
   for (const span of first.spans) {
     assert.equal(span.schema_version, openmed.OPENMED_SPAN_SCHEMA_VERSION);
     assert.match(span.text_hash, /^hmac-sha256:[0-9a-f]{64}$/);
     assert.equal(span.action, "redact");
-    const surface = hipaaCase.text.slice(span.start, span.end);
+    const surface = hipaaCase.text.slice(
+      openmed.scalarToUtf16Offset(hipaaCase.text, span.start),
+      openmed.scalarToUtf16Offset(hipaaCase.text, span.end),
+    );
     assert.ok(!JSON.stringify(span).includes(surface), "span_leaks_surface");
   }
   assert.deepEqual(
@@ -114,13 +117,13 @@ test("deidentify redacts a synthetic session with stable keyed hashes", async ()
   );
 });
 
-test("UTF-16 span offsets redact every contract case", () => {
+test("Unicode scalar span offsets redact every contract case", () => {
   for (const offsetCase of contract.offset_cases) {
     assert.equal(offsetCase.text.length, offsetCase.utf16_length, `${offsetCase.id}:utf16_length`);
     const redacted = openmed.spansToRedactedText(offsetCase.text, [
       {
-        start: offsetCase.utf16_start,
-        end: offsetCase.utf16_end,
+        start: offsetCase.start,
+        end: offsetCase.end,
         replacement: offsetCase.replacement,
         canonical_label: "OTHER",
       },

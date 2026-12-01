@@ -477,6 +477,23 @@ test("request ids are scoped per renderer and may repeat across renderers", asyn
   }
 });
 
+test("the utility converts web code point spans to renderer UTF-16 offsets", async () => {
+  const handler = createUtilityDeidentifyHandler({
+    loadPipeline: async () => (text) => text === "e\u0301X"
+      ? [{ entity: "S-DATE", start: 0, end: 1 }, { entity: "S-ID", start: 1, end: 2 }]
+      : [{ entity: "S-NAME", start: 3, end: 7 }, { entity: "S-ID", start: 12, end: 13 }],
+  });
+  const text = "😀 Test/😀 e\u0301!";
+  const result = await handler(utilityRequest("unicode-renderer", text));
+  assert.ok(result?.type === "deidentify-result" && result.ok);
+  assert.deepEqual(result.spans.map(({ start, end }) => [start, end]), [[3, 7], [11, 13]]);
+  assert.equal(redactTextWithSpans(text, result.spans), "😀 [PERSON]/😀 [ID_NUM]!");
+
+  const conflict = await handler(utilityRequest("ambiguous-grapheme", "e\u0301X"));
+  assert.ok(conflict?.type === "deidentify-result" && !conflict.ok);
+  assert.equal(conflict.errorCode, "INFERENCE_FAILED");
+});
+
 test("utility inference is serialized while its pipeline cache is shared", async () => {
   let active = 0;
   let maximumActive = 0;
