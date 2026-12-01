@@ -48,6 +48,16 @@ class LeaderboardError(ValueError):
 
 
 @dataclass(frozen=True)
+class _LeaderboardInterval:
+    lower: float
+    upper: float
+    alpha: float | None
+
+    def to_dict(self) -> dict[str, float | None]:
+        return {"lower": self.lower, "upper": self.upper, "alpha": self.alpha}
+
+
+@dataclass(frozen=True)
 class LeaderboardRow:
     """One public leaderboard row derived from an archived report."""
 
@@ -63,6 +73,8 @@ class LeaderboardRow:
     reproducibility_hash: str
     report_path: str
     report_url: str
+    leakage_interval: _LeaderboardInterval | None = None
+    recall_interval: _LeaderboardInterval | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return the stable machine-readable row representation."""
@@ -71,9 +83,15 @@ class LeaderboardRow:
             "device": self.device,
             "f1": self.f1,
             "leakage": self.leakage,
+            "leakage_interval": self.leakage_interval.to_dict()
+            if self.leakage_interval
+            else None,
             "model_family": self.model_family,
             "model_name": self.model_name,
             "recall": self.recall,
+            "recall_interval": self.recall_interval.to_dict()
+            if self.recall_interval
+            else None,
             "release_tag": self.release_tag,
             "report_path": self.report_path,
             "report_url": self.report_url,
@@ -144,12 +162,19 @@ def render_leaderboard_json(rows: Iterable[LeaderboardRow]) -> str:
     """Render deterministic machine-readable leaderboard JSON."""
 
     ranked_rows = sorted(rows, key=_row_sort_key)
+    suites = _group_rows(ranked_rows)
+    ranks = {
+        row: rank
+        for families in suites.values()
+        for family_rows in families.values()
+        for rank, row in _rank_family(family_rows)
+    }
     payload = {
         "row_count": len(ranked_rows),
-        "rows": [row.to_dict() for row in ranked_rows],
+        "rows": [{**row.to_dict(), "rank": ranks[row]} for row in ranked_rows],
         "schema_version": LEADERBOARD_SCHEMA_VERSION,
         "sort": ["leakage:asc", "recall:desc"],
-        "suites": _suite_payload(ranked_rows),
+        "suites": _suite_payload(suites),
     }
     return json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
@@ -249,6 +274,7 @@ def render_leaderboard_html(rows: Iterable[LeaderboardRow]) -> str:
         '<p class="om-eyebrow">Public synthetic evidence</p>'
         '<h1 id="page-title">OpenMed Public Benchmark Leaderboard</h1>'
         '<p class="om-lede">Ranked leakage ascending, then recall descending. '
+        "Shared ranks use overlap between reported leakage intervals within each suite and family. "
         "Every row links to its archived synthetic report.</p>"
         '<div class="om-actions">'
         '<a class="om-link-button" href="leaderboard.json" download>'
@@ -571,6 +597,9 @@ def _row_from_archive(
             f"Report {source} has no valid sha256 reproducibility hash"
         )
 
+    leakage, leakage_key = _metric(report.metrics, _LEAKAGE_METRICS, "leakage", source)
+    recall, recall_key = _metric(report.metrics, _RECALL_METRICS, "recall", source)
+    f1, _ = _metric(report.metrics, _F1_METRICS, "F1", source)
     return LeaderboardRow(
         suite=_required_text(report.suite, field="suite", source=source),
         model_family=family_text,
@@ -580,9 +609,13 @@ def _row_from_archive(
             source=source,
         ),
         device=_required_text(report.device, field="device", source=source),
-        leakage=_metric(report.metrics, _LEAKAGE_METRICS, "leakage", source),
-        recall=_metric(report.metrics, _RECALL_METRICS, "recall", source),
-        f1=_metric(report.metrics, _F1_METRICS, "F1", source),
+        leakage=leakage,
+        recall=recall,
+        f1=f1,
+        leakage_interval=_metric_interval(
+            report.metrics, leakage_key, leakage, "leakage"
+        ),
+        recall_interval=_metric_interval(report.metrics, recall_key, recall, "recall"),
         release_tag=release_text,
         run_date=normalized_run_date,
         reproducibility_hash=repro_hash,
@@ -596,7 +629,7 @@ def _metric(
     candidates: Sequence[str],
     label: str,
     source: str,
-) -> float:
+) -> tuple[float, str]:
     for key in candidates:
         value = _nested_get(metrics, key)
         if value is None:
@@ -608,9 +641,49 @@ def _metric(
             raise LeaderboardError(
                 f"Report {source} has {label} outside [0, 1]: {key}={value!r}"
             )
-        return number
+        return number, key
     raise LeaderboardError(
         f"Report {source} is missing {label}; expected one of {', '.join(candidates)}"
+    )
+
+
+def _metric_interval(
+    metrics: Mapping[str, Any],
+    key: str,
+    point: float,
+    label: str,
+) -> _LeaderboardInterval | None:
+    parent, _, leaf = key.rpartition(".")
+    container = _nested_get(metrics, parent) if parent else metrics
+    if not isinstance(container, Mapping):
+        return None
+    # Bootstrap interval on exact_span_f1 describes F1. It cannot be used
+    # for the recall point estimate displayed from the same metric object.
+    interval_key = (
+        "confidence_interval"
+        if label == "leakage" and leaf == "overall"
+        else f"{leaf}_confidence_interval"
+    )
+    interval = container.get(interval_key)
+    if not isinstance(interval, Mapping) or interval.get("degenerate") is True:
+        return None
+    lower = interval.get("lower")
+    upper = interval.get("upper")
+    alpha = interval.get("alpha")
+    reported_point = interval.get("point", point)
+    if (
+        type(lower) not in (int, float)
+        or type(upper) not in (int, float)
+        or not 0 <= lower <= upper <= 1
+        or type(reported_point) not in (int, float)
+        or not math.isclose(reported_point, point, abs_tol=1e-12)
+        or (
+            alpha is not None and (type(alpha) not in (int, float) or not 0 < alpha < 1)
+        )
+    ):
+        return None
+    return _LeaderboardInterval(
+        float(lower), float(upper), float(alpha) if alpha is not None else None
     )
 
 
@@ -676,25 +749,54 @@ def _group_rows(
     }
 
 
-def _suite_payload(rows: Iterable[LeaderboardRow]) -> list[dict[str, Any]]:
+def _rank_family(
+    rows: Sequence[LeaderboardRow],
+) -> Iterable[tuple[int, LeaderboardRow]]:
+    rank = 0
+    shared: _LeaderboardInterval | None = None
+    for position, row in enumerate(rows, start=1):
+        interval = row.leakage_interval
+        if (
+            shared is not None
+            and interval is not None
+            and shared.alpha == interval.alpha
+            and max(shared.lower, interval.lower) <= min(shared.upper, interval.upper)
+        ):
+            shared = _LeaderboardInterval(
+                max(shared.lower, interval.lower),
+                min(shared.upper, interval.upper),
+                shared.alpha,
+            )
+        else:
+            rank = position
+            shared = interval
+        yield rank, row
+
+
+def _suite_payload(
+    suites: Mapping[str, Mapping[str, Sequence[LeaderboardRow]]],
+) -> list[dict[str, Any]]:
     return [
         {
             "families": [
                 {
                     "name": family,
-                    "rows": [row.to_dict() for row in family_rows],
+                    "rows": [
+                        {**row.to_dict(), "rank": rank}
+                        for rank, row in _rank_family(family_rows)
+                    ],
                 }
                 for family, family_rows in families.items()
             ],
             "name": suite,
         }
-        for suite, families in _group_rows(rows).items()
+        for suite, families in suites.items()
     ]
 
 
 def _render_family_table(family: str, rows: Sequence[LeaderboardRow]) -> str:
     body: list[str] = []
-    for rank, row in enumerate(rows, start=1):
+    for rank, row in _rank_family(rows):
         search_text = _row_search_text(row)
         body.append(
             "<tr data-leaderboard-row "
@@ -702,8 +804,8 @@ def _render_family_table(family: str, rows: Sequence[LeaderboardRow]) -> str:
             f'<td class="numeric">{rank}</td>'
             f'<th scope="row">{html.escape(row.model_name)}</th>'
             f"<td>{html.escape(row.device)}</td>"
-            f'<td class="numeric">{_format_percent(row.leakage)}</td>'
-            f'<td class="numeric">{_format_percent(row.recall)}</td>'
+            f'<td class="numeric">{_format_measure(row.leakage, row.leakage_interval)}</td>'
+            f'<td class="numeric">{_format_measure(row.recall, row.recall_interval)}</td>'
             f'<td class="numeric">{_format_percent(row.f1)}</td>'
             f"<td><code>{html.escape(row.release_tag)}</code></td>"
             f'<td><time datetime="{html.escape(row.run_date)}">'
@@ -746,6 +848,19 @@ def _row_search_text(row: LeaderboardRow) -> str:
         row.report_path,
     )
     return " ".join(" ".join(values).split())
+
+
+def _format_measure(value: float, interval: _LeaderboardInterval | None) -> str:
+    if interval is None:
+        annotation = "interval not reported"
+    else:
+        label = (
+            f"{1 - interval.alpha:.0%} interval"
+            if interval.alpha is not None
+            else "interval"
+        )
+        annotation = f"{label} {_format_percent(interval.lower)}–{_format_percent(interval.upper)}"
+    return f"{_format_percent(value)}<br><small>{annotation}</small>"
 
 
 def _format_percent(value: float) -> str:
