@@ -81,6 +81,62 @@ except MapleResponseError as error:
     raise
 ```
 
+## Offline structured-task example
+
+With the base `openmed` package installed, run this example with Python to
+exercise the structured-task contract. The scripted runner returns two
+responses for a fixed synthetic note, so the example runs without a checkpoint,
+the MLX extra, or a network connection.
+
+```python
+import json
+
+from openmed import MapleClinicalAssistant, MapleTask
+
+
+class ScriptedRunner:
+    def __init__(self):
+        self.responses = iter(
+            (
+                {
+                    "spans": [
+                        {"start": 0, "end": 11, "label": "NAME", "text": "Casey Quill"}
+                    ]
+                },
+                {
+                    "spans": [
+                        {
+                            "start": 21,
+                            "end": 34,
+                            "label": "MEDICATION",
+                            "text": "Demo Compound",
+                        }
+                    ]
+                },
+            )
+        )
+
+    def generate(self, *, messages, max_tokens, temp):
+        return json.dumps(next(self.responses))
+
+
+note = "Casey Quill mentions Demo Compound in this synthetic note."
+assistant = MapleClinicalAssistant(runner=ScriptedRunner())
+
+results = []
+for task in (MapleTask.PII, MapleTask.ENTITIES):
+    result = assistant.complete_task(task, note).to_dict()
+    result.pop("redacted_text")
+    results.append(result)
+
+print(json.dumps(results, indent=2))
+```
+
+The output shows validated Unicode offsets, labels, and the review flag. It
+omits `redacted_text` because that field can contain parts of the input even
+after the detected spans have been replaced. The scripted responses demonstrate
+the result contract.
+
 ## Reproducible 4-bit and 8-bit MLX variants
 
 The official 2-bit artifact is used directly. OpenMed's exporter can produce
