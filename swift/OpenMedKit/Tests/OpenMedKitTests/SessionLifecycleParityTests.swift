@@ -160,12 +160,16 @@ final class SessionLifecycleParityTests: ContractGateTestCase {
         XCTAssertEqual(session.snapshot().state, .failed)
         XCTAssertEqual(session.lifecycleState, .failed)
         await assertThrows(.sequence) { try await session.finish() }
-        // The native state keeps its existing cancel() behaviour, but the
-        // lifecycle state of a terminal session never changes.
+        session.requestCancellation()
         await session.cancel()
-        XCTAssertEqual(session.snapshot().state, .cancelled)
+        let snapshot = session.snapshot()
+        XCTAssertEqual(snapshot.state, .failed)
         XCTAssertEqual(session.lifecycleState, .failed)
-        XCTAssertEqual(session.snapshot().lifecycleState, .failed)
+        XCTAssertEqual(snapshot.lifecycleState, .failed)
+        XCTAssertEqual(snapshot.reason, .sequence)
+        XCTAssertEqual(snapshot.bufferedFrames, 0)
+        XCTAssertFalse(snapshot.decoding)
+        await assertThrows(.sequence) { try await session.finish() }
         for target in State.allCases {
             assertLifecycleRejects(session, target, .sessionFailed)
         }
