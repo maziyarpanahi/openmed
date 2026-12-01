@@ -22,11 +22,13 @@ import os
 import re
 import shutil
 import time
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from threading import RLock
 from typing import Any, Final
+from uuid import uuid4
 
 from .model_lifecycle import (
     NULL_MODEL_LIFECYCLE_SINK,
@@ -44,6 +46,7 @@ CACHE_POLICY_SCHEMA = "openmed.model_cache_policy.v1"
 _HASH_CHUNK_SIZE: Final = 1024 * 1024
 _SHA256_PATTERN: Final = re.compile(r"^sha256:[0-9a-f]{64}$")
 _MISSING_DIGEST: Final = "sha256:<missing>"
+_LEASE_ID: Final = re.compile(r"[0-9a-f]{32}")
 
 
 class ModelCachePolicyError(RuntimeError):
@@ -250,6 +253,32 @@ class _OwnedArtifact:
     sha256: str
     last_accessed_ns: int
     pinned: bool
+    leases: Mapping[str, int] = field(default_factory=dict)
+
+    def active_leases(self, now_ns: int) -> dict[str, int]:
+        return {
+            lease_id: expiry
+            for lease_id, expiry in self.leases.items()
+            if expiry > now_ns
+        }
+
+
+def _leased_paths(
+    records: Mapping[str, _OwnedArtifact], now_ns: int
+) -> tuple[PurePosixPath, ...]:
+    return tuple(
+        PurePosixPath(relative)
+        for relative, record in records.items()
+        if any(expiry > now_ns for expiry in record.leases.values())
+    )
+
+
+def _overlaps_lease(relative: str, leased_paths: Iterable[PurePosixPath]) -> bool:
+    path = PurePosixPath(relative)
+    return any(
+        path == leased or path in leased.parents or leased in path.parents
+        for leased in leased_paths
+    )
 
 
 def _validate_nonnegative_int(value: Any, *, name: str) -> int:
@@ -418,6 +447,7 @@ class ModelCachePolicy:
         ):
             raise ValueError("manifest_name must be a single filename")
         self.manifest_path = self.cache_dir / manifest_name
+        self._lock_path = self.manifest_path.with_name(f"{manifest_name}.lock")
         self._policy_hash = _hash_path_text(self.cache_dir.as_posix())
         self._configured_pins: set[str] = set()
         self._lock = RLock()
@@ -453,7 +483,7 @@ class ModelCachePolicy:
             if expected_sha256 is not None
             else None
         )
-        with self._lock:
+        with self._lock, self._manifest_lock():
             relative, resolved = self._relative_path_for_input(path)
             path_hash = self._path_hash(relative)
             try:
@@ -472,11 +502,13 @@ class ModelCachePolicy:
 
             records = self._read_records()
             previous = records.get(relative)
+            now_ns = time.time_ns()
+            leases = previous.active_leases(now_ns) if previous is not None else {}
+            if leases and previous is not None and previous.sha256 != actual:
+                raise ModelCachePolicyError("cache artifact has an active lease")
             if last_accessed_ns is None:
                 last_accessed_ns = (
-                    previous.last_accessed_ns
-                    if previous is not None
-                    else time.time_ns()
+                    previous.last_accessed_ns if previous is not None else now_ns
                 )
             effective_pinned = (
                 pinned
@@ -491,6 +523,7 @@ class ModelCachePolicy:
                 sha256=actual,
                 last_accessed_ns=last_accessed_ns,
                 pinned=effective_pinned,
+                leases=leases,
             )
             self._write_records(records)
             return self._summary(records[relative], exists=True, verified=True)
@@ -503,11 +536,14 @@ class ModelCachePolicy:
     def unregister_artifact(self, path: str | Path) -> bool:
         """Forget ownership of an artifact without deleting it."""
 
-        with self._lock:
+        with self._lock, self._manifest_lock():
             relative, _ = self._relative_path_for_input(path)
             records = self._read_records()
-            if relative not in records:
+            record = records.get(relative)
+            if record is None:
                 return False
+            if record.active_leases(time.time_ns()):
+                raise ModelCachePolicyError("cache artifact has an active lease")
             del records[relative]
             self._write_records(records)
             return True
@@ -546,7 +582,7 @@ class ModelCachePolicy:
         model-loading operation.  No remote lookup is performed.
         """
 
-        with self._lock:
+        with self._lock, self._manifest_lock():
             relative, resolved = self._relative_path_for_input(path)
             records = self._read_records()
             record = records.get(relative)
@@ -564,6 +600,67 @@ class ModelCachePolicy:
             )
             self._write_records(records)
             return resolved
+
+    @contextmanager
+    def lease_artifact(
+        self,
+        path: str | Path,
+        *,
+        lease_seconds: int = 300,
+        expected_sha256: str | None = None,
+    ) -> Iterator[Path]:
+        """Verify and protect an owned artifact during a bounded local load.
+
+        Args:
+            path: Registered artifact inside the cache.
+            lease_seconds: Positive lifetime in seconds, including time spent
+                loading. Choose a lifetime that covers the entire load.
+            expected_sha256: Optional expected digest to verify before use.
+
+        Yields:
+            The verified local path. Other cooperating processes skip eviction
+            until the first of context exit or lease expiry.
+
+        Raises:
+            ModelCachePolicyError: If the artifact cannot be verified or leased.
+            ValueError: If the lease duration or expected digest is invalid.
+        """
+        duration = _validate_nonnegative_int(lease_seconds, name="lease_seconds")
+        if duration == 0:
+            raise ValueError("lease_seconds must be positive")
+
+        lease_id = uuid4().hex
+        with self._lock, self._manifest_lock():
+            relative, resolved = self._relative_path_for_input(path)
+            records = self._read_records()
+            record = records.get(relative)
+            if record is None:
+                raise CacheOwnershipError("cache artifact is not owned by this policy")
+            self._verify_record(
+                relative, resolved, record, expected_sha256=expected_sha256
+            )
+            now_ns = time.time_ns()
+            leases = record.active_leases(now_ns)
+            leases[lease_id] = now_ns + duration * 1_000_000_000
+            records[relative] = replace(record, last_accessed_ns=now_ns, leases=leases)
+            self._write_records(records)
+        try:
+            yield resolved
+        finally:
+            try:
+                with self._lock, self._manifest_lock():
+                    records = self._read_records()
+                    record = records.get(relative)
+                    if record is not None and lease_id in record.leases:
+                        leases = record.active_leases(time.time_ns())
+                        leases.pop(lease_id, None)
+                        records[relative] = replace(record, leases=leases)
+                        self._write_records(records)
+            except ModelCachePolicyError:
+                logger.warning(
+                    "Unable to release model cache lease; it will expire path_hash=%s",
+                    self._path_hash(relative),
+                )
 
     def mark_accessed(
         self,
@@ -680,6 +777,7 @@ class ModelCachePolicy:
 
         with self._lock:
             records = self._read_records()
+            leased_paths = _leased_paths(records, time.time_ns())
             current_bytes = 0
             pinned_bytes = 0
             candidates: list[tuple[int, str, int]] = []
@@ -697,7 +795,7 @@ class ModelCachePolicy:
                 pinned = record.pinned or relative in self._configured_pins
                 if pinned:
                     pinned_bytes += size_bytes
-                else:
+                elif not _overlaps_lease(relative, leased_paths):
                     candidates.append((record.last_accessed_ns, relative, size_bytes))
 
             bytes_to_free = max(current_bytes + additional_bytes - self.quota_bytes, 0)
@@ -744,7 +842,7 @@ class ModelCachePolicy:
         if not isinstance(dry_run, bool):
             raise ValueError("dry_run must be a boolean")
 
-        with self._lock:
+        with self._lock, nullcontext() if dry_run else self._manifest_lock():
             records = self._read_records()
             if dry_run:
                 remaining_bytes = self._total_bytes(records)
@@ -759,6 +857,7 @@ class ModelCachePolicy:
                     dry_run=True,
                 )
 
+            leased_paths = _leased_paths(records, time.time_ns())
             evicted: list[str] = []
             skipped: list[str] = []
             removals: list[tuple[str, int, str | None]] = []
@@ -777,7 +876,11 @@ class ModelCachePolicy:
                     skipped.append(candidate.path_hash)
                     continue
                 relative, record = match
-                if record.pinned or relative in self._configured_pins:
+                if (
+                    record.pinned
+                    or relative in self._configured_pins
+                    or _overlaps_lease(relative, leased_paths)
+                ):
                     skipped.append(candidate.path_hash)
                     continue
                 try:
@@ -854,7 +957,7 @@ class ModelCachePolicy:
         return self.apply_eviction(plan, dry_run=dry_run)
 
     def _set_pinned(self, path: str | Path, pinned: bool) -> CacheArtifact:
-        with self._lock:
+        with self._lock, self._manifest_lock():
             relative, resolved = self._relative_path_for_input(path)
             records = self._read_records()
             record = records.get(relative)
@@ -942,7 +1045,7 @@ class ModelCachePolicy:
             raise CacheOwnershipError("the cache directory itself is not an artifact")
         relative_text = relative.as_posix()
         self._validate_relative_path(relative_text)
-        if relative_text == self.manifest_path.name:
+        if self._is_manifest_relative_path(relative_text):
             raise CacheOwnershipError("the cache policy manifest is not an artifact")
         return relative_text, resolved
 
@@ -975,7 +1078,24 @@ class ModelCachePolicy:
             )
 
     def _is_manifest_relative_path(self, relative: str) -> bool:
-        return relative == self.manifest_path.name
+        return relative in {
+            self.manifest_path.name,
+            self._lock_path.name,
+            f".{self.manifest_path.name}.tmp",
+        }
+
+    @contextmanager
+    def _manifest_lock(self) -> Iterator[None]:
+        # This existing helper has no optional service dependencies.
+        from openmed.service._state_files import exclusive_lock
+
+        try:
+            with exclusive_lock(self._lock_path):
+                yield
+        except OSError:
+            raise ModelCachePolicyError(
+                "unable to lock cache policy manifest"
+            ) from None
 
     def _read_records(self) -> dict[str, _OwnedArtifact]:
         if not self.manifest_path.exists():
@@ -1016,6 +1136,15 @@ class ModelCachePolicy:
                 digest = _normalise_sha256(str(raw.get("sha256")), name="sha256")
             except (TypeError, ValueError, ModelCachePolicyError) as exc:
                 raise ModelCachePolicyError("cache policy manifest is invalid") from exc
+            leases = raw.get("leases", {})
+            if not isinstance(leases, dict) or any(
+                not isinstance(lease_id, str)
+                or _LEASE_ID.fullmatch(lease_id) is None
+                or type(expiry) is not int
+                or expiry <= 0
+                for lease_id, expiry in leases.items()
+            ):
+                raise ModelCachePolicyError("cache policy manifest is invalid")
             pinned = raw.get("pinned")
             if not isinstance(pinned, bool) or relative in records:
                 raise ModelCachePolicyError("cache policy manifest is invalid")
@@ -1025,25 +1154,27 @@ class ModelCachePolicy:
                 sha256=digest,
                 last_accessed_ns=last_accessed_ns,
                 pinned=pinned,
+                leases=leases,
             )
         return records
 
     def _write_records(self, records: Mapping[str, _OwnedArtifact]) -> None:
+        now_ns = time.time_ns()
         try:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
-            payload = {
-                "schema_version": CACHE_POLICY_SCHEMA,
-                "artifacts": [
-                    {
-                        "relative_path": relative,
-                        "size_bytes": record.size_bytes,
-                        "sha256": record.sha256,
-                        "last_accessed_ns": record.last_accessed_ns,
-                        "pinned": record.pinned,
-                    }
-                    for relative, record in sorted(records.items())
-                ],
-            }
+            artifacts = []
+            for relative, record in sorted(records.items()):
+                item: dict[str, Any] = {
+                    "relative_path": relative,
+                    "size_bytes": record.size_bytes,
+                    "sha256": record.sha256,
+                    "last_accessed_ns": record.last_accessed_ns,
+                    "pinned": record.pinned,
+                }
+                if leases := record.active_leases(now_ns):
+                    item["leases"] = leases
+                artifacts.append(item)
+            payload = {"schema_version": CACHE_POLICY_SCHEMA, "artifacts": artifacts}
             temporary = self.manifest_path.with_name(f".{self.manifest_path.name}.tmp")
             temporary.write_text(
                 json.dumps(
