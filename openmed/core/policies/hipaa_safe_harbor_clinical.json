@@ -195,6 +195,13 @@
     "STAGE_GROUP": "keep",
     "TUMOR_GRADE": "keep",
     "RECEPTOR_STATUS": "keep",
-    "OTHER": "keep"
+    "OTHER": "mask"
+  },
+  "metadata": {
+    "profile_version": "hipaa-safe-harbor-clinical-v1",
+    "purpose": "Mask the listed Safe Harbor identifier classes and unrecognized labels while keeping recognized clinical content",
+    "unknown_labels": "masked",
+    "safe_harbor_attestation": "not supported; use hipaa_safe_harbor",
+    "disclosure_boundary": "output keeps demographics, roles and clinical content and requires review before disclosure outside the access boundary of the source records"
   }
 }

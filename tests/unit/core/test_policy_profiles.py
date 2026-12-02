@@ -1125,7 +1125,11 @@ def test_hipaa_safe_harbor_clinical_masks_identifiers_and_keeps_clinical_labels(
         assert clinical.action_for(label) == "keep", label
         assert strict.action_for(label) == "mask", label
 
+    # OTHER is where unknown labels land, so it is masked; every other
+    # recognized clinical or sensitive label is kept.
     for label in sorted(CANONICAL_LABELS):
+        if label == "OTHER":
+            continue
         if policy_label_for(label) in {CLINICAL_CONCEPT, SENSITIVE_ATTRIBUTE}:
             assert clinical.action_for(label) == "keep", label
 
@@ -1138,6 +1142,7 @@ def test_hipaa_safe_harbor_clinical_compiles_with_verified_coverage():
     assert compiled.proof.verified is True
     required = {entry.label for entry in compiled.plan.entries}
     assert {"PERSON", "DATE", "AGE", "LOCATION", "ID_NUM", "PHONE"} <= required
+    assert "OTHER" in required
     assert not ({"GENDER", "ETHNICITY", "CONDITION", "MEDICATION"} & required)
 
 
@@ -1165,7 +1170,7 @@ def test_hipaa_safe_harbor_clinical_keeps_clinical_text_that_safe_harbor_masks(
 
     assert (
         clinical.deidentified_text
-        == "[NAME], male, has hypertension on lisinopril, seen [date]."
+        == "[PERSON], male, has hypertension on lisinopril, seen [DATE]."
     )
     assert clinical.metadata["policy"]["name"] == "hipaa_safe_harbor_clinical"
     assert "John Doe" not in strict.deidentified_text
@@ -1173,3 +1178,80 @@ def test_hipaa_safe_harbor_clinical_keeps_clinical_text_that_safe_harbor_masks(
     assert "male," not in strict.deidentified_text
     assert "hypertension" not in strict.deidentified_text
     assert "lisinopril" not in strict.deidentified_text
+
+
+def test_hipaa_safe_harbor_clinical_masks_unknown_labels_by_default():
+    from openmed.core.labels import normalize_label
+
+    clinical = load_policy("hipaa_safe_harbor_clinical")
+
+    # A label outside the canonical taxonomy normalizes to OTHER. The profile
+    # masks OTHER, so a new or misspelled detector label cannot be kept by
+    # accident. The other clinical-keeping profiles keep OTHER.
+    for label in ("OTHER", "FUTURE_DETECTOR_LABEL", "accession_reference"):
+        assert normalize_label(label) == "OTHER", label
+        assert clinical.action_for(label) == "mask", label
+    assert clinical.actions["OTHER"] == "mask"
+    assert load_policy("clinical_minimal_redaction").action_for("OTHER") == "keep"
+
+    # Every label the profile keeps is a recognized canonical label.
+    kept = {label for label, action in clinical.actions.items() if action == "keep"}
+    assert kept <= set(CANONICAL_LABELS) - {"OTHER"}
+    assert set(clinical.actions.values()) == {"mask", "keep"}
+
+
+def test_hipaa_safe_harbor_clinical_masks_unknown_label_in_deidentified_text(
+    monkeypatch,
+):
+    text = "John Doe has hypertension, reference QX-4471-ZL."
+    _patch_extract_many(
+        monkeypatch,
+        [
+            _entity(text, "John Doe", "NAME", 0.95),
+            _entity(text, "hypertension", "DISEASE", 0.9),
+            _entity(text, "QX-4471-ZL", "FUTURE_DETECTOR_LABEL", 0.9),
+        ],
+    )
+
+    result = deidentify(
+        text,
+        policy="hipaa_safe_harbor_clinical",
+        use_safety_sweep=False,
+    )
+
+    assert "QX-4471-ZL" not in result.deidentified_text
+    assert "John Doe" not in result.deidentified_text
+    assert "hypertension" in result.deidentified_text
+    assert result.deidentified_text == "[PERSON] has hypertension, reference [OTHER]."
+
+
+def test_hipaa_safe_harbor_clinical_states_its_disclosure_boundary():
+    from openmed.compliance.safe_harbor import SAFE_HARBOR_POLICY
+    from openmed.core.labels import LABEL_TO_HIPAA
+
+    clinical = load_policy("hipaa_safe_harbor_clinical")
+
+    # The profile is not the Safe Harbor attestation profile and says so.
+    assert clinical.name != SAFE_HARBOR_POLICY
+    assert clinical.metadata["unknown_labels"] == "masked"
+    assert "hipaa_safe_harbor" in clinical.metadata["safe_harbor_attestation"]
+    assert "review before disclosure" in clinical.metadata["disclosure_boundary"]
+
+    # It keeps labels that the Safe Harbor mapping assigns to an identifier
+    # class, which is why its output needs review before disclosure.
+    kept_mapped = {
+        label
+        for label, action in clinical.actions.items()
+        if action == "keep" and label in LABEL_TO_HIPAA
+    }
+    assert {"GENDER", "ETHNICITY", "OCCUPATION", "JOB_TITLE"} <= kept_mapped
+    assert {LABEL_TO_HIPAA[label] for label in kept_mapped} == {"UNIQUE_IDENTIFIER"}
+
+
+def test_safe_harbor_attestation_rejects_the_clinical_profile():
+    from openmed.compliance.safe_harbor import generate_safe_harbor_attestation
+
+    with pytest.raises(ValueError, match="require the hipaa_safe_harbor policy"):
+        generate_safe_harbor_attestation(
+            {"policy": "hipaa_safe_harbor_clinical", "spans": []}
+        )
