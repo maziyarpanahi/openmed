@@ -843,7 +843,7 @@ INTEGRATION_CAPABILITIES: Final[tuple[IntegrationCapability, ...]] = (
         "openmed.interop.scispacy_linker",
         extra="scispacy",
         dependencies=("scispacy>=0.5.4,<1",),
-        documentation=("docs/feature-map.md",),
+        documentation=("docs/integrations/scispacy.md",),
         tests=("tests/unit/interop/test_scispacy_linker_adapter.py",),
         policy="user-supplied-resource",
         description="Offline conversion of a caller-configured licensed linker.",

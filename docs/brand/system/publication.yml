@@ -747,6 +747,7 @@ classification:
     - prefect-integration.md
     - integrations/airflow.md
     - spacy-component.md
+    - integrations/scispacy.md
     - hl7v2-deidentification.md
     - interop/hl7v2-narrative-extraction.md
     - interop/x12-837-redaction.md
