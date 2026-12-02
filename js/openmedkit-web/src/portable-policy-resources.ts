@@ -1783,6 +1783,7 @@ export const PORTABLE_POLICY_RESOURCES: Readonly<Record<string, string>> =
     "eg_pdpl": "python_only_profile",
     "fhir_hipaa_safe_harbor": "structured_schema_policy",
     "fhir_research_limited_dataset": "structured_schema_policy",
+    "hipaa_safe_harbor_clinical": "python_only_profile",
     "india_dpdp_act": "python_only_profile",
     "india_health_id": "python_only_profile",
     "ke_dpa": "python_only_profile",

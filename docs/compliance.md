@@ -98,7 +98,36 @@ Use these exact literals in docs, examples, and deployment configuration:
 | Literal | Posture | Default action bias | Arbitration mode |
 |---|---|---|---|
 | `hipaa_safe_harbor` | Redact all 18 HIPAA identifiers, no exceptions. | `remove`/`mask` | High-recall union; safety sweep mandatory; residual-risk ~0. |
+| `hipaa_safe_harbor_clinical` | Mask the listed Safe Harbor identifier classes and every unrecognized label; keep recognized clinical concepts, demographics and roles. Not an attestation profile; see the disclosure boundary below. | `mask` identifiers and unknown labels, `keep` recognized clinical labels | Balanced; safety sweep mandatory; output needs review before disclosure. |
 | `hipaa_expert_review_assist` | Flag + surrogate, leave clinical content; produce expert-review audit. | `replace` surrogates | Balanced, with reviewer escalation on low confidence. |
 | `gdpr_pseudonymization` | Reversible pseudonyms, mapping retained under key. | `replace` + `reversible_id` | Balanced; `keep_mapping=True`; HMAC reversible IDs. |
 | `africa_malabo_baseline` | Conservative Article 14(1) sensitive-data baseline; national law prevails where stricter. | `mask` | High-recall union; safety sweep mandatory; no replacement mapping. |
 | `india_health_id` | Fully redact ABHA, ABHA Address, context-confirmed UPI, and ration-card identifiers in clinical records. | `mask` | High-recall union; safety sweep mandatory; raw identifier logging forbidden. |
+
+### `hipaa_safe_harbor_clinical` disclosure boundary
+
+`hipaa_safe_harbor_clinical` keeps a note readable while it masks the listed
+Safe Harbor identifier classes. It is not a second Safe Harbor profile, and
+OpenMed does not treat its output as Safe Harbor de-identified data.
+
+- **Masked:** names, contact details, record and account numbers, device and
+  vehicle identifiers, URLs, IP addresses, dates, times, ages, geography and
+  organization names.
+- **Masked by default:** every label OpenMed does not recognize. An unknown
+  label normalizes to `OTHER`, and this profile masks `OTHER`.
+- **Kept:** recognized clinical concepts, gender, ethnicity, eye color, height,
+  occupation, job title, job department, card issuer, amounts and currency.
+  `hipaa_safe_harbor` masks all of these, and `LABEL_TO_HIPAA` assigns most of
+  them to the class "any other unique identifying number, characteristic, or
+  code".
+
+Use the output for review, abstraction and quality work inside the access
+boundary that already covers the source records. Before any disclosure outside
+that boundary, run `hipaa_safe_harbor`, or have a qualified reviewer assess the
+kept content under the Safe Harbor "no actual knowledge" condition or by Expert
+Determination. A rare diagnosis, occupation or demographic combination can
+identify a person even when every listed identifier is masked.
+
+The [HIPAA Safe Harbor attestation](compliance/hipaa-safe-harbor-attestation.md)
+accepts only `hipaa_safe_harbor` audit reports. It rejects a report produced
+with `hipaa_safe_harbor_clinical`.
