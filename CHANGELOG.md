@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added a private-learning stability page that states the experimental level,
+  names the sealed-evaluation, threat-model and DP utility study GA criteria
+  with their v7.0 tracking issues, separates the stable v2.3-v3.1 metadata
+  contracts from the experimental modules, and records the non-claims that keep
+  the label independent of the version tag (#5319).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
