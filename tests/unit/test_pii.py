@@ -55,6 +55,39 @@ def mock_analyze_result(mock_pii_entities):
     )
 
 
+def _name_fragment_model(labelled_surfaces):
+    """Return a fake ``analyze_text`` that tags each ``(surface, label)`` in order.
+
+    The fake reads the text that ``extract_pii`` passes to the model, so the
+    merge step sees the same text as it would with a real model.
+    """
+
+    def analyze(text, **_kwargs):
+        return _name_fragment_result(text, labelled_surfaces)
+
+    return analyze
+
+
+def _name_fragment_result(text, labelled_surfaces):
+    """Build a model result with one span per ``(surface, label)``, in order."""
+    entities = []
+    cursor = 0
+    for surface, label in labelled_surfaces:
+        start = text.index(surface, cursor)
+        cursor = start + len(surface)
+        entities.append(
+            EntityPrediction(
+                text=surface, label=label, start=start, end=cursor, confidence=0.95
+            )
+        )
+    return PredictionResult(
+        text=text,
+        entities=entities,
+        model_name="test",
+        timestamp=datetime.now().isoformat(),
+    )
+
+
 # ---------------------------------------------------------------------------
 # PIIEntity Tests
 # ---------------------------------------------------------------------------
@@ -276,6 +309,68 @@ class TestExtractPII:
         extract_pii("Test", loader=loader)
 
         assert mock_analyze.call_args.kwargs["loader"] is loader
+
+    @patch("openmed.analyze_text")
+    def test_extract_pii_merge_adjacent_spans_is_off_by_default(self, mock_analyze):
+        """Adjacent name fragments stay separate unless the merge is requested."""
+        text = "Patient Imani Underhill was seen today."
+        mock_analyze.side_effect = _name_fragment_model(
+            [("Imani", "first_name"), ("Underhill", "last_name")],
+        )
+
+        default = extract_pii(text)
+        opted_in = extract_pii(text, merge_adjacent_spans=True)
+
+        assert [(e.text, e.start, e.end) for e in default.entities] == [
+            ("Imani", 8, 13),
+            ("Underhill", 14, 23),
+        ]
+        assert all(
+            "adjacent_span_merge" not in (e.metadata or {}) for e in default.entities
+        )
+        assert [(e.text, e.start, e.end) for e in opted_in.entities] == [
+            ("Imani Underhill", 8, 23)
+        ]
+        assert opted_in.entities[0].metadata["adjacent_span_merge"] == {
+            "family": "name",
+            "fragments": 2,
+        }
+
+    @patch("openmed.analyze_text")
+    def test_extract_pii_merge_adjacent_spans_needs_smart_merging(self, mock_analyze):
+        """The merge is a smart-merging step and does not run without it."""
+        text = "Patient Imani Underhill was seen today."
+        mock_analyze.side_effect = _name_fragment_model(
+            [("Imani", "first_name"), ("Underhill", "last_name")],
+        )
+
+        result = extract_pii(text, use_smart_merging=False, merge_adjacent_spans=True)
+
+        assert [e.text for e in result.entities] == ["Imani", "Underhill"]
+
+    @patch("openmed.analyze_text")
+    def test_extract_pii_merge_adjacent_spans_stops_at_boundaries(self, mock_analyze):
+        """Separate names stay separate across a sentence end and a line break."""
+        text = "Seen by John. Mary came later.\nAttending: Lee Smith\nKim Jones"
+        mock_analyze.side_effect = _name_fragment_model(
+            [
+                ("John", "first_name"),
+                ("Mary", "first_name"),
+                ("Lee", "first_name"),
+                ("Smith", "last_name"),
+                ("Kim", "first_name"),
+                ("Jones", "last_name"),
+            ],
+        )
+
+        result = extract_pii(text, merge_adjacent_spans=True)
+
+        assert [(e.text, e.start, e.end) for e in result.entities] == [
+            ("John", 8, 12),
+            ("Mary", 14, 18),
+            ("Lee Smith", 42, 51),
+            ("Kim Jones", 52, 61),
+        ]
 
     @patch("openmed.analyze_text")
     def test_extract_pii_privacy_filter_routes_through_dispatcher(self, mock_analyze):
@@ -1717,9 +1812,32 @@ class TestAccentNormalization:
 
         result = extract_pii("María López", lang="es")
 
-        # Smart merging unions the adjacent first_name/last_name fragments
-        # into one name span; the remapped offsets must still cover the
-        # accented source text exactly.
+        assert result.entities[0].text == "María"
+        assert result.entities[0].start == 0
+        assert result.entities[0].end == 5
+        assert result.entities[1].text == "López"
+        assert result.entities[1].start == 6
+        assert result.entities[1].end == 11
+
+    @patch("openmed.analyze_text")
+    def test_spanish_accent_remapping_of_merged_adjacent_spans(self, mock_analyze):
+        """With the opt-in merge, the merged span is remapped to accented text."""
+        mock_analyze.return_value = PredictionResult(
+            text="Maria Lopez",
+            entities=[
+                EntityPrediction(
+                    text="Maria", label="first_name", start=0, end=5, confidence=0.95
+                ),
+                EntityPrediction(
+                    text="Lopez", label="last_name", start=6, end=11, confidence=0.93
+                ),
+            ],
+            model_name="test",
+            timestamp=datetime.now().isoformat(),
+        )
+
+        result = extract_pii("María López", lang="es", merge_adjacent_spans=True)
+
         assert len(result.entities) == 1
         assert result.entities[0].text == "María López"
         assert result.entities[0].start == 0

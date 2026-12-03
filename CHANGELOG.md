@@ -153,6 +153,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the web contract-gate reporter: `npm --prefix js/openmedkit-web run contract-gate` checks every web-required parity fixture case against the web package and writes a schema-valid, value-free `web.json`; the `web-results` job uploads it to the gate, which shows the web package's current `offset_contract` failures (no grapheme snapping, UTF-16 offsets) as failed cases with reason codes. The web reporter stays pending, so those failures do not block the gate until the web offset fix tracked in #5825 (#5329).
 - Write contract-gate result files from the OpenMedKit Swift parity tests: a `ContractGateReporter` XCTest helper records the digest of each fixture the tests read and per-case outcomes as value-free case ids and reason codes, `scripts/release/contract_gate_swift.py` runs the Swift consumers and checks `swift.json`, the Swift reporter is active in the manifest, and the `Contract gate` workflow gains a macOS `swift-results` job (#5327).
 - Register the twelve parity fixtures that v4.1 added (catalog filters, clinical assertion and cues, clinical entity pack, date shift, error codes, identifier validators, model lifecycle and reproducibility hash, receipt verification, SDK config and session lifecycle) with the contract gate, report them from the Python, Swift and Kotlin consumers and the web reporter, and skip directory `README.md` files under the gate roots (#5836).
+- Add an opt-in `merge_adjacent_spans` option to `extract_pii()`,
+  `deidentify()`, their async wrappers and `Pipeline` that joins adjacent
+  same-family identifier fragments (`first_name` + `last_name`,
+  `street_address` fragments, `city` + `state` + `postcode`) into one span,
+  so a name or address is reported and redacted whole: an untagged middle
+  initial no longer stays in the output between two masked fragments, and
+  `replace` draws one surrogate for a joined name. It is off by default, runs
+  as the last step on the detected spans, stays within one policy class, and
+  never joins across a line break or a sentence end of the source text
+  (#4152).
 
 ### Changed
 
@@ -169,12 +179,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Make the Android `ModelIntegrity.reproducibilityHash` match Python and Swift byte for byte: escape every character outside printable ASCII as `\uXXXX` like Python's `json.dumps` and sort siblings by code point. Hashes change only for repository ids or file names outside printable ASCII. Move the shared vectors to `tests/fixtures/parity/model_repro_hash_v1.json`, add non-ASCII repository-id and supplementary-character ordering vectors, and recompute every vector in Python and Kotlin (#5398).
-- Merge adjacent same-family identifier fragments (`first_name` +
-  `last_name`, `street_address` lines, `city` + `state` + `postcode`)
-  into one span during smart merging, so names and addresses are
-  masked whole and an untagged middle initial no longer sits between
-  two masked fragments. Merging stays within one policy class and can
-  be disabled with `merge_adjacent_spans=False` (#4152).
 
 ## [4.0.0] - 2026-11-25
 
