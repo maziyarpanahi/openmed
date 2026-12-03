@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `crosswalk_resource_to_conceptmap` to export redistributable grounding
+  crosswalks as deterministic FHIR R4 `ConceptMap` resources using registry
+  system URIs where one exists, refusing unredistributable, UMLS-backed, or
+  restricted-system inputs (#4655).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
