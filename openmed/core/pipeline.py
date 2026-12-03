@@ -292,6 +292,7 @@ class Pipeline:
         token_language_tags: Sequence[Any] | None = None,
         lid_model: Any = None,
         transliterated_name_config: Any = None,
+        merge_adjacent_spans: bool = False,
         hmac_secret: str | bytes | None = DEFAULT_HASH_SECRET,
         telemetry: PipelineTelemetry | None = None,
         telemetry_enabled: bool | None = None,
@@ -321,6 +322,7 @@ class Pipeline:
         self.confidence_threshold = confidence_threshold
         self.config = config
         self.use_smart_merging = use_smart_merging
+        self.merge_adjacent_spans = bool(merge_adjacent_spans)
         self.lang = lang
         self.normalize_accents = normalize_accents
         self.use_safety_sweep = use_safety_sweep
@@ -984,6 +986,9 @@ class Pipeline:
                 ),
                 audit=audit,
                 config=self.config,
+                merge_adjacent_spans=(
+                    self.merge_adjacent_spans and self.use_smart_merging
+                ),
             )
             _record_telemetry_spans(stage_telemetry, final_spans)
             if stage_telemetry.active:
@@ -1605,6 +1610,12 @@ class Pipeline:
                 self.custom_recognizer,
             )
 
+        pii_result, adjacent_merges = self._merge_adjacent_fragments(
+            text,
+            pii_result,
+            context,
+        )
+
         if self.policy is not None:
             _stamp_policy_actions_on_entities(
                 pii_result,
@@ -1630,7 +1641,7 @@ class Pipeline:
                 )
                 for span in spans
             )
-        return spans, {
+        metadata: dict[str, Any] = {
             "enabled": self.use_safety_sweep,
             "spans_added": spans_added,
             "redacted_chars_before": before,
@@ -1641,6 +1652,57 @@ class Pipeline:
                 else 0
             ),
         }
+        if adjacent_merges is not None:
+            metadata["adjacent_span_merges"] = adjacent_merges
+        return spans, metadata
+
+    def _merge_adjacent_fragments(
+        self,
+        text: str,
+        pii_result: Any,
+        context: PipelineContext,
+    ) -> tuple[Any, int | None]:
+        """Join adjacent same-family fragments of the final entity set.
+
+        Opt-in through ``merge_adjacent_spans``; the count is ``None`` when
+        the option is off. The step runs after every detector and the safety
+        sweep, on the entities that are about to be redacted. So thresholds
+        and arbitration never act on a merged span, and the merge cannot
+        change which fragments are redacted.
+
+        ``text`` is the normalized text, where stage 1 turned every
+        whitespace run into one space. The gap between two fragments is
+        therefore read from the original text through the offset map, so a
+        line break or a long gap in the source still stops the merge. The
+        merged entity stays in normalized offsets like every other entity
+        of this stage.
+        """
+        if not (self.merge_adjacent_spans and self.use_smart_merging):
+            return pii_result, None
+
+        from . import pii
+
+        can_join: Callable[[str, str], bool] | None = None
+        if self.policy is not None:
+            policy = self.policy
+            lang = context.route.lang
+
+            def same_policy_action(left_label: str, right_label: str) -> bool:
+                # A merged span takes one policy action. Only join fragments
+                # that the policy already treats alike.
+                return policy.action_for(left_label, lang=lang) == policy.action_for(
+                    right_label, lang=lang
+                )
+
+            can_join = same_policy_action
+
+        return pii._merge_adjacent_spans_in_result(
+            text,
+            pii_result,
+            source_text=context.original_text,
+            to_source_offsets=context.offset_map.normalized_span_to_original_offsets,
+            can_join=can_join,
+        )
 
     def _protect_clinical_spans(
         self,
@@ -1687,6 +1749,7 @@ class Pipeline:
         policy: str = "hipaa_safe_harbor",
         audit: bool = False,
         config: Any = None,
+        merge_adjacent_spans: bool = False,
     ) -> Any:
         from . import pii
 
@@ -1715,6 +1778,7 @@ class Pipeline:
             policy=policy,
             audit=audit,
             config=config,
+            merge_adjacent_spans=merge_adjacent_spans,
         )
 
     def _entities_to_spans(

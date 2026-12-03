@@ -22,7 +22,17 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterator, List, Optional, Protocol, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterator,
+    List,
+    NamedTuple,
+    Optional,
+    Protocol,
+    Tuple,
+)
 
 from .africa_context import rendered_pattern_entries
 
@@ -1386,6 +1396,359 @@ def _bridge_india_spans(
             "transliteration_pair": True,
         },
     }
+
+
+# ---------------------------------------------------------------------------
+# Adjacent identifier fragment merging
+# ---------------------------------------------------------------------------
+
+# Canonical labels that form one identifier when they sit next to each other.
+# Every family is confined to a single policy class, and every bundled policy
+# profile assigns the same action to all labels of a family, so merging never
+# changes which action a fragment receives. ORDINAL_DIRECTION is left out on
+# purpose: ``clinical_preserve`` keeps it while masking LOCATION.
+ADJACENT_SPAN_FAMILIES: Dict[str, frozenset] = {
+    "name": frozenset({"PERSON", "FIRST_NAME", "LAST_NAME", "MIDDLE_NAME", "PREFIX"}),
+    "street_address": frozenset({"STREET_ADDRESS", "BUILDING_NUMBER"}),
+    "geographic_subdivision": frozenset({"LOCATION", "ZIPCODE"}),
+}
+_ADJACENT_SPAN_FAMILY_BY_LABEL: Dict[str, str] = {
+    label: family
+    for family, labels in ADJACENT_SPAN_FAMILIES.items()
+    for label in labels
+}
+# Whitespace around at most one connective character.
+_ADJACENT_SPAN_GAP_RE = re.compile(r"\s*(?:[,.\-/]\s*)?")
+# A single capitalised middle initial between two name fragments: "Maria J. Ruiz".
+_ADJACENT_NAME_INITIAL_GAP_RE = re.compile(r"\s+[A-Z]\.?\s+")
+ADJACENT_SPAN_MAX_GAP = 4
+# Hard stops. They are checked before the gap rules above, so no gap rule can
+# join two spans across a line break or a sentence end.
+# Every character that ``str.splitlines`` treats as a line boundary.
+_ADJACENT_SPAN_LINE_BREAK_RE = re.compile(r"[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")
+# Characters that always end a sentence: ! ? ellipsis, the CJK full stop,
+# fullwidth ! and ?, the halfwidth CJK full stop, danda and double danda. A
+# plain full stop is checked in ``_full_stop_ends_sentence`` because it also
+# closes an initial.
+_ADJACENT_SPAN_SENTENCE_END_RE = re.compile(
+    r"[!?\u2026\u3002\uff01\uff1f\uff61\u0964\u0965]"
+)
+
+
+def adjacent_span_family(label: str) -> str | None:
+    """Return the adjacent-merge family for a raw or canonical label, if any."""
+
+    from .labels import normalize_label as canonical_label
+
+    try:
+        canonical = canonical_label(str(label))
+    except Exception:  # pragma: no cover - defensive: unknown label payloads
+        return None
+    return _ADJACENT_SPAN_FAMILY_BY_LABEL.get(canonical)
+
+
+def merge_adjacent_identifier_spans(
+    entities: List[Dict[str, Any]],
+    text: str,
+) -> List[Dict[str, Any]]:
+    """Union adjacent same-family identifier fragments into one span.
+
+    Token classifiers emit ``first_name``/``last_name`` and ``street_address``/
+    ``city``/``state``/``postcode`` as separate spans. Each piece is protected
+    on its own, but the identifier is only de-identified as a whole: a middle
+    initial or an untagged connective sits unmasked between two masked
+    fragments, surrogates are drawn per piece, and span-level evaluation counts
+    every piece as a miss.
+
+    This step is opt-in: ``extract_pii`` and ``deidentify`` run it only with
+    ``merge_adjacent_spans=True``, as their last step.
+    :func:`merge_entities_with_semantic_units` never runs it.
+
+    The rule is deliberately narrow. Two consecutive spans are merged when:
+
+    - both labels belong to the same :data:`ADJACENT_SPAN_FAMILIES` family,
+      so a street address is never widened into an adjacent city and a
+      provider title is never widened into a name;
+    - the text between them is at most :data:`ADJACENT_SPAN_MAX_GAP`
+      characters of whitespace around at most one of ``, . - /``, or, for the
+      name family only, a single capitalised initial such as ``" J. "``;
+    - the text between them holds no line break and no sentence end.
+
+    The last condition is a hard stop and is checked first. A line break is
+    any character that ``str.splitlines`` treats as a line boundary. A
+    sentence end is ``!``, ``?``, an ellipsis character, a CJK full stop, a
+    danda, or a full stop that is followed by whitespace. One full stop is
+    not a sentence end: the one that closes a single capital letter, so the
+    initial in ``"Maria J. Ruiz"`` still joins while the two people in
+    ``"Seen by John. Mary came later."`` stay separate spans. Only the text
+    between the two spans is read; punctuation inside a span is left to the
+    detector that produced the span.
+
+    A span that overlaps another span is never merged. A merged span therefore
+    never overlaps a span that is not one of its fragments.
+
+    Spans never shrink. The merged entity keeps the label of the highest
+    scoring fragment, mirroring :func:`merge_india_code_mixed_spans`, and
+    records the family and fragment count under ``adjacent_span_merge``.
+
+    Args:
+        entities: Entity dicts with ``entity_type``, ``score``, ``start``,
+            ``end`` and ``word`` keys.
+        text: The source text that the offsets refer to, with its line
+            breaks. The gap rules read this text as given: they cannot see a
+            line break or a longer gap that an earlier normalization removed.
+            ``extract_pii`` and ``deidentify`` therefore run this step on the
+            caller's source text, not on the text that the model was given.
+
+    Returns:
+        A new list of entity dicts in offset order, with every eligible pair
+        replaced by its union.
+    """
+
+    return [group.entity for group in _adjacent_span_groups(entities, text)]
+
+
+class _AdjacentSpanGroup(NamedTuple):
+    """One output span of the adjacent merge and the inputs that formed it."""
+
+    entity: Dict[str, Any]
+    # Positions in the input list, in offset order. One position means that
+    # the input span was left alone.
+    members: Tuple[int, ...]
+    # Position of the input span whose label the output span keeps.
+    winner: int
+
+
+def _adjacent_span_groups(
+    entities: List[Dict[str, Any]],
+    text: str,
+    *,
+    source_text: Optional[str] = None,
+    to_source_offsets: Optional[Callable[[int, int], Tuple[int, int]]] = None,
+    can_join: Optional[Callable[[Dict[str, Any], Dict[str, Any]], bool]] = None,
+) -> List[_AdjacentSpanGroup]:
+    """Group adjacent same-family fragments and return one span per group.
+
+    This is the single place where the merge decision is made.
+    :func:`merge_adjacent_identifier_spans` uses it with the defaults.
+
+    ``source_text`` and ``to_source_offsets`` serve a caller whose spans refer
+    to a normalized copy of the text. The spans and their unions stay in the
+    coordinates of ``text``, but every gap is read from ``source_text``:
+    ``to_source_offsets(start, end)`` maps a span in ``text`` to its span in
+    ``source_text``. A whitespace run that the normalization collapsed is then
+    judged by its real length and its real line breaks.
+
+    ``can_join`` lets a caller veto a pair that the gap rules accept.
+    """
+
+    if not entities:
+        return []
+
+    gap_text = text if source_text is None else source_text
+    order = sorted(
+        range(len(entities)), key=lambda index: _entity_sort_key(entities[index])
+    )
+    overlapped = _positions_overlapping_another_span(entities, order)
+    groups: List[_AdjacentSpanGroup] = []
+    current = dict(entities[order[0]])
+    members = [order[0]]
+    winner = order[0]
+    for position in order[1:]:
+        candidate = dict(entities[position])
+        family = None
+        # A span that overlaps another span is left alone. A union therefore
+        # never overlaps a span outside its group, and a later overlap
+        # resolution cannot drop a union and expose one of its fragments.
+        if members[-1] not in overlapped and position not in overlapped:
+            family = _adjacent_span_family_for_pair(
+                current, candidate, gap_text, to_source_offsets
+            )
+        if family is not None and can_join is not None:
+            if not can_join(current, candidate):
+                family = None
+        if family is None:
+            groups.append(_AdjacentSpanGroup(current, tuple(members), winner))
+            current = candidate
+            members = [position]
+            winner = position
+            continue
+        if _adjacent_union_winner(current, candidate) is candidate:
+            winner = position
+        current = _union_adjacent_spans(current, candidate, text, family)
+        members.append(position)
+    groups.append(_AdjacentSpanGroup(current, tuple(members), winner))
+    return groups
+
+
+def _positions_overlapping_another_span(
+    entities: List[Dict[str, Any]],
+    order: List[int],
+) -> set[int]:
+    """Return the positions of spans that share a character with another span.
+
+    ``order`` lists the positions of ``entities`` by ascending start offset.
+    """
+
+    overlapped: set[int] = set()
+    furthest_end = None
+    for position in order:
+        start = int(entities[position]["start"])
+        end = int(entities[position]["end"])
+        if furthest_end is not None and start < furthest_end:
+            overlapped.add(position)
+        if furthest_end is None or end > furthest_end:
+            furthest_end = end
+    nearest_start = None
+    for position in reversed(order):
+        start = int(entities[position]["start"])
+        end = int(entities[position]["end"])
+        if nearest_start is not None and end > nearest_start:
+            overlapped.add(position)
+        if nearest_start is None or start < nearest_start:
+            nearest_start = start
+    return overlapped
+
+
+def _adjacent_span_family_for_pair(
+    left: Dict[str, Any],
+    right: Dict[str, Any],
+    gap_text: str,
+    to_source_offsets: Optional[Callable[[int, int], Tuple[int, int]]] = None,
+) -> str | None:
+    """Return the shared family when ``left`` and ``right`` may be joined.
+
+    The gap between the two spans is read from ``gap_text``. With
+    ``to_source_offsets`` the span offsets are first mapped into ``gap_text``.
+    """
+
+    left_family = adjacent_span_family(str(left.get("entity_type", "")))
+    if left_family is None:
+        return None
+    right_family = adjacent_span_family(str(right.get("entity_type", "")))
+    if right_family != left_family:
+        return None
+
+    left_end = int(left["end"])
+    right_start = int(right["start"])
+    if right_start < left_end:
+        return None
+    if to_source_offsets is not None:
+        left_end = to_source_offsets(int(left["start"]), left_end)[1]
+        right_start = to_source_offsets(right_start, int(right["end"]))[0]
+        if right_start < left_end:
+            return None
+    if _gap_has_line_or_sentence_boundary(gap_text, left_end, right_start):
+        return None
+    gap = gap_text[left_end:right_start]
+    if len(gap) <= ADJACENT_SPAN_MAX_GAP and _ADJACENT_SPAN_GAP_RE.fullmatch(gap):
+        return left_family
+    if left_family == "name" and _ADJACENT_NAME_INITIAL_GAP_RE.fullmatch(gap):
+        return left_family
+    return None
+
+
+def _gap_has_line_or_sentence_boundary(text: str, start: int, end: int) -> bool:
+    """Return whether ``text[start:end]`` holds a line break or a sentence end."""
+
+    gap = text[start:end]
+    if _ADJACENT_SPAN_LINE_BREAK_RE.search(gap):
+        return True
+    if _ADJACENT_SPAN_SENTENCE_END_RE.search(gap):
+        return True
+    return any(
+        _full_stop_ends_sentence(text, start + offset)
+        for offset, char in enumerate(gap)
+        if char == "."
+    )
+
+
+def _full_stop_ends_sentence(text: str, index: int) -> bool:
+    """Return whether the full stop at ``text[index]`` ends a sentence.
+
+    A full stop ends a sentence when whitespace follows it, unless it closes
+    an initial: exactly one capital letter that does not continue a longer
+    word, as in ``"Maria J. Ruiz"`` or ``"J. Smith"``. A full stop with no
+    whitespace after it (``"j.smith"``) is not a sentence end.
+    """
+
+    following = text[index + 1 : index + 2]
+    if following and not following.isspace():
+        return False
+    initial = text[index - 1 : index] if index >= 1 else ""
+    before_initial = text[index - 2 : index - 1] if index >= 2 else ""
+    closes_initial = (
+        initial.isalpha() and initial.isupper() and not before_initial.isalnum()
+    )
+    return not closes_initial
+
+
+def _adjacent_union_winner(
+    left: Dict[str, Any],
+    right: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Return the span whose label the union keeps: higher score, then longer."""
+
+    return max(
+        (left, right),
+        key=lambda entity: (
+            float(entity.get("score", 0.0)),
+            int(entity["end"]) - int(entity["start"]),
+        ),
+    )
+
+
+def _union_adjacent_spans(
+    left: Dict[str, Any],
+    right: Dict[str, Any],
+    text: str,
+    family: str,
+) -> Dict[str, Any]:
+    start = int(left["start"])
+    end = int(right["end"])
+    winner = _adjacent_union_winner(left, right)
+    source_labels = sorted(
+        {
+            str(label)
+            for entity in (left, right)
+            for label in entity.get(
+                "source_labels",
+                [entity.get("entity_type", "")],
+            )
+            if label
+        }
+    )
+    detector_sources = sorted(
+        {
+            str(source)
+            for entity in (left, right)
+            for source in entity.get("detector_sources", ["ml"])
+            if source
+        }
+    )
+    fragments = sum(
+        int((entity.get("adjacent_span_merge") or {}).get("fragments", 1))
+        for entity in (left, right)
+    )
+    union: Dict[str, Any] = {
+        "entity_type": winner["entity_type"],
+        "score": max(float(left.get("score", 0.0)), float(right.get("score", 0.0))),
+        "start": start,
+        "end": end,
+        "word": text[start:end],
+        "merged_from": max(int(left.get("merged_from", 1)), 1)
+        + max(int(right.get("merged_from", 1)), 1),
+        "source_labels": source_labels,
+        "mixed_label_union": len({normalize_label(label) for label in source_labels})
+        > 1,
+        "detector_sources": detector_sources,
+        "adjacent_span_merge": {"family": family, "fragments": fragments},
+    }
+    for key in ("india_clinical_merge", "clinical_normalization"):
+        for entity in (left, right):
+            if entity.get(key):
+                union[key] = entity[key]
+    return union
 
 
 def normalize_label(label: str) -> str:
