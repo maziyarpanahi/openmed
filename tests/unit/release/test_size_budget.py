@@ -18,11 +18,13 @@ sys.modules[spec.name] = size_budget
 spec.loader.exec_module(size_budget)
 
 
-def test_committed_wheel_budget_has_ten_percent_headroom():
+def test_committed_wheel_budget_keeps_the_documented_headroom():
     budget = size_budget.load_wheel_budget()
 
+    # 10% is the policy (scripts/release/README.md). The v4.0 integration used
+    # 12% once; the v4.1 refresh returned to 10%.
     assert budget.headroom_percent == 10
-    assert budget.maximum_bytes == math.ceil(budget.baseline_bytes * 1.10)
+    assert budget.maximum_bytes == math.ceil(budget.baseline_bytes * 110 / 100)
 
 
 def test_six_megabyte_wheel_growth_exceeds_committed_budget(tmp_path):

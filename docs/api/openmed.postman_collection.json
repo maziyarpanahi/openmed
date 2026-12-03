@@ -77,7 +77,7 @@
                 "health"
               ]
             },
-            "description": "Overall service health summary (status, service name, version, profile)."
+            "description": "Overall service health summary (status and service name; version and profile only in the dev profile)."
           },
           "response": []
         },
@@ -154,6 +154,30 @@
               ]
             },
             "description": "List models currently resident in the warm pool."
+          },
+          "response": []
+        },
+        {
+          "name": "Capabilities",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/capabilities",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "capabilities"
+              ]
+            },
+            "description": "Return the value-free capability descriptor: installed backends and surfaces, served model ids, schema versions, policy profiles and a digest. Requires models:read when authentication is enabled."
           },
           "response": []
         },

@@ -151,7 +151,9 @@ ModernBERT, Longformer, EuroBERT, Qwen3, and additional architecture families ar
 ## Requirements
 
 - iOS 17+ / macOS 14+ / watchOS 10+ / visionOS 1+
-- Xcode 15+
+- Xcode 26.4+ (Swift 6.3 toolchain). The pinned `mlx-swift` 0.32.3 manifest
+  needs it, and SwiftPM resolves the whole dependency graph, so CoreML-only
+  apps need it too.
 - For MLX:
   - Apple Silicon Mac, or
   - a real iPhone/iPad device
@@ -162,6 +164,10 @@ iOS Simulator is **not** a Swift MLX validation target.
 watchOS and visionOS use the CoreML-only `PlatformModel` surface and require an
 INT8 Nano-tier artifact. See [Apple Platform Support](./runtimes/apple-platforms.md)
 for selection limits and simulator validation.
+
+The Swift packages OpenMedKit links, their licenses, and the files each backend
+loads offline are listed in
+[Export Toolchains, Artifact Licenses and Redistribution](security/export-redistribution.md).
 
 Maple Preview 2-bit is a multi-gigabyte generative model. Test it on recent
 Apple hardware with sufficient storage and memory; keep a smaller specialized
@@ -192,7 +198,7 @@ model available when the product must support constrained devices.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "3.3.0"),
+    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.0.0"),
 ]
 ```
 
@@ -212,8 +218,16 @@ Then add the product:
 The `OpenMedKit`, `OpenMedExtensionSupport`, `OpenMedShareExtension` and
 `OpenMedActionExtension` products each ship a `PrivacyInfo.xcprivacy` at the
 root of their resource bundle. The manifests declare no tracking, no tracking
-domains and no collected data types. The kit sources use no required-reason
-APIs, so the accessed API lists are empty. The scan demo declares user defaults
+domains and no collected data types. `OpenMedKit` declares four required-reason
+API categories: system boot time (`35F9.1`) for monotonic session and latency
+timers, disk space (`E174.1`) for the bundle cache's free-storage check before
+it stages or evicts generations, file timestamps (`C617.1`) for the
+modification dates `OpenMedModelStore.listCachedModels` reports for model
+snapshots inside the app's cache directory, and user defaults (`AC6B.1`) for
+reading the managed app configuration that an MDM server installs. The extension targets
+use none, so their accessed API lists are empty. The test-support
+`OpenMedPrivacySweep` target, which no product exposes, declares system boot
+time (`35F9.1`) for its sweep time budget. The scan demo declares user defaults
 access with reason `CA92.1` for its saved engine choice and clinical presets.
 
 CI runs an offline scan that maps Apple's required-reason API symbols in the
@@ -227,6 +241,37 @@ or when a manifest declares tracking or collected data:
 ```bash
 python scripts/release/check_privacy_manifests.py
 ```
+
+### Which manifest SwiftPM resolves
+
+Adding the repository URL resolves the root `Package.swift`. That is the
+consumer-facing manifest. `swift/OpenMedKit/Package.swift` is a mirror that the
+demos and the iOS, watchOS and visionOS CI lanes build. The two must declare
+the same dependencies, version requirements, products, platforms and target
+conditions; only target source paths differ. The Swift workflow runs
+`scripts/release/check_swift_manifest_drift.py` to compare normalized
+`swift package dump-package` output for both. It also runs
+`scripts/check_swift_root_consumer.sh` to build a consumer that requires the
+root package by version and references `OpenMedMaple` and the Compass runtime
+on macOS and for iOS.
+
+Every dependency is a tagged release. `mlx-swift-lm` 3.32.3 is the first tag
+that carries the multimodal RoPE state fix that Compass needs. SwiftPM refuses
+revision-pinned dependencies inside a package that apps require by version.
+
+Some symbols compile only on some platforms:
+
+| Symbols | Compiled when | Platforms |
+|---|---|---|
+| `OpenMed`, `OpenMedZeroShotNER`, `OpenMedZeroShotClassifier`, `OpenMedRelationExtractor` | `MLX` and `Tokenizers` are importable | iOS, macOS |
+| MLX token-classification, GLiNER and privacy-filter runtimes | `MLX` is importable | iOS, macOS |
+| `OpenMedMaple`, including `brief(source:originalIdentifiers:...)` | `MLX`, `MLXNN`, `MLXLMCommon`, `MLXLLM` and `Tokenizers` are importable | iOS, macOS |
+| `OpenMedVisionLanguageModel` and `OpenMedVisionLanguageGeneration` (Compass) | `MLXLMCommon` and `Tokenizers` are importable | iOS, macOS |
+| `PlatformModel` and the CoreML path | always | iOS, macOS, watchOS, visionOS |
+
+The MLX, `mlx-swift-lm`, `swift-transformers` and ZIPFoundation products are
+linked only for iOS and macOS. iOS Simulator builds compile the MLX symbols, but
+MLX cannot run there.
 
 ## Quick Start: Swift MLX
 
@@ -261,7 +306,7 @@ The same converted MLX artifact is now intended to work in both:
 - Python on Apple Silicon
 - Swift via OpenMedKit
 
-OpenMedKit prefers the new self-contained artifact layout above. For older MLX repos that were uploaded before `openmed-mlx.json` and tokenizer asset bundling, it also keeps backward compatibility by falling back to `config.json` plus the source Hugging Face tokenizer reference when available.
+OpenMedKit prefers the new self-contained artifact layout above. Older MLX repos that were uploaded before `openmed-mlx.json` and tokenizer asset bundling still load from `config.json`, but their tokenizer is no longer fetched implicitly: add the tokenizer files to the directory, or opt into a pinned download as described in [Offline Tokenizer Assets](#offline-tokenizer-assets).
 
 ## Quick Start: North Micro Vision
 
@@ -400,13 +445,13 @@ import OpenMedKit
 
 let modelURL = Bundle.main.url(forResource: "OpenMedPII", withExtension: "mlmodelc")!
 let labelsURL = Bundle.main.url(forResource: "id2label", withExtension: "json")!
+let tokenizerURL = Bundle.main.url(forResource: "TokenizerAssets", withExtension: nil)!
 
 let openmed = try OpenMed(
     backend: .coreML(
         modelURL: modelURL,
         id2labelURL: labelsURL,
-        tokenizerName: "OpenMed/OpenMed-PII-ClinicalE5-Small-33M-v1",
-        tokenizerFolderURL: nil
+        tokenizerFolderURL: tokenizerURL
     )
 )
 
@@ -419,9 +464,55 @@ The convenience initializer remains available:
 let openmed = try OpenMed(
     modelURL: modelURL,
     id2labelURL: labelsURL,
-    tokenizerName: "OpenMed/OpenMed-PII-ClinicalE5-Small-33M-v1"
+    tokenizerFolderURL: tokenizerURL
 )
 ```
+
+Core ML backends have no default tokenizer. Ship the tokenizer that matches
+the model; see [Offline Tokenizer Assets](#offline-tokenizer-assets).
+
+## Discovering Models With the Bundled Catalog
+
+OpenMedKit bundles `openmed_model_catalog.jsonl`, a read-only list of the
+Apple-runnable (MLX and Core ML) OpenMed models, so apps can choose a model by
+format, size, language or license instead of hard-coding repository names:
+
+```swift
+let catalog = try OpenMedModelCatalog.bundled()
+let candidates = catalog.filter(format: "mlx-fp", maxParamCount: 50_000_000, language: "de")
+if let entry = candidates.first {
+    let modelDirectory = try await OpenMedModelStore.downloadMLXModel(repoID: entry.repoID)
+}
+```
+
+- `OpenMedModelCatalog.bundled()` reads the package resource and never makes a
+  network request. The parsed catalog is cached for the process.
+- Each `OpenMedModelCatalogEntry` carries `repoID`, `formats`, `tier`,
+  `paramCount`, `languages`, `license` and `reproducibilityHash`, the same
+  fields as the Android `ModelCatalogEntry`. `formats` lists only MLX and Core
+  ML formats.
+- `filter(format:tier:maxParamCount:language:license:)` follows the Android
+  `ModelCatalog.filter` semantics: a `nil` argument matches every row, strings
+  compare case-insensitively, `format` and `language` match any listed value,
+  and `maxParamCount` is inclusive and skips rows without a parameter count.
+  Results keep catalog order (repository ids sorted case-insensitively).
+- `entry(repoID:)` is an exact-match lookup, like Android `byRepoId`.
+- Malformed resources throw `OpenMedModelCatalogError` with a reason code and
+  a line number, never row content.
+
+The resource is generated from the canonical `models.jsonl` manifest by
+`scripts/swift/build_swift_catalog.py`, which reuses the Android builder's row
+format and permissive-license allowlist and keeps only Apple-runnable formats.
+After changing `models.jsonl`, regenerate and commit it:
+
+```bash
+python3 scripts/swift/build_swift_catalog.py
+python3 scripts/swift/build_swift_catalog.py --check   # CI: fails when stale
+```
+
+`tests/fixtures/model_catalog/` holds a synthetic manifest subset, its
+generated catalog and shared filter vectors. The Python generator test and the
+Swift `OpenMedModelCatalogTests` both run those vectors.
 
 ## Downloading MLX Models From Hugging Face
 
@@ -434,6 +525,43 @@ let modelDirectory = try await OpenMedModelStore.downloadMLXModel(
 )
 ```
 
+To show byte progress or let people cancel, start a download task instead:
+
+```swift
+let download = OpenMedModelStore.startMLXModelDownload(
+    repoID: "OpenMed/OpenMed-PII-FastClinical-Small-82M-v1-mlx"
+)
+Task {
+    for await event in download.progress {
+        // event.fileName is repository-relative, for example "weights.safetensors".
+        print(event.fileName, event.bytesDone, event.bytesTotal ?? -1, event.filesDone, event.filesTotal)
+    }
+}
+// Call download.cancel() from a Cancel button to stop and clean up.
+let modelDirectory = try await download.value
+```
+
+- Each `OpenMedModelDownloadProgress` carries the repository-relative file
+  name, that file's `bytesDone` and `bytesTotal` (`nil` until the server
+  declares a length), `filesDone` and `filesTotal`, and `totalBytesDone` across
+  the whole download. `totalBytesDone`, `filesDone` and `filesTotal` never
+  decrease. `filesTotal` starts at 1 (`openmed-mlx.json`) and grows once the
+  file list is known. The event that completes a file has
+  `bytesDone == bytesTotal`. After the last file, `filesDone == filesTotal`.
+- Events never contain a URL, token, repository id, revision or absolute path.
+  Transport failures surface as the value-free
+  `OpenMedModelStoreError.transferFailed` rather than a `URLError` that embeds
+  the request URL.
+- `cancel()`, or cancelling the task that awaits `downloadMLXModel`, stops the
+  current transfer, removes the files this download wrote, and never writes the
+  ready marker. The snapshot is left `missing` or `partial`, and `value` throws
+  `CancellationError`.
+- Files are fetched with a delegate-based `URLSessionDownloadTask` and streamed
+  to disk instead of held in memory. The async `URLSession.download(for:delegate:)`
+  API delivers no `didWriteData` callbacks, so it cannot report byte progress.
+  Background `URLSession` transfers and resuming partial files are not
+  supported.
+
 Behavior:
 
 - downloads `openmed-mlx.json` first
@@ -442,6 +570,51 @@ Behavior:
 - returns a local directory URL ready for `OpenMedBackend.mlx`
 
 If a repo predates the manifest rollout, OpenMedKit falls back to the legacy layout and downloads the available config, labels, weights, and any bundled tokenizer files it can find.
+
+### Pinned, hash-verified downloads from the catalog
+
+Downloading by repository name caches whatever the revision (`main` by
+default) resolves to under that name, so the same cache key can name different
+bytes after an upstream push. Download a catalog entry instead to pin the
+snapshot to one commit and verify it against the catalog:
+
+```swift
+let entry = try OpenMedModelCatalog.bundled().entry(repoID: "OpenMed/OpenMed-PII-ClinicalE5-Small-33M-v1-mlx")!
+let modelDirectory = try await OpenMedModelStore.downloadMLXModel(entry: entry)
+let commit = try OpenMedModelStore.cachedMLXModelRevisionSHA(
+    repoID: entry.repoID,
+    revision: modelDirectory.lastPathComponent
+)
+```
+
+`downloadMLXModel(entry:revision:cacheDirectory:)`:
+
+1. Returns a ready snapshot already verified for `entry.reproducibilityHash`
+   without any network request (`cachedMLXModelDirectory(entry:cacheDirectory:)`
+   performs the same lookup on its own).
+2. Otherwise fetches `api/models/<repo>/revision/<revision>` and recomputes the
+   reproducibility hash from the repository id, commit sha, release date and
+   sibling list. A mismatch throws `OpenMedModelStoreError.reproducibilityHashMismatch`
+   before any directory or file is created. A response without a valid
+   40-character commit sha throws `invalidModelInfo`.
+3. Downloads every file from `resolve/<commit sha>/…`, never from the moving
+   revision name, into `<cache>/<repo>/<commit sha>`, so one cache directory
+   always holds one commit.
+4. Records `revision_sha`, `reproducibility_hash` and `requested_revision` in the
+   ready marker. `cachedMLXModelRevisionSHA(repoID:revision:cacheDirectory:)`
+   returns the recorded sha, or `nil` for snapshots downloaded by name.
+
+`OpenMedModelIntegrity.reproducibilityHash(repoID:revisionSHA:released:siblings:)`
+is the same canonical hash that `scripts/manifest/generate_manifest.py`,
+`openmed/core/model_integrity.py` and Android's `ModelIntegrity` compute:
+SHA-256 over compact sorted-key JSON of `released` (`YYYY-MM-DD` or `null`),
+`repo_id`, `sha` (or `null`) and the code-point-sorted `siblings`, with Python's
+default ASCII escaping. The synthetic vectors in
+`tests/fixtures/parity/model_repro_hash_v1.json` are checked by the Python
+production functions, by `OpenMedModelIntegrityTests` and by Android's
+`ModelDownloaderTest`. The hash describes the
+snapshot's commit and file list. It does not hash file contents. Signed portable
+bundles (see [Bundle cache](models/bundle-cache.md)) cover those.
 
 The model store validates every manifest path before requesting artifact files,
 including all weight candidates and segmenter resources. Paths must be relative
@@ -461,11 +634,200 @@ The downloader repeats the check after each response and before writing. This
 does not provide synchronization against another process concurrently replacing
 filesystem entries; applications should keep their cache private to the app.
 
+## Task Packs
+
+A task pack picks the model for a job so the app does not name a repository.
+OpenMedKit bundles `Resources/task_packs/task_packs.json`, a byte-identical
+copy of the shared [task pack manifest](models/task-packs.md), and reads its
+`apple` runtime entry: apache-2.0 MLX candidates in rank order.
+`OpenMedTaskPackManifest.bundled()` decodes it and fails closed on another
+schema or major version, an undeclared field, or a broken rank, license or
+notice rule.
+
+Every pack follows the same steps:
+
+- `resolve()` reads the manifest only and returns the candidates this device
+  can run, plus the skipped ones with a reason. MLX cannot run on the iOS
+  Simulator, so there every candidate is skipped with
+  `unsupported_on_simulator` and the status is `unsupportedOnSimulator`.
+- `prepare(store:allowDownload:)` loads the best cached candidate through
+  `OpenMedModelStore`, falling back in rank order. It downloads only when
+  `allowDownload` is `true`; the default `false` throws `not_cached` without
+  any network request when nothing is cached.
+- Inference runs on device through the existing `OpenMed` APIs. There is no
+  cloud fallback, and the packs do not log input text.
+
+`OpenMedTaskPackStore(cacheDirectory:revision:)` selects the cache; the default
+`.standard` store is the OpenMed MLX cache. Failures are
+`OpenMedTaskPackError` values whose raw value is a fixed reason code.
+
+### `MedicationPack`
+
+```swift
+let pack = try MedicationPack()
+try await pack.prepare(allowDownload: userConsentedToDownload)
+
+let result = try pack.extract(note)           // MedicationExtraction
+showNotice(result.notice.text)
+for mention in result.mentions {
+    highlight(mention.range(in: note), notice: mention.notice)
+}
+```
+
+`MedicationPack` extracts medication mentions and nothing else. `extract(_:)`
+runs `OpenMed.analyzeText` and keeps a mention only when the model label
+normalizes to one of the pack's canonical labels (`CHEMICAL` in pack version
+1.0.0; the PharmaDetect candidates emit `CHEM`). Labels such as `DRUG` or
+`MEDICATION` normalize to other canonical labels and are dropped. Each
+`MedicationMention` carries the normalized label, the model label, Unicode
+scalar offsets, the confidence, the source model id and the pack's
+`openmed.notice.medication.extraction_only` notice; the extraction result
+carries the notice too. No result type has a dose, frequency, interaction,
+recommendation or action field, no drug terminology is linked, and the pack
+triggers no follow-up action: the mentions are data for the app to show, with
+the notice. Creating the pack fails with `manifest_invalid` when the manifest
+does not attach that notice.
+
+### `PIIPack`
+
+```swift
+let pack = try PIIPack()
+try await pack.prepare(allowDownload: userConsentedToDownload)
+
+let found = try pack.extract(note)            // PIIPackExtraction
+let redacted = try pack.deidentify(note)      // PIIPackDeidentification
+print(redacted.redactedText)
+print(found.notice.text)
+```
+
+`extract(_:)` runs `OpenMed.extractPII` and returns `PIIPackSpan` values with
+the model label, the portable canonical label, Unicode scalar offsets and the
+confidence. Spans carry no input text; slice the source with
+`span.range(in:)` when you need it. `deidentify(_:policy:)` runs
+`OpenMed.deidentify(_:policy:)` under a bundled policy profile
+(`hipaa_safe_harbor` by default) and returns the policy result, whose actions
+are offset-only. Both results carry the source model id and the pack's
+`openmed.notice.pii.review_required` notice, which the app should show with
+the output.
+
+### `ClinicalEntityPack`
+
+```swift
+let pack = try ClinicalEntityPack()
+try await pack.prepare(allowDownload: userConsentedToDownload)
+
+let result = try pack.extract(note)           // ClinicalEntityExtraction
+for entity in result.entities {
+    print(entity.category, entity.start, entity.end, entity.confidence)
+}
+print(result.notice.text)
+```
+
+`extract(_:)` runs `OpenMed.analyzeText`, normalizes each model label with the
+portable OpenMed taxonomy (so `B-PATHOLOGY` and `Disease` normalize like Python's
+`normalize_label`), and keeps a mention only when the normalized label is one
+of the pack's canonical labels: `CONDITION`, `DISEASE` and `PATHOLOGY` in pack
+version 1.0.0. Mentions with any other label are dropped, never assigned a
+guessed category. Each `ClinicalEntity` carries the category, the model label,
+Unicode scalar offsets, the confidence and the source model id, but no input
+text; use `entity.range(in:)` to slice the note. The result carries the
+`openmed.notice.clinical_entity.extraction_only` notice: the pack reports
+mentions and offsets only and does not diagnose, rank or recommend care.
+
+Each `ClinicalEntity` also carries an advisory `assertion` with four axes, using
+the Python `assert_context` codes:
+
+| Axis | Values |
+|---|---|
+| `negation` | `affirmed`, `negated` |
+| `uncertainty` | `certain`, `uncertain` |
+| `temporality` | `recent`, `historical`, `hypothetical` |
+| `experiencer` | `patient`, `family`, `other` |
+
+`Patient denies chest pain.` returns `chest pain` with negation `negated`, and
+`Mother had breast cancer.` returns `breast cancer` with experiencer `family`.
+Negated, uncertain, hypothetical and non-patient mentions are flagged, never
+dropped. The axes are annotations for review: they trigger no action and are
+not a diagnosis.
+
+```swift
+let result = try pack.extract(note, sentences: sentenceSpans, language: "en")
+for entity in result.entities where entity.assertion?.negation == .negated {
+    print(entity.category, entity.start, entity.end)
+}
+```
+
+The assertion comes from `OpenMedClinicalContext`, an offline, deterministic
+port of the English path that Python's `assert_context` takes without
+sections. It reads its cues from the bundled
+`Resources/clinical/context_cues_en_v1.json`, a byte-identical copy of the
+shared cue table. Cue matching is case-insensitive on token boundaries,
+longest cue first. Pseudo-negations such as `cannot be excluded` are masked
+before negation cues are counted, so an odd count negates. Cues are scoped to
+the mention's clause, and the experiencer comes from the nearest family or
+other subject cue in that clause. Pass `sentences` in Unicode scalar offsets
+to bound modifier cues. Without them a regex sentence split is used; Python
+uses pySBD there when it is installed. The port keeps Python's known gaps for
+parity: a negation does not reach past `and` or `or`, so `cough` in
+`Denies fever and cough.` stays affirmed. `ClinicalAssertionParityTests`
+replays `tests/fixtures/parity/clinical_assertion_v1.json`, gaps included.
+
+When the caller declares a language other than English, for example
+`language: "es"`, the entities come back without an assertion and the
+extraction reports `assertionUnavailableReason == .unsupportedLanguage`; English
+cues are never applied to other languages. Section priors, multilingual cue
+packs and the document assertion graph stay Python-only.
+
+### Listing, measuring and deleting cached models
+
+Manage the cache through the store rather than deleting directories yourself,
+so every path stays inside the same confinement boundary:
+
+```swift
+for model in try OpenMedModelStore.listCachedModels() {
+    print(model.repoID, model.revision, model.state, model.sizeBytes)
+}
+let bytes = try OpenMedModelStore.totalCacheSizeBytes()
+try OpenMedModelStore.deleteModel(repoID: "OpenMed/OpenMed-PII-FastClinical-Small-82M-v1-mlx", revision: "main")
+```
+
+- `listCachedModels(cacheDirectory:)` returns one `OpenMedCachedModel` per
+  snapshot directory (`<org>__<name>/<revision>`): repository id, revision,
+  state (`missing`, `partial` or `ready`, as `mlxModelCacheState` reports it),
+  byte size and latest modification date. Empty stray snapshot directories are
+  listed as `missing`. A snapshot whose files fail confinement or decoding is
+  `partial`. Hidden entries, loose files, symlinks and top-level directories
+  that are not repository directories are skipped.
+- `totalCacheSizeBytes(cacheDirectory:)` sums every regular file under the
+  cache root, including partial snapshots and stray files.
+- `deleteModel(repoID:revision:cacheDirectory:)` removes the ready marker
+  first, renames the snapshot to a hidden tombstone and then removes it. An
+  interrupted delete therefore never leaves a ready marker over missing files.
+  Other snapshots are untouched, and an empty repository directory is removed.
+  Deleting a snapshot that is not cached is a no-op.
+- No call follows a symlink. A symlinked repository or snapshot directory is
+  refused with `OpenMedModelStoreError.invalidManifestPath("unsafe_symlink")`,
+  and its target is left unchanged. Symlinks inside a snapshot are deleted as
+  links, never through to their targets. Filesystem failures surface as the
+  path-free `OpenMedModelStoreError.cacheDeletionFailed`.
+- Sizes never follow symlinks, so a link to a large file outside the cache adds
+  nothing.
+
+Lease, pin and last-green protection during eviction are not part of this API
+yet: do not delete a model that a running `OpenMed` instance still uses.
+
 ## Offline Tokenizer Assets
 
-For MLX artifacts, tokenizer assets travel with the converted model directory, so Swift can load them locally without going back to the Hub.
+OpenMedKit loads tokenizers from local files only, and makes no network request
+unless you explicitly opt in. A tokenizer that drifts or does not match the
+model changes token IDs and offsets without any visible error, so a missing
+tokenizer fails closed instead of being fetched.
 
-For CoreML bundles, you can still bundle tokenizer assets manually and pass `tokenizerFolderURL`:
+- MLX artifacts carry their tokenizer assets in the model directory.
+- Core ML bundles must ship `tokenizer.json` and `tokenizer_config.json` and
+  pass the folder as `tokenizerFolderURL`. There is no default
+  `tokenizerName`; the name, when given, is only an identity check and never
+  triggers a download.
 
 ```swift
 let openmed = try OpenMed(
@@ -474,6 +836,241 @@ let openmed = try OpenMed(
     tokenizerFolderURL: Bundle.main.url(forResource: "TokenizerAssets", withExtension: nil)
 )
 ```
+
+When the assets are absent, initialization throws
+`OpenMedTokenizerError.missingLocalAssets` before model weights load, with no
+request made. Tokenizer errors are value-free: they carry no model path, URL,
+repository ID or tokenizer content, and `reasonCode` gives a stable code such
+as `tokenizer_assets_missing`.
+
+### Opting into a pinned download
+
+If you cannot ship the tokenizer, opt into network acquisition with
+`allowNetworkAccess: true` and an `OpenMedTokenizerPin`. The pin names the
+repository, a full 40-character commit SHA (branch names such as `main` are
+rejected) and the SHA-256 digest of every file. `allowNetworkAccess: true`
+without a pin throws `pinnedRevisionRequired` without making a request.
+
+```swift
+let pin = try OpenMedTokenizerPin(
+    repositoryID: "OpenMed/OpenMed-PII-ClinicalE5-Small-33M-v1",
+    revision: "<40-character commit SHA>",
+    files: [
+        .init(name: "tokenizer.json", sha256: "<sha256>"),
+        .init(name: "tokenizer_config.json", sha256: "<sha256>"),
+    ]
+)
+
+let openmed = try await OpenMed.load(
+    backend: .coreML(
+        modelURL: modelURL,
+        id2labelURL: labelsURL,
+        tokenizerName: "OpenMed/OpenMed-PII-ClinicalE5-Small-33M-v1"
+    ),
+    allowNetworkAccess: true,
+    tokenizerPin: pin
+)
+```
+
+With a pin, OpenMedKit:
+
+- requests only `https://huggingface.co/<repo>/resolve/<pinned commit>/<file>`
+  for the pinned files;
+- checks each file's size (when given) and SHA-256 digest before writing it,
+  then installs the snapshot atomically under
+  `Caches/OpenMed/TokenizerAssets/`, never under Documents;
+- verifies every cached file again before each use, removes a cached copy that
+  no longer matches, and reuses a verified copy offline even when
+  `allowNetworkAccess` is `false`;
+- fails with `identityMismatch` when the pin names a different repository than
+  `tokenizerName` or the MLX artifact's declared source model.
+
+### Async loading
+
+`OpenMed.load(backend:maxSeqLength:allowNetworkAccess:tokenizerPin:)` loads the
+tokenizer without blocking a thread. The synchronous initializers still work
+but block the calling thread on a semaphore while the tokenizer loads; that
+blocking bridge is deprecated in favour of `OpenMed.load` and should not be
+used from Swift concurrency contexts.
+
+### Migrating from OpenMedKit 3.x
+
+- `allowNetworkAccess` now defaults to `false`. Apps that relied on implicit
+  tokenizer downloads must bundle the tokenizer or pass an
+  `OpenMedTokenizerPin` with `allowNetworkAccess: true`.
+- `OpenMedBackend.coreML` and `OpenMed(modelURL:id2labelURL:)` no longer
+  default `tokenizerName` to `OpenMed/OpenMed-PII-ClinicalE5-Small-33M-v1`.
+- The unpinned `resolve/main` download and the `AutoTokenizer.from(pretrained:)`
+  fallback, which wrote under Documents, are removed.
+
+## Lifecycle-managed runtime
+
+`OpenMedRuntime` is an actor that owns one on-device text model session and
+makes inference cancellable, background-aware and memory-pressure-safe. It
+loads the session lazily from local assets, leases it to in-flight requests,
+and releases it when idle, under memory pressure, on background expiration or
+at shutdown.
+
+```swift
+let runtime = OpenMedRuntime(
+    backend: .mlx(modelDirectoryURL: modelDirectory),
+    // iOS apps opt in to background time; the default never requests it.
+    backgroundExecution: OpenMedUIApplicationBackgroundExecution(application: .shared)
+)
+
+let task = Task { try await runtime.deidentify(note, policy: Policy.defaultName) }
+task.cancel()  // throws OpenMedRuntimeError.cancelled; no partial output
+
+do {
+    let entities = try await runtime.extractPII(note)
+} catch let error as OpenMedRuntimeError {
+    // error.reasonCode, error.retryGuidance — never text, spans or paths
+}
+await runtime.shutdown()
+```
+
+The runtime follows an explicit state machine:
+
+| State | Meaning | Leaves to |
+| --- | --- | --- |
+| `idle` | No session resident; admission loads one | `loading`, `released` |
+| `loading` | The loader is building a session from local assets | `ready`, `idle` (failure, pressure, expiration), `released` |
+| `ready` | Session resident, no lease held | `busy(1)`, `idle` (idle release, pressure, expiration), `released` |
+| `busy(n)` | `n` inferences hold leases | `busy(n±1)`, `ready`, `draining` |
+| `draining` | Admission closed while leases finish or cancel | `idle` (pressure, expiration), `released` (`drain()`, `shutdown()`) |
+| `released` | Terminal; no session, no signal observations | — |
+
+**Cancellation.** `analyzeText`, `extractPII` and the three `deidentify`
+overloads run tokenization, windowing, model prediction, merging and
+serialization behind cooperative checkpoints (`OpenMedInferenceStage`).
+Cancelling the calling task, a memory-pressure cancellation, background
+expiration or shutdown is observed at the next checkpoint, so the latency to a
+terminal state is bounded by one step between checkpoints: one tokenizer pass,
+one model window, or one merge or serialization pass. Model work that can
+suspend (for example async Core ML prediction) is also interrupted directly.
+The runtime always waits for the model call to return before ending its lease,
+so a session is never released while in use, and it drops any result produced
+after cancellation. `snapshot()` records the stage at which each cancellation
+was observed and its monotonic latency.
+
+**Memory pressure.** `OpenMedDispatchMemoryPressureSource` (the default,
+backed by `DispatchSource.makeMemoryPressureSource`) feeds warning, critical
+and normal levels. Warning and critical refuse new admissions immediately.
+By default a warning lets in-flight requests finish (cancelling stragglers
+after 2 s) and critical cancels them; both release the session once the last
+lease ends, and a session with no lease is released at once. A later request
+after `normal` reacquires a session through the loader. Configure this with
+`OpenMedRuntimeConfiguration.memoryWarningResponse` and
+`memoryCriticalResponse`, or call `handleMemoryPressure(_:)` from your own
+signal.
+
+**Background expiration.** `OpenMedUIApplicationBackgroundExecution` begins one
+`UIApplication` background task while the runtime is busy and ends it when the
+runtime is ready. When the system expires it, in-flight requests stop with
+`backgroundExpired`, their output is suppressed, the session is released, and
+admission stays closed until `UIApplication.willEnterForegroundNotification`
+(or `resumeAfterForeground()`); the next request loads a fresh session rather
+than reusing abandoned state. Pass the application explicitly so the library
+never touches `UIApplication.shared` from an app extension. macOS, watchOS and
+extensions use the default `OpenMedNoBackgroundExecution`, which never expires.
+Nothing is persisted to resume work in the background.
+
+**Idle release.** A resident session with no lease is released after
+`idleReleaseMilliseconds` (60 s by default; `nil` disables it) or on
+`releaseIdleResources()`. All timers use the injectable `OpenMedRuntimeClock`.
+
+**Errors.** Every lifecycle outcome is a value-free `OpenMedRuntimeError`:
+
+| Error | Reason code | Retry guidance |
+| --- | --- | --- |
+| `cancelled` | `cancelled` | `do_not_retry` |
+| `memoryPressure` | `memory_pressure` | `retry_after_memory_pressure_clears` |
+| `backgroundExpired` | `background_expired` | `retry_after_foreground` |
+| `draining` | `draining` | `retry_with_new_runtime` |
+| `released` | `released` | `retry_with_new_runtime` |
+| `capacityExceeded` | `capacity_exceeded` | `retry_later` |
+| `modelUnavailable` | `model_unavailable` | `check_model_artifact` |
+| `inferenceFailed` | `inference_failed` | `do_not_retry` |
+
+Loader and model errors are withheld; `snapshot()` keeps only their Swift type
+name. Errors, snapshots and descriptions never contain input text, spans,
+labels, model paths or underlying messages.
+
+**Local-only recovery.** `OpenMedRuntime(backend:)` loads with network access
+disabled on first use and on every reacquisition, so MLX artifacts must carry
+their tokenizer and Core ML bundles need `tokenizerFolderURL`. The runtime never
+selects a remote backend. Custom sessions conform to `OpenMedRuntimeModel` and
+are supplied through `OpenMedRuntime(loader:)`; the loader must verify its
+artifact and build fresh state on every call.
+
+**Synchronous calls.** The existing synchronous `OpenMed` methods keep their
+signatures and run the same staged pipeline and checkpoints, so they produce the
+same offsets, labels, actions and bytes. They observe only the calling task's
+cancellation (and throw `OpenMedRuntimeError.cancelled` when it is cancelled);
+they are not admitted, drained, or stopped by memory pressure or background
+expiration. Use `OpenMedRuntime` when you need those guarantees.
+
+Device and simulator memory evidence for these paths is not part of the package
+test suite; the unit tests drive every signal through deterministic fakes.
+
+## App Intents: Redact Text with OpenMed
+
+The `OpenMedIntents` library product adds a "Redact Text with OpenMed" action
+to Shortcuts, Siri and Spotlight. It is backed by `RedactTextIntent`. The
+intent takes text and a bundled policy name (default `hipaa_safe_harbor`) and
+returns the redacted text alone.
+
+```swift
+.product(name: "OpenMedIntents", package: "openmed")
+```
+
+```swift
+import AppIntents
+import OpenMedIntents
+
+struct MyAppIntents: AppIntentsPackage {
+    static var includedPackages: [any AppIntentsPackage.Type] { [OpenMedIntentsPackage.self] }
+}
+
+// At launch, point the intents at a model the app downloads with OpenMedModelStore.
+OpenMedIntentsConfiguration.redactor = .cachedMLXModel(
+    repoID: "OpenMed/OpenMed-PII-ClinicalE5-Small-33M-v1-mlx"
+)
+```
+
+The intent follows these rules:
+
+- **On-device only.** De-identification runs in the app's process with a
+  model already in the `OpenMedModelStore` cache. The intent never downloads a
+  model and has no cloud fallback. If the model is not cached, it fails with a
+  localized message asking the person to download one in the app.
+- **Returns only the redacted text.** No spans, labels, offsets, confidences
+  or original values are returned. Shortcuts can pass the output to any other
+  app or web action, so only already-redacted text may leave.
+- **Review before sharing.** Redaction is automated and can miss
+  identifiers. Unlike the Share extension, the intent shows no preview, so a
+  shortcut that forwards the result to another app or web action should let
+  the person review it first.
+- **Never opens the app** (`openAppWhenRun` is `false`) and **logs nothing**
+  about its input.
+- **Value-free errors.** Every failure surfaces as `OpenMedIntentError`, whose
+  message comes from the package's `Localizable` catalog and never contains
+  text, paths or model names. The cases are `emptyInput`, `inputTooLarge`
+  (over `OpenMedIntentsConfiguration.maximumInputUTF8Bytes`, 64 KiB),
+  `unknownPolicy`, `noCachedModel`, `runtimeUnavailable` (for example MLX on
+  the iOS Simulator, or on watchOS and visionOS) and `redactionFailed`.
+- **Custom pipelines.** Pass any local pipeline as
+  `OpenMedIntentRedactor { text, policy in ... }`, for example one built on a
+  bundled Core ML model. Tests use the same seam with a fake pipeline.
+
+`OpenMedIntents` ships its own `PrivacyInfo.xcprivacy`, declaring no tracking,
+no collected data and no required-reason APIs.
+
+`PIISummaryIntent` ("Summarize PII with OpenMed") uses the same boundary. It
+returns an `OpenMedPIISummary` that holds the redacted text, the identifier
+count and `label: count` entries, never values or offsets. See
+[OpenMedKit App Intents](runtimes/apple-app-intents.md) for the full
+contract and the shortcuts the demo app registers.
 
 ## Public API
 
@@ -484,8 +1081,8 @@ public enum OpenMedBackend: Sendable {
     case coreML(
         modelURL: URL,
         id2labelURL: URL,
-        tokenizerName: String,
-        tokenizerFolderURL: URL?
+        tokenizerName: String? = nil,
+        tokenizerFolderURL: URL? = nil
     )
     case mlx(modelDirectoryURL: URL)
 }
@@ -495,17 +1092,28 @@ public enum OpenMedBackend: Sendable {
 
 ```swift
 public final class OpenMed {
-    public init(
+    public convenience init(
         backend: OpenMedBackend,
-        maxSeqLength: Int = 512
+        maxSeqLength: Int = 512,
+        allowNetworkAccess: Bool = false,
+        tokenizerPin: OpenMedTokenizerPin? = nil
     ) throws
+
+    public static func load(
+        backend: OpenMedBackend,
+        maxSeqLength: Int = 512,
+        allowNetworkAccess: Bool = false,
+        tokenizerPin: OpenMedTokenizerPin? = nil
+    ) async throws -> OpenMed
 
     public convenience init(
         modelURL: URL,
         id2labelURL: URL,
-        tokenizerName: String = "OpenMed/OpenMed-PII-ClinicalE5-Small-33M-v1",
+        tokenizerName: String? = nil,
         tokenizerFolderURL: URL? = nil,
-        maxSeqLength: Int = 512
+        maxSeqLength: Int = 512,
+        allowNetworkAccess: Bool = false,
+        tokenizerPin: OpenMedTokenizerPin? = nil
     ) throws
 
     public func analyzeText(
@@ -522,6 +1130,62 @@ public final class OpenMed {
 ```
 
 `extractPII(...)` now follows the Python PII path more closely by applying span repair plus semantic-unit merging for fragmented dates, SSNs, phone numbers, emails, and similar PII spans.
+
+### `OpenMedTokenizerPin` and `OpenMedTokenizerError`
+
+```swift
+public struct OpenMedTokenizerPin: Sendable, Hashable {
+    public struct File: Sendable, Hashable {
+        public init(name: String, sha256: String, byteCount: Int? = nil)
+    }
+
+    public init(repositoryID: String, revision: String, files: [File]) throws
+}
+
+public enum OpenMedTokenizerError: Error, Equatable, Sendable {
+    case missingLocalAssets
+    case pinnedRevisionRequired
+    case invalidPin(OpenMedTokenizerPinIssue)
+    case identityMismatch
+    case downloadFailed(statusCode: Int?)
+    case sizeMismatch
+    case digestMismatch
+    case cacheUnavailable
+    case invalidAssets
+
+    public var reasonCode: String { get }
+}
+```
+
+### `OpenMedRuntime`
+
+```swift
+public actor OpenMedRuntime {
+    public init(
+        configuration: OpenMedRuntimeConfiguration = OpenMedRuntimeConfiguration(),
+        memoryPressure: any OpenMedMemoryPressureSource = OpenMedDispatchMemoryPressureSource(),
+        backgroundExecution: any OpenMedBackgroundExecutionProvider = OpenMedNoBackgroundExecution(),
+        clock: any OpenMedRuntimeClock = OpenMedSystemClock(),
+        loader: @escaping @Sendable () async throws -> any OpenMedRuntimeModel
+    )
+    public init(backend: OpenMedBackend, maxSeqLength: Int = 512, ...)  // iOS and macOS
+
+    public var state: OpenMedRuntimeState { get }
+    public func load() async throws
+    public func analyzeText(_ text: String, confidenceThreshold: Float = 0.5) async throws -> [EntityPrediction]
+    public func extractPII(_ text: String, confidenceThreshold: Float = 0.5, useSmartMerging: Bool = true) async throws -> [EntityPrediction]
+    public func deidentify(_ text: String, policy: String, ...) async throws -> PolicyDeidentificationResult
+    public func deidentify(_ text: String, policy: Policy, ...) async throws -> PolicyDeidentificationResult
+    public func deidentify(_ text: String, method: DeidentificationMethod = .mask, ...) async throws -> DeidentificationResult
+    public func releaseIdleResources() -> Bool
+    public func handleMemoryPressure(_ level: OpenMedMemoryPressureLevel)
+    public func handleBackgroundExpiration()
+    public func resumeAfterForeground()
+    public func drain() async
+    public func shutdown() async
+    public func snapshot() -> OpenMedRuntimeSnapshot
+}
+```
 
 ### `OpenMedModelStore`
 
@@ -561,6 +1225,96 @@ public final class OpenMedVisionLanguageModel: Sendable {
 The generation result includes decoded text, generated token IDs, prompt and
 generation token counts, and prefill/generation timing. Overloads accept
 text-only prompts, `CIImage`, or multiple `UserInput.Image` values.
+
+## Concurrency and Thread Safety
+
+OpenMedKit compiles in the Swift 5 language mode, so adding it does not change
+your app's language mode. CI builds every first-party target with complete
+concurrency checking, the Swift 6 data-race checks reported as warnings, and
+fails on any diagnostic in `swift/OpenMedKit/Sources` or
+`swift/OpenMedKit/Tests`. The lane builds the root package and its tests on
+macOS, and the library and extension targets for the iOS Simulator. To
+reproduce it locally:
+
+```bash
+python3 scripts/release/check_swift_strict_concurrency.py --platform macos
+python3 scripts/release/check_swift_strict_concurrency.py --platform ios
+swift test --sanitize=thread --filter 'ConcurrencySafetyTests|SpeechDecoderProgressConcurrencyTests'
+```
+
+Public value types are `Sendable`. That covers results, configurations,
+policies, limits, snapshots and evidence such as `EntityPrediction`,
+`DeidentificationResult`, `Policy`, `OpenMedBackend` and the EDF, WFDB, audio
+conversion and voice-embedding value types. You can pass them between tasks and
+actors freely.
+
+Runtime types follow one of these contracts:
+
+| Type | `Sendable` | Contract |
+|---|---|---|
+| `OpenMed`, `NERPipeline`, `PlatformModel`, `OpenMedZeroShotNER`, `OpenMedZeroShotClassifier`, `OpenMedRelationExtractor` | No | Inference is synchronous and has no internal lock. Use each instance from one isolation domain: create and call it from one task or actor, or keep it inside your own actor. Give concurrent workers separate instances. |
+| `MedicationPack` | No | Same single-isolation-domain rule as `PIIPack`. |
+| `PIIPack` | No | Same single-isolation-domain rule: prepare and run each pack from one task or actor. |
+| `ClinicalEntityPack` | No | Same single-isolation-domain rule as `PIIPack`. |
+| `ExtensionRedactionHandler`, `TranscriptLanguageRouter`, `SpeechEndpointAdapter`, `VoiceEmbeddingSession`, `VoiceEmbeddingBuffer`, `VoiceEmbeddingHandle`, `ConvertedAudioSamples`, `WFDBFileSource` | No | Same single-isolation-domain rule. |
+| `OpenMedMaple`, `CoreMLSpeechEngine` | Actor | Calls are serialized by the actor. |
+| `OpenMedVisionLanguageModel` | Yes | Share one instance. The MLX model container serializes model access. `generate(_:images:)` takes its images as `sending`, so do not keep using them concurrently after the call. |
+| `GeneratedTextGuard` | Yes, lock | Share one instance. It runs one detector call at a time. A concurrent caller that finds the detector busy gets `phi_uncertainty` with no text; unscreened text is never released. |
+| `StreamingSpeechSession` | Yes, lock | `snapshot()`, `requestCancellation()` and `cancel()` are safe from any task. Appends must still be awaited in sample order. An append made while another is decoding is refused as busy. Every submitted buffer is cleared on every path. |
+| `SpeechPCMBuffer`, `CapturePCMBuffer` | Yes, lock | Submission transfers ownership. `clear()` is atomic: a concurrent reader sees the whole buffer or a refusal, never a partially overwritten one. |
+| `AmbientSession`, `AmbientAudioCapture` | Yes, lock | One lock guards all state and content. The clock, reader and consumer callbacks run under that lock, so keep them short, synchronous and local. An audio callback that finds the gate busy is dropped and cleared, never queued. |
+| `AppleMicrophoneSource` | Yes, lock | Construction and `stop()` are safe from any thread and do not open the microphone. |
+| `MultimodalThermalSession` | Yes, lock | Admits one run at a time. Concurrent runs are withheld with reason `resources`. |
+| `AgentInMemoryReceiptReplayStore` | Yes, lock | Each digest is claimed at most once across threads. |
+| `RedactionShareViewController`, `MultimodalReviewView` | Main actor | Use from the main actor only. `ExtensionItemCodec.plainText(from:)` runs in the caller's isolation domain, so a view controller can pass its extension items directly. |
+
+Every type marked "Yes, lock" is `@unchecked Sendable` and backed by a lock.
+`ConcurrencySafetyTests` and `SpeechDecoderProgressConcurrencyTests` call each
+of them from many tasks or threads at once, and CI runs those tests under
+Thread Sanitizer. A unit test fails when a new `@unchecked Sendable` type
+appears in the sources without a matching concurrent-use test.
+
+## Value-Free Errors
+
+OpenMedKit errors are safe to log. `localizedDescription`, `description`,
+`String(reflecting:)` and the bridged `NSError` never contain input text,
+byte-level token pieces, file or entry names, directory paths, URLs, or strings
+read from a manifest or configuration. Error cases carry only stable reason
+codes, counts and limits, indices, file roles, and values from OpenMedKit's own
+closed vocabularies. Loaders for artifacts, weights, segmenters and the Privacy
+Filter tokenizer map Foundation and MLX read failures, which embed the absolute
+path, to a role-based case.
+
+| Error | Reason codes and payloads |
+|---|---|
+| `OpenMedSegmenterError` | `unreadableManifest`, `missingDescriptor`, `missingResource(index:)`, `unreadableResource(index:)`, `invalidDescriptor(DescriptorReason)`. The index points into `resource_files`. `DescriptorReason` raw values: `malformed_manifest`, `unsupported_format_version`, `missing_identity`, `invalid_size_budget`, `unsupported_segmenter_id`, `scripts_or_license_mismatch`, `unexpected_resources`, `invalid_resource_entry`, `resource_role_mismatch`, `resource_escapes_bundle`, `resource_size_mismatch`, `han_dictionary_not_utf8`, `malformed_indic_rules`, `indic_rules_provenance`, `license_notice_not_utf8`, `license_notice_incomplete`, `total_size_mismatch`, `size_budget_exceeded`. |
+| `ExtensionRedactionError` | Input cases carry counts and limits. `nonLocalAsset`, `missingAsset` and `invalidAsset` carry an `ExtensionAssetRole`: `bundle_resources`, `model`, `label_map`, `tokenizer_folder`, `tokenizer_file`. `unsupportedModelFormat` has no payload. |
+| `PolicyError` | `blankName`, `unknownProfile(allowed:)` (bundled names and aliases; the requested name is not echoed), `missingResource` (a bundled name), `invalidProfile` with `unreadable_resource`, `malformed_resource` or `unsupported_schema_version`. |
+| `OpenMedMapleOutputParser.Error` | `missingJSONObject`; `invalidJSONObject` with `type_mismatch`, `value_not_found`, `key_not_found` or `data_corrupted`. |
+| `OpenMedMapleRuntimeError` | `missingFiles` (names from `OpenMedMaple.requiredModelFiles`), `unsupportedArchitecture`, `invalidConfiguration` (a fixed OpenMedKit phrase). |
+| `OpenMedZeroShotError` | `unsupportedArtifact` with task and family values from the OpenMedKit MLX vocabulary (for example `token-classification` and `bert`), `missingPromptSpec` (a `prompt_spec` field name), `emptyInput`. |
+| `NERPipelineError` | `missingOutput("logits")`, `uncompiledModelUnsupported`. |
+| `PlatformModelError` | `noCompatibleModel(OpenMedApplePlatform)`, `invalidInputShape`, `sequenceTooLong(actual:maximum:)`. |
+| `OpenMedModelCatalogError` | `resourceMissing`, `invalidEncoding`, `invalidEntry(line:)` (a 1-based line number, never the row). |
+| `EDFError`, `OpenMedAECGError`, `BigTiffPreflightError` | A fixed snake_case `code`, `reasonCode` or `category`. |
+| String-backed refusals | The raw value is the code: `AgentGovernanceError`, `AmbientAudioCaptureError`, `AmbientSessionError`, `AudioSampleConversionError`, `ClinicalBriefError`, `ClinicalBriefFHIRDocumentError`, `MultimodalContractRefusal`, `MultimodalReviewError`, `OpenMedClinicalContextError`, `OpenMedTaskPackError`, `PreprocessingConformanceError`, `ReviewAdmissionRefusal`, `StreamingSpeechError`, `TranscriptLanguageError`. `SpeechEndpointError` and `MultimodalThermalError` cases have no payload. |
+
+Internal MLX errors follow the same rule and surface through the public
+loaders: a Privacy Filter unknown token reports `unknownToken(index:)`, the
+position in the encoded sequence, rather than the token piece. Artifact
+failures name a file role (`manifest`, `config`, `label_map`), weight failures
+a candidate or archive-entry index, and an unrecognized task or family is
+reported as `unrecognized` instead of echoing the manifest.
+
+`ValueFreeErrorSentinelTests` and `ExtensionErrorSentinelTests` enforce this.
+They enumerate every error type declared under `swift/OpenMedKit/Sources`,
+require a sample for every declared case, drive the loaders from a temporary
+directory whose name contains a sentinel, and fail if any rendering contains
+the sentinel, its byte-level BPE form, the directory or the home path. A new
+error type or case without a sample fails the suite. `OpenMedModelStoreError`
+is excluded until the model-store work in issue #3644 lands. Errors raised by
+dependencies outside these loaders, such as tokenizer loading through
+swift-transformers or CoreML compilation, pass through unchanged.
 
 ## Supported Swift MLX Families
 
@@ -607,6 +1361,57 @@ Use CoreML when:
 
 For the current CoreML packaging status, see [CoreML packaging status](coreml-export.md).
 
+### Downloading Core ML snapshots through the model store
+
+`OpenMedModelStore` also acquires Core ML token-classification snapshots from
+the Hub, so apps no longer place Core ML artifacts themselves:
+
+```swift
+let model = try await OpenMedModelStore.downloadCoreMLModel(repoID: "OpenMed/<name>-coreml")
+let openmed = try OpenMed(backend: model.backend)
+```
+
+The snapshot root must hold an `openmed-coreml.json` that the store reads as
+follows. Every other field, such as latency, residency and provenance, is
+ignored.
+
+```json
+{
+  "format": "openmed-coreml",
+  "variants": [{"name": "coreml-fp16", "path": "Model.mlpackage"}],
+  "id2label": "Model_id2label.json",
+  "tokenizer": {"path": ".", "files": ["tokenizer.json", "tokenizer_config.json"]}
+}
+```
+
+- The first variant is used. Its `path` is a `.mlpackage` or `.mlmodelc`
+  directory. A package's files come from its own
+  `Model.mlpackage/openmed-coreml.json` provenance inventory, which
+  `openmed.coreml.convert` writes, or from an explicit `files` list relative
+  to the variant. A `.mlmodelc` variant must declare `files`.
+- `id2label` defaults to `id2label.json`. `tokenizer` defaults to the snapshot
+  root with `tokenizer.json` and `tokenizer_config.json`, plus the optional
+  `config.json`, `special_tokens_map.json`, `vocab.txt` and `added_tokens.json`.
+- Every declared path, including package inventory entries, passes the same
+  snapshot confinement as MLX manifests before any model file is requested.
+  An escaping path throws `OpenMedModelStoreError.invalidManifestPath` and
+  removes the files that download wrote. An unsupported manifest throws
+  `invalidCoreMLManifest`.
+- A `.mlpackage` is compiled with `MLModel.compileModel(at:)` only after every
+  file has downloaded. The compiled model lands in
+  `.openmed-compiled/Model.mlmodelc` inside the snapshot, and the source package
+  is kept (`OpenMedCoreMLModel.packageURL`). A failed compile throws
+  `coreMLCompilationFailed`. watchOS cannot compile Core ML models, so there a
+  `.mlpackage` variant throws `coreMLCompilationFailed` before its model files
+  download; publish a `.mlmodelc` variant for watchOS.
+- `coreMLModelCacheState(repoID:revision:cacheDirectory:)` reports `missing`,
+  `partial` or `ready` from the files on disk. A missing label map, tokenizer
+  file or compiled model leaves the snapshot `partial`.
+  `cachedCoreMLModel(repoID:revision:cacheDirectory:)` returns a ready snapshot
+  offline, and `downloadCoreMLModel` reuses one without network requests.
+- Core ML snapshots default to `Caches/OpenMed/CoreMLModels`, separate from
+  the MLX cache.
+
 ## Notes On Testing
 
 The Swift MLX runtime is intended for:
@@ -630,3 +1435,222 @@ The optional `OpenMedSpeech` product provides a pinned Core ML English speech ad
 ## Thermal admission for multimodal work
 
 `MultimodalThermalSession` can gate a local operation against current Apple thermal state, queue age and measured latency. See [Apple session admission](multimodal/thermal-latency-gates.md#apple-session-admission) for the policy table, recovery behavior and value-free evidence.
+
+## Threat model
+
+The [OpenMedKit portable-kit threat model](security/openmedkit-threat-model.md)
+covers model downloads, caches, extensions, errors, logs and key handling for
+this package. It maps each control to source or tests, or to the issue that
+owns the missing work.
+
+
+## Keychain-backed policy and bundle trust secrets
+
+Policy secrets, such as the surrogate or hash keys a de-identification policy
+uses, and portable-bundle trust material, such as verification public keys or
+pins, stay out of model bundles, caches and policy files. Code depends on the
+small `OpenMedSecretProvider` protocol and passes opaque
+`OpenMedSecretReference` values. `OpenMedKeychainSecretProvider` is the bundled
+Apple implementation. It mirrors the custody boundary of the Python
+[surrogate-key providers](security/surrogate-key-providers.md) and does not
+change any surrogate algorithm.
+
+```swift
+let configuration = try OpenMedKeychainConfiguration(
+    service: "org.example.openmed.secrets",
+    accessGroup: .applicationDefault,            // or .named("TEAMID.org.example.shared")
+    accessibility: .whenUnlockedThisDeviceOnly,  // the default
+    userAuthentication: .notRequired             // or .userPresence, .biometryCurrentSet, ...
+)
+let provider = OpenMedKeychainSecretProvider(configuration: configuration)
+let reference = try OpenMedSecretReference(purpose: .policySecret, label: "study-a.hash-key")
+
+// The caller supplies the bytes; the provider never generates a key.
+let stored = try provider.put(callerManagedKey, for: reference)  // version 1
+let key = try provider.get(reference, expectedVersion: stored.version)
+// Pass key.bytes straight to the local operation; never log, cache or export them.
+let rotated = try provider.rotate(reference, to: nextCallerManagedKey, expectedVersion: 1)
+```
+
+The configuration is explicit. The access group has no default, and only the
+`ThisDeviceOnly` accessibility classes are offered (`whenUnlockedThisDeviceOnly`,
+`whenPasscodeSetThisDeviceOnly`, `afterFirstUnlockThisDeviceOnly`). Every call
+sends `kSecAttrSynchronizable = false` and `kSecUseDataProtectionKeychain = true`,
+including on macOS, so items never sync through iCloud Keychain and never land in
+a legacy file keychain. A `userAuthentication` other than `notRequired` stores
+the item with a `SecAccessControl` built from the configured class and the
+matching `SecAccessControlCreateFlags`, instead of `kSecAttrAccessible`.
+
+A reference hashes its purpose and caller label with SHA-256 and does not keep
+the label. The Keychain account is `omk.secret.v1.<digest>`, and descriptions
+show only `ref:` plus 16 hexadecimal characters. References encode as
+`{"purpose", "digest"}`, so a portable policy can name a secret without holding
+it. Use configuration names as labels, never patient or user data.
+`OpenMedSecretValue` is not `Codable`, and its description, debug description
+and mirror report the reference fingerprint, version and byte count only.
+Receipts, metadata and protection reports are `Codable` and value-free.
+
+| Operation | Result |
+| --- | --- |
+| `put(_:for:)` | Stores version 1. An existing item fails with `secret_duplicate` and is not overwritten. |
+| `get(_:expectedVersion:)` | Returns the bytes. With an expected version, a different stored version fails with `secret_rotated` instead of returning it. |
+| `metadata(for:)` | Returns the version from attributes only, without reading the bytes. |
+| `rotate(_:to:expectedVersion:)` | Replaces the bytes only if the item is still at the expected version. |
+| `delete(_:)` | Returns `deleted` or `already_absent`. |
+| `protectionReport()` | States the configured protection and whether this device can provide it. |
+
+Rotation is a compare-and-swap: the update matches the metadata the provider
+just read, so a concurrent rotation makes it miss and the call fails with
+`secret_rotated` rather than overwriting. The Keychain keeps only the current
+version. Store earlier material under its own reference first if it must stay
+readable.
+
+Every failure is an `OpenMedSecretProviderError` with a fixed `secret_*` code
+and no secret bytes, labels, service or account strings, access groups or
+platform messages. There is no plaintext, cached or weaker-protection fallback:
+
+- `secret_missing`: no item exists for the reference.
+- `secret_locked`: the device is locked or the system did not allow interaction
+  (`errSecInteractionNotAllowed`).
+- `secret_invalidated`: the item's attributes are readable but its bytes are
+  not, for example when a `biometryCurrentSet` item no longer opens after an
+  enrollment change, or its stored metadata is malformed or names another
+  purpose. Some OS versions report an invalidated item as
+  `secret_authentication_failed` instead.
+- `secret_rotated`: the stored version is not the one the caller expected.
+- `secret_protection_mismatch`: the item's accessibility class, sync flag or
+  recorded user-authentication mode differs from the configuration.
+- `secret_unsupported`: a write needs a passcode or biometry the device cannot
+  provide now, or the platform rejects the configuration. The write is refused
+  before any `SecItem` call rather than stored with weaker protection.
+- `secret_missing_entitlement` / `secret_unavailable`: the process cannot use
+  the data-protection Keychain at all.
+- `secret_user_canceled`, `secret_authentication_failed`, `secret_duplicate`,
+  `secret_invalid_*` and `secret_unexpected_status` cover the remaining cases.
+
+`protectionReport()` probes `LocalAuthentication` without a prompt and reports
+`not_requested`, `available`, `passcode_not_set`, `biometry_not_available`,
+`biometry_not_enrolled`, `biometry_lockout`, `unsupported_platform` or
+`unknown`. Biometry is `unsupported_platform` on watchOS. The report always
+sets `secureHardwareClaimed` to `false`. The items are generic passwords
+protected by OS data protection, not Secure Enclave keys, and the adapter makes
+no claim that a secret is held in, or never leaves, secure hardware.
+
+Calls can block or show a system authentication prompt, so make them off the
+main thread. Tests inject `OpenMedKeychainItemClient`, which wraps
+`SecItemAdd`, `SecItemCopyMatching`, `SecItemUpdate` and `SecItemDelete`, and
+`OpenMedLocalAuthenticationProbe`. The package tests use an in-memory fake to
+cover missing, locked, invalidated, rotated, mismatched and unsupported items.
+Set `OPENMED_KEYCHAIN_INTEGRATION=1` to run the optional system-Keychain round
+trip. An unsigned `swift test` runner on macOS lacks the data-protection
+Keychain entitlement, so that test skips with `secret_missing_entitlement`
+there. Locked-device, biometry-enrollment and Secure Enclave behavior needs a
+physical device and is not covered by the package tests.
+
+## Verifying signed audit reports
+
+`OpenMedReceiptVerifier` checks, on device and offline, an `AuditReport` that
+Python signed with `AuditReport.sign()`. It recomputes the `repro_hash` and the
+HMAC-SHA256 `signature` from the report bytes with a canonical JSON encoder
+that matches Python's `_canonical_json()`: members sorted by Unicode scalar
+value, compact separators, lowercase `\uXXXX` escapes with surrogate pairs, and
+floats formatted like Python `repr` (`1e-07`, `5e-324`, `1e+16`, `1.0`).
+
+```swift
+import CryptoKit
+
+// The caller keeps custody of the release key, for example in the Keychain.
+guard let verifier = OpenMedReceiptVerifier(key: SymmetricKey(data: releaseKey)) else {
+    return  // an empty key is refused
+}
+let verification = verifier.verify(reportJSON)
+if verification.isValid {
+    // verification.matchedSpanOrder is .sorted, or .stored for a report
+    // signed before deterministic span order
+}
+```
+
+`verify(_:)` never throws and returns one reason code:
+
+| Reason | Meaning |
+| --- | --- |
+| `valid` | The repro hash and the HMAC match |
+| `hash_mismatch` | No span order reproduces the stored `repro_hash`: the report changed |
+| `signature_mismatch` | The report is unsigned, or its HMAC does not match the key |
+| `unsupported_algorithm` | The signature algorithm is not `HMAC-SHA256` |
+| `malformed` | Invalid JSON or UTF-8, a byte order mark, duplicate members, lone surrogates, non-finite numbers, nesting deeper than 64 levels, more than 8 MiB, or a missing or mistyped `spans`, `repro_hash` or `signature` |
+
+Like Python's `verify()`, the verifier tries the spans sorted by `(start, end,
+canonical_label, action, canonical span JSON)` and then in their stored order,
+and compares the HMAC in constant time with CryptoKit. `reproHashMatches`
+reports whether the stored hash matches, as `verify_repro_hash()` does. The
+result never echoes the report, and the verifier's descriptions never show the
+key. It verifies the bytes it receives: a report that Python accepts only after
+normalizing it (unknown fields, an integer where Python writes a float) does
+not verify. OpenMedKit only verifies; it never signs. The shared vectors and
+the cross-kit contract are described in
+[Audit Receipt Verification Vectors](swift-kotlin-parity.md#audit-receipt-verification-vectors).
+
+## Patient-keyed date shifting
+
+`OpenMedDateShift` computes the same date-shift offsets as Python's
+`openmed.core.date_shift`, so an iOS app and a Python pipeline shift the same
+patient's dates by the same number of days:
+
+```swift
+let days = try OpenMedDateShift.stableOffset(
+    patientKey: patientKey,  // String (UTF-8) or Data
+    secret: secret,          // Data or String; the caller keeps custody of it
+    maxDays: OpenMedDateShift.defaultMaxDays  // 365
+)
+let shifted = try OpenMedDateShift.shift(isoDate: "2024-03-01", byDays: days)
+```
+
+`stableOffset(patientKey:secret:maxDays:)` is `stable_offset_for()`: HMAC-SHA256
+of the patient key under the secret. `stableOffset(seed:maxDays:)` and
+`stableOffset(seedDecimal:maxDays:)` are `stable_offset_from_seed()`: SHA-256 of
+`openmed-date-shift-seed-v1\0` plus the seed's decimal text. Use the decimal form
+for seeds outside the `Int` range. The offset is never zero and lies in
+`-maxDays...maxDays`. The digest is reduced modulo `2 * maxDays` byte by byte,
+which equals Python's big-integer arithmetic. `shift(isoDate:byDays:)` takes and
+returns `YYYY-MM-DD` and counts days in the proleptic Gregorian calendar, as
+Python's `date + timedelta` does, for years 0001 to 9999.
+
+Invalid input throws `OpenMedDateShiftError`, whose description is the reason
+code only (`patient_key_empty`, `secret_empty`, `max_days_invalid`,
+`seed_invalid`, `date_invalid`, `date_out_of_range`). Patient keys, secrets,
+seeds and dates never appear in errors or descriptions, and nothing is stored.
+`DateShiftParityTests` replays `tests/fixtures/parity/date_shift_v1.json`.
+
+## Identifier checksum validators
+
+`OpenMedIdentifierValidators` ports the portable identifier validator subset
+from Python. Each function returns whether a candidate passes the same format
+and checksum rules as its Python reference:
+
+| Swift | Python reference |
+| --- | --- |
+| `luhn(_:)` | `clinical_ids.validate_luhn` |
+| `ssn(_:)` | `clinical_ids.validate_ssn` |
+| `npi(_:)` | `clinical_ids.validate_npi` |
+| `iban(_:)` | `clinical_ids.validate_iban` |
+| `aadhaar(_:)` | `pii_i18n.validate_aadhaar` |
+| `ukNHSNumber(_:)` | `clinical_ids.validate_uk_nhs_number` |
+| `dutchBSN(_:)` | `pii_i18n.validate_dutch_bsn` |
+| `spanishDNI(_:)` | `pii_i18n.validate_spanish_dni` |
+| `frenchNIR(_:)` | `pii_i18n.validate_french_nir` |
+| `chineseResidentID(_:today:)` | `pii_i18n.validate_chinese_resident_id` |
+| `canadianSIN(_:)` | `clinical_ids.validate_canadian_sin` |
+
+Normalization follows each reference. Separators and Python whitespace are
+removed where Python removes them, letters are upper-cased where Python
+upper-cases, and Unicode decimal digits are accepted where Python's `\d` or
+`int()` accepts them. Aadhaar folds Gurmukhi and Arabic-Indic digits.
+`chineseResidentID` compares the birth date with `today` (default: now, in
+the current time zone, like Python's `date.today()`).
+
+The validators return `Bool` only: they never throw, log or keep the
+candidate. They are not wired into detection patterns yet; the existing
+`PostProcessing` SSN and Luhn checks are unchanged.
+`IdentifierValidatorParityTests` replays
+`tests/fixtures/parity/identifier_validators_v1.json`.

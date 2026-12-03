@@ -1,8 +1,10 @@
+import { OpenMedError } from "../errors";
 import type {
   TokenClassificationCallOptions,
   TokenClassificationOutput,
   TokenClassificationPipeline,
 } from "../types";
+import { isOfflineOnly, OpenMedOfflineError } from "../offline";
 import {
   detectOrtWebCapabilities,
   selectOrtWebBackend,
@@ -134,36 +136,58 @@ export const DEFAULT_ORT_WEB_SESSION_CACHE: OrtWebSessionCache = new Map();
 export function assertOfflineAssetPath(path: string, label = "asset path"): string {
   const trimmed = path.trim();
   if (trimmed.length === 0) {
-    throw new Error(`ONNX Runtime Web ${label} must not be empty.`);
+    throw new OpenMedError(
+      "configuration_error",
+      `ONNX Runtime Web ${label} must not be empty.`,
+    );
   }
   // Browsers strip C0 controls (leading NUL..US, tab/CR/LF anywhere) and read "/\"
   // or "\/" as "//", which would turn the path into a remote URL.
   if (/[\u0000-\u001f]/.test(trimmed) || /^[\\/]{2}/.test(trimmed)) {
-    throw new Error(`ONNX Runtime Web ${label} must be local/offline, not remote.`);
+    throw new OpenMedError(
+      "configuration_error",
+      `ONNX Runtime Web ${label} must be local/offline, not remote.`,
+      { code: "remote_asset_refused" },
+    );
   }
   if (/^[A-Za-z]:[\\/]/.test(trimmed)) {
     return trimmed;
   }
+  // URL parsers fold "\" into "/" and drop tab/CR/LF, so outside Windows drive
+  // paths these characters make a path non-canonical; refuse them outright.
+  if (/[\\\u0000-\u001f\u007f]/.test(trimmed)) {
+    throw new OpenMedError(
+      "configuration_error",
+      `ONNX Runtime Web ${label} must be local/offline, not remote.`,
+      { code: "remote_asset_refused" },
+    );
+  }
   if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(trimmed)) {
     if (!trimmed.startsWith("file://")) {
-      throw new Error(
+      throw new OpenMedError(
+        "configuration_error",
         `ONNX Runtime Web ${label} must be local/offline, not remote.`,
+        { code: "remote_asset_refused" },
       );
     }
     let fileUrl: URL;
     try {
       fileUrl = new URL(trimmed);
     } catch {
-      throw new Error(
+      throw new OpenMedError(
+        "configuration_error",
         `ONNX Runtime Web ${label} must be local/offline, not remote.`,
+        { code: "remote_asset_refused" },
       );
     }
     if (
       (fileUrl.hostname !== "" && fileUrl.hostname !== "localhost") ||
       fileUrl.pathname.startsWith("//")
     ) {
-      throw new Error(
+      throw new OpenMedError(
+        "configuration_error",
         `ONNX Runtime Web ${label} must be local/offline, not remote.`,
+        { code: "remote_asset_refused" },
       );
     }
   }
@@ -182,7 +206,8 @@ export function assertOfflineExternalData(
   options: Pick<OrtWebLoaderOptions, "externalData" | "sessionOptions">,
 ): { path: string; data: string; byteLength: number }[] | undefined {
   if (options.sessionOptions?.externalData !== undefined) {
-    throw new Error(
+    throw new OpenMedError(
+      "configuration_error",
       "ONNX Runtime Web external data must use the typed externalData option.",
     );
   }
@@ -210,12 +235,16 @@ export function assertOfflineExternalData(
       data: assertOfflineShardLocation(shard.location, `${label} location`),
     };
     if (paths.has(file.path)) {
-      throw new Error("ONNX Runtime Web external data contains duplicate shard paths.");
+      throw new OpenMedError(
+        "configuration_error",
+        "ONNX Runtime Web external data contains duplicate shard paths.",
+      );
     }
     paths.add(file.path);
     const byteLength = positiveByteCount(shard.byteLength, `${label} byteLength`);
     if (byteLength > maxShardBytes) {
-      throw new Error(
+      throw new OpenMedError(
+        "budget_exceeded",
         `ONNX Runtime Web ${label} exceeds the per-shard byte limit.`,
       );
     }
@@ -223,7 +252,10 @@ export function assertOfflineExternalData(
     return { ...file, byteLength };
   });
   if (totalBytes > maxTotalBytes) {
-    throw new Error("ONNX Runtime Web external data exceeds the total byte limit.");
+    throw new OpenMedError(
+      "budget_exceeded",
+      "ONNX Runtime Web external data exceeds the total byte limit.",
+    );
   }
   return files;
 }
@@ -276,34 +308,63 @@ export async function loadOrtWebSession(
     if (cache.get(cacheKey) === promise) {
       cache.delete(cacheKey);
     }
-    throw error;
+    throw isOfflineOnly()
+      ? new OpenMedOfflineError("local_assets_unavailable")
+      : error;
   });
   cache.set(cacheKey, promise);
   return promise;
 }
 
+const pipelineOwners = new WeakMap<OrtWebLoadedSession, number>();
+
 export async function loadOrtWebTokenClassificationPipeline(
   options: OrtWebTokenClassificationPipelineOptions,
 ): Promise<TokenClassificationPipeline> {
   const loaded = await loadOrtWebSession(options);
-  return async (
+  pipelineOwners.set(loaded, (pipelineOwners.get(loaded) ?? 0) + 1);
+  const cache = options.cache ?? DEFAULT_ORT_WEB_SESSION_CACHE;
+  const ownedPending = cache.get(loaded.cacheKey);
+  let active = 0;
+  let closed = false;
+  let drained: (() => void) | undefined;
+  let disposal: Promise<void> | undefined;
+  const pipeline: TokenClassificationPipeline = async (
     text: string,
     callOptions?: TokenClassificationCallOptions,
   ): Promise<TokenClassificationOutput> => {
-    const inputs = await options.tokenize(text);
-    const outputs = await loaded.session.run(inputs, options.runOptions);
-    const context: OrtTokenClassificationDecodeContext = {
-      text,
-      inputs,
-      outputs,
-      session: loaded.session,
-      backend: loaded.backend,
-    };
-    if (callOptions !== undefined) {
-      context.callOptions = callOptions;
+    if (closed) throw new OpenMedError("input_error", "OpenMed pipeline is disposed");
+    active++;
+    try {
+      const inputs = await options.tokenize(text);
+      const outputs = await loaded.session.run(inputs, options.runOptions);
+      const context: OrtTokenClassificationDecodeContext = {
+        text,
+        inputs,
+        outputs,
+        session: loaded.session,
+        backend: loaded.backend,
+      };
+      if (callOptions !== undefined) context.callOptions = callOptions;
+      return await options.decode(context);
+    } finally {
+      if (--active === 0) drained?.();
     }
-    return options.decode(context);
   };
+  pipeline.dispose = () => {
+    closed = true;
+    return disposal ??= (async () => {
+      if (active > 0) await new Promise<void>(resolve => { drained = resolve; });
+      const owners = (pipelineOwners.get(loaded) ?? 1) - 1;
+      pipelineOwners.set(loaded, owners);
+      if (owners > 0) return;
+      if (ownedPending !== undefined && cache.get(loaded.cacheKey) === ownedPending) {
+        cache.delete(loaded.cacheKey);
+      }
+      await loaded.session.release?.();
+    })();
+  };
+  return pipeline;
 }
 
 export function configureOrtWebRuntime(
@@ -319,8 +380,18 @@ export function configureOrtWebRuntime(
   wasm.proxy = false;
 }
 
-export function clearOrtWebSessionCache(cache = DEFAULT_ORT_WEB_SESSION_CACHE) {
+/** Drain and release all cached sessions, including pending creations. */
+export async function clearOrtWebSessionCache(cache = DEFAULT_ORT_WEB_SESSION_CACHE): Promise<void> {
+  const pending = [...cache.values()];
   cache.clear();
+  const results = await Promise.allSettled(pending.map(async promise => {
+    let loaded;
+    try { loaded = await promise; } catch { return; }
+    await loaded.session.release?.();
+  }));
+  if (results.some(result => result.status === "rejected")) {
+    throw new OpenMedError("internal_error", "OpenMed session release failed");
+  }
 }
 
 async function createOrtWebSession(
@@ -332,10 +403,31 @@ async function createOrtWebSession(
 ): Promise<OrtWebLoadedSession> {
   const runtime = await resolveOrtRuntime(options.runtime);
   configureOrtWebRuntime(runtime, options.backend, options.assetPath);
-  const session = await runtime.InferenceSession.create(
+  const rawSession = await runtime.InferenceSession.create(
     options.modelPath,
     options.sessionOptions,
   );
+  let active = 0;
+  let closing = false;
+  let drained: (() => void) | undefined;
+  let disposal: Promise<void> | undefined;
+  const session: OrtInferenceSession = {
+    async run(feeds, runOptions) {
+      if (closing) throw new OpenMedError("input_error", "OpenMed session is disposed");
+      active++;
+      try { return await rawSession.run(feeds, runOptions); }
+      finally { if (--active === 0) drained?.(); }
+    },
+    release() {
+      closing = true;
+      return disposal ??= (async () => {
+        if (active > 0) await new Promise<void>(resolve => { drained = resolve; });
+        try { await rawSession.release?.(); } catch {
+          throw new OpenMedError("internal_error", "OpenMed session release failed");
+        }
+      })();
+    },
+  };
   return {
     session,
     runtime,
@@ -358,7 +450,8 @@ async function resolveOrtRuntime(
   try {
     return (await import(ONNXRUNTIME_WEB_MODULE)) as OrtWebRuntime;
   } catch (error) {
-    throw new Error(
+    throw new OpenMedError(
+      "capability_error",
       "Install onnxruntime-web or pass an ONNX Runtime Web runtime object.",
       { cause: error },
     );
@@ -381,14 +474,20 @@ function resolveCapabilities(
 function assertOfflineShardLocation(path: string, label: string): string {
   const location = assertOfflineAssetPath(path, label);
   if (location.includes("?")) {
-    throw new Error(`ONNX Runtime Web ${label} must not include a query string.`);
+    throw new OpenMedError(
+      "configuration_error",
+      `ONNX Runtime Web ${label} must not include a query string.`,
+    );
   }
   return location;
 }
 
 function positiveByteCount(value: number, label: string): number {
   if (!Number.isSafeInteger(value) || value < 1) {
-    throw new Error(`ONNX Runtime Web ${label} must be a positive integer.`);
+    throw new OpenMedError(
+      "configuration_error",
+      `ONNX Runtime Web ${label} must be a positive integer.`,
+    );
   }
   return value;
 }

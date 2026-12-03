@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import asyncio
+import inspect
+from collections.abc import Callable, Mapping, Sequence
 from enum import Enum
 from typing import Any, Optional, cast
 
@@ -13,17 +15,29 @@ from strawberry.fastapi import BaseContext
 from strawberry.scalars import JSON
 from strawberry.types import Info
 
+from openmed.core.capabilities import capability_descriptor
 from openmed.core.labels import CANONICAL_LABELS, policy_label_for
 from openmed.core.policy import PolicyProfile, load_policy
 from openmed.risk import risk_report
 
+from .admission import (
+    AUTH_SCOPE_KEY,
+    TRANSPORT_GRAPHQL,
+    AdmissionController,
+    AdmissionRejected,
+    AdmissionSaturated,
+    release_when_settled,
+)
 from .auth import AuthPrincipal, scopes_satisfy
+from .drain import SHUTTING_DOWN, SHUTTING_DOWN_MESSAGE, ServiceShuttingDownError
+from .graphql_limits import GraphQLLimitsExtension
+from .graphql_span_fields import CANONICAL_SPAN_FIELDS
+from .journey_access import JourneyAccessGate, JourneyAccessRequest
 from .journey_resources import (
     JourneyAccessPolicy,
     JourneyResourceCatalog,
     JourneyResourceKind,
     JourneyResourcePage,
-    JourneyResourceQuery,
     parse_access_attributes,
     parse_resource_fields,
 )
@@ -37,7 +51,14 @@ GRAPHQL_FIELD_SCOPES = {
     "deidentify": ("pii:write",),
     "journeyResources": ("journey:read",),
     "entityTypes": (),
+    # Same read scope as REST GET /v1/capabilities and GET /models/loaded.
+    "capabilities": ("models:read",),
 }
+# Root fields that start model or heavy work, mirroring the REST route
+# policies of ``/analyze``, ``/pii/deidentify`` and ``/v1/journey/resources``.
+GRAPHQL_ADMITTED_FIELDS = frozenset({"analyze", "deidentify", "journeyResources"})
+ADMISSION_REJECTED_CODE = "OPENMED_ADMISSION_REJECTED"
+ADMISSION_REJECTED_MESSAGE = "Request admission limit reached; retry later."
 
 
 class FieldScopeExtension(SchemaExtension):
@@ -72,6 +93,86 @@ class FieldScopeExtension(SchemaExtension):
         yield
 
 
+class RequestAdmissionExtension(SchemaExtension):
+    """Admit each model-backed root field through the shared controller.
+
+    Every selected ``analyze``, ``deidentify`` or ``journeyResources`` field,
+    aliases included, takes one permit from the same principal budget that
+    REST requests use, so batching fields into one document cannot exceed a
+    principal's share. A rejected field fails with a value-free
+    ``OPENMED_ADMISSION_REJECTED`` error, and the HTTP response carries the
+    matching 429 or 503 status and ``Retry-After`` header.
+    """
+
+    def resolve(
+        self,
+        _next: Callable[..., Any],
+        root: Any,
+        info: Any,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        """Wrap admitted root fields; pass every other field through."""
+        if (
+            info.field_name not in GRAPHQL_ADMITTED_FIELDS
+            or info.parent_type.name != "Query"
+        ):
+            return _next(root, info, *args, **kwargs)
+        controller = getattr(
+            getattr(info.context, "runtime", None), "admission_controller", None
+        )
+        if not isinstance(controller, AdmissionController) or not controller.enabled:
+            return _next(root, info, *args, **kwargs)
+        return self._admitted(controller, _next, root, info, args, kwargs)
+
+    async def _admitted(
+        self,
+        controller: AdmissionController,
+        _next: Callable[..., Any],
+        root: Any,
+        info: Any,
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+    ) -> Any:
+        request = getattr(info.context, "request", None)
+        scope = getattr(request, "scope", None)
+        principal = scope.get(AUTH_SCOPE_KEY) if isinstance(scope, Mapping) else None
+        try:
+            permit = await controller.acquire(
+                controller.ticket(principal, transport=TRANSPORT_GRAPHQL)
+            )
+        except AdmissionRejected as exc:
+            _mark_admission_rejection(info.context, exc)
+            raise GraphQLError(
+                ADMISSION_REJECTED_MESSAGE,
+                extensions={"code": ADMISSION_REJECTED_CODE, "reason": exc.reason},
+            ) from None
+        settled = False
+        try:
+            result = _next(root, info, *args, **kwargs)
+            if inspect.isawaitable(result):
+                result = await result
+            settled = True
+            return result
+        finally:
+            if settled:
+                permit.release()
+            else:
+                # A failed or timed-out resolver may leave model work running;
+                # keep the unit until the request's tracked work settles.
+                release_when_settled(permit)
+
+
+def _mark_admission_rejection(context: Any, exc: AdmissionRejected) -> None:
+    response = getattr(context, "response", None)
+    if response is None:
+        return
+    # A saturated service (503) outranks a principal over its share (429).
+    if response.status_code != AdmissionSaturated.status_code:
+        response.status_code = exc.status_code
+    response.headers["Retry-After"] = exc.retry_after_header
+
+
 class OpenMedGraphQLContext(BaseContext):
     """Request context carrying the service's shared runtime."""
 
@@ -80,10 +181,27 @@ class OpenMedGraphQLContext(BaseContext):
         runtime: ServiceRuntime,
         journey_resources: JourneyResourceCatalog,
         journey_access_policy: JourneyAccessPolicy,
+        *,
+        journey_access: JourneyAccessGate | None = None,
+        principal: AuthPrincipal | None = None,
     ) -> None:
+        """Bind shared service state and the authenticated caller.
+
+        Args:
+            runtime: Shared service runtime.
+            journey_resources: Shared Journey catalog.
+            journey_access_policy: Active Journey policy envelope.
+            journey_access: Shared Journey access gate; built from the
+                environment when omitted.
+            principal: Authenticated principal from the transport, if any.
+        """
         self.runtime = runtime
         self.journey_resources = journey_resources
         self.journey_access_policy = journey_access_policy
+        self.journey_access = (
+            JourneyAccessGate.from_env() if journey_access is None else journey_access
+        )
+        self.principal = principal if type(principal) is AuthPrincipal else None
 
 
 @strawberry.enum(name="JourneyResourceKind")
@@ -306,60 +424,107 @@ class Entity:
         )
 
 
-@strawberry.type(name="OpenMedSpan")
-class OpenMedSpanType:
-    """Canonical OpenMed span fields exposed for selective retrieval."""
+SPAN_LABEL_DEPRECATION = (
+    "Use canonicalLabel. label is kept for compatibility; removing it is a 5.0 "
+    "decision."
+)
+SPAN_TEXT_DEPRECATION = (
+    "Use textHash. text can carry the raw span surface and is kept for "
+    "compatibility; removing it is a 5.0 decision."
+)
+# GraphQL types emitted by scripts/codegen/span_graphql.py and their Strawberry
+# annotations. A type missing here fails at import rather than at query time.
+_SPAN_FIELD_ANNOTATIONS: Mapping[str, Any] = {
+    "String": Optional[str],
+    "Int": Optional[int],
+    "Float": Optional[float],
+    "Boolean": Optional[bool],
+    "JSON!": JSON,
+    "[String!]!": list[str],
+    "[Int!]!": list[int],
+    "[Float!]!": list[float],
+    "[Boolean!]!": list[bool],
+    "[JSON!]!": list[JSON],
+}
+# Entity mappings name two canonical span fields differently.
+_SPAN_FIELD_FALLBACKS = {"score": "confidence", "replacement": "redacted_text"}
 
-    label: str
-    start: Optional[int]
-    end: Optional[int]
-    text: Optional[str]
-    schema_version: Optional[int]
-    doc_id: Optional[str]
-    text_hash: Optional[str]
-    entity_type: Optional[str]
-    canonical_label: Optional[str]
-    policy_label: Optional[str]
-    regulatory_tags: list[str]
-    score: Optional[float]
-    detector: Optional[str]
-    evidence: JSON
-    action: Optional[str]
-    replacement: Optional[str]
-    reversible_id: Optional[str]
-    section: Optional[str]
-    metadata: JSON
+
+def _span_field_value(kind: str, value: Any) -> Any:
+    """Convert one mapping value to its generated GraphQL field type."""
+    if kind.startswith("["):
+        item_kind = kind[1:-3]  # "[String!]!" -> "String"
+        return [_span_item_value(item_kind, item) for item in value or ()]
+    if kind == "JSON!":
+        return _json_mapping(value)
+    if kind == "Int":
+        return _optional_int(value)
+    if kind == "Float":
+        return _optional_float(value)
+    if kind == "Boolean":
+        return None if value is None else bool(value)
+    return _optional_str(value)
+
+
+def _span_item_value(kind: str, value: Any) -> Any:
+    """Convert one non-null list item to its generated GraphQL type."""
+    if kind == "JSON":
+        return _json_mapping(value)
+    if kind == "Int":
+        return int(value)
+    if kind == "Float":
+        return float(value)
+    if kind == "Boolean":
+        return bool(value)
+    return str(value)
+
+
+class _OpenMedSpanFields:
+    """Mapping projection shared by the generated ``OpenMedSpan`` type."""
 
     @classmethod
     def from_mapping(cls, item: Mapping[str, Any]) -> OpenMedSpanType:
         """Build a canonical span view from a span or entity mapping."""
-        entity_type = _optional_str(item.get("entity_type"))
-        canonical_label = _optional_str(item.get("canonical_label"))
-        label = str(item.get("label") or canonical_label or entity_type or "UNKNOWN")
-        score_value = item.get("score", item.get("confidence"))
-        return cls(
-            label=label,
-            start=_optional_int(item.get("start")),
-            end=_optional_int(item.get("end")),
-            text=_optional_str(item.get("text")),
-            schema_version=_optional_int(item.get("schema_version")),
-            doc_id=_optional_str(item.get("doc_id")),
-            text_hash=_optional_str(item.get("text_hash")),
-            entity_type=entity_type,
-            canonical_label=canonical_label,
-            policy_label=_optional_str(item.get("policy_label")),
-            regulatory_tags=[str(tag) for tag in item.get("regulatory_tags") or ()],
-            score=_optional_float(score_value),
-            detector=_optional_str(item.get("detector")),
-            evidence=_json_mapping(item.get("evidence")),
-            action=_optional_str(item.get("action")),
-            replacement=_optional_str(
-                item.get("replacement", item.get("redacted_text"))
-            ),
-            reversible_id=_optional_str(item.get("reversible_id")),
-            section=_optional_str(item.get("section")),
-            metadata=_json_mapping(item.get("metadata")),
+        values: dict[str, Any] = {}
+        for name, kind in CANONICAL_SPAN_FIELDS:
+            fallback = _SPAN_FIELD_FALLBACKS.get(name)
+            raw = item.get(name)
+            if fallback is not None:
+                raw = item.get(name, item.get(fallback))
+            values[name] = _span_field_value(kind, raw)
+        label = (
+            item.get("label")
+            or values.get("canonical_label")
+            or values.get("entity_type")
+            or "UNKNOWN"
         )
+        return cls(label=str(label), text=_optional_str(item.get("text")), **values)
+
+
+# Canonical fields come from the generated CANONICAL_SPAN_FIELDS, so the type
+# cannot drift from span.schema.json; ``label`` and ``text`` are deprecated
+# compatibility fields that the canonical span does not define.
+OpenMedSpanType = strawberry.type(
+    type(
+        "OpenMedSpanType",
+        (_OpenMedSpanFields,),
+        {
+            "__doc__": "Canonical OpenMed span fields exposed for selective retrieval.",
+            "__module__": __name__,
+            "__annotations__": {
+                "label": str,
+                "text": Optional[str],
+                **{
+                    name: _SPAN_FIELD_ANNOTATIONS[kind]
+                    for name, kind in CANONICAL_SPAN_FIELDS
+                },
+            },
+            "label": strawberry.field(deprecation_reason=SPAN_LABEL_DEPRECATION),
+            "text": strawberry.field(deprecation_reason=SPAN_TEXT_DEPRECATION),
+        },
+    ),
+    name="OpenMedSpan",
+)
 
 
 @strawberry.type
@@ -450,6 +615,81 @@ class EntityType:
 
     label: str
     policy_label: str
+
+
+@strawberry.type
+class CapabilityBackend:
+    """Whether one optional backend is installed."""
+
+    name: str
+    extra: str
+    available: bool
+
+
+@strawberry.type
+class CapabilitySurface:
+    """Whether the packages one OpenMed surface needs are installed."""
+
+    name: str
+    available: bool
+
+
+@strawberry.type
+class CapabilitySchemaVersion:
+    """The version of one canonical record schema."""
+
+    name: str
+    version: int
+
+
+@strawberry.type
+class Capabilities:
+    """The canonical, value-free capability descriptor of this server.
+
+    Field values come unchanged from the Python capability descriptor, so
+    ``digest`` equals the digest REST and the Python API report for the same
+    runtime. It never carries hostnames, paths or environment values.
+    """
+
+    schema: str
+    schema_version: int
+    backends: list[CapabilityBackend]
+    surfaces: list[CapabilitySurface]
+    served_models: list[str]
+    schema_versions: list[CapabilitySchemaVersion]
+    policy_profiles: list[str]
+    digest: str
+
+    @classmethod
+    def from_descriptor(cls, descriptor: Mapping[str, Any]) -> Capabilities:
+        """Project a capability descriptor onto the typed GraphQL object."""
+        return cls(
+            schema=str(descriptor["schema"]),
+            schema_version=int(descriptor["schema_version"]),
+            backends=[
+                CapabilityBackend(
+                    name=str(item["name"]),
+                    extra=str(item["extra"]),
+                    available=bool(item["available"]),
+                )
+                for item in descriptor["backends"]
+            ],
+            surfaces=[
+                CapabilitySurface(
+                    name=str(item["name"]), available=bool(item["available"])
+                )
+                for item in descriptor["surfaces"]
+            ],
+            served_models=[str(item) for item in descriptor["served_models"]],
+            schema_versions=[
+                CapabilitySchemaVersion(
+                    name=str(item["name"]), version=int(item["version"])
+                )
+                for item in descriptor["schema_versions"]
+            ],
+            policy_profiles=[str(item) for item in descriptor["policy_profiles"]],
+            digest=str(descriptor["digest"]),
+        )
 
 
 @strawberry.type
@@ -545,6 +785,10 @@ class Query:
             raise GraphQLError(
                 "Requested model is not served", extensions={"code": "model_not_served"}
             ) from None
+        except ServiceShuttingDownError:
+            raise GraphQLError(
+                SHUTTING_DOWN_MESSAGE, extensions={"code": SHUTTING_DOWN}
+            ) from None
         except Exception:
             raise GraphQLError(
                 SAFE_RESOLVER_ERROR,
@@ -566,6 +810,10 @@ class Query:
             raise GraphQLError(
                 "Requested model is not served", extensions={"code": "model_not_served"}
             ) from None
+        except ServiceShuttingDownError:
+            raise GraphQLError(
+                SHUTTING_DOWN_MESSAGE, extensions={"code": SHUTTING_DOWN}
+            ) from None
         except Exception:
             raise GraphQLError(
                 SAFE_RESOLVER_ERROR,
@@ -581,38 +829,64 @@ class Query:
         ]
 
     @strawberry.field
+    async def capabilities(
+        self, info: Info[OpenMedGraphQLContext, None]
+    ) -> Capabilities:
+        """Return the capability descriptor without loading a model."""
+        try:
+            descriptor = await asyncio.to_thread(
+                capability_descriptor,
+                served_models=info.context.runtime.served_model_ids(),
+            )
+            return Capabilities.from_descriptor(descriptor)
+        except Exception:
+            raise GraphQLError(
+                SAFE_RESOLVER_ERROR,
+                extensions={"code": "OPENMED_RESOLVER_ERROR"},
+            ) from None
+
+    @strawberry.field
     async def journey_resources(
         self,
         info: Info[OpenMedGraphQLContext, None],
         resource_type: JourneyResourceKindType,
-        namespace: str = "default",
-        purpose: str = "care_review",
-        role: str = "clinician",
+        namespace: Optional[str] = None,
+        purpose: Optional[str] = None,
+        role: Optional[str] = None,
         attributes: Optional[list[str]] = None,
-        consent_state: str = "active",
-        export_policy: str = "metadata_only",
+        consent_state: Optional[str] = None,
+        export_policy: Optional[str] = None,
         first: int = 20,
         after: Optional[str] = None,
         fields: Optional[list[str]] = None,
     ) -> JourneyResourceConnection:
-        """List one bounded, policy-filtered Journey resource connection."""
+        """List one bounded, principal-bound Journey resource connection.
+
+        Access context comes from the authenticated principal. Access
+        arguments may only narrow it; wider requests return a denied state.
+        """
 
         try:
-            query = JourneyResourceQuery(
+            access_request = JourneyAccessRequest(
                 resource_type=JourneyResourceKind(resource_type.value),
                 namespace=namespace,
                 purpose=purpose,
                 role=role,
-                attributes=parse_access_attributes(attributes),
+                attributes=(
+                    None if attributes is None else parse_access_attributes(attributes)
+                ),
                 consent_state=consent_state,
                 export_policy=export_policy,
                 first=first,
                 after=after,
                 fields=parse_resource_fields(fields),
             )
-            page = info.context.journey_resources.list_resources(
-                query,
+            page = info.context.journey_access.list_resources(
+                info.context.journey_resources,
+                access_request,
+                principal=info.context.principal,
                 policy=info.context.journey_access_policy,
+                transport="graphql",
             )
             return JourneyResourceConnection.from_page(page)
         except Exception:
@@ -633,7 +907,12 @@ class PrivacySafeSchema(strawberry.Schema):
         """Suppress Strawberry's default exception logger to protect PHI."""
 
 
-schema = PrivacySafeSchema(query=Query, extensions=[FieldScopeExtension])
+# Budgets run first so oversized documents never reach the scope rule, the
+# standard graphql-core validation rules, or request admission.
+schema = PrivacySafeSchema(
+    query=Query,
+    extensions=[GraphQLLimitsExtension, FieldScopeExtension, RequestAdmissionExtension],
+)
 
 
 async def _run_analyze(

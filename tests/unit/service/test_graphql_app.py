@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,6 +15,7 @@ from openmed.core.pii import DeidentificationResult, PIIEntity
 from openmed.processing.outputs import EntityPrediction, PredictionResult
 from openmed.service import runtime as service_runtime
 from openmed.service.app import create_app
+from openmed.service.graphql_app import graphql_ide_for_profile
 from openmed.service.graphql_schema import SAFE_RESOLVER_ERROR
 from scripts.export_graphql_schema import (
     DEFAULT_OUTPUT_PATH,
@@ -163,6 +165,21 @@ def client(monkeypatch: pytest.MonkeyPatch):
         yield test_client
 
 
+@pytest.fixture
+def development_client(monkeypatch: pytest.MonkeyPatch):
+    """Create a GraphQL client for the explicit development profile."""
+    FakeLoader.instances = []
+    monkeypatch.setattr(service_runtime, "ModelLoader", FakeLoader)
+    monkeypatch.setenv("OPENMED_PROFILE", "dev")
+    app = create_app()
+    with TestClient(
+        app,
+        base_url=LOOPBACK_BASE_URL,
+        raise_server_exceptions=False,
+    ) as test_client:
+        yield test_client
+
+
 def _prediction_result() -> PredictionResult:
     return PredictionResult(
         text=SYNTHETIC_TEXT,
@@ -303,6 +320,7 @@ def test_entity_types_and_introspection_are_available(client: TestClient) -> Non
     }
     assert field_names == {
         "analyze",
+        "capabilities",
         "deidentify",
         "entityTypes",
         "journeyResources",
@@ -351,6 +369,176 @@ def test_schema_is_read_only() -> None:
     assert "type Subscription" not in sdl
 
 
+SPAN_SNAPSHOT_PATH = (
+    Path(__file__).resolve().parent / "fixtures" / "graphql_openmed_span_snapshot.json"
+)
+SPAN_SNAPSHOT_QUERY = """
+query Spans($analyze: AnalyzeInput!, $deidentify: DeidentifyInput!) {
+  analyze(input: $analyze) { spans { ...SpanFields } }
+  deidentify(input: $deidentify) { spans { ...SpanFields } }
+}
+fragment SpanFields on OpenMedSpan {
+  label start end text schemaVersion docId textHash entityType canonicalLabel
+  policyLabel regulatoryTags score detector evidence action replacement
+  reversibleId section metadata
+}
+"""
+
+
+def _sdl_span_type(sdl: str):
+    from graphql import build_schema
+
+    return build_schema(sdl).get_type("OpenMedSpan")
+
+
+def test_every_span_schema_property_is_on_the_sdl_with_its_mapped_type() -> None:
+    from openmed.core.schemas import load_schema
+    from scripts.codegen.span_graphql import camel_case, graphql_type
+
+    schema = load_schema("span")
+    for sdl in (
+        DEFAULT_OUTPUT_PATH.read_text(encoding="utf-8"),
+        render_graphql_schema(),
+    ):
+        fields = _sdl_span_type(sdl).fields
+        for name, prop in schema["properties"].items():
+            field = fields[camel_case(name)]
+            assert str(field.type) == graphql_type(name, prop), name
+            assert field.deprecation_reason is None, name
+
+
+def test_exported_sdl_deprecates_label_and_text() -> None:
+    sdl = DEFAULT_OUTPUT_PATH.read_text(encoding="utf-8")
+    fields = _sdl_span_type(sdl).fields
+
+    assert "canonicalLabel" in fields["label"].deprecation_reason
+    assert "textHash" in fields["text"].deprecation_reason
+    assert "5.0" in fields["label"].deprecation_reason
+    assert "5.0" in fields["text"].deprecation_reason
+    assert str(fields["label"].type) == "String!"
+    assert str(fields["text"].type) == "String"
+    assert sdl.count("@deprecated") == 2
+
+
+def test_strawberry_span_type_and_generated_module_match_the_schema() -> None:
+    from scripts.codegen.span_graphql import check
+
+    assert check() == []
+
+
+def test_span_codegen_check_command_passes_on_committed_files() -> None:
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[3]
+    result = subprocess.run(
+        [sys.executable, "scripts/codegen/span_graphql.py", "--check"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("edit", "expected"),
+    [
+        (
+            lambda schema: schema["properties"].update(
+                {"synthetic_note_ref": {"type": ["string", "null"]}}
+            ),
+            "OpenMedSpan is missing canonical field syntheticNoteRef",
+        ),
+        (
+            lambda schema: schema["properties"]["score"].update({"type": "string"}),
+            "OpenMedSpan.score is Float, expected String",
+        ),
+        (
+            lambda schema: schema["properties"].pop("section"),
+            "OpenMedSpan.section is not in the span schema",
+        ),
+    ],
+)
+def test_synthetic_schema_change_without_regeneration_fails_the_check(
+    tmp_path: Path, edit, expected: str
+) -> None:
+    import json
+
+    from scripts.codegen.span_graphql import (
+        DEFAULT_MODULE_PATH,
+        DEFAULT_SCHEMA_PATH,
+        check,
+        main,
+    )
+
+    schema = json.loads(DEFAULT_SCHEMA_PATH.read_text(encoding="utf-8"))
+    edit(schema)
+    if "section" not in schema["properties"]:
+        schema["required"].remove("section")
+    schema_path = tmp_path / "span.schema.json"
+    schema_path.write_text(json.dumps(schema), encoding="utf-8")
+
+    problems = check(schema_path=schema_path, module_path=DEFAULT_MODULE_PATH)
+
+    assert problems[0] == "graphql_span_fields.py differs from the span schema"
+    assert expected in problems
+    module_path = tmp_path / "graphql_span_fields.py"
+    assert main(["--schema", str(schema_path), "--module", str(module_path)]) == 0
+    regenerated = check(schema_path=schema_path, module_path=module_path)
+    assert "graphql_span_fields.py differs from the span schema" not in regenerated
+    assert expected in regenerated
+
+
+def test_span_codegen_rejects_unsupported_types_and_legacy_collisions() -> None:
+    from scripts.codegen.span_graphql import (
+        SpanGraphQLCodegenError,
+        canonical_fields,
+        graphql_type,
+    )
+
+    for prop in (
+        {"type": ["string", "integer"]},
+        {"type": "array"},
+        {"type": "array", "items": {"type": ["string", "null"]}},
+        {},
+    ):
+        with pytest.raises(SpanGraphQLCodegenError):
+            graphql_type("synthetic", prop)
+    with pytest.raises(SpanGraphQLCodegenError, match="legacy"):
+        canonical_fields({"properties": {"label": {"type": "string"}}})
+    assert graphql_type("synthetic", {"type": "boolean"}) == "Boolean"
+    assert graphql_type(
+        "synthetic", {"type": "array", "items": {"type": "object"}}
+    ) == ("[JSON!]!")
+
+
+def test_full_span_selection_keeps_the_committed_response_shape(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    monkeypatch.setattr(openmed, "analyze_text", lambda *a, **k: _prediction_result())
+    monkeypatch.setattr(
+        openmed, "deidentify", lambda *a, **k: _deidentification_result()
+    )
+    response = client.post(
+        "/graphql",
+        json={
+            "query": SPAN_SNAPSHOT_QUERY,
+            "variables": {
+                "analyze": {"text": SYNTHETIC_TEXT},
+                "deidentify": {"text": SYNTHETIC_TEXT},
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == json.loads(SPAN_SNAPSHOT_PATH.read_text(encoding="utf-8"))
+
+
 def test_graphql_missing_field_policy_denies_even_wildcard_principal(monkeypatch):
     import json
 
@@ -375,3 +563,258 @@ def test_graphql_missing_field_policy_denies_even_wildcard_principal(monkeypatch
     assert response.json()["data"] is None
     assert response.json()["errors"][0]["extensions"]["code"] == "OPENMED_FORBIDDEN"
     assert app.state.runtime._loader is None
+
+
+def test_get_queries_are_rejected_before_any_resolver_runs(
+    client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A GET request cannot execute introspection or resolver work."""
+
+    sentinel = "Patient SECRET-PHI-471"
+    caplog.set_level(logging.DEBUG)
+    response = client.get(
+        "/graphql",
+        params={
+            "query": (
+                "query {"
+                "  __schema { queryType { fields { name } } }"
+                f'  analyze(input: {{ text: "{sentinel}" }}) {{ text }}'
+                "}"
+            )
+        },
+        headers={"Accept": "application/json"},
+    )
+
+    assert response.status_code == 400
+    assert "entityTypes" not in response.text
+    assert sentinel not in response.text
+    assert sentinel not in caplog.text
+    assert FakeLoader.instances == []
+
+
+def test_interactive_ide_is_disabled_outside_the_development_profile(
+    client: TestClient,
+) -> None:
+    response = client.get("/graphql", headers={"Accept": "text/html"})
+
+    assert response.status_code == 404
+    assert "graphiql" not in response.text.lower()
+
+
+def test_development_profile_serves_the_ide_and_keeps_operations_on_post(
+    development_client: TestClient,
+) -> None:
+    ide_response = development_client.get("/graphql", headers={"Accept": "text/html"})
+    assert ide_response.status_code == 200
+    assert "graphiql" in ide_response.text.lower()
+
+    rejected = development_client.get(
+        "/graphql",
+        params={"query": "{ entityTypes { label } }"},
+        headers={"Accept": "application/json"},
+    )
+    assert rejected.status_code == 400
+
+    accepted = development_client.post(
+        "/graphql", json={"query": "{ entityTypes { label } }"}
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["data"]["entityTypes"]
+
+
+def test_every_graphql_response_carries_the_privacy_headers(
+    client: TestClient,
+) -> None:
+    responses = {
+        "post": client.post("/graphql", json={"query": "{ entityTypes { label } }"}),
+        "get_query": client.get(
+            "/graphql",
+            params={"query": "{ entityTypes { label } }"},
+            headers={"Accept": "application/json"},
+        ),
+        "get_ide_disabled": client.get("/graphql", headers={"Accept": "text/html"}),
+        "unsupported_method": client.request(
+            "PUT", "/graphql", json={"query": "{ entityTypes { label } }"}
+        ),
+    }
+
+    assert responses["post"].status_code == 200
+    assert responses["get_query"].status_code == 400
+    assert responses["get_ide_disabled"].status_code == 404
+    assert responses["unsupported_method"].status_code == 405
+    for name, response in responses.items():
+        assert response.headers["cache-control"] == "no-store", name
+        assert response.headers["pragma"] == "no-cache", name
+        assert response.headers["referrer-policy"] == "no-referrer", name
+
+
+def test_privacy_headers_are_scoped_to_the_graphql_transport(
+    client: TestClient,
+) -> None:
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.headers.get("pragma") != "no-cache"
+
+
+def test_graphql_ide_is_limited_to_the_development_profile() -> None:
+    assert graphql_ide_for_profile("dev") == "graphiql"
+    assert graphql_ide_for_profile("prod") is None
+    assert graphql_ide_for_profile("test") is None
+
+
+CAPABILITIES_QUERY = """
+query {
+  capabilities {
+    schema
+    schemaVersion
+    backends { name extra available }
+    surfaces { name available }
+    servedModels
+    schemaVersions { name version }
+    policyProfiles
+    digest
+  }
+}
+"""
+
+
+def _graphql_descriptor(payload: dict[str, Any]) -> dict[str, Any]:
+    """Map the camelCase GraphQL projection back to descriptor field names."""
+    return {
+        "schema": payload["schema"],
+        "schema_version": payload["schemaVersion"],
+        "backends": payload["backends"],
+        "surfaces": payload["surfaces"],
+        "served_models": payload["servedModels"],
+        "schema_versions": payload["schemaVersions"],
+        "policy_profiles": payload["policyProfiles"],
+        "digest": payload["digest"],
+    }
+
+
+def test_capabilities_query_returns_the_python_descriptor_digest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from openmed.core.capabilities import (
+        capability_descriptor,
+        capability_descriptor_digest,
+        validate_capability_descriptor,
+    )
+
+    monkeypatch.setenv(
+        "OPENMED_SERVICE_SERVED_MODELS", "synthetic-org/synthetic-model,synthetic-a"
+    )
+    monkeypatch.setattr(service_runtime, "ModelLoader", FakeLoader)
+    app = create_app()
+    with TestClient(app, base_url=LOOPBACK_BASE_URL) as client:
+        response = client.post("/graphql", json={"query": CAPABILITIES_QUERY})
+        rest = client.get("/v1/capabilities").json()
+        served = app.state.runtime.served_model_ids()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "errors" not in payload
+    projected = _graphql_descriptor(payload["data"]["capabilities"])
+    expected = capability_descriptor(served_models=served)
+    assert projected == expected
+    assert projected["digest"] == expected["digest"] == rest["digest"]
+    assert capability_descriptor_digest(projected) == projected["digest"]
+    validate_capability_descriptor(projected)
+    assert projected["served_models"] == [
+        "synthetic-a",
+        "synthetic-org/synthetic-model",
+    ]
+
+
+def test_capabilities_field_scope_rejects_callers_without_models_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from openmed.service.auth import hash_api_key
+
+    monkeypatch.setenv("OPENMED_SERVICE_AUTH_ENABLED", "true")
+    monkeypatch.setenv(
+        "OPENMED_SERVICE_AUTH_API_KEYS",
+        json.dumps(
+            [
+                {
+                    "id": "reader",
+                    "key_hash": hash_api_key("synthetic-reader"),
+                    "scopes": ["models:read"],
+                },
+                {
+                    "id": "wildcard",
+                    "key_hash": hash_api_key("synthetic-wildcard"),
+                    "scopes": ["models:*"],
+                },
+                {
+                    "id": "other",
+                    "key_hash": hash_api_key("synthetic-other"),
+                    "scopes": ["pii:write", "journey:read"],
+                },
+            ]
+        ),
+    )
+    monkeypatch.setattr(service_runtime, "ModelLoader", FakeLoader)
+    query = {"query": "{ capabilities { digest } }"}
+    mixed = {
+        "query": (
+            '{ capabilities { digest } analyze(input: {text: "SYNTHETIC_MIXED"})'
+            " { text } }"
+        )
+    }
+    callers = {
+        "reader": {"X-API-Key": "synthetic-reader"},
+        "wildcard": {"X-API-Key": "synthetic-wildcard"},
+        "other": {"X-API-Key": "synthetic-other"},
+        "anonymous": {},
+    }
+
+    with TestClient(create_app(), base_url=LOOPBACK_BASE_URL) as client:
+        outcomes = {
+            name: client.post("/graphql", json=query, headers=headers)
+            for name, headers in callers.items()
+        }
+        mixed_response = client.post("/graphql", json=mixed, headers=callers["reader"])
+        rest_other = client.get("/v1/capabilities", headers=callers["other"])
+
+    for name in ("reader", "wildcard"):
+        digest = outcomes[name].json()["data"]["capabilities"]["digest"]
+        assert digest.startswith("sha256:"), name
+    denied = outcomes["other"].json()
+    assert denied["data"] is None
+    assert [error["extensions"]["code"] for error in denied["errors"]] == [
+        "OPENMED_FORBIDDEN"
+    ]
+    assert rest_other.status_code == 403
+    assert outcomes["anonymous"].status_code == 401
+    mixed_payload = mixed_response.json()
+    assert mixed_payload["data"] is None
+    assert any(
+        error["extensions"]["code"] == "OPENMED_FORBIDDEN"
+        for error in mixed_payload["errors"]
+    )
+    assert "SYNTHETIC_MIXED" not in mixed_response.text
+
+
+def test_capabilities_query_carries_no_paths_or_environment_values(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    sentinel = "synthetic-graphql-capability-sentinel"
+    model_dir = tmp_path / sentinel
+    model_dir.mkdir()
+    monkeypatch.setenv("HF_TOKEN", sentinel)
+    monkeypatch.setenv("OPENMED_CHINESE_USER_DICT", str(model_dir / "dict.txt"))
+    monkeypatch.setenv("OPENMED_CONFIG", str(model_dir / "config.toml"))
+    monkeypatch.setattr(service_runtime, "ModelLoader", FakeLoader)
+
+    with TestClient(create_app(), base_url=LOOPBACK_BASE_URL) as client:
+        response = client.post("/graphql", json={"query": CAPABILITIES_QUERY})
+
+    assert response.status_code == 200
+    assert "errors" not in response.json()
+    assert sentinel not in response.text
+    assert str(tmp_path) not in response.text
