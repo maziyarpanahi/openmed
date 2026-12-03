@@ -46,16 +46,16 @@ dependencyResolutionManagement {
 }
 ```
 
-After v3.3.0 is published, add this release coordinate in the module
+After v4.0.0 is published, add this release coordinate in the module
 `build.gradle.kts`. The candidate's coordinate is not yet a published artifact:
 
 ```kotlin
 dependencies {
-    implementation("com.github.maziyarpanahi:openmed:v3.3.0")
+    implementation("com.github.maziyarpanahi:openmed:v4.0.0")
 }
 ```
 
-After tag publication, JitPack resolves the immutable `v3.3.0` tag and builds the `openmedkit`
+After tag publication, JitPack resolves the immutable `v4.0.0` tag and builds the `openmedkit`
 Android release component as an AAR. Public consumers do not need GitHub
 credentials.
 
@@ -169,7 +169,7 @@ and the per-span `actions`.
 | --- | --- |
 | `OpenMedBackend` | Local-first configuration pointing at an on-device model directory and tokenizer assets. Performs no network access. |
 | `OpenMedKit` | `Closeable` facade. `deidentify(text, policy, …)` redacts under a bundled policy; `extractPii(text, …)` and `extractPiiChunked(text, …)` return detected `EntityPrediction` spans. |
-| `ModelCatalog` | Reads the bundled `openmed_model_catalog.jsonl` asset into `ModelCatalogEntry` rows (`repoId`, `formats`, `languages`, …). |
+| `ModelCatalog` | Reads the bundled `openmed_model_catalog.jsonl` asset into `ModelCatalogEntry` rows (`repoId`, `formats`, `languages`, `family`, `task`, `canonicalLabels`, …). |
 | `ModelCache` | Resolves and manages on-device model directories keyed by `repoId`. |
 
 ## Local-First Guarantees
