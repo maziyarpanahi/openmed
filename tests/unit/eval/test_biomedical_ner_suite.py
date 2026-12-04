@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,7 @@ from openmed.eval.datasets import (
     map_biomedical_ner_label,
     run_biomedical_ner_benchmark,
 )
+from openmed.eval.metrics import compute_exact_span_f1
 from openmed.eval.suites import load_suite_fixtures, suite_metadata
 
 
@@ -132,6 +134,29 @@ def test_biomedical_ner_runs_the_model_once_per_fixture(tmp_path: Path) -> None:
     assert set(metrics["per_corpus"]) == set(BIOMEDICAL_NER_CORPORA)
 
 
+def test_biomedical_ner_default_runner_runs_once_per_fixture(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from openmed.eval import harness
+
+    _write_synthetic_suite(tmp_path)
+    fixtures = load_biomedical_ner_fixtures(tmp_path)
+    calls: dict[str, int] = defaultdict(int)
+
+    def runner(fixture, model_name, device):
+        calls[fixture.fixture_id] += 1
+        return list(fixture.gold_spans)
+
+    monkeypatch.setattr(harness, "default_model_runner", runner)
+
+    report = run_biomedical_ner_benchmark(fixtures, model_name="fixture-model")
+
+    assert dict(calls) == {fixture.fixture_id: 1 for fixture in fixtures}
+    metrics = report.to_dict()["metrics"]
+    assert metrics["per_corpus"][BC5CDR]["exact_span_f1"]["f1"] == 1.0
+
+
 def test_biomedical_ner_per_corpus_slices_use_the_overall_predictions(
     tmp_path: Path,
 ) -> None:
@@ -157,6 +182,39 @@ def test_biomedical_ner_per_corpus_slices_use_the_overall_predictions(
         corpus_metrics = metrics["per_corpus"][corpus]
         assert corpus_metrics["exact_span_f1"]["f1"] == 1.0
         assert corpus_metrics["relaxed_span_f1"]["f1"] == 1.0
+
+
+def test_biomedical_ner_slices_score_the_first_pass_when_it_is_imperfect(
+    tmp_path: Path,
+) -> None:
+    _write_synthetic_suite(tmp_path)
+    fixtures = load_biomedical_ner_fixtures(tmp_path)
+    calls: dict[str, int] = defaultdict(int)
+
+    def shifted(fixture):
+        span = fixture.gold_spans[0]
+        return [replace(span, end=span.end + 1)]
+
+    def runner(fixture, model_name, device):
+        # An off-by-one span on the first call and gold spans after: a second
+        # pass would turn an imperfect slice score into a perfect one.
+        calls[fixture.fixture_id] += 1
+        if calls[fixture.fixture_id] == 1:
+            return shifted(fixture)
+        return list(fixture.gold_spans)
+
+    report = run_biomedical_ner_benchmark(
+        fixtures,
+        model_name="fixture-model",
+        runner=runner,
+    )
+
+    per_corpus = report.to_dict()["metrics"]["per_corpus"]
+    for fixture in fixtures:
+        corpus = str(fixture.metadata["dataset"])
+        expected = compute_exact_span_f1(list(fixture.gold_spans), shifted(fixture))
+        assert expected.f1 < 1.0
+        assert per_corpus[corpus]["exact_span_f1"] == expected.to_dict()
 
 
 def test_biomedical_ner_suite_registry_and_metadata(tmp_path: Path) -> None:
