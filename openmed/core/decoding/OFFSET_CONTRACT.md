@@ -24,6 +24,10 @@ Replacement must convert the scalar offsets back to native string indices and
 apply multiple spans from highest start offset to lowest. This keeps earlier
 source offsets stable when replacement lengths differ.
 
+For one sentence shown in scalar, UTF-8 and UTF-16 units, with conversion
+examples for Python, Swift, Kotlin and JavaScript, see
+[Offset Units](../../../docs/runtimes/offset-units.md).
+
 The shared executable examples live in
 `tests/fixtures/parity/offset_contract.json` and are consumed by both pytest
 and XCTest.

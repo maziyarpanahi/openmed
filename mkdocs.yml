@@ -784,6 +784,7 @@ nav:
       - iOS Share and Action Extensions: runtimes/ios-share-extension.md
       - OpenMedKit App Intents: runtimes/apple-app-intents.md
       - Swift-Kotlin API Parity: swift-kotlin-parity.md
+      - Offset Units (Scalar, UTF-8, UTF-16): runtimes/offset-units.md
       - Tokenizer Conformance: tokenizer-conformance.md
       - Cross-Runtime Contract Gate: contract-gate.md
       - Device Capability Resolution: runtimes/device-capabilities.md
