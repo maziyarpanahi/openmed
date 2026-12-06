@@ -158,6 +158,16 @@ PUBLIC_DATASET_LICENSES: Mapping[str, DatasetLicense] = {
             "reads only a user-supplied local annotation export."
         ),
     ),
+    "meddocan": DatasetLicense(
+        dataset="meddocan",
+        license_id="CC-BY-4.0",
+        source_url="https://zenodo.org/records/4279323",
+        redistribution="reference-only",
+        notes=(
+            "OpenMed reads a user-supplied local MEDDOCAN copy. Corpus rows are "
+            "never committed or redistributed by OpenMed. Test data is synthetic."
+        ),
+    ),
     "mednli": DatasetLicense(
         dataset="mednli",
         license_id="PhysioNet-Credentialed-Health-Data-License",
