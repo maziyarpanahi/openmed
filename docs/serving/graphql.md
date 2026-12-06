@@ -149,7 +149,7 @@ required arguments.
 The canonical fields of the `OpenMedSpan` type are generated from
 `openmed/core/schemas/json/span.schema.json` into
 `openmed/service/graphql_span_fields.py` by `scripts/codegen/span_graphql.py`,
-and the Strawberry type is built from that module. String, integer, number and
+which also generates the Python field declarations on the Strawberry class. String, integer, number and
 boolean properties map to nullable `String`, `Int`, `Float` and `Boolean`;
 objects map to `JSON!` and arrays to non-null lists such as `[String!]!`.
 
