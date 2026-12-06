@@ -19,24 +19,36 @@ import csv
 import hashlib
 import json
 import re
+import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from openmed.core.labels import (
+    AGE,
     BODY_SITE,
     CANONICAL_LABELS,
     CMEEE_LABEL_TO_CANONICAL,
     CONDITION,
+    DATE,
+    DEVICE_IDENTIFIER,
+    EMAIL,
+    GENDER,
+    ID_NUM,
+    IP_ADDRESS,
     LAB_TEST,
     LOCATION,
     MEDICATION,
     MICROORGANISM,
+    OCCUPATION,
     ORGANIZATION,
     OTHER,
     PERSON,
+    PHONE,
     PROCEDURE,
+    STREET_ADDRESS,
+    URL,
     normalize_label,
 )
 from openmed.eval.datasets.dua_stubs import DUACredentialRequired
@@ -51,6 +63,7 @@ CMEEE = "cmeee"
 CHIP_CDN = "chip-cdn"
 IMCS_V2_NER = "imcs-v2-ner"
 NAAMAPADAM = "naamapadam"
+MEDDOCAN = "meddocan"
 DEFAULT_SPLIT = "test"
 
 MULTILINGUAL_NER_BENCHMARKS: tuple[str, ...] = (
@@ -123,6 +136,12 @@ class MultilingualNerSpan:
     metadata: Mapping[str, Any] = field(default_factory=dict)
 
     def to_eval_span(self, *, benchmark: str, language: str) -> EvalSpan:
+        # An unknown MEDDOCAN label may contain a misplaced identifier.
+        source_label = (
+            _text_hash(self.source_label)
+            if benchmark == MEDDOCAN and not self.mapped
+            else self.source_label
+        )
         return EvalSpan(
             start=self.start,
             end=self.end,
@@ -133,7 +152,7 @@ class MultilingualNerSpan:
                 **dict(self.metadata),
                 "benchmark": benchmark,
                 "canonical_label": self.canonical_label,
-                "source_label": self.source_label,
+                "source_label": source_label,
                 "unmapped_label": not self.mapped,
             },
         )
@@ -154,19 +173,30 @@ class MultilingualNerRecord:
     def to_benchmark_fixture(self) -> BenchmarkFixture:
         source = source_for(self.benchmark)
         suite = str(self.metadata.get("suite") or MULTILINGUAL_NER)
-        unmapped = tuple(
-            sorted({span.source_label for span in self.spans if not span.mapped})
+        gold_spans = tuple(
+            span.to_eval_span(benchmark=self.benchmark, language=self.language)
+            for span in self.spans
         )
+        unmapped = tuple(
+            sorted(
+                {
+                    span.metadata["source_label"]
+                    for span in gold_spans
+                    if span.metadata["unmapped_label"]
+                }
+            )
+        )
+        if self.benchmark == MEDDOCAN:
+            # Native subtypes can describe the same canonical gold span.
+            gold_spans = tuple(
+                {
+                    (span.start, span.end, span.label): span for span in gold_spans
+                }.values()
+            )
         return BenchmarkFixture(
             fixture_id=self.record_id,
             text=self.text,
-            gold_spans=tuple(
-                span.to_eval_span(
-                    benchmark=self.benchmark,
-                    language=self.language,
-                )
-                for span in self.spans
-            ),
+            gold_spans=gold_spans,
             language=self.language,
             metadata={
                 **dict(self.metadata),
@@ -176,7 +206,9 @@ class MultilingualNerRecord:
                 "language": self.language,
                 "split": self.split,
                 "suite": suite,
-                "task": "clinical_ner",
+                "task": "deidentification"
+                if self.benchmark == MEDDOCAN
+                else "clinical_ner",
                 "text_hash": _text_hash(self.text),
                 "unmapped_labels": unmapped,
             },
@@ -296,6 +328,49 @@ MULTILINGUAL_NER_SOURCES: Mapping[str, MultilingualNerSource] = {
             "operation": PROCEDURE,
         },
     ),
+    MEDDOCAN: MultilingualNerSource(
+        benchmark=MEDDOCAN,
+        display_name="MEDDOCAN",
+        language="es",
+        source_url="https://doi.org/10.5281/zenodo.4279323",
+        access_note="requires an explicit local MEDDOCAN BRAT directory",
+        # Released labels and guideline spellings (https://doi.org/10.5281/zenodo.4279338).
+        label_mapping={
+            "calle": STREET_ADDRESS,
+            "centro_salud": ORGANIZATION,
+            "correo": EMAIL,
+            "correo_electronico": EMAIL,
+            "direc_prot_internet": IP_ADDRESS,
+            "edad_sujeto_asistencia": AGE,
+            "familiares_sujeto_asistencia": PERSON,
+            "fechas": DATE,
+            "hospital": ORGANIZATION,
+            "id_aseguramiento": ID_NUM,
+            "id_centro_de_salud": ID_NUM,
+            "id_contacto_asistencial": ID_NUM,
+            "id_empleo_personal_sanitario": ID_NUM,
+            "id_sujeto_asistencia": ID_NUM,
+            "id_titulacion_personal_sanitario": ID_NUM,
+            "identif_biometricos": ID_NUM,
+            "identif_dispositivos_nrserie": DEVICE_IDENTIFIER,
+            # This source label covers both vehicle serial numbers and plates.
+            "identif_vehiculos_nrserie_placas": ID_NUM,
+            "institucion": ORGANIZATION,
+            "nombre_personal_sanitario": PERSON,
+            "nombre_sujeto_asistencia": PERSON,
+            "numero_benef_plan_salud": ID_NUM,
+            "numero_fax": PHONE,
+            "numero_identif": ID_NUM,
+            "numero_telefono": PHONE,
+            "otro_numero_identif": ID_NUM,
+            "otros_sujeto_asistencia": OTHER,
+            "pais": LOCATION,
+            "profesion": OCCUPATION,
+            "sexo_sujeto_asistencia": GENDER,
+            "territorio": LOCATION,
+            "url_web": URL,
+        },
+    ),
     NAAMAPADAM: MultilingualNerSource(
         benchmark=NAAMAPADAM,
         display_name="Naamapadam / IndicGLUE NER",
@@ -367,16 +442,27 @@ def map_multilingual_ner_label(
 
     source = source_for(benchmark)
     source_label = str(label or OTHER)
-    key = _label_key(source_label)
+    if source.benchmark == MEDDOCAN:
+        # Fold accents but keep other letters so unknown codes cannot alias a
+        # known label simply by removing their non-ASCII characters.
+        key = "".join(
+            char
+            for char in unicodedata.normalize("NFD", source_label.strip().lower())
+            if not unicodedata.combining(char)
+        )
+    else:
+        key = _label_key(source_label)
     canonical = source.label_mapping.get(key)
     mapped = canonical is not None
-    if canonical is None:
+    if canonical is None and source.benchmark != MEDDOCAN:
         normalized = normalize_label(source_label, lang=source.language)
         if normalized in CANONICAL_LABELS and normalized != OTHER:
             canonical = normalized
             mapped = True
         else:
             canonical = OTHER
+    if canonical is None:
+        canonical = OTHER
     if canonical not in CANONICAL_LABELS:
         raise RuntimeError(
             f"{source.benchmark} label {source_label!r} maps to "
@@ -420,6 +506,12 @@ def load_multilingual_ner_benchmark(
     """
 
     source = source_for(benchmark)
+    if source.benchmark == MEDDOCAN:
+        if row_adapter is not None:
+            raise ValueError("MEDDOCAN requires its native BRAT adapter")
+        from openmed.eval.datasets.meddocan import load_meddocan
+
+        return load_meddocan(path, split=split, allow_repo_path=allow_repo_path)
     root = _resolve_local_source(
         source.benchmark,
         path,
@@ -505,8 +597,8 @@ def _path_for_benchmark(
 ) -> str | Path | None:
     if isinstance(paths, Mapping):
         return paths.get(benchmark)
-    if paths is None:
-        return None
+    if paths is None or _benchmark_key(benchmark) == MEDDOCAN:
+        return paths
     root = Path(paths)
     if root.is_dir():
         candidate = root / f"{benchmark}.jsonl"
@@ -950,6 +1042,7 @@ __all__ = [
     "DEFT",
     "DEFAULT_SPLIT",
     "IMCS_V2_NER",
+    "MEDDOCAN",
     "MULTILINGUAL_NER",
     "MULTILINGUAL_NER_BENCHMARKS",
     "MULTILINGUAL_NER_SOURCES",
