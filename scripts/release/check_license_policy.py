@@ -190,6 +190,7 @@ REVIEWED_LICENSES = {
     "scrubadub": "Apache-2.0",
     "scikit-learn": "BSD-3-Clause",
     "scispacy": "Apache-2.0",
+    "semver": "BSD-3-Clause",
     "setuptools": "MIT",
     "snowflake-snowpark-python": "Apache-2.0",
     "spacy": "MIT",

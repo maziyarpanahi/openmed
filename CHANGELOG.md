@@ -169,6 +169,9 @@ remains a separate qualification check.
   The exported GraphQL schema and field deprecations are unchanged.
 - Update the web SDK API documentation tool's matcher to address the npm
   advisories that blocked its release build.
+- Raise the filelock floor to 4.3.3 in the affected Python extras, universal
+  lock and container builds, and require semver 3.1.3 or later in the Prefect
+  extra to clear the release dependency audit.
 - Refresh the repository-backed claims and website exception reviews used
   by the documentation build.
 

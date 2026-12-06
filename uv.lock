@@ -863,7 +863,7 @@ constraints = [
     { name = "cffi", marker = "python_full_version >= '3.15'", specifier = ">=2.1.0" },
     { name = "datasets", specifier = ">=5.0.1" },
     { name = "dnspython", specifier = ">=2.9.2" },
-    { name = "filelock", specifier = ">=4.2.1" },
+    { name = "filelock", specifier = ">=4.3.3" },
     { name = "fsspec", specifier = ">=2026.6.0" },
     { name = "gitpython", specifier = ">=3.2.1" },
     { name = "graphql-core", specifier = ">=3.2.12" },
@@ -903,7 +903,7 @@ constraints = [
 ]
 overrides = [
     { name = "cryptography", specifier = ">=50,<51" },
-    { name = "filelock", specifier = ">=4.2.1" },
+    { name = "filelock", specifier = ">=4.3.3" },
     { name = "httplib2", specifier = ">=0.32" },
     { name = "packaging", specifier = ">=26.3,<27" },
     { name = "pillow", specifier = ">=13.0.0" },
@@ -6207,11 +6207,11 @@ wheels = [
 
 [[package]]
 name = "filelock"
-version = "4.2.4"
+version = "4.3.3"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/d8/28/3893324bcadf8f89b1616637468d766af3f625008c0735bf704fdfa86617/filelock-4.2.4.tar.gz", hash = "sha256:c6d8663535e1650ee430507b4ffbac7b464dd64b7647ea0112a9f406499d163d", size = 652444, upload-time = "2026-10-19T01:57:51.001Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/40/b8/a74f3f881abc18a1c5a79db682eeaef2913703dc9c1b7abb39b880285f5b/filelock-4.3.3.tar.gz", hash = "sha256:91d2427a74e2a5e78a1c94fc348dc8803b5f3f64dc5d6e6bab10bad29278650f", size = 746439, upload-time = "2026-12-04T18:20:48.789Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e0/1b/5e74289a1878e666bb4b65fe5805a04cafcac2aa5f519ef1ead67ef91c56/filelock-4.2.4-py3-none-any.whl", hash = "sha256:301241438c57936ef93f4243a94f2559022268bfcf9b375a9a72eb0f8db8358e", size = 162475, upload-time = "2026-10-19T01:57:49.419Z" },
+    { url = "https://files.pythonhosted.org/packages/89/27/26e0ff3ad56081f0b33527ca308ff7ca75bbb6783013f63ba4f1f6cfa894/filelock-4.3.3-py3-none-any.whl", hash = "sha256:a03c1dac54ffe24bd0e8478b37aa19d8f89186a9ccc90e2acac88ad809deb3b3", size = 245561, upload-time = "2026-12-04T18:20:47.249Z" },
 ]
 
 [[package]]
@@ -18167,6 +18167,7 @@ prefect = [
     { name = "mako" },
     { name = "oauthlib" },
     { name = "prefect" },
+    { name = "semver" },
 ]
 presidio = [
     { name = "filelock" },
@@ -18297,28 +18298,28 @@ requires-dist = [
     { name = "faker", specifier = ">=22.0" },
     { name = "fastapi", marker = "extra == 'dev'", specifier = ">=0.110" },
     { name = "fastapi", marker = "extra == 'service'", specifier = ">=0.110" },
-    { name = "filelock", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'edge-asr'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "sys_platform == 'linux' and extra == 'awq'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'coreml'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'dagster'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'dev'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'edge-sbc'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'gliclass'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'gliformer'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'gliner'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'gliner2'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'gptq'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'hf'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'mlx'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'multimodal'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'onnx'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'onnx-runtime'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'openvino'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'presidio'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'ray'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'snowflake'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'triton'", specifier = ">=4.2.1" },
-    { name = "filelock", marker = "extra == 'zh-hanlp'", specifier = ">=4.2.1" },
+    { name = "filelock", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'edge-asr'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "sys_platform == 'linux' and extra == 'awq'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'coreml'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'dagster'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'dev'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'edge-sbc'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'gliclass'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'gliformer'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'gliner'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'gliner2'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'gptq'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'hf'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'mlx'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'multimodal'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'onnx'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'onnx-runtime'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'openvino'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'presidio'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'ray'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'snowflake'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'triton'", specifier = ">=4.3.3" },
+    { name = "filelock", marker = "extra == 'zh-hanlp'", specifier = ">=4.3.3" },
     { name = "fonttools", extras = ["woff"], marker = "extra == 'dev'", specifier = "==4.61.1" },
     { name = "fsspec", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'edge-asr'", specifier = ">=2026.6.0" },
     { name = "fsspec", marker = "sys_platform == 'linux' and extra == 'awq'", specifier = ">=2026.6.0" },
@@ -18542,6 +18543,7 @@ requires-dist = [
     { name = "scikit-learn", marker = "extra == 'gliclass'", specifier = ">=1.0" },
     { name = "scispacy", marker = "python_full_version < '3.15' and extra == 'scispacy'", specifier = ">=0.5.4,<1" },
     { name = "scrubadub", marker = "extra == 'scrubadub'", specifier = ">=2.0,<3" },
+    { name = "semver", marker = "extra == 'prefect'", specifier = ">=3.1.3" },
     { name = "setuptools", marker = "python_full_version >= '3.12' and extra == 'medspacy'", specifier = ">=84.1.0" },
     { name = "setuptools", marker = "sys_platform == 'linux' and extra == 'awq'", specifier = ">=84.1.0" },
     { name = "setuptools", marker = "extra == 'agents'", specifier = ">=84.1.0" },
@@ -28213,11 +28215,11 @@ wheels = [
 
 [[package]]
 name = "semver"
-version = "3.0.4"
+version = "3.1.3"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/72/d1/d3159231aec234a59dd7d601e9dd9fe96f3afff15efd33c1070019b26132/semver-3.0.4.tar.gz", hash = "sha256:afc7d8c584a5ed0a11033af086e8af226a9c0b206f313e0301f8dd7b6b589602", size = 269730, upload-time = "2025-01-24T13:19:27.617Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/15/53/9a5ad827127982b7d8e4a5b9d95fcc50c9eb5dec06a4990a9455c77236c8/semver-3.1.3.tar.gz", hash = "sha256:87c113ec65f76e40fa471cce41041382cecf8516240d97e0d8b29d866a0557d1", size = 294258, upload-time = "2026-11-26T09:59:26.013Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a6/24/4d91e05817e92e3a61c8a21e08fd0f390f5301f1c448b137c57c4bc6e543/semver-3.0.4-py3-none-any.whl", hash = "sha256:9c824d87ba7f7ab4a1890799cec8596f15c1241cb473404ea1cb0c55e4b04746", size = 17912, upload-time = "2025-01-24T13:19:24.949Z" },
+    { url = "https://files.pythonhosted.org/packages/6c/9b/62a54478970a9a56b08cef0fb95d8fd1ae22f4859565bcb3fea0395ed92d/semver-3.1.3-py3-none-any.whl", hash = "sha256:3d0612c1d1e7fd52371329f466b0de4a84ffb57fc082b546b9d90657ce77b835", size = 19835, upload-time = "2026-11-26T09:59:24.707Z" },
 ]
 
 [[package]]
