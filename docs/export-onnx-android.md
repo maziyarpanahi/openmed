@@ -271,3 +271,6 @@ fields under `quant_recall_delta`, `certified`, `recall_delta_path`, and
 `quantization`. An over-budget INT8 export still writes `model_int8.onnx` and
 the report, but records `certified: false` so release gates can block the
 format.
+
+Quantized decision backends use the separate `decision_quant_delta` gate; see
+[Decision Backend Delta Gate](export-mlx-quant.md#decision-backend-delta-gate).
