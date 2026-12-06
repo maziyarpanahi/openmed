@@ -152,6 +152,7 @@ a dependency also declared in another extra.
 | `scikit-learn` | `gliclass` | `BSD-3-Clause` |
 | `scispacy` | `scispacy` | `Apache-2.0` |
 | `scrubadub` | `scrubadub` | `Apache-2.0` |
+| `semver` | `prefect` | `BSD-3-Clause` |
 | `setuptools` | Optional integration tooling; not core | `MIT` |
 | `snowflake-snowpark-python` | `snowflake` | `Apache-2.0` |
 | `spacy` | `spacy` | `MIT` |
