@@ -12,6 +12,7 @@ from openmed.cli import main_module
 from openmed.core.labels import CONDITION, MEDICATION, MICROORGANISM, OTHER
 from openmed.eval.datasets import (
     BC2GM,
+    BC4CHEMD,
     BC5CDR,
     BIOMEDICAL_NER,
     BIOMEDICAL_NER_CORPORA,
@@ -35,6 +36,7 @@ def test_biomedical_ner_label_mapping_is_canonical() -> None:
     assert map_biomedical_ner_label(JNLPBA, "protein") == OTHER
     assert map_biomedical_ner_label(SPECIES_800, "Species") == MICROORGANISM
     assert map_biomedical_ner_label(BC2GM, "GENE") == OTHER
+    assert map_biomedical_ner_label(BC4CHEMD, "Chemical") == MEDICATION
 
 
 def test_biomedical_ner_loader_builds_fixtures_from_synthetic_sources(
@@ -59,6 +61,7 @@ def test_biomedical_ner_loader_builds_fixtures_from_synthetic_sources(
     assert labels_by_dataset[JNLPBA] == [OTHER]
     assert labels_by_dataset[SPECIES_800] == [MICROORGANISM]
     assert labels_by_dataset[BC2GM] == [OTHER, OTHER]
+    assert labels_by_dataset[BC4CHEMD] == [MEDICATION]
     assert text_by_dataset[SPECIES_800] == "Escherichia coli grows"
     assert text_by_dataset[BC2GM] == "TP53 regulates EGFR"
 
@@ -82,6 +85,57 @@ def test_biomedical_ner_loader_uses_rows_loader_and_cache_dir(tmp_path: Path) ->
     assert corpus.records[0].spans[0].canonical_label == MEDICATION
 
 
+def test_bc4chemd_fixtures_load_from_injected_synthetic_rows() -> None:
+    calls = []
+
+    def rows_loader(source, split, cache_dir):
+        calls.append((source.corpus, source.repository, split, cache_dir))
+        return _synthetic_bc4chemd_rows()
+
+    fixtures = load_biomedical_ner_fixtures(
+        corpora=(BC4CHEMD,),
+        rows_loader=rows_loader,
+    )
+
+    assert calls == [(BC4CHEMD, "bigbio/chemdner", "test", None)]
+    assert [fixture.fixture_id for fixture in fixtures] == [
+        "bc4chemd:SYN-1",
+        "bc4chemd:SYN-2",
+    ]
+    first, second = fixtures
+    assert first.text == (
+        "Caffeine and ibuprofen in a synthetic note.\n"
+        "Patients took 200 mg ibuprofen with NaCl solution."
+    )
+    assert [
+        (span.start, span.end, span.text, span.label) for span in first.gold_spans
+    ] == [
+        (0, 8, "Caffeine", MEDICATION),
+        (13, 22, "ibuprofen", MEDICATION),
+        (65, 74, "ibuprofen", MEDICATION),
+        (80, 84, "NaCl", MEDICATION),
+    ]
+    for span in first.gold_spans:
+        assert first.text[span.start : span.end] == span.text
+        assert span.metadata["source_label"] == "Chemical"
+    assert second.gold_spans == ()
+    for fixture in fixtures:
+        assert fixture.metadata["dataset"] == BC4CHEMD
+        assert fixture.metadata["display_name"] == "BC4CHEMD"
+        assert fixture.metadata["license"] == license_for(BC4CHEMD).to_dict()
+
+
+def test_bc4chemd_suite_metadata_shows_the_license_record() -> None:
+    metadata = suite_metadata(BIOMEDICAL_NER)
+
+    assert BC4CHEMD in metadata["corpora"]
+    assert metadata["licenses"][BC4CHEMD] == license_for(BC4CHEMD).to_dict()
+    assert metadata["licenses"][BC4CHEMD]["license_id"] == "unknown-source-license"
+    assert metadata["sources"][BC4CHEMD]["repository"] == "bigbio/chemdner"
+    assert metadata["sources"][BC4CHEMD]["config"] == "chemdner_bigbio_kb"
+    assert metadata["label_mapping"][BC4CHEMD] == {"chemical": MEDICATION}
+
+
 def test_biomedical_ner_report_contains_per_corpus_exact_and_relaxed_f1(
     tmp_path: Path,
 ) -> None:
@@ -102,7 +156,7 @@ def test_biomedical_ner_report_contains_per_corpus_exact_and_relaxed_f1(
 
     data = report.to_dict()
     assert data["suite"] == BIOMEDICAL_NER
-    assert data["fixture_count"] == 5
+    assert data["fixture_count"] == 6
     assert data["metrics"]["exact_span_f1"]["f1"] == 1.0
     assert set(data["metrics"]["per_corpus"]) == set(BIOMEDICAL_NER_CORPORA)
     for corpus in BIOMEDICAL_NER_CORPORA:
@@ -118,7 +172,7 @@ def test_biomedical_ner_suite_registry_and_metadata(tmp_path: Path) -> None:
     fixtures = load_suite_fixtures(BIOMEDICAL_NER, path=tmp_path, task="ner")
     metadata = suite_metadata(BIOMEDICAL_NER)
 
-    assert len(fixtures) == 5
+    assert len(fixtures) == 6
     assert metadata["suite"] == BIOMEDICAL_NER
     assert metadata["licenses"][BC5CDR] == license_for(BC5CDR).to_dict()
     assert metadata["sources"][BC2GM]["repository"] == "bigbio/blurb"
@@ -199,6 +253,51 @@ def _write_synthetic_suite(root: Path) -> None:
         "TP53 B-GENE\nregulates O\nEGFR B-GENE\n",
         encoding="utf-8",
     )
+    _write_json(
+        root / f"{BC4CHEMD}.json",
+        [_bigbio_row("bc4chemd-1", "Ibuprofen relieves pain.", "Chemical", 0, 9)],
+    )
+
+
+def _synthetic_bc4chemd_rows() -> list[dict[str, object]]:
+    """Hand-written rows in the BigBIO CHEMDNER KB shape; no corpus text."""
+    title = "Caffeine and ibuprofen in a synthetic note."
+    abstract = "Patients took 200 mg ibuprofen with NaCl solution."
+    abstract_start = len(title) + 1
+    return [
+        {
+            "document_id": "SYN-1",
+            "entities": [
+                _bigbio_entity_row("Chemical", 0, 8, "Caffeine"),
+                _bigbio_entity_row("Chemical", 13, 22, "ibuprofen"),
+                _bigbio_entity_row("Chemical", 65, 74, "ibuprofen"),
+                _bigbio_entity_row("Chemical", 80, 84, "NaCl"),
+            ],
+            "passages": [
+                {
+                    "offsets": [[0, len(title)]],
+                    "text": [title],
+                    "type": "title",
+                },
+                {
+                    "offsets": [[abstract_start, abstract_start + len(abstract)]],
+                    "text": [abstract],
+                    "type": "abstract",
+                },
+            ],
+        },
+        {
+            "document_id": "SYN-2",
+            "entities": [],
+            "passages": [
+                {
+                    "offsets": [[0, 44]],
+                    "text": ["A synthetic abstract with no chemical names."],
+                    "type": "title",
+                },
+            ],
+        },
+    ]
 
 
 def _write_json(path: Path, rows: list[dict[str, object]]) -> None:
