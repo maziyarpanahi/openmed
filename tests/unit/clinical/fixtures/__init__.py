@@ -1,1 +1,0 @@
-"""Synthetic clinical interoperability fixtures."""

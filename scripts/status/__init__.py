@@ -1,1 +1,0 @@
-"""Status artifact generation scripts."""

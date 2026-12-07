@@ -1,2 +1,0 @@
-# Negative control: removes the container resource requests and limits.
-resources: null
