@@ -678,6 +678,7 @@ MkDocs build.
 | [Release Streams](docs/release/semver-and-channels.md) | [Generative Model Policy](docs/generative-model-policy.md) | [Contributing](docs/contributing.md) |
 | [Security Policy](SECURITY.md) | [Compliance Posture](docs/compliance.md) | [Extension Plugin SDK](docs/plugin-sdk.md) |
 | [v1 to v2 Migration](docs/migration.md) | [MCP Client Connections](docs/mcp-clients.md) | [African Developer Onboarding](docs/africa-onboarding.md) |
+| [ENCODE Epigenomics MCP](https://mcpstamp.com/free-servers/encode-epigenomics-portal-mcp/) | [NIH ICD-11 ClinicalTables MCP](https://mcpstamp.com/free-servers/nih-clinicaltables-icd11-pharm-mcp/) | |
 
 ---
 

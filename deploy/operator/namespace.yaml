@@ -1,6 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: openmed-system
-  labels:
-    app.kubernetes.io/part-of: openmed
