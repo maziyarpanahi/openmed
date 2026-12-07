@@ -131,6 +131,10 @@ def test_bc4chemd_suite_metadata_shows_the_license_record() -> None:
     assert BC4CHEMD in metadata["corpora"]
     assert metadata["licenses"][BC4CHEMD] == license_for(BC4CHEMD).to_dict()
     assert metadata["licenses"][BC4CHEMD]["license_id"] == "unknown-source-license"
+    assert (
+        metadata["licenses"][BC4CHEMD]["source_url"]
+        == "https://huggingface.co/datasets/bigbio/chemdner"
+    )
     assert metadata["sources"][BC4CHEMD]["repository"] == "bigbio/chemdner"
     assert metadata["sources"][BC4CHEMD]["config"] == "chemdner_bigbio_kb"
     assert metadata["label_mapping"][BC4CHEMD] == {"chemical": MEDICATION}
