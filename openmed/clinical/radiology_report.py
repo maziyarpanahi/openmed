@@ -247,6 +247,14 @@ _LUNGRADS_RE = re.compile(
     rf"|(?P<t>4A|4B|4X|[0-3]){_TERMINAL}"
     r")"
 )
+
+#: Supported systems and their patterns. The earliest stated category in the
+#: report wins, whichever system it belongs to.
+_ASSESSMENT_PATTERNS: tuple[tuple[AssessmentSystem, re.Pattern[str]], ...] = (
+    ("BI-RADS", _BIRADS_RE),
+    ("Lung-RADS", _LUNGRADS_RE),
+)
+
 _REFERENCE_CONTEXT_RE = re.compile(
     r"(?i)\b(?:atlas|categories|guideline|legend|lexicon|scale)\b"
 )
@@ -271,29 +279,18 @@ def _capture_assessment(text: str) -> tuple[Optional[str], Optional[str]]:
     ``(None, None)`` when no category is written in the report.
     """
     candidates: list[tuple[int, str, str]] = []
-    birads = next(
-        (
-            match
-            for match in _BIRADS_RE.finditer(text)
-            if not _is_reference_context(text, match.start())
-        ),
-        None,
-    )
-    if birads is not None:
-        candidates.append(
-            (birads.start(), "BI-RADS", birads.group("q") or birads.group("t"))
+    for system, pattern in _ASSESSMENT_PATTERNS:
+        stated = next(
+            (
+                match
+                for match in pattern.finditer(text)
+                if not _is_reference_context(text, match.start())
+            ),
+            None,
         )
-    lungrads = next(
-        (
-            match
-            for match in _LUNGRADS_RE.finditer(text)
-            if not _is_reference_context(text, match.start())
-        ),
-        None,
-    )
-    if lungrads is not None:
-        category = (lungrads.group("q") or lungrads.group("t")).upper()
-        candidates.append((lungrads.start(), "Lung-RADS", category))
+        if stated is not None:
+            category = (stated.group("q") or stated.group("t")).upper()
+            candidates.append((stated.start(), system, category))
     if not candidates:
         return (None, None)
     candidates.sort(key=lambda item: item[0])
