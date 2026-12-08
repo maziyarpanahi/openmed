@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add a `RateLimitBackend` protocol for the service request throttle and a
+  `ReplicaDividedRateLimiter` that limits each replica to the cluster rate
+  and burst divided by an injected live-replica count, with a burst floor of
+  one token; the share is recomputed when the count changes without
+  resetting buckets, and a membership fault keeps the last share.
+  `ServiceThrottle` accepts a `rate_limit_backend` and still defaults to the
+  in-memory `TokenBucketRateLimiter`, so single-replica behaviour is
+  unchanged (#4508).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted

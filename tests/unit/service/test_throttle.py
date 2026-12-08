@@ -6,16 +6,26 @@ import asyncio
 import threading
 import time
 from datetime import datetime
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from starlette.responses import Response
 
 import openmed
 from openmed.processing.outputs import PredictionResult
 from openmed.service import runtime as service_runtime
 from openmed.service.app import create_app
+from openmed.service.throttle import (
+    GLOBAL_THROTTLE_KEY,
+    RateLimitBackend,
+    RateLimitDecision,
+    ReplicaDividedRateLimiter,
+    ServiceThrottle,
+    TokenBucketRateLimiter,
+)
 
 LOOPBACK_BASE_URL = "http://127.0.0.1"
 # Bounds the wait for a model worker thread to start. A loaded runner can
@@ -693,3 +703,401 @@ def test_cancelled_gate_wait_propagates_and_holds_no_permit() -> None:
 
     assert outcome == "CancelledError"
     assert tracked == 0
+
+
+# ---------------------------------------------------------------------------
+# Reconfiguring a token bucket in place
+# ---------------------------------------------------------------------------
+
+
+class _FakeClock:
+    """Injected monotonic clock that only moves when a test advances it."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def _admitted(limiter: Any, key: str = "client", attempts: int = 200) -> int:
+    """Count how many of *attempts* back-to-back requests are admitted."""
+    return sum(1 for _ in range(attempts) if limiter.try_consume(key).allowed)
+
+
+def test_reconfigure_credits_earned_tokens_at_the_old_rate() -> None:
+    clock = _FakeClock()
+    limiter = TokenBucketRateLimiter(
+        requests_per_second=10.0, burst_size=10, clock=clock
+    )
+    assert _admitted(limiter) == 10
+
+    clock.advance(0.5)  # earns 5 tokens at 10 requests per second
+    limiter.reconfigure(requests_per_second=20.0, burst_size=20)
+
+    # Crediting the half second at the new rate would admit 10.
+    assert _admitted(limiter) == 5
+
+
+def test_reconfigure_keeps_a_depleted_bucket_depleted() -> None:
+    clock = _FakeClock()
+    limiter = TokenBucketRateLimiter(
+        requests_per_second=10.0, burst_size=10, clock=clock
+    )
+    assert _admitted(limiter) == 10
+
+    limiter.reconfigure(requests_per_second=20.0, burst_size=20)
+    decision = limiter.try_consume("client")
+
+    # The bucket is not topped up to the larger burst; it refills at the new rate.
+    assert decision.allowed is False
+    assert decision.retry_after_seconds == pytest.approx(1 / 20)
+    assert limiter.tracked_key_count == 1
+
+
+def test_reconfigure_caps_a_balance_above_a_smaller_burst() -> None:
+    clock = _FakeClock()
+    limiter = TokenBucketRateLimiter(
+        requests_per_second=20.0, burst_size=20, clock=clock
+    )
+    assert limiter.try_consume("client").allowed is True  # 19 of 20 tokens left
+
+    limiter.reconfigure(requests_per_second=10.0, burst_size=10)
+
+    assert _admitted(limiter) == 10
+
+
+def test_reconfigure_leaves_other_keys_alone() -> None:
+    clock = _FakeClock()
+    limiter = TokenBucketRateLimiter(
+        requests_per_second=10.0, burst_size=10, clock=clock
+    )
+    assert _admitted(limiter, "busy") == 10
+    assert limiter.try_consume("quiet").allowed is True  # 9 of 10 tokens left
+
+    limiter.reconfigure(requests_per_second=20.0, burst_size=20)
+
+    assert _admitted(limiter, "busy") == 0
+    assert _admitted(limiter, "quiet") == 9
+
+
+def test_reconfigure_rejects_negative_limits() -> None:
+    limiter = TokenBucketRateLimiter(requests_per_second=1.0, burst_size=1)
+
+    with pytest.raises(ValueError, match="requests_per_second"):
+        limiter.reconfigure(requests_per_second=-1.0, burst_size=1)
+    with pytest.raises(ValueError, match="burst_size"):
+        limiter.reconfigure(requests_per_second=1.0, burst_size=-1)
+
+
+# ---------------------------------------------------------------------------
+# Rate-limit backend protocol
+# ---------------------------------------------------------------------------
+
+
+def _throttled_request() -> Any:
+    return SimpleNamespace(
+        url=SimpleNamespace(path="/deidentify"),
+        headers={},
+        client=None,
+        app=SimpleNamespace(state=SimpleNamespace(metrics=None)),
+    )
+
+
+def test_in_memory_limiter_satisfies_the_rate_limit_backend_protocol() -> None:
+    in_memory = TokenBucketRateLimiter(requests_per_second=1.0, burst_size=1)
+
+    assert isinstance(in_memory, RateLimitBackend)
+    assert not isinstance(object(), RateLimitBackend)
+
+
+def test_service_throttle_defaults_to_the_in_memory_backend() -> None:
+    throttle = ServiceThrottle(
+        service_runtime.ServiceThrottleConfig(rate_limit_rps=2.0, rate_limit_burst=3),
+        error_response=lambda status, *_args, **_kwargs: Response(status_code=status),
+    )
+
+    assert isinstance(throttle.rate_limiter, TokenBucketRateLimiter)
+    assert throttle.rate_limiter.requests_per_second == 2.0
+    assert throttle.rate_limiter.burst_size == 3
+
+
+def test_service_throttle_uses_an_injected_rate_limit_backend() -> None:
+    class RejectingBackend:
+        def __init__(self) -> None:
+            self.keys: list[str] = []
+
+        async def consume(self, key: str = GLOBAL_THROTTLE_KEY) -> RateLimitDecision:
+            self.keys.append(key)
+            return RateLimitDecision(allowed=False, retry_after_seconds=2.0)
+
+    backend = RejectingBackend()
+    throttle = ServiceThrottle(
+        service_runtime.ServiceThrottleConfig(rate_limit_rps=1.0, rate_limit_burst=1),
+        error_response=lambda status, *_args, **_kwargs: Response(status_code=status),
+        rate_limit_backend=backend,
+    )
+
+    async def call_next(_request: Any) -> Response:
+        raise AssertionError("a rejected request must not reach the handler")
+
+    response = asyncio.run(throttle.dispatch(_throttled_request(), call_next))
+
+    assert throttle.rate_limiter is backend
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "2"
+    assert backend.keys == [GLOBAL_THROTTLE_KEY]
+
+
+# ---------------------------------------------------------------------------
+# Replica-divided mode
+# ---------------------------------------------------------------------------
+
+
+class _FakeReplicas:
+    """Injected replica-count provider standing in for a membership view."""
+
+    def __init__(self, count: Any) -> None:
+        self.count = count
+
+    def __call__(self) -> int:
+        if isinstance(self.count, Exception):
+            raise self.count
+        return self.count
+
+
+def _divided(
+    replicas: _FakeReplicas,
+    clock: _FakeClock,
+    *,
+    requests_per_second: float = 40.0,
+    burst_size: int = 40,
+) -> ReplicaDividedRateLimiter:
+    return ReplicaDividedRateLimiter(
+        cluster_requests_per_second=requests_per_second,
+        cluster_burst_size=burst_size,
+        replica_count=replicas,
+        clock=clock,
+    )
+
+
+def test_divided_limiter_satisfies_the_rate_limit_backend_protocol() -> None:
+    divided = _divided(_FakeReplicas(1), _FakeClock())
+
+    assert isinstance(divided, RateLimitBackend)
+
+
+def test_four_replicas_each_admit_a_quarter_of_the_cluster_rate() -> None:
+    clock = _FakeClock()
+    replicas = _FakeReplicas(4)
+    cluster = [_divided(replicas, clock) for _ in range(4)]
+
+    burst = [_admitted(limiter) for limiter in cluster]
+    clock.advance(1.0)
+    next_second = [_admitted(limiter) for limiter in cluster]
+
+    assert [limiter.requests_per_second for limiter in cluster] == [10.0] * 4
+    assert burst == [10, 10, 10, 10]
+    assert next_second == [10, 10, 10, 10]
+    assert sum(next_second) == 40
+
+
+def test_share_doubles_when_the_replica_count_drops_to_two() -> None:
+    clock = _FakeClock()
+    replicas = _FakeReplicas(4)
+    limiter = _divided(replicas, clock)
+    assert _admitted(limiter) == 10
+
+    replicas.count = 2
+    limiter.refresh()
+    clock.advance(1.0)
+
+    assert _admitted(limiter) == 20
+    assert limiter.replicas == 2
+    assert limiter.requests_per_second == 20.0
+    assert limiter.burst_size == 20
+
+
+def test_idle_replica_applies_a_new_count_at_its_next_request() -> None:
+    clock = _FakeClock()
+    replicas = _FakeReplicas(4)
+    limiter = _divided(replicas, clock)
+    assert _admitted(limiter) == 10
+
+    replicas.count = 2
+    clock.advance(1.0)
+
+    # The second that passed before the change was seen is credited at the old
+    # rate; the doubled share applies from this request on.
+    assert _admitted(limiter) == 10
+    clock.advance(1.0)
+    assert _admitted(limiter) == 20
+
+
+def test_share_change_keeps_existing_buckets() -> None:
+    clock = _FakeClock()
+    replicas = _FakeReplicas(4)
+    limiter = _divided(replicas, clock)
+    assert _admitted(limiter) == 10
+
+    replicas.count = 2
+    decision = limiter.try_consume("client")
+
+    # The drained bucket is not topped up to the larger burst; it refills at
+    # the new rate of 20 requests per second.
+    assert decision.allowed is False
+    assert decision.retry_after_seconds == pytest.approx(1 / 20)
+    assert limiter.tracked_key_count == 1
+
+
+def test_tokens_earned_before_a_share_change_use_the_old_rate() -> None:
+    clock = _FakeClock()
+    replicas = _FakeReplicas(4)
+    limiter = _divided(replicas, clock)
+    assert _admitted(limiter) == 10
+
+    clock.advance(0.5)  # earns 5 tokens at 10 requests per second
+    replicas.count = 2
+
+    # Crediting the half second at the new rate would admit 10.
+    assert _admitted(limiter) == 5
+
+
+def test_share_shrinks_when_replicas_join() -> None:
+    clock = _FakeClock()
+    replicas = _FakeReplicas(2)
+    limiter = _divided(replicas, clock)
+    assert limiter.try_consume("client").allowed is True  # 19 of 20 tokens left
+
+    replicas.count = 4
+
+    assert _admitted(limiter) == 10
+    assert limiter.burst_size == 10
+
+
+def test_single_replica_matches_the_in_memory_limiter() -> None:
+    clock = _FakeClock()
+    in_memory = TokenBucketRateLimiter(
+        requests_per_second=5.0, burst_size=3, clock=clock
+    )
+    divided = _divided(_FakeReplicas(1), clock, requests_per_second=5.0, burst_size=3)
+
+    expected: list[RateLimitDecision] = []
+    actual: list[RateLimitDecision] = []
+    for pause in (0.0, 0.0, 0.0, 0.0, 0.1, 0.3, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0):
+        clock.advance(pause)
+        expected.append(in_memory.try_consume("client"))
+        actual.append(divided.try_consume("client"))
+
+    assert actual == expected
+    assert [decision.allowed for decision in actual].count(False) > 0
+    assert (divided.requests_per_second, divided.burst_size) == (5.0, 3)
+
+
+def test_burst_share_never_drops_below_one_token() -> None:
+    clock = _FakeClock()
+    limiter = _divided(_FakeReplicas(8), clock, requests_per_second=4.0, burst_size=2)
+
+    assert limiter.burst_size == 1
+    assert limiter.enabled is True
+    assert _admitted(limiter) == 1
+
+
+def test_disabled_cluster_budget_stays_disabled_in_divided_mode() -> None:
+    limiter = _divided(
+        _FakeReplicas(4), _FakeClock(), requests_per_second=0.0, burst_size=0
+    )
+
+    assert limiter.enabled is False
+    assert _admitted(limiter, attempts=50) == 50
+
+
+@pytest.mark.parametrize("fault", [RuntimeError("membership down"), 0, -3, None])
+def test_replica_count_fault_keeps_the_last_share(fault: Any) -> None:
+    clock = _FakeClock()
+    replicas = _FakeReplicas(4)
+    limiter = _divided(replicas, clock)
+    assert _admitted(limiter) == 10
+
+    replicas.count = fault
+    clock.advance(1.0)
+
+    # Limiting continues at the last known share instead of turning off.
+    assert _admitted(limiter) == 10
+    assert limiter.replicas == 4
+    assert limiter.replica_count_failures > 0
+
+
+def test_replica_count_fault_at_start_limits_as_one_replica() -> None:
+    limiter = _divided(_FakeReplicas(RuntimeError("membership down")), _FakeClock())
+
+    assert limiter.replicas == 1
+    assert limiter.replica_count_failures == 1
+    assert _admitted(limiter) == 40
+
+
+def test_divided_limiter_async_consume_uses_the_same_share() -> None:
+    clock = _FakeClock()
+    limiter = _divided(_FakeReplicas(4), clock)
+
+    async def scenario() -> list[bool]:
+        return [(await limiter.consume("client")).allowed for _ in range(11)]
+
+    assert asyncio.run(scenario()) == [True] * 10 + [False]
+
+
+def test_divided_limiter_rejects_a_negative_cluster_budget() -> None:
+    replicas = _FakeReplicas(2)
+
+    with pytest.raises(ValueError, match="cluster_requests_per_second"):
+        ReplicaDividedRateLimiter(
+            cluster_requests_per_second=-1.0,
+            cluster_burst_size=1,
+            replica_count=replicas,
+        )
+    with pytest.raises(ValueError, match="cluster_burst_size"):
+        ReplicaDividedRateLimiter(
+            cluster_requests_per_second=1.0,
+            cluster_burst_size=-1,
+            replica_count=replicas,
+        )
+
+
+def test_service_throttle_shares_one_cluster_budget_across_replicas() -> None:
+    clock = _FakeClock()
+    replicas = _FakeReplicas(2)
+    config = service_runtime.ServiceThrottleConfig(
+        rate_limit_rps=4.0, rate_limit_burst=4
+    )
+    cluster = [
+        ServiceThrottle(
+            config,
+            error_response=lambda status, *_args, **_kwargs: Response(
+                status_code=status
+            ),
+            rate_limit_backend=ReplicaDividedRateLimiter(
+                cluster_requests_per_second=config.rate_limit_rps,
+                cluster_burst_size=config.rate_limit_burst,
+                replica_count=replicas,
+                clock=clock,
+            ),
+        )
+        for _ in range(2)
+    ]
+
+    async def call_next(_request: Any) -> Response:
+        return Response(status_code=200)
+
+    async def scenario() -> list[int]:
+        statuses = []
+        for throttle in cluster:
+            for _ in range(3):
+                response = await throttle.dispatch(_throttled_request(), call_next)
+                statuses.append(response.status_code)
+        return statuses
+
+    # Each replica admits its share of two, so the cluster admits four in total.
+    assert asyncio.run(scenario()) == [200, 200, 429, 200, 200, 429]
