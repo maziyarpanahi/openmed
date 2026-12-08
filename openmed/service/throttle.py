@@ -11,7 +11,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Collection
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Optional, Protocol, runtime_checkable
 
 from fastapi import Request
 from starlette.responses import Response
@@ -41,6 +41,20 @@ class RateLimitDecision:
 
     allowed: bool
     retry_after_seconds: float = 0.0
+
+
+@runtime_checkable
+class RateLimitBackend(Protocol):
+    """Admission decision for one request under a rate limit.
+
+    The throttle middleware depends on this method only, so it does not need
+    to know where the buckets live. :class:`TokenBucketRateLimiter` keeps them
+    in the process.
+    """
+
+    async def consume(self, key: str = GLOBAL_THROTTLE_KEY) -> RateLimitDecision:
+        """Consume one token for *key*, returning when to retry if rejected."""
+        ...
 
 
 @dataclass
@@ -615,12 +629,18 @@ class ServiceThrottle:
         backpressure_check: Optional[BackpressureCheck] = None,
         limited_paths: Optional[Collection[str]] = None,
         exempt_paths: Collection[str] = PROBE_PATHS,
+        rate_limit_backend: Optional[RateLimitBackend] = None,
     ) -> None:
         self.config = config
-        self.rate_limiter = TokenBucketRateLimiter(
-            requests_per_second=config.rate_limit_rps,
-            burst_size=config.rate_limit_burst,
-            max_keys=config.max_tracked_keys,
+        # Per-process buckets unless the caller supplies another backend.
+        self.rate_limiter: RateLimitBackend = (
+            rate_limit_backend
+            if rate_limit_backend is not None
+            else TokenBucketRateLimiter(
+                requests_per_second=config.rate_limit_rps,
+                burst_size=config.rate_limit_burst,
+                max_keys=config.max_tracked_keys,
+            )
         )
         self.concurrency_gate = ConcurrencyGate(
             max_concurrency=config.max_concurrency,

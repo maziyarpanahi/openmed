@@ -6,17 +6,25 @@ import asyncio
 import threading
 import time
 from datetime import datetime
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from starlette.responses import Response
 
 import openmed
 from openmed.processing.outputs import PredictionResult
 from openmed.service import runtime as service_runtime
 from openmed.service.app import create_app
-from openmed.service.throttle import TokenBucketRateLimiter
+from openmed.service.throttle import (
+    GLOBAL_THROTTLE_KEY,
+    RateLimitBackend,
+    RateLimitDecision,
+    ServiceThrottle,
+    TokenBucketRateLimiter,
+)
 
 LOOPBACK_BASE_URL = "http://127.0.0.1"
 # Bounds the wait for a model worker thread to start. A loaded runner can
@@ -782,3 +790,62 @@ def test_reconfigure_rejects_negative_limits() -> None:
         limiter.reconfigure(requests_per_second=-1.0, burst_size=1)
     with pytest.raises(ValueError, match="burst_size"):
         limiter.reconfigure(requests_per_second=1.0, burst_size=-1)
+
+
+# ---------------------------------------------------------------------------
+# Rate-limit backend protocol
+# ---------------------------------------------------------------------------
+
+
+def _throttled_request() -> Any:
+    return SimpleNamespace(
+        url=SimpleNamespace(path="/deidentify"),
+        headers={},
+        client=None,
+        app=SimpleNamespace(state=SimpleNamespace(metrics=None)),
+    )
+
+
+def test_in_memory_limiter_satisfies_the_rate_limit_backend_protocol() -> None:
+    in_memory = TokenBucketRateLimiter(requests_per_second=1.0, burst_size=1)
+
+    assert isinstance(in_memory, RateLimitBackend)
+    assert not isinstance(object(), RateLimitBackend)
+
+
+def test_service_throttle_defaults_to_the_in_memory_backend() -> None:
+    throttle = ServiceThrottle(
+        service_runtime.ServiceThrottleConfig(rate_limit_rps=2.0, rate_limit_burst=3),
+        error_response=lambda status, *_args, **_kwargs: Response(status_code=status),
+    )
+
+    assert isinstance(throttle.rate_limiter, TokenBucketRateLimiter)
+    assert throttle.rate_limiter.requests_per_second == 2.0
+    assert throttle.rate_limiter.burst_size == 3
+
+
+def test_service_throttle_uses_an_injected_rate_limit_backend() -> None:
+    class RejectingBackend:
+        def __init__(self) -> None:
+            self.keys: list[str] = []
+
+        async def consume(self, key: str = GLOBAL_THROTTLE_KEY) -> RateLimitDecision:
+            self.keys.append(key)
+            return RateLimitDecision(allowed=False, retry_after_seconds=2.0)
+
+    backend = RejectingBackend()
+    throttle = ServiceThrottle(
+        service_runtime.ServiceThrottleConfig(rate_limit_rps=1.0, rate_limit_burst=1),
+        error_response=lambda status, *_args, **_kwargs: Response(status_code=status),
+        rate_limit_backend=backend,
+    )
+
+    async def call_next(_request: Any) -> Response:
+        raise AssertionError("a rejected request must not reach the handler")
+
+    response = asyncio.run(throttle.dispatch(_throttled_request(), call_next))
+
+    assert throttle.rate_limiter is backend
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "2"
+    assert backend.keys == [GLOBAL_THROTTLE_KEY]
