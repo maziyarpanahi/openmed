@@ -120,12 +120,7 @@ class TokenBucketRateLimiter:
         with self._thread_lock:
             now = self._clock()
             bucket = self._bucket_for(key, now)
-            elapsed = max(0.0, now - bucket.updated_at)
-            bucket.tokens = min(
-                float(self.burst_size),
-                bucket.tokens + (elapsed * self.requests_per_second),
-            )
-            bucket.updated_at = now
+            self._refill(bucket, now)
 
             if bucket.tokens >= 1.0:
                 bucket.tokens -= 1.0
@@ -136,6 +131,42 @@ class TokenBucketRateLimiter:
                 allowed=False,
                 retry_after_seconds=max(0.0, retry_after),
             )
+
+    def reconfigure(self, *, requests_per_second: float, burst_size: int) -> None:
+        """Change the rate and burst without forgetting any bucket.
+
+        Every tracked bucket is first refilled up to now at the rate that was
+        in force, so tokens earned before the change are credited at the old
+        rate. Balances then carry over: a depleted bucket stays depleted, and a
+        balance above a smaller burst is capped at the next admission.
+
+        Args:
+            requests_per_second: New refill rate; ``0`` disables limiting.
+            burst_size: New bucket capacity; ``0`` disables limiting.
+        """
+        if requests_per_second < 0:
+            raise ValueError("requests_per_second must be greater than or equal to 0")
+        if burst_size < 0:
+            raise ValueError("burst_size must be greater than or equal to 0")
+
+        with self._thread_lock:
+            # A disabled limiter did no accounting, so there is nothing to settle.
+            if self.enabled:
+                now = self._clock()
+                for bucket in self._buckets.values():
+                    self._refill(bucket, now)
+                if self._overflow is not None:
+                    self._refill(self._overflow, now)
+            self.requests_per_second = float(requests_per_second)
+            self.burst_size = int(burst_size)
+
+    def _refill(self, bucket: _BucketState, now: float) -> None:
+        elapsed = max(0.0, now - bucket.updated_at)
+        bucket.tokens = min(
+            float(self.burst_size),
+            bucket.tokens + (elapsed * self.requests_per_second),
+        )
+        bucket.updated_at = now
 
     def _bucket_for(self, key: str, now: float) -> _BucketState:
         self._evict_idle_front(now)

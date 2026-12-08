@@ -16,6 +16,7 @@ import openmed
 from openmed.processing.outputs import PredictionResult
 from openmed.service import runtime as service_runtime
 from openmed.service.app import create_app
+from openmed.service.throttle import TokenBucketRateLimiter
 
 LOOPBACK_BASE_URL = "http://127.0.0.1"
 # Bounds the wait for a model worker thread to start. A loaded runner can
@@ -693,3 +694,91 @@ def test_cancelled_gate_wait_propagates_and_holds_no_permit() -> None:
 
     assert outcome == "CancelledError"
     assert tracked == 0
+
+
+# ---------------------------------------------------------------------------
+# Reconfiguring a token bucket in place
+# ---------------------------------------------------------------------------
+
+
+class _FakeClock:
+    """Injected monotonic clock that only moves when a test advances it."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def _admitted(limiter: Any, key: str = "client", attempts: int = 200) -> int:
+    """Count how many of *attempts* back-to-back requests are admitted."""
+    return sum(1 for _ in range(attempts) if limiter.try_consume(key).allowed)
+
+
+def test_reconfigure_credits_earned_tokens_at_the_old_rate() -> None:
+    clock = _FakeClock()
+    limiter = TokenBucketRateLimiter(
+        requests_per_second=10.0, burst_size=10, clock=clock
+    )
+    assert _admitted(limiter) == 10
+
+    clock.advance(0.5)  # earns 5 tokens at 10 requests per second
+    limiter.reconfigure(requests_per_second=20.0, burst_size=20)
+
+    # Crediting the half second at the new rate would admit 10.
+    assert _admitted(limiter) == 5
+
+
+def test_reconfigure_keeps_a_depleted_bucket_depleted() -> None:
+    clock = _FakeClock()
+    limiter = TokenBucketRateLimiter(
+        requests_per_second=10.0, burst_size=10, clock=clock
+    )
+    assert _admitted(limiter) == 10
+
+    limiter.reconfigure(requests_per_second=20.0, burst_size=20)
+    decision = limiter.try_consume("client")
+
+    # The bucket is not topped up to the larger burst; it refills at the new rate.
+    assert decision.allowed is False
+    assert decision.retry_after_seconds == pytest.approx(1 / 20)
+    assert limiter.tracked_key_count == 1
+
+
+def test_reconfigure_caps_a_balance_above_a_smaller_burst() -> None:
+    clock = _FakeClock()
+    limiter = TokenBucketRateLimiter(
+        requests_per_second=20.0, burst_size=20, clock=clock
+    )
+    assert limiter.try_consume("client").allowed is True  # 19 of 20 tokens left
+
+    limiter.reconfigure(requests_per_second=10.0, burst_size=10)
+
+    assert _admitted(limiter) == 10
+
+
+def test_reconfigure_leaves_other_keys_alone() -> None:
+    clock = _FakeClock()
+    limiter = TokenBucketRateLimiter(
+        requests_per_second=10.0, burst_size=10, clock=clock
+    )
+    assert _admitted(limiter, "busy") == 10
+    assert limiter.try_consume("quiet").allowed is True  # 9 of 10 tokens left
+
+    limiter.reconfigure(requests_per_second=20.0, burst_size=20)
+
+    assert _admitted(limiter, "busy") == 0
+    assert _admitted(limiter, "quiet") == 9
+
+
+def test_reconfigure_rejects_negative_limits() -> None:
+    limiter = TokenBucketRateLimiter(requests_per_second=1.0, burst_size=1)
+
+    with pytest.raises(ValueError, match="requests_per_second"):
+        limiter.reconfigure(requests_per_second=-1.0, burst_size=1)
+    with pytest.raises(ValueError, match="burst_size"):
+        limiter.reconfigure(requests_per_second=1.0, burst_size=-1)
