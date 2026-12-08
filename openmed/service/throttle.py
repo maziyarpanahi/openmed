@@ -33,6 +33,8 @@ IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 ErrorResponseFactory = Callable[..., Response]
 CallNext = Callable[[Request], Awaitable[Response]]
 BackpressureCheck = Callable[[Request], Awaitable[Optional[BackpressureError]]]
+# Returns how many replicas currently share the cluster rate budget.
+ReplicaCountProvider = Callable[[], int]
 
 
 @dataclass
@@ -49,7 +51,8 @@ class RateLimitBackend(Protocol):
 
     The throttle middleware depends on this method only, so it does not need
     to know where the buckets live. :class:`TokenBucketRateLimiter` keeps them
-    in the process.
+    in the process, and :class:`ReplicaDividedRateLimiter` gives each replica
+    a share of one cluster budget.
     """
 
     async def consume(self, key: str = GLOBAL_THROTTLE_KEY) -> RateLimitDecision:
@@ -224,6 +227,137 @@ class TokenBucketRateLimiter:
                 candidates.append(key)
         for key in candidates:
             del self._buckets[key]
+
+
+class ReplicaDividedRateLimiter:
+    """Rate limiter that gives each replica an equal share of a cluster budget.
+
+    ``cluster_requests_per_second`` and ``cluster_burst_size`` describe the
+    whole cluster. Every admission reads the live replica count from
+    ``replica_count`` and limits this process to the cluster value divided by
+    that count, so four replicas configured for 40 requests per second admit
+    about 10 each. The burst share never drops below one token, because a zero
+    burst would turn limiting off.
+
+    The share is recomputed when the count changes, and buckets are kept across
+    the change. A provider that raises or returns a count below one leaves the
+    last share in force, so a membership fault never disables limiting.
+
+    Dividing is exact only when traffic is spread evenly across replicas: a
+    client pinned to one replica gets that replica's share, not the cluster
+    limit. Buckets in shared state remove that restriction.
+
+    ``replica_count`` runs on every admission and must return quickly without
+    blocking, for example by reading a cached membership view. An idle replica
+    therefore applies a new count at its next request; :meth:`refresh` applies
+    it at once.
+    """
+
+    def __init__(
+        self,
+        *,
+        cluster_requests_per_second: float,
+        cluster_burst_size: int,
+        replica_count: ReplicaCountProvider,
+        max_keys: int = DEFAULT_SERVICE_THROTTLE_MAX_TRACKED_KEYS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if cluster_requests_per_second < 0:
+            raise ValueError(
+                "cluster_requests_per_second must be greater than or equal to 0"
+            )
+        if cluster_burst_size < 0:
+            raise ValueError("cluster_burst_size must be greater than or equal to 0")
+
+        self.cluster_requests_per_second = float(cluster_requests_per_second)
+        self.cluster_burst_size = int(cluster_burst_size)
+        # Starts as one replica holding the whole budget; refresh() divides it.
+        self._limiter = TokenBucketRateLimiter(
+            requests_per_second=self.cluster_requests_per_second,
+            burst_size=self.cluster_burst_size,
+            max_keys=max_keys,
+            clock=clock,
+        )
+        self._replica_count = replica_count
+        self._share_lock = threading.Lock()
+        self._replicas = 1
+        self._replica_count_failures = 0
+        self.refresh()
+
+    @property
+    def enabled(self) -> bool:
+        """Return whether rate limiting is active."""
+        return self._limiter.enabled
+
+    @property
+    def replicas(self) -> int:
+        """Return the replica count the current share was computed for."""
+        return self._replicas
+
+    @property
+    def requests_per_second(self) -> float:
+        """Return this replica's share of the cluster rate."""
+        return self._limiter.requests_per_second
+
+    @property
+    def burst_size(self) -> int:
+        """Return this replica's share of the cluster burst."""
+        return self._limiter.burst_size
+
+    @property
+    def tracked_key_count(self) -> int:
+        """Return how many per-identity buckets are currently retained."""
+        return self._limiter.tracked_key_count
+
+    @property
+    def replica_count_failures(self) -> int:
+        """Return how many times the provider gave no usable replica count."""
+        return self._replica_count_failures
+
+    async def consume(self, key: str = GLOBAL_THROTTLE_KEY) -> RateLimitDecision:
+        """Consume one token for *key* from this replica's share."""
+        self.refresh()
+        return await self._limiter.consume(key)
+
+    def try_consume(self, key: str = GLOBAL_THROTTLE_KEY) -> RateLimitDecision:
+        """Consume one token for *key* without awaiting.
+
+        This is the thread-safe entry point for synchronous servers such as
+        the gRPC service, whose handlers run on worker threads.
+        """
+        self.refresh()
+        return self._limiter.try_consume(key)
+
+    def refresh(self) -> None:
+        """Read the replica count and recompute this replica's share.
+
+        Called on every admission. A membership loop can also call it when the
+        count changes, so an idle replica does not wait for its next request.
+        """
+        # The provider runs outside the lock. If two threads read different
+        # counts and the older one is applied last, the next admission reads
+        # the count again and corrects the share.
+        try:
+            replicas = int(self._replica_count())
+        except Exception:
+            # Keep the last share: failing open here would remove the limit.
+            replicas = 0
+        with self._share_lock:
+            if replicas < 1:
+                self._replica_count_failures += 1
+                return
+            if replicas == self._replicas:
+                return
+            self._replicas = replicas
+            self._limiter.reconfigure(
+                requests_per_second=self.cluster_requests_per_second / replicas,
+                burst_size=self._burst_share(replicas),
+            )
+
+    def _burst_share(self, replicas: int) -> int:
+        if self.cluster_burst_size == 0:
+            return 0
+        return max(1, self.cluster_burst_size // replicas)
 
 
 @dataclass
