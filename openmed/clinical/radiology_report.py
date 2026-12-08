@@ -2,9 +2,10 @@
 
 The parser segments a free-text radiology report into a
 findings / impression / recommendation template and captures a *stated*
-BI-RADS or Lung-RADS assessment category when it is explicitly written. It
-makes no assessment decision of its own: the category is read verbatim from the
-report text, never computed or inferred from the findings.
+assessment category when it is explicitly written. The supported systems are
+BI-RADS, Lung-RADS, LI-RADS, PI-RADS, TI-RADS and O-RADS. It makes no
+assessment decision of its own: the category is read verbatim from the report
+text, never computed or inferred from the findings.
 
 Segmentation uses a documented heading lexicon matched at line starts, with
 sentence-boundary inline cues (e.g. ``IMPRESSION:``) for flattened reports.
@@ -19,10 +20,10 @@ from typing import Literal, Optional, TypedDict
 SpanOffset = tuple[int, int]
 
 RADIOLOGY_REPORT_ADVISORY = (
-    "A captured BI-RADS or Lung-RADS category is read verbatim from the report "
-    "text, never computed or inferred from the findings. This parser performs "
-    "section segmentation and stated-category capture only, and makes no "
-    "assessment decision of its own."
+    "A captured RADS category (BI-RADS, Lung-RADS, LI-RADS, PI-RADS, TI-RADS or "
+    "O-RADS) is read verbatim from the report text, never computed or inferred "
+    "from the findings. This parser performs section segmentation and "
+    "stated-category capture only, and makes no assessment decision of its own."
 )
 
 # Canonical template sections.
@@ -31,7 +32,9 @@ IMPRESSION = "impression"
 RECOMMENDATION = "recommendation"
 SECTION_KEYS: tuple[str, str, str] = (FINDINGS, IMPRESSION, RECOMMENDATION)
 
-AssessmentSystem = Literal["BI-RADS", "Lung-RADS"]
+AssessmentSystem = Literal[
+    "BI-RADS", "Lung-RADS", "LI-RADS", "PI-RADS", "TI-RADS", "O-RADS"
+]
 
 #: Documented heading lexicon: canonical section -> recognised heading phrases.
 #: Matched case-insensitively at the start of a line, optionally followed by a
@@ -248,11 +251,73 @@ _LUNGRADS_RE = re.compile(
     r")"
 )
 
+# LI-RADS, PI-RADS, TI-RADS and O-RADS are stated the same way, so they share
+# one builder. Two things differ from the breast and lung patterns:
+#
+# * Reports often name the edition or modality between the token and the
+#   category (``PI-RADS v2.1 category 4``, ``O-RADS US 3``). That tag is
+#   skipped, never captured.
+# * A digit that continues into a decimal is an edition number
+#   (``PI-RADS 2.1``), not a category, so it is rejected.
+_EDITION = r"(?:\s*v(?:ersion)?\.?\s*\d+(?:\.\d+)?)?"
+_NOT_DECIMAL = r"(?!\.\d)"
+
+
+def _stated_category_pattern(
+    token: str, category: str, *, tag: str = "", prefix: str = ""
+) -> re.Pattern[str]:
+    """Build the stated-category pattern for one RADS system.
+
+    Args:
+        token: Pattern for the system name, such as ``PI-RADS``.
+        category: Alternation of the category values the system defines.
+        tag: Optional edition or modality text allowed after the token.
+        prefix: Optional code prefix written before the value, such as the
+            ``LR-`` in ``LR-4``. It is matched but left out of the capture.
+    """
+    return re.compile(
+        rf"(?i){token}{tag}[\s:]*"
+        r"(?:"
+        rf"{_QUALIFIER}{_ASSIGNMENT}{prefix}(?P<q>{category})\b{_NOT_DECIMAL}"
+        rf"|{prefix}(?P<t>{category}){_NOT_DECIMAL}{_TERMINAL}"
+        r")"
+    )
+
+
+# LI-RADS diagnostic categories: LR-1 to LR-5, LR-M, LR-TIV and LR-NC.
+_LIRADS_RE = _stated_category_pattern(
+    r"\bLI[- ]?RADS\b",
+    r"TIV|NC|M|[1-5]",
+    tag=_EDITION,
+    prefix=r"(?:LR[- ]?)?",
+)
+# PI-RADS assessment categories: 1 to 5.
+_PIRADS_RE = _stated_category_pattern(r"\bPI[- ]?RADS\b", r"[1-5]", tag=_EDITION)
+# ACR TI-RADS levels: TR1 to TR5. Other thyroid systems (EU-TIRADS, K-TIRADS)
+# reuse the digits with different meanings, so a hyphenated society prefix other
+# than ACR is not read as TI-RADS.
+_TIRADS_RE = _stated_category_pattern(
+    r"(?:(?<![A-Za-z]-)|(?<=ACR-))\bTI[- ]?RADS\b",
+    r"[1-5]",
+    tag=_EDITION,
+    prefix=r"(?:TR[- ]?)?",
+)
+# O-RADS ultrasound categories and MRI scores: 0 to 5.
+_ORADS_RE = _stated_category_pattern(
+    r"\bO[- ]?RADS\b",
+    r"[0-5]",
+    tag=rf"(?:[\s-]+(?:US|ultrasound|MRI))?{_EDITION}",
+)
+
 #: Supported systems and their patterns. The earliest stated category in the
 #: report wins, whichever system it belongs to.
 _ASSESSMENT_PATTERNS: tuple[tuple[AssessmentSystem, re.Pattern[str]], ...] = (
     ("BI-RADS", _BIRADS_RE),
     ("Lung-RADS", _LUNGRADS_RE),
+    ("LI-RADS", _LIRADS_RE),
+    ("PI-RADS", _PIRADS_RE),
+    ("TI-RADS", _TIRADS_RE),
+    ("O-RADS", _ORADS_RE),
 )
 
 _REFERENCE_CONTEXT_RE = re.compile(
@@ -273,10 +338,11 @@ def _is_reference_context(text: str, match_start: int) -> bool:
 
 
 def _capture_assessment(text: str) -> tuple[Optional[str], Optional[str]]:
-    """Capture a stated BI-RADS/Lung-RADS category; never infer one.
+    """Capture a stated RADS category; never infer one.
 
     Returns the earliest explicitly-stated ``(system, category)`` pair, or
-    ``(None, None)`` when no category is written in the report.
+    ``(None, None)`` when no category is written in the report. Letter
+    categories are upper-cased (``4b`` reads as ``4B``, ``lr-m`` as ``M``).
     """
     candidates: list[tuple[int, str, str]] = []
     for system, pattern in _ASSESSMENT_PATTERNS:
@@ -308,8 +374,10 @@ def parse_radiology_report(text: str) -> RadiologyReportTemplate:
         A :class:`RadiologyReportTemplate`. ``section_spans`` maps each of
         ``findings``/``impression``/``recommendation`` to its character span in
         ``text`` (or ``None`` when absent). ``assessment_system`` and
-        ``assessment_category`` are populated only when a BI-RADS or Lung-RADS
-        category is explicitly written; otherwise both are ``None``.
+        ``assessment_category`` are populated only when a BI-RADS, Lung-RADS,
+        LI-RADS, PI-RADS, TI-RADS or O-RADS category is explicitly written;
+        otherwise both are ``None``. A code prefix is dropped from the
+        category, so ``LI-RADS LR-4`` and ``TI-RADS TR4`` both read as ``4``.
     """
     source = text or ""
     spans = _segment(source)
