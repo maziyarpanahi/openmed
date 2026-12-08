@@ -153,6 +153,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the web contract-gate reporter: `npm --prefix js/openmedkit-web run contract-gate` checks every web-required parity fixture case against the web package and writes a schema-valid, value-free `web.json`; the `web-results` job uploads it to the gate, which shows the web package's current `offset_contract` failures (no grapheme snapping, UTF-16 offsets) as failed cases with reason codes. The web reporter stays pending, so those failures do not block the gate until the web offset fix tracked in #5825 (#5329).
 - Write contract-gate result files from the OpenMedKit Swift parity tests: a `ContractGateReporter` XCTest helper records the digest of each fixture the tests read and per-case outcomes as value-free case ids and reason codes, `scripts/release/contract_gate_swift.py` runs the Swift consumers and checks `swift.json`, the Swift reporter is active in the manifest, and the `Contract gate` workflow gains a macOS `swift-results` job (#5327).
 - Register the twelve parity fixtures that v4.1 added (catalog filters, clinical assertion and cues, clinical entity pack, date shift, error codes, identifier validators, model lifecycle and reproducibility hash, receipt verification, SDK config and session lifecycle) with the contract gate, report them from the Python, Swift and Kotlin consumers and the web reporter, and skip directory `README.md` files under the gate roots (#5836).
+- Capture stated LI-RADS, PI-RADS, TI-RADS and O-RADS categories in
+  `parse_radiology_report`, next to BI-RADS and Lung-RADS: `LR-` and `TR`
+  code prefixes and edition or modality tags (`PI-RADS v2.1`, `O-RADS US`)
+  are accepted, while legends, edition numbers, counts and other societies'
+  thyroid systems are not captured (#4665).
 
 ### Changed
 
