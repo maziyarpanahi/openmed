@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Report BC5CDR chemical and disease mentions as separate `bc5cdr_chem` and
+  `bc5cdr_disease` slices in the biomedical NER suite's `per_corpus` metrics,
+  next to the combined `bc5cdr` slice, so a reproduced BC5CDR-Chem or
+  BC5CDR-Disease F1 can be compared with a published one. Both slices reuse
+  the loaded BC5CDR documents and score only predictions of their own type
+  (#4962).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted

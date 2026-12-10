@@ -3,6 +3,8 @@
 from .biomedical_ner import (
     BC2GM,
     BC5CDR,
+    BC5CDR_CHEM,
+    BC5CDR_DISEASE,
     BIOMEDICAL_NER,
     BIOMEDICAL_NER_CORPORA,
     BIOMEDICAL_NER_SOURCES,
@@ -376,6 +378,8 @@ __all__ = [
     "DUA_PATH_REMEDIATION",
     "BC2GM",
     "BC5CDR",
+    "BC5CDR_CHEM",
+    "BC5CDR_DISEASE",
     "BIOMEDICAL_NER",
     "BIOMEDICAL_NER_CORPORA",
     "BIOMEDICAL_NER_SOURCES",
