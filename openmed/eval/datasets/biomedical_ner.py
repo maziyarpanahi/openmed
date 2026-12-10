@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
@@ -28,12 +28,19 @@ from openmed.core.labels import (
     normalize_label,
 )
 from openmed.eval.datasets.licenses import DatasetLicense, license_for
-from openmed.eval.harness import BenchmarkFixture, ModelRunner, run_benchmark
-from openmed.eval.metrics import EvalSpan
+from openmed.eval.harness import (
+    BenchmarkFixture,
+    ModelRunner,
+    _shared_default_model_runner,
+    run_benchmark,
+)
+from openmed.eval.metrics import EvalSpan, normalize_eval_spans
 from openmed.eval.report import BenchmarkReport
 
 BIOMEDICAL_NER = "biomedical-ner"
 BC5CDR = "bc5cdr"
+BC5CDR_CHEM = "bc5cdr_chem"
+BC5CDR_DISEASE = "bc5cdr_disease"
 NCBI_DISEASE = "ncbi_disease"
 JNLPBA = "jnlpba"
 SPECIES_800 = "species_800"
@@ -52,6 +59,15 @@ RowsLoader = Callable[
     ["BiomedicalNerSource", str, str | Path | None],
     Iterable[Mapping[str, Any]],
 ]
+
+# Single-type slices reported after a corpus's combined slice, as
+# ``(slice name, source label kept)``. Papers report BC5CDR-Chem and
+# BC5CDR-Disease as separate rows. A slice reuses the corpus's loaded fixtures,
+# keeps every document and only the gold spans with that source label, and
+# scores only the predictions carrying the label's canonical label.
+_CORPUS_TYPE_SLICES: Mapping[str, tuple[tuple[str, str], ...]] = {
+    BC5CDR: ((BC5CDR_CHEM, "chemical"), (BC5CDR_DISEASE, "disease")),
+}
 
 
 @dataclass(frozen=True)
@@ -463,15 +479,35 @@ def _per_corpus_metrics(
 
     ordered = [corpus for corpus in BIOMEDICAL_NER_CORPORA if corpus in grouped]
     ordered.extend(sorted(corpus for corpus in grouped if corpus not in ordered))
-    per_corpus: dict[str, dict[str, Any]] = {}
+    slices: list[tuple[str, list[BenchmarkFixture], ModelRunner | None]] = []
+    type_slice_runner: ModelRunner | None = None
     for corpus in ordered:
-        corpus_fixtures = grouped[corpus]
+        slices.append((corpus, grouped[corpus], runner))
+        for slice_name, source_label in _CORPUS_TYPE_SLICES.get(corpus, ()):
+            if type_slice_runner is None:
+                type_slice_runner = runner or _shared_default_model_runner()
+            slices.append(
+                (
+                    slice_name,
+                    [
+                        _type_slice_fixture(fixture, slice_name, source_label)
+                        for fixture in grouped[corpus]
+                    ],
+                    _label_filtered_runner(
+                        type_slice_runner,
+                        map_biomedical_ner_label(corpus, source_label),
+                    ),
+                )
+            )
+
+    per_corpus: dict[str, dict[str, Any]] = {}
+    for corpus, corpus_fixtures, slice_runner in slices:
         corpus_report = run_benchmark(
             corpus_fixtures,
             suite=f"{BIOMEDICAL_NER}:{corpus}",
             model_name=model_name,
             device=device,
-            runner=runner,
+            runner=slice_runner,
             generated_at=generated_at,
             metadata={"corpus": corpus, "suite": BIOMEDICAL_NER},
         )
@@ -482,6 +518,43 @@ def _per_corpus_metrics(
             "span_count": sum(len(fixture.gold_spans) for fixture in corpus_fixtures),
         }
     return per_corpus
+
+
+def _type_slice_fixture(
+    fixture: BenchmarkFixture,
+    slice_name: str,
+    source_label: str,
+) -> BenchmarkFixture:
+    """Return *fixture* with only the gold spans whose source label matches."""
+    key = _label_key(source_label)
+    return replace(
+        fixture,
+        gold_spans=tuple(
+            span
+            for span in fixture.gold_spans
+            if _label_key(str((span.metadata or {}).get("source_label", ""))) == key
+        ),
+        metadata={**dict(fixture.metadata), "dataset": slice_name},
+    )
+
+
+def _label_filtered_runner(runner: ModelRunner, label: str) -> ModelRunner:
+    """Wrap *runner* so a single-type slice scores only predictions of *label*."""
+
+    def run_fixture(
+        fixture: BenchmarkFixture,
+        model_name: str,
+        device: str,
+    ) -> list[EvalSpan]:
+        predicted = normalize_eval_spans(
+            runner(fixture, model_name, device),
+            default_language=fixture.language,
+            default_device=device,
+            source_text=fixture.text,
+        )
+        return [span for span in predicted if span.label == label]
+
+    return run_fixture
 
 
 def _records_from_local_source(
