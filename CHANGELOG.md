@@ -168,6 +168,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The radiology report parser no longer captures a BI-RADS or Lung-RADS category from a clause that opens with a prior-study cue (the `COMPARISON:` heading, `Prior` or `Previous` followed by an examination word such as `mammogram` or `CT`, a bare `Prior`/`Previous`/`Previously` right before the category, or `Previously assessed`), so a comparison line no longer shadows the category the report assigns, nor from a qualified range in a template (`BI-RADS category 0-6`). A cue later in the clause (`Stable compared with prior, BI-RADS 2.`) or a prior procedure (`Prior lumpectomy changes, BI-RADS 2.`) still lets the category through. Add paired negative and positive controls for category legends, lexicon citations, prior-study mentions and template placeholders (#4668).
 - Make the Android `ModelIntegrity.reproducibilityHash` match Python and Swift byte for byte: escape every character outside printable ASCII as `\uXXXX` like Python's `json.dumps` and sort siblings by code point. Hashes change only for repository ids or file names outside printable ASCII. Move the shared vectors to `tests/fixtures/parity/model_repro_hash_v1.json`, add non-ASCII repository-id and supplementary-character ordering vectors, and recompute every vector in Python and Kotlin (#5398).
 
 ## [4.0.0] - 2026-11-25

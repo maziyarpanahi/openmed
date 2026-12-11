@@ -226,6 +226,177 @@ def test_earliest_stated_category_wins_when_multiple_present():
 
 
 # ---------------------------------------------------------------------------
+# Negative controls, each with a paired positive control (issue #4668)
+# ---------------------------------------------------------------------------
+
+# (negative, positive, system, category): the negative mentions a RADS
+# category without assigning it, so it must yield no category; the positive
+# states the same kind of category and must yield it.
+REFERENCE_CONTROL_PAIRS = [
+    # Category legends.
+    pytest.param(
+        "Legend: Lung-RADS category 4A means probably suspicious.",
+        "IMPRESSION: Probably suspicious nodule, Lung-RADS category 4A.",
+        "Lung-RADS",
+        "4A",
+        id="legend-qualified",
+    ),
+    pytest.param(
+        "Categories: BI-RADS 1, 2 and 3 are not suspicious.",
+        "IMPRESSION: Negative, BI-RADS 1.",
+        "BI-RADS",
+        "1",
+        id="legend-category-list",
+    ),
+    pytest.param(
+        "Assessment scale: Lung-RADS 1, 2, 3, 4A, 4B, 4X.",
+        "IMPRESSION: Lung-RADS 3, probably benign.",
+        "Lung-RADS",
+        "3",
+        id="legend-scale-list",
+    ),
+    # Lexicon, atlas and guideline citations.
+    pytest.param(
+        "Per the ACR guideline, BI-RADS category 4 warrants tissue sampling.",
+        "IMPRESSION: Suspicious, BI-RADS category 4. Tissue sampling is recommended.",
+        "BI-RADS",
+        "4",
+        id="citation-guideline",
+    ),
+    pytest.param(
+        "Terms follow the ACR lexicon, where Lung-RADS category 2 means benign "
+        "appearance.",
+        "IMPRESSION: Benign appearance, Lung-RADS category 2.",
+        "Lung-RADS",
+        "2",
+        id="citation-lexicon",
+    ),
+    pytest.param(
+        "As defined in the atlas, BI-RADS category 3 is probably benign.",
+        "IMPRESSION: Probably benign, BI-RADS category 3.",
+        "BI-RADS",
+        "3",
+        id="citation-atlas",
+    ),
+    # Prior-study mentions. Each negative opens its clause with a prior-study
+    # cue; each positive is the nearest sentence that states this study's
+    # category: a cue later in the clause, a prior procedure rather than a prior
+    # examination, a new category after the prior one, a section cue in
+    # flattened text.
+    pytest.param(
+        "COMPARISON: Mammogram from 2024, BI-RADS 2.",
+        "Comparison with prior shows stable findings, BI-RADS 2.",
+        "BI-RADS",
+        "2",
+        id="prior-comparison",
+    ),
+    pytest.param(
+        "Prior mammogram from 2024 was BI-RADS 2.",
+        "Prior lumpectomy changes are stable, BI-RADS 2.",
+        "BI-RADS",
+        "2",
+        id="prior-prior",
+    ),
+    pytest.param(
+        "Previous low-dose screening CT was Lung-RADS 3.",
+        "New nodule since the previous CT, Lung-RADS 3.",
+        "Lung-RADS",
+        "3",
+        id="prior-previous",
+    ),
+    pytest.param(
+        "Previous mammogram showed a fibroadenoma, BI-RADS 2.",
+        "Previous biopsy showed a fibroadenoma, BI-RADS 2.",
+        "BI-RADS",
+        "2",
+        id="prior-previous-procedure",
+    ),
+    pytest.param(
+        "Previously BI-RADS 3, now stable.",
+        "Previously BI-RADS 3, now BI-RADS 2.",
+        "BI-RADS",
+        "2",
+        id="prior-previously",
+    ),
+    pytest.param(
+        "Previously assessed as BI-RADS 2.",
+        "Previously biopsied benign mass, BI-RADS 2.",
+        "BI-RADS",
+        "2",
+        id="prior-previously-assessed",
+    ),
+    pytest.param(
+        "Findings are unchanged. The prior study was BI-RADS 2.",
+        "Findings are unchanged. The current study is BI-RADS 2.",
+        "BI-RADS",
+        "2",
+        id="prior-the-prior-mid-text",
+    ),
+    pytest.param(
+        "COMPARISON: Screening mammogram, BI-RADS 1.",
+        "COMPARISON: None IMPRESSION: Negative, BI-RADS 1.",
+        "BI-RADS",
+        "1",
+        id="prior-comparison-flattened",
+    ),
+    # Template placeholders.
+    pytest.param(
+        "BI-RADS category: [0-6]",
+        "BI-RADS category: 5",
+        "BI-RADS",
+        "5",
+        id="placeholder-brackets",
+    ),
+    pytest.param(
+        "Final assessment: BI-RADS category 0-6 (select one).",
+        "Final assessment: BI-RADS category 2.",
+        "BI-RADS",
+        "2",
+        id="placeholder-range",
+    ),
+    pytest.param(
+        "BI-RADS: ___",
+        "BI-RADS: 4",
+        "BI-RADS",
+        "4",
+        id="placeholder-blank",
+    ),
+    pytest.param(
+        "Lung-RADS category: 1\u20134X",  # en dash, as typed by word processors
+        "Lung-RADS category: 4X",
+        "Lung-RADS",
+        "4X",
+        id="placeholder-lung-rads-range",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("negative", "positive", "system", "category"), REFERENCE_CONTROL_PAIRS
+)
+def test_reference_mention_yields_no_category_but_its_stated_twin_does(
+    negative, positive, system, category
+):
+    parsed = parse_radiology_report(negative)
+    assert parsed["assessment_system"] is None
+    assert parsed["assessment_category"] is None
+
+    parsed = parse_radiology_report(positive)
+    assert parsed["assessment_system"] == system
+    assert parsed["assessment_category"] == category
+
+
+def test_prior_study_category_does_not_shadow_the_current_one():
+    # The comparison line comes first; the earliest-wins rule must not return
+    # the prior study's category in place of the one this report assigns.
+    parsed = parse_radiology_report(
+        "COMPARISON: Prior mammogram, BI-RADS 2.\nIMPRESSION: New mass, BI-RADS 4."
+    )
+    assert parsed["assessment_system"] == "BI-RADS"
+    assert parsed["assessment_category"] == "4"
+
+
+# ---------------------------------------------------------------------------
 # Advisory
 # ---------------------------------------------------------------------------
 
