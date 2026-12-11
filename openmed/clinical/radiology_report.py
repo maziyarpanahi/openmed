@@ -229,39 +229,70 @@ def _span_text(text: str, span: Optional[SpanOffset]) -> str:
 # number, or the number is "terminal" — immediately followed by end-of-clause
 # punctuation, a line break, or end of text. This rejects counts and scale
 # legends adjacent to the token (e.g. ``BI-RADS 4 lesions``, ``BI-RADS 0-6
-# scale``), which are not stated assessments and must never be inferred.
+# scale``), which are not stated assessments and must never be inferred. A
+# qualified number that opens a range (``category 0-6`` in a template) is a
+# placeholder, not a stated assessment, and is rejected the same way.
 _TERMINAL = r"(?=\s*(?:[.,;)\]]|\r?\n|$))"
 _QUALIFIER = r"(?:(?:final\s+)?assessment(?:\s+category)?|category|score)"
 _ASSIGNMENT = r"\s*(?:is\s*)?[:=]?\s*"
+_NOT_RANGE = r"(?!\s*[-–]\s*\d)"
 _BIRADS_RE = re.compile(
     r"(?i)\bBI[- ]?RADS\b[\s:]*"
     r"(?:"
-    rf"{_QUALIFIER}{_ASSIGNMENT}(?P<q>[0-6])\b"
+    rf"{_QUALIFIER}{_ASSIGNMENT}(?P<q>[0-6])\b{_NOT_RANGE}"
     rf"|(?P<t>[0-6]){_TERMINAL}"
     r")"
 )
 _LUNGRADS_RE = re.compile(
     r"(?i)\bLung[- ]?RADS\b[\s:]*"
     r"(?:"
-    rf"{_QUALIFIER}{_ASSIGNMENT}(?P<q>4A|4B|4X|[0-3])\b"
+    rf"{_QUALIFIER}{_ASSIGNMENT}(?P<q>4A|4B|4X|[0-3])\b{_NOT_RANGE}"
     rf"|(?P<t>4A|4B|4X|[0-3]){_TERMINAL}"
     r")"
 )
 _REFERENCE_CONTEXT_RE = re.compile(
     r"(?i)\b(?:atlas|categories|guideline|legend|lexicon|scale)\b"
 )
+# A clause that opens with a prior-study cue reports another examination's
+# category: the ``COMPARISON:`` heading, ``Prior``/``Previous`` followed within
+# three words by an examination word (``Prior mammogram ...``), a bare
+# ``Prior``/``Previous``/``Previously`` right before the RADS token, or
+# ``Previously`` with an assessment verb. Only the opening counts, so ``Stable
+# compared with prior, BI-RADS 2.`` is still captured, and so is a category after
+# a prior procedure (``Prior lumpectomy changes, BI-RADS 2.``).
+_EXAMINATION = (
+    r"(?:assessments?|ct|exams?|examinations?|imaging|mammograms?|mammography"
+    r"|mri|scans?|screening|stud(?:y|ies)|tomosynthesis|ultrasounds?|x-rays?)"
+)
+_PRIOR_STUDY_RE = re.compile(
+    r"(?i)^\s*(?:the\s+)?(?:"
+    r"comparisons?\s*:"
+    rf"|(?:prior|previous)\s+(?:[\w/-]+\s+){{0,3}}?{_EXAMINATION}\b"
+    r"|(?:prior|previous|previously)[\s,:]*$"
+    r"|previously\s+(?:assessed|categori[sz]ed|classified|graded|rated|scored)\b"
+    r")"
+)
+# A section cue ends the prior study's clause in flattened text, as in
+# ``COMPARISON: none IMPRESSION: Negative, BI-RADS 1.``
+_SECTION_CUE_RE = re.compile(
+    r"(?i)(?:"
+    + "|".join(re.escape(cue) for cues in SECTION_INLINE_CUES.values() for cue in cues)
+    + r")"
+)
 
 
 def _is_reference_context(text: str, match_start: int) -> bool:
-    """Return whether a RADS token is introduced as reference material."""
+    """Return whether a RADS token is reference material or a prior study's."""
     clause_start = max(
         text.rfind("\n", 0, match_start),
         text.rfind(".", 0, match_start),
         text.rfind(";", 0, match_start),
     )
-    return (
-        _REFERENCE_CONTEXT_RE.search(text[clause_start + 1 : match_start]) is not None
-    )
+    clause = text[clause_start + 1 : match_start]
+    if _REFERENCE_CONTEXT_RE.search(clause) is not None:
+        return True
+    cue_ends = [cue.end() for cue in _SECTION_CUE_RE.finditer(clause)]
+    return _PRIOR_STUDY_RE.match(clause[cue_ends[-1] if cue_ends else 0 :]) is not None
 
 
 def _capture_assessment(text: str) -> tuple[Optional[str], Optional[str]]:
