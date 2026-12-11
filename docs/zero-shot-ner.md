@@ -253,10 +253,10 @@ answer when the router has no evidence. A silent error is an accepted wrong
 answer.
 
 Results for the pinned revision `e173bca1f0c4217d7a55b3b0c705d5ece8a0218d`
-(514 samples, CPU), remeasured on 2026-10-30 with Torch 2.13.0, GLiNER2 2.1.0
-and Transformers 5.12.1, seed 0 and four CPU threads. The checkpoint was cached
-and every socket was blocked. The dataset digest is
-`sha256:af23c29f96904705fc1e22f506703e96efff33668d5705c882ea27e15f4c95b5`.
+(514 samples, CPU), remeasured on 2026-12-11 with Torch 2.13.0, GLiNER2 2.1.0
+and Transformers 5.22.1 and four CPU threads. The checkpoint was cached
+and loaded with `--local-files-only`. The dataset digest is
+`sha256:ae769c0d6559d796dc4a7e8672a9ce3bf4556d714cd277610cae0f43a06261e8`.
 
 | Kind | n | Router accuracy | Evidence-backed router: coverage / accuracy | Model top-1 | Model coverage / accuracy | Model fallback: coverage / silent errors |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
