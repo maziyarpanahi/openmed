@@ -4443,37 +4443,39 @@ class TestNordicLocaleAndFixtures:
             if line.strip()
         ]
 
-        assert len(rows) == 1
-        row = rows[0]
-        assert row["language"] == lang
-        assert row["metadata"]["synthetic"] is True
-        assert row["metadata"]["category"] == "multilingual"
+        assert 3 <= len(rows) <= 5
+        for row in rows:
+            assert row["language"] == lang
+            assert row["metadata"]["synthetic"] is True
+            assert row["metadata"]["category"] == "multilingual"
 
-        text = row["text"]
-        observed = set()
-        for pattern in get_patterns_for_language(lang):
-            for match in re.finditer(pattern.pattern, text, pattern.flags):
-                value = match.group(0)
-                if pattern.validator is not None and not pattern.validator(value):
-                    continue
-                observed.add((pattern.entity_type, match.start(), match.end(), value))
+            text = row["text"]
+            observed = set()
+            for pattern in get_patterns_for_language(lang):
+                for match in re.finditer(pattern.pattern, text, pattern.flags):
+                    value = match.group(0)
+                    if pattern.validator is not None and not pattern.validator(value):
+                        continue
+                    observed.add(
+                        (pattern.entity_type, match.start(), match.end(), value)
+                    )
 
-        label_to_entity = {
-            "DATE": "date",
-            "PHONE": "phone_number",
-            "ID_NUM": "national_id",
-            "STREET_ADDRESS": "street_address",
-            "ZIPCODE": "postcode",
-        }
-        for span in row["gold_spans"]:
-            value = span["text"]
-            assert text[span["start"] : span["end"]] == value
-            assert (
-                label_to_entity[span["label"]],
-                span["start"],
-                span["end"],
-                value,
-            ) in observed
+            label_to_entity = {
+                "DATE": "date",
+                "PHONE": "phone_number",
+                "ID_NUM": "national_id",
+                "STREET_ADDRESS": "street_address",
+                "ZIPCODE": "postcode",
+            }
+            for span in row["gold_spans"]:
+                value = span["text"]
+                assert text[span["start"] : span["end"]] == value
+                assert (
+                    label_to_entity[span["label"]],
+                    span["start"],
+                    span["end"],
+                    value,
+                ) in observed
 
 
 def test_validate_latvian_personas_kods():
