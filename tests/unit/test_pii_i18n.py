@@ -4357,6 +4357,7 @@ class TestMalayLocaleAndFixture:
             ("PHONE", 45, 60, "+60 12-345 6789"),
             ("ID_NUM", 68, 82, "850817-14-5678"),
             ("STREET_ADDRESS", 91, 107, "Jalan Merdeka 10"),
+            ("ZIPCODE", 122, 127, "50480"),
         }
         actual = {
             (span["label"], span["start"], span["end"], span["text"])
@@ -4399,6 +4400,7 @@ class TestTagalogLocaleAndFixture:
             ("ID_NUM", 77, 91, "1234-5678-9012"),
             ("ID_NUM", 104, 118, "98-765432109-8"),
             ("STREET_ADDRESS", 128, 145, "Barangay Maligaya"),
+            ("ZIPCODE", 156, 161, "10012"),
         }
         actual = {
             (span["label"], span["start"], span["end"], span["text"])
