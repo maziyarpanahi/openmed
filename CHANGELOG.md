@@ -24,6 +24,21 @@ remains a separate qualification check.
 
 ### Added
 
+- Add a `federated` profile to `scripts/install/smoke_check.py` that installs
+  the built wheel and sdist with only `[federated]`, then runs an offline,
+  metadata-only probe: it builds a synthetic round lifecycle, schedule, status
+  and aggregate metric envelope and validates each against
+  `openmed.training.private_training_schemas.build_schema`, and fails with the
+  stable reason `training_framework_present` when `torch`, `transformers` or
+  `flwr` resolves. A `training_framework_present` control plants an empty
+  `torch` stand-in in a disposable environment and must be rejected (#5316).
+- Add an experimental `openmed[federated]` install extra for the
+  private-learning surface. It installs only `cryptography` (for signed
+  transfers, site identity and authenticated pairwise masks) and no training
+  framework, Flower or model weights; local adapter training stacks it with
+  `hf` as `openmed[federated,hf]`. `openmed doctor` now reports a `federated`
+  check that warns with an install hint when `cryptography` is not importable
+  (#5307).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
