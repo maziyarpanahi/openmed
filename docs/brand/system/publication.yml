@@ -920,6 +920,7 @@ classification:
     - compliance/za-popia-identifier-checklist.md
     - compliance/waiver-ledger.md
     - compliance/eu-pseudonymisation-terms.md
+    - compliance/governance/private-training-policies.md
     - demo/browser-egress.md
     - integrations-llamaindex.md
     - i18n/glossary.md
