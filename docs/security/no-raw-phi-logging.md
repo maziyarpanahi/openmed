@@ -126,6 +126,13 @@ this process's unified log and sweeps storage according to `HostStorageScope`:
 | `simulator_device_home` | SwiftPM package tests on a Simulator, run by the `xctest` agent | The simulated device's shared data directory, within bounds | `clean`, nothing unreadable, every log read |
 | `unsandboxed_host` | Unsandboxed macOS, such as `swift test` | None; the user's home is never read | `clean` and `exhaustive` |
 
+Other processes can remove a shared Simulator file after the sweep lists it.
+If missing entries are the only read failures, every log was read and no
+sentinel was found, the sweep scans the shared home and logs once more with
+the same bounds. The second pass must pass the same gate. Permission errors,
+unreadable logs and sentinel findings fail immediately. Per-app containers
+and unsandboxed hosts always use a single pass.
+
 Each test attaches the value-free report JSON to the test result. The Robolectric
 `PublicApiSentinelSweepTest` runs analyze, extract, chunked extract and
 de-identify for every bundled policy, then sweeps the sandbox roots,
