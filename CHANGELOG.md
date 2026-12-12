@@ -172,6 +172,8 @@ remains a separate qualification check.
 - Raise the filelock floor to 4.3.3 in the affected Python extras, universal
   lock and container builds, and require semver 3.1.3 or later in the Prefect
   extra to clear the release dependency audit.
+- Require Ray 2.57.0 or later in the optional `ray` extra to address
+  CVE-2026-126195.
 - Refresh the repository-backed claims and website exception reviews used
   by the documentation build.
 

@@ -402,7 +402,7 @@ ray = [
   "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
-  "ray[data]>=2.30,<3",
+  "ray[data]>=2.57.0,<3",
 ]
 
 spark = [
