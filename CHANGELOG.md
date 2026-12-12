@@ -24,6 +24,12 @@ remains a separate qualification check.
 
 ### Added
 
+- Add the canonical value-free `PolicyReceipt` envelope and `EvidenceRef`
+  record in `openmed.core.schemas`, with Draft 2020-12 schemas registered as
+  `policy_receipt` and `evidence_ref`: RFC 8785 canonical bytes and digests,
+  HMAC-SHA256 signing and offline verification with a caller-supplied key and
+  stable reason codes, value-free validation errors, and a projection registry
+  that bespoke receipt classes register with (refs #5309, #5310, #5311).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
