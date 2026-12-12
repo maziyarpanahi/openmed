@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- MCP tool errors now carry the error's own code. A taxonomy error raised with a more specific instance code reports that code, as REST does (`InputError(..., code="bad_request")` is `bad_request`, not `input_error`), and service runtime refusals report their registered codes instead of `invalid_arguments` or `execution_error`: `model_not_served`, `circuit_breaker_open`, `service_busy` and `shutting_down`. A drain refusal is therefore `shutting_down` on MCP, as on GraphQL, while REST still answers `not_ready` (the recorded `drain_refusal_codes` divergence). The error-code registry drops the `mcp_payload_ignores_instance_code` and `mcp_collapses_service_failures` divergences (#5834).
+
 ## [4.1.0] - 2026-12-06
 
 This release brings shared task packs to the native kits, a local ONNX catalog
