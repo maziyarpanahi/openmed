@@ -59,6 +59,14 @@ asynchronous iterable of either. Placeholder tokens split across chunks are
 buffered until they can be restored; the replacement map itself is never sent
 as an event.
 
+The proxy also exposes `GET /v1/models` so OpenAI-compatible clients can
+discover what it serves before sending a request. The endpoint returns the
+single local model id by default and never calls the transport. Declare a
+different list with `OPENMED_PRIVACY_PROXY_MODELS` (comma separated) or the
+`models=` argument to `create_app`. When the request carries an
+`anthropic-version` header the same ids are returned in the Messages model
+list shape. An empty declaration returns an empty list rather than an error.
+
 ## Inbound protections
 
 `create_app` uses the same inbound controls as the REST service. They run in
