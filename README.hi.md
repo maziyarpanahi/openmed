@@ -143,7 +143,7 @@ python examples/v30_clinical_brief.py
 ```swift
 // Add OpenMedKit to your app
 dependencies: [
-    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.0.0"),
+    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.1.0"),
 ]
 ```
 
@@ -186,11 +186,11 @@ dependencyResolutionManagement {
 }
 ```
 
-फिर immutable OpenMed `v4.0.0` release उपयोग करें:
+फिर immutable OpenMed `v4.1.0` release उपयोग करें:
 
 ```kotlin
 dependencies {
-    implementation("com.github.maziyarpanahi:openmed:v4.0.0")
+    implementation("com.github.maziyarpanahi:openmed:v4.1.0")
 }
 ```
 
@@ -681,7 +681,7 @@ strict MkDocs build के दौरान दोनों को मौजू�
 | [FAQ](docs/faq.md) | [Anonymization](docs/anonymization.md) | [बैच processing](https://openmed.life/docs/batch-processing) |
 | [Configuration profiles](https://openmed.life/docs/profiles) | [REST सेवा](docs/rest-service.md) | [MLX बैकएंड](docs/mlx-backend.md) |
 | [Transformers.js एक्सपोर्ट](docs/export-transformersjs.md) | [FHIR interop](docs/fhir-interop.md) | [HL7 v2 डी-आइडेंटिफिकेशन](docs/hl7v2-deidentification.md) |
-| [OpenMed 4.0.0 माइग्रेशन गाइड](docs/migration/3.3-to-4.0.md) | [OpenMed 4.0.0 release notes](CHANGELOG.md#400---2026-11-25) | [उदाहरण](docs/examples.md) |
+| [OpenMed 4.1.0 माइग्रेशन गाइड](docs/migration/4.0-to-4.1.md) | [OpenMed 4.1.0 release notes](CHANGELOG.md#410---2026-12-06) | [उदाहरण](docs/examples.md) |
 | [Release streams](docs/release/semver-and-channels.md) | [Generative model नीति](docs/generative-model-policy.md) | [योगदान](docs/contributing.md) |
 | [सुरक्षा नीति](SECURITY.md) | [Compliance posture](docs/compliance.md) | [एक्सटेंशन प्लगइन SDK](docs/plugin-sdk.md) |
 | [v1 से v2 migration](docs/migration.md) | [MCP client connections](docs/mcp-clients.md) | [अफ़्रीकी डेवलपर ऑनबोर्डिंग](docs/africa-onboarding.md) |
