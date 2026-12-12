@@ -24,6 +24,16 @@ remains a separate qualification check.
 
 ### Added
 
+- Add the experimental private-training artifact guard
+  `openmed.training.private_artifact_guard`. `audit_private_artifact` walks
+  JSON, JSONL and text artifacts against a closed schema catalog built from
+  the private-training schemas plus update-compatibility and evidence-bundle
+  envelopes, and reports client or site identifiers, patient counts, local
+  metrics, examples, tensors, gradients, tokens, paths, endpoints, credentials,
+  free text, unknown nested payloads, oversized collections and schema-version
+  drift as codes, redacted JSON pointers, record ordinals, text offsets and
+  artifact digests only. Unreadable, oversized, binary, malformed, too deep
+  and uncataloged artifacts fail closed (#3013).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted

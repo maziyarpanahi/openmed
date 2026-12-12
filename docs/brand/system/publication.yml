@@ -933,6 +933,7 @@ classification:
     - status/open-benchmark-publication.md
     - status/trust-status-contract.md
     - training/synthetic/cda-documents.md
+    - training/private-artifact-guard.md
   excluded:
     - _hooks.py
     - __pycache__/**
