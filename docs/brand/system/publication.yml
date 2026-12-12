@@ -927,11 +927,14 @@ classification:
     - model-cards/registry/pii-small-mlx-fp-last-green.md
     - model-cards/registry/pii-small-mlx-fp-latest.md
     - security/dependency-policy.md
+    - security/federated-learning-threat-model.md
     - security/secret-handling.md
     - security/secret-scanning.md
     - status/index.md
     - status/open-benchmark-publication.md
     - status/trust-status-contract.md
+    - training/federated-client-capabilities.md
+    - training/federated-protocol-profile.md
     - training/synthetic/cda-documents.md
   excluded:
     - _hooks.py
