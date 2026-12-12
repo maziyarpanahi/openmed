@@ -133,7 +133,8 @@ extension PHISentinelSweepReport {
                 roots: roots,
                 logReaders: [OSLogStoreProcessLogReader(since: start)],
                 bounds: bounds,
-                allowList: allowList
+                allowList: allowList,
+                scope: scope
             )
         }
     }
