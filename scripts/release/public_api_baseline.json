@@ -24213,6 +24213,10 @@
         "kind": "class",
         "signature": "(message, kw:code, kw:metadata=..., kw:limit=..., kw:actual=...)"
       },
+      "OpenMedExperimentalWarning": {
+        "kind": "class",
+        "signature": null
+      },
       "PeakRSSMeasurement": {
         "kind": "class",
         "signature": "(start_bytes, peak_bytes=...)"
@@ -24244,6 +24248,10 @@
       "enable_profiling": {
         "kind": "function",
         "signature": "()"
+      },
+      "experimental": {
+        "kind": "function",
+        "signature": "(kw:feature, kw:since, kw:ga_target)"
       },
       "get_default_limits": {
         "kind": "function",
