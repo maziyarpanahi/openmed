@@ -13,6 +13,8 @@ from openmed.core.labels import CONDITION, MEDICATION, MICROORGANISM, OTHER
 from openmed.eval.datasets import (
     BC2GM,
     BC5CDR,
+    BC5CDR_CHEM,
+    BC5CDR_DISEASE,
     BIOMEDICAL_NER,
     BIOMEDICAL_NER_CORPORA,
     JNLPBA,
@@ -104,12 +106,116 @@ def test_biomedical_ner_report_contains_per_corpus_exact_and_relaxed_f1(
     assert data["suite"] == BIOMEDICAL_NER
     assert data["fixture_count"] == 5
     assert data["metrics"]["exact_span_f1"]["f1"] == 1.0
-    assert set(data["metrics"]["per_corpus"]) == set(BIOMEDICAL_NER_CORPORA)
-    for corpus in BIOMEDICAL_NER_CORPORA:
+    assert set(data["metrics"]["per_corpus"]) == {
+        *BIOMEDICAL_NER_CORPORA,
+        BC5CDR_CHEM,
+        BC5CDR_DISEASE,
+    }
+    for corpus in (*BIOMEDICAL_NER_CORPORA, BC5CDR_CHEM, BC5CDR_DISEASE):
         corpus_metrics = data["metrics"]["per_corpus"][corpus]
         assert corpus_metrics["fixture_count"] == 1
         assert corpus_metrics["exact_span_f1"]["f1"] == 1.0
         assert corpus_metrics["relaxed_span_f1"]["f1"] == 1.0
+
+
+def test_bc5cdr_chemical_and_disease_slices_keep_only_their_type(
+    tmp_path: Path,
+) -> None:
+    _write_synthetic_suite(tmp_path)
+    fixtures = load_biomedical_ner_fixtures(tmp_path, corpora=(BC5CDR,))
+    seen: dict[str, list[str]] = defaultdict(list)
+
+    def runner(fixture, model_name, device):
+        seen[str(fixture.metadata["dataset"])].extend(
+            str(span.metadata["source_label"]) for span in fixture.gold_spans
+        )
+        return list(fixture.gold_spans)
+
+    report = run_biomedical_ner_benchmark(
+        fixtures,
+        model_name="fixture-model",
+        runner=runner,
+    )
+
+    per_corpus = report.to_dict()["metrics"]["per_corpus"]
+    assert list(per_corpus) == [BC5CDR, BC5CDR_CHEM, BC5CDR_DISEASE]
+    assert per_corpus[BC5CDR]["span_count"] == 2
+    assert per_corpus[BC5CDR_CHEM]["span_count"] == 1
+    assert per_corpus[BC5CDR_DISEASE]["span_count"] == 1
+    assert per_corpus[BC5CDR_CHEM]["fixture_count"] == 1
+    assert seen[BC5CDR_CHEM] == ["Chemical"]
+    assert seen[BC5CDR_DISEASE] == ["Disease"]
+
+
+def test_bc5cdr_type_slices_score_only_predictions_of_their_type(
+    tmp_path: Path,
+) -> None:
+    _write_synthetic_suite(tmp_path)
+    fixtures = load_biomedical_ner_fixtures(tmp_path, corpora=(BC5CDR,))
+    all_gold = {fixture.fixture_id: list(fixture.gold_spans) for fixture in fixtures}
+
+    def chemicals_only(fixture, model_name, device):
+        return [
+            span for span in all_gold[fixture.fixture_id] if span.label == MEDICATION
+        ]
+
+    def every_mention(fixture, model_name, device):
+        return list(all_gold[fixture.fixture_id])
+
+    partial = run_biomedical_ner_benchmark(
+        fixtures,
+        model_name="fixture-model",
+        runner=chemicals_only,
+    ).to_dict()["metrics"]["per_corpus"]
+    full = run_biomedical_ner_benchmark(
+        fixtures,
+        model_name="fixture-model",
+        runner=every_mention,
+    ).to_dict()["metrics"]["per_corpus"]
+
+    # A model that finds only chemicals is perfect on the chemical slice and
+    # finds nothing on the disease slice; the combined slice sits between.
+    assert partial[BC5CDR_CHEM]["exact_span_f1"]["f1"] == 1.0
+    assert partial[BC5CDR_DISEASE]["exact_span_f1"]["f1"] == 0.0
+    assert 0.0 < partial[BC5CDR]["exact_span_f1"]["f1"] < 1.0
+    # Disease predictions are not false positives on the chemical slice.
+    assert full[BC5CDR_CHEM]["exact_span_f1"]["precision"] == 1.0
+    assert full[BC5CDR_DISEASE]["exact_span_f1"]["precision"] == 1.0
+
+
+def test_bc5cdr_type_slices_reuse_the_loaded_rows() -> None:
+    calls: dict[str, int] = defaultdict(int)
+    rows_by_corpus = {
+        BC5CDR: [_bigbio_row("bc5-1", "Aspirin treats melanoma.", "Chemical", 0, 7)],
+        NCBI_DISEASE: [
+            _bigbio_row("ncbi-1", "Breast cancer progresses.", "Disease", 0, 13)
+        ],
+        JNLPBA: [_bigbio_row("jnlpba-1", "BRCA1 protein binds.", "protein", 0, 5)],
+        SPECIES_800: [
+            _bigbio_row("s800-1", "Escherichia coli grows", "Species", 0, 16)
+        ],
+        BC2GM: [_bigbio_row("bc2gm-1", "TP53 regulates EGFR", "GENE", 0, 4)],
+    }
+    rows_by_corpus[BC5CDR][0]["entities"].append(
+        _bigbio_entity_row("Disease", 15, 23, "melanoma")
+    )
+
+    def rows_loader(source, split, cache_dir):
+        calls[source.corpus] += 1
+        return rows_by_corpus[source.corpus]
+
+    def runner(fixture, model_name, device):
+        return list(fixture.gold_spans)
+
+    report = run_biomedical_ner_benchmark(
+        model_name="fixture-model",
+        runner=runner,
+        rows_loader=rows_loader,
+    )
+
+    assert dict(calls) == {corpus: 1 for corpus in BIOMEDICAL_NER_CORPORA}
+    per_corpus = report.to_dict()["metrics"]["per_corpus"]
+    assert {BC5CDR, BC5CDR_CHEM, BC5CDR_DISEASE} <= set(per_corpus)
 
 
 def test_biomedical_ner_suite_registry_and_metadata(tmp_path: Path) -> None:
