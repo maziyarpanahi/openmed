@@ -24,6 +24,22 @@ remains a separate qualification check.
 
 ### Added
 
+- Add `openmed.eval.sealed_federated_client` for sealed evaluation at
+  independent sites: `SealedFederatedClient.evaluate()` checks the charter,
+  coordinator model signature, model, holdout-commitment, scorer and
+  environment-lock digests, admits the request through a replay and
+  query-budget ledger, runs the model under a socket guard, and releases only
+  signed `FederatedMetricEnvelope` aggregates with minimum-cell suppression,
+  coarse bands, count-free intervals, rounding and optional deterministic
+  Laplace noise; `verify_sealed_evaluation_result()` checks a received result
+  offline (#2876).
+- Add `openmed.eval.cross_site_drift`: `detect_cross_site_drift()` compares
+  each site's signed sealed-evaluation result for a candidate with that site's
+  signed baseline, metric by metric, honouring minimum-cell suppression and
+  the released noise-widened intervals, and returns a value-free report whose
+  action is proceed, review, hold or rollback; critical metrics escalate, the
+  participant summary attributes nothing to a site, and the report digest is
+  verifiable (#2877).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
