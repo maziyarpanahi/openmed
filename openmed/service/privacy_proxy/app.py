@@ -52,6 +52,7 @@ from .inbound import (
     InboundRestorationError,
     InboundRestorationState,
 )
+from .models import DEFAULT_MODEL, resolve_models
 from .outbound import UnsupportedContentTypeError, _normalize_content_type
 from .settings import (
     PrivacyProxyLimits,
@@ -61,11 +62,11 @@ from .settings import (
     resolve_trusted_hosts,
 )
 
-DEFAULT_MODEL = "openmed-local"
 DEFAULT_REDACTION_MODEL = "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1"
 CHAT_COMPLETIONS_PATH = "/v1/chat/completions"
 CHAT_COMPLETIONS_COMPATIBILITY_PATH = "/chat/completions"
 _REQUEST_ID_HEADER = "x-request-id"
+_MODEL_CREATED_AT = "1970-01-01T00:00:00Z"
 _PLACEHOLDER_PREFIX = "<<OPENMED_PHI_"
 _PLACEHOLDER_PATTERN = re.compile(r"<<OPENMED_PHI_[A-Z0-9_]+_[0-9A-F]{8}_[0-9]{6,}>>")
 _UNREDACTED_KEYS = frozenset({"model", "role", "type"})
@@ -473,6 +474,7 @@ def create_app(
     tripwire_extractor: Optional[EntityExtractor] = None,
     policy: Optional[PrivacyGatewayPolicy] = None,
     redaction_model: str = DEFAULT_REDACTION_MODEL,
+    models: Optional[Sequence[str]] = None,
     trusted_hosts: Optional[Sequence[str]] = None,
     operational_limits: Optional[OperationalLimits] = None,
     limits: Optional[PrivacyProxyLimits] = None,
@@ -497,6 +499,8 @@ def create_app(
         tripwire_extractor: Residual-PHI check run on redacted text.
         policy: Privacy-gateway policy applied to detected entities.
         redaction_model: Model name passed to the default extractor.
+        models: Model ids advertised by ``GET /v1/models``. Defaults to
+            ``OPENMED_PRIVACY_PROXY_MODELS`` or the single local model.
         trusted_hosts: Allowed ``Host`` names. Defaults to
             ``OPENMED_PRIVACY_PROXY_TRUSTED_HOSTS`` or loopback only.
         operational_limits: Request-byte bound. Defaults to
@@ -534,6 +538,7 @@ def create_app(
     )
     fastapi_app.state.privacy_proxy = proxy
     fastapi_app.state.privacy_proxy_transport = transport
+    fastapi_app.state.privacy_proxy_models = resolve_models(models)
     fastapi_app.state.trusted_hosts = hosts
     fastapi_app.state.operational_limits = request_limits
     fastapi_app.state.auth = auth
@@ -565,6 +570,39 @@ def create_app(
                 None,
             )
             is not None,
+        }
+
+    @fastapi_app.get("/v1/models")
+    async def list_models(request: Request) -> Any:
+        """List the advertised model ids without invoking a model or transport."""
+        model_ids: tuple[str, ...] = request.app.state.privacy_proxy_models
+        if "anthropic-version" in request.headers:
+            data = [
+                {
+                    "type": "model",
+                    "id": model_id,
+                    "display_name": model_id,
+                    "created_at": _MODEL_CREATED_AT,
+                }
+                for model_id in model_ids
+            ]
+            return {
+                "data": data,
+                "has_more": False,
+                "first_id": data[0]["id"] if data else None,
+                "last_id": data[-1]["id"] if data else None,
+            }
+        return {
+            "object": "list",
+            "data": [
+                {
+                    "id": model_id,
+                    "object": "model",
+                    "created": 0,
+                    "owned_by": "openmed",
+                }
+                for model_id in model_ids
+            ],
         }
 
     async def chat_completions(request: Request) -> Any:
