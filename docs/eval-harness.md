@@ -59,6 +59,32 @@ The default inspection exit status is 0 even when a regression is reported.
 `--fail-on-regression` returns 1 for regression or missing evidence; invalid,
 empty, mismatched or over-8-MiB reports return 2. All commands support `--json`.
 
+## Spanish de-identification evaluation with MEDDOCAN
+
+Pass an explicit local directory of UTF-8 BRAT `.txt` and `.ann` pairs to
+`load_meddocan`. OpenMed does not download the corpus or redistribute its rows.
+The upstream [MEDDOCAN release](https://zenodo.org/records/4279323) is licensed
+under CC BY 4.0. Keep corpus files outside the repository.
+
+```python
+from openmed.eval.datasets import load_meddocan
+
+result = load_meddocan("/path/to/local/meddocan", split="test")
+fixtures = result.to_benchmark_fixtures()
+unmapped_labels = result.unmapped_labels
+```
+
+Pass the release root or a directory of pairs for one split. Use `split` to
+select `train`, `dev` or `test`. The loader accepts continuous text-bound
+BRAT annotations. It rejects discontinuous spans and other BRAT record types.
+
+Unmapped spans are retained as `OTHER`. The local load result lists their
+original label codes, and the benchmark scorecard records digests for those
+codes. Native annotations that map to the same canonical label at the same
+offsets are kept in the local result and scored once. MEDDOCAN is opt-in.
+To select it through the multilingual suite, pass
+`benchmarks=("meddocan",)` and its local path to `load_multilingual_ner_fixtures`.
+
 ## Chinese clinical NER
 
 The `chinese-clinical-ner` suite ships a tiny synthetic CMeEE-shaped fixture
