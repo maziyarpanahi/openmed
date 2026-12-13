@@ -2,6 +2,7 @@
 
 from .biomedical_ner import (
     BC2GM,
+    BC4CHEMD,
     BC5CDR,
     BIOMEDICAL_NER,
     BIOMEDICAL_NER_CORPORA,
@@ -375,6 +376,7 @@ __all__ = [
     "DUA_GATED_CORPORA",
     "DUA_PATH_REMEDIATION",
     "BC2GM",
+    "BC4CHEMD",
     "BC5CDR",
     "BIOMEDICAL_NER",
     "BIOMEDICAL_NER_CORPORA",

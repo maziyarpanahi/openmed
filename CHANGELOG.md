@@ -24,6 +24,14 @@ remains a separate qualification check.
 
 ### Added
 
+- Add BC4CHEMD to the biomedical NER suite as a `bc4chemd` source backed by
+  BigBIO `bigbio/chemdner` (`chemdner_bigbio_kb`), mapping `Chemical` mentions
+  to `MEDICATION`, with a license record whose upstream license is unknown.
+  BigBIO reads the BioCreative VII `BC7T2-CHEMDNER-corpus_v2` BioC release, so
+  scores may differ slightly from papers that use a sentence-level BC4CHEMD
+  split. The corpus is published only as a loading script, so it loads from a
+  local export or an injected `rows_loader`, and no corpus rows are committed
+  (#4971).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted

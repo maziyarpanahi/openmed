@@ -323,6 +323,17 @@ PUBLIC_DATASET_LICENSES: Mapping[str, DatasetLicense] = {
             "by reference and stores no corpus rows in the repository."
         ),
     ),
+    "bc4chemd": DatasetLicense(
+        dataset="bc4chemd",
+        license_id="unknown-source-license",
+        source_url="https://huggingface.co/datasets/bigbio/chemdner",
+        redistribution="download-on-demand",
+        notes=(
+            "BigBIO CHEMDNER metadata lists license as unknown ('License "
+            "information unavailable'). Adapter loads a user-supplied local "
+            "export by reference and stores no corpus rows in the repository."
+        ),
+    ),
 }
 
 
