@@ -60,6 +60,10 @@ from openmed.training.federated.protocol import (
 )
 from openmed.utils.stability import experimental
 
+# Windows opens descriptors in text mode unless O_BINARY is set, which would
+# turn every written newline into CRLF; POSIX has no such flag.
+_O_BINARY: Final = getattr(os, "O_BINARY", 0)
+
 __openmed_stability__ = {
     "level": "experimental",
     "feature": "private_learning",
@@ -750,7 +754,9 @@ class AirGapTransport:
         name = f"{self._counter:012d}-{prefix}.omenv"
         target = self._outbox / name
         partial = self._outbox / f".{name}.partial"
-        descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        descriptor = os.open(
+            partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, 0o600
+        )
         try:
             with os.fdopen(descriptor, "wb") as handle:
                 handle.write(message)

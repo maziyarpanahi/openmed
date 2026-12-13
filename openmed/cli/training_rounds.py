@@ -76,6 +76,10 @@ from openmed.training.federated_update_metadata import (
 
 from ._output import EXIT_ERROR, EXIT_USAGE, CliError, add_json_flag, emit
 
+# Windows opens descriptors in text mode unless O_BINARY is set, which would
+# turn every written newline into CRLF; POSIX has no such flag.
+_O_BINARY: Final = getattr(os, "O_BINARY", 0)
+
 __openmed_stability__ = {
     "level": "experimental",
     "feature": "private_learning",
@@ -1289,7 +1293,9 @@ def _atomic_write(output: str, text: str, *, exclusive: bool) -> None:
         directory, f".{os.path.basename(output)}.{os.getpid()}.tmp"
     )
     try:
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        descriptor = os.open(
+            temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, 0o600
+        )
         try:
             with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
                 handle.write(text)

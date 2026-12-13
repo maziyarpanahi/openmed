@@ -55,6 +55,10 @@ from openmed.training.federated.update_allowlist import FederatedUpdateAllowlist
 from openmed.training.federated_update_metadata import FederatedParameterMetadata
 from openmed.utils.stability import experimental
 
+# Windows opens descriptors in text mode unless O_BINARY is set, which would
+# turn every written newline into CRLF; POSIX has no such flag.
+_O_BINARY: Final = getattr(os, "O_BINARY", 0)
+
 __openmed_stability__ = {
     "level": "experimental",
     "feature": "private_learning",
@@ -809,7 +813,7 @@ def _strict_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _write_durable(path: Path, payload: bytes) -> None:
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, 0o600)
     with os.fdopen(descriptor, "wb") as handle:
         handle.write(payload)
         handle.flush()

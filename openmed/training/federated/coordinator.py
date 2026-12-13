@@ -67,6 +67,10 @@ from openmed.training.federated_update_metadata import (
 )
 from openmed.utils.stability import experimental
 
+# Windows opens descriptors in text mode unless O_BINARY is set, which would
+# turn every written newline into CRLF; POSIX has no such flag.
+_O_BINARY: Final = getattr(os, "O_BINARY", 0)
+
 try:  # POSIX advisory locks close the race between two writers.
     import fcntl
 except ImportError:  # pragma: no cover - exercised only on Windows
@@ -1357,7 +1361,9 @@ class FederatedRoundCoordinator:
         journal = self._directory / JOURNAL_FILE_NAME
         with self._locked():
             if not journal.exists():
-                fd = os.open(journal, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                fd = os.open(
+                    journal, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, 0o600
+                )
                 os.close(fd)
                 _fsync_directory(self._directory)
             try:
@@ -1428,7 +1434,7 @@ class FederatedRoundCoordinator:
         # after the except block and nothing is chained onto it.
         written = False
         try:
-            fd = os.open(journal, os.O_WRONLY | os.O_APPEND)
+            fd = os.open(journal, os.O_WRONLY | os.O_APPEND | _O_BINARY)
             try:
                 if os.write(fd, line) != len(line):
                     raise OSError("short journal write")
@@ -1452,7 +1458,7 @@ class FederatedRoundCoordinator:
     @contextlib.contextmanager
     def _locked(self) -> Iterator[None]:
         path = self._directory / LOCK_FILE_NAME
-        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | _O_BINARY, 0o600)
         try:
             if fcntl is not None:
                 fcntl.flock(fd, fcntl.LOCK_EX)
@@ -1466,7 +1472,9 @@ class FederatedRoundCoordinator:
         target = self._directory / LIFECYCLE_FILE_NAME
         temporary = self._directory / f".{LIFECYCLE_FILE_NAME}.tmp"
         payload = self._state.lifecycle.to_json().encode("ascii")
-        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = os.open(
+            temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _O_BINARY, 0o600
+        )
         try:
             os.write(fd, payload)
             os.fsync(fd)
@@ -1697,7 +1705,7 @@ def _read_lines(path: Path) -> tuple[list[bytes], int]:
     raw = path.read_bytes()
     if raw and not raw.endswith(b"\n"):
         cut = raw.rfind(b"\n") + 1
-        fd = os.open(path, os.O_WRONLY)
+        fd = os.open(path, os.O_WRONLY | _O_BINARY)
         try:
             os.ftruncate(fd, cut)
             os.fsync(fd)
