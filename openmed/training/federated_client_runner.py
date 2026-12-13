@@ -26,6 +26,8 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Any, Callable, Final, Mapping, Protocol
 
+from openmed.core.errors import LegacyRootedError
+
 from .federated_round import FederatedRoundState
 from .federated_schedule import FederatedRoundSchedule
 from .federated_status import FederatedRoundReasonCode
@@ -34,6 +36,12 @@ from .federated_update_metadata import (
     FederatedUpdateMetadataError,
     FederatedUpdatePolicy,
 )
+
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
 
 FEDERATED_CLIENT_RUNNER_SCHEMA_VERSION = "openmed.training.federated_client_runner.v1"
 FEDERATED_CLIENT_CHECKPOINT_SCHEMA_VERSION = (
@@ -229,7 +237,7 @@ def round_reason_for(
     return FederatedRoundReasonCode.ROUND_ERROR
 
 
-class FederatedClientRunnerError(ValueError):
+class FederatedClientRunnerError(ValueError, LegacyRootedError):
     """A fail-closed refusal carrying only a stable reason code.
 
     Attributes:
@@ -446,7 +454,7 @@ class FederatedClientRoundStatus:
         return json.dumps(self.to_dict(), indent=2, sort_keys=True) + "\n"
 
 
-class FederatedTrainingStop(Exception):
+class FederatedTrainingStop(LegacyRootedError):
     """Raised by :class:`FederatedTrainingControl` when training must stop.
 
     The training port should let it propagate. Swallowing it does not help:

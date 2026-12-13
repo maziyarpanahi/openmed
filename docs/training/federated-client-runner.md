@@ -10,7 +10,8 @@ cancellation and a durable checkpoint store. The runner itself performs no
 training, clipping, noise, masking, transport, identity or coordinator work.
 
 The runner lives in `openmed.training.federated_client_runner`. It uses only
-the standard library and the existing federated contracts:
+the standard library, the OpenMed error root (`LegacyRootedError`) and the
+existing federated contracts:
 `FederatedRoundSchedule`, `FederatedUpdatePolicy`, `FederatedUpdateMetadata`,
 `FederatedRoundState` and `FederatedRoundReasonCode`.
 
