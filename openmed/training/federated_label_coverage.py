@@ -35,6 +35,7 @@ from dataclasses import InitVar, dataclass
 from enum import Enum
 from typing import Any, Final, NoReturn, Protocol, Sequence
 
+from openmed.core.errors import LegacyRootedError
 from openmed.core.labels import (
     CANONICAL_LABELS,
     DIRECT_IDENTIFIER,
@@ -43,6 +44,12 @@ from openmed.core.labels import (
 )
 
 from .federated_status import DEFAULT_FEDERATED_MINIMUM_GROUP_SIZE
+
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
 
 FEDERATED_LABEL_COVERAGE_SCHEMA_VERSION = "openmed.training.federated_label_coverage.v1"
 FEDERATED_LABEL_COVERAGE_EVIDENCE_SCHEMA_VERSION = (
@@ -97,7 +104,7 @@ class FederatedLabelCoverageReasonCode(str, Enum):
         return self.value
 
 
-class FederatedLabelCoverageError(ValueError):
+class FederatedLabelCoverageError(ValueError, LegacyRootedError):
     """Raised with a stable reason code and a field name, never input values.
 
     Args:
