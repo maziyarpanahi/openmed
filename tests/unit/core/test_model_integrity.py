@@ -11,6 +11,7 @@ import types
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock, patch
 
 import pytest
@@ -20,13 +21,21 @@ from openmed.core.model_integrity import (
     ARTIFACT_MANIFEST_FILENAME,
     ARTIFACT_MANIFEST_SCHEMA,
     ModelIntegrityError,
+    _remote_reproducibility_hash,
     prepare_model_reference,
     sha256_file,
     verify_artifact_manifest,
     verify_manifest_signature,
+    write_local_artifact_manifest,
 )
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "model_integrity"
+REPRO_HASH_VECTORS = (
+    Path(__file__).resolve().parents[2]
+    / "fixtures"
+    / "parity"
+    / "model_repro_hash_v1.json"
+)
 
 
 def _write_integrity_manifest(
@@ -329,3 +338,159 @@ def test_sigstore_bundle_rejects_tampered_manifest(tmp_path: Path) -> None:
     with pytest.raises(ModelIntegrityError) as raised:
         verify_manifest_signature(tampered, bundle)
     assert raised.value.expected_sha256 != raised.value.actual_sha256
+
+
+def test_integrity_errors_carry_value_free_codes(tmp_path: Path) -> None:
+    model_dir = tmp_path / "model"
+    model_dir.mkdir()
+    (model_dir / "model.safetensors").write_bytes(b"synthetic weights")
+    sidecar = _write_integrity_manifest(model_dir)
+
+    with pytest.raises(ModelIntegrityError) as wrong_model:
+        verify_artifact_manifest(sidecar, expected_model_id="OpenMed/other")
+    assert wrong_model.value.code == "manifest_model_mismatch"
+
+    with pytest.raises(ModelIntegrityError) as wrong_revision:
+        verify_artifact_manifest(
+            sidecar, expected_reproducibility_hash="sha256:" + "2" * 64
+        )
+    assert wrong_revision.value.code == "manifest_revision_mismatch"
+
+    (model_dir / "model.safetensors").write_bytes(b"tampered weights")
+    with pytest.raises(ModelIntegrityError) as tampered:
+        verify_artifact_manifest(sidecar)
+    assert tampered.value.code == "artifact_digest_mismatch"
+
+    (model_dir / "model.safetensors").unlink()
+    with pytest.raises(ModelIntegrityError) as missing:
+        verify_artifact_manifest(sidecar)
+    assert missing.value.code == "artifact_missing"
+
+    sidecar.write_text("{broken", encoding="utf-8")
+    with pytest.raises(ModelIntegrityError) as invalid:
+        verify_artifact_manifest(sidecar)
+    assert invalid.value.code == "manifest_invalid"
+    assert ModelIntegrityError("m", expected_sha256="a", actual_sha256="b").code == (
+        "integrity_failed"
+    )
+
+
+def test_local_artifact_manifest_is_relocatable(tmp_path: Path) -> None:
+    tree = tmp_path / "bundle"
+    (tree / "nested").mkdir(parents=True)
+    (tree / "model.safetensors").write_bytes(b"synthetic weights")
+    (tree / "nested" / "tokenizer.json").write_text("{}", encoding="utf-8")
+
+    sidecar = write_local_artifact_manifest(
+        tree,
+        model_id="OpenMed/local-fixture",
+        reproducibility_hash="sha256:" + "3" * 64,
+    )
+    payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert payload["artifact_root"] == "."
+    assert [entry["path"] for entry in payload["artifacts"]] == [
+        "model.safetensors",
+        "nested/tokenizer.json",
+    ]
+
+    moved = tree.rename(tmp_path / "moved")
+    result = verify_artifact_manifest(
+        moved / ARTIFACT_MANIFEST_FILENAME, expected_model_id="OpenMed/local-fixture"
+    )
+    assert result.files_checked == 2
+    assert result.artifact_root == moved / "."
+
+    with pytest.raises(ValueError):
+        write_local_artifact_manifest(
+            tmp_path / "absent", model_id="m", reproducibility_hash="sha256:" + "3" * 64
+        )
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(ValueError):
+        write_local_artifact_manifest(
+            empty, model_id="m", reproducibility_hash="sha256:" + "3" * 64
+        )
+    with pytest.raises(ValueError):
+        write_local_artifact_manifest(moved, model_id="m", reproducibility_hash="md5:x")
+
+
+def _repro_hash_cases() -> list[dict[str, Any]]:
+    document = json.loads(REPRO_HASH_VECTORS.read_text(encoding="utf-8"))
+    assert document["schema"] == "openmed.model_repro_hash_vectors"
+    assert document["version"] == 1
+    return document["cases"]
+
+
+def _remote_info(case: dict[str, Any], siblings: list[str] | None = None) -> Any:
+    def stamp(value: str | None) -> datetime | None:
+        return None if value is None else datetime.fromisoformat(value)
+
+    names = case["siblings"] if siblings is None else siblings
+    return SimpleNamespace(
+        id=case["repo_id"],
+        sha=case["sha"],
+        last_modified=stamp(case["last_modified"]),
+        created_at=stamp(case["created_at"]),
+        siblings=[SimpleNamespace(rfilename=name) for name in names],
+    )
+
+
+def test_shared_repro_hash_vectors_match_the_download_verifier() -> None:
+    """Python, Swift and Android recompute these exact hashes."""
+    for case in _repro_hash_cases():
+        stamp = case["last_modified"] or case["created_at"]
+        assert case["released"] == (stamp[:10] if stamp else None), case["id"]
+        actual = _remote_reproducibility_hash(_remote_info(case))
+        assert actual == case["expected_hash"], case["id"]
+
+
+def test_shared_repro_hash_vectors_cover_the_android_edges() -> None:
+    cases = {case["id"]: case for case in _repro_hash_cases()}
+    values = list(cases.values())
+
+    assert all(
+        case["repo_id"].startswith("OpenMed/Synthetic-Repro-") for case in values
+    )
+    assert any(case["sha"] is None for case in values)
+    assert any(case["released"] is None for case in values)
+    assert any(case["siblings"] != sorted(case["siblings"]) for case in values)
+    assert any(not case["repo_id"].isascii() for case in values)
+    assert any(not name.isascii() for case in values for name in case["siblings"])
+    # Python sorts by code point; a UTF-16 code-unit sort orders these differently.
+    assert any(
+        sorted(case["siblings"])
+        != sorted(case["siblings"], key=lambda name: name.encode("utf-16-be"))
+        for case in values
+    )
+    base = cases["unsorted-siblings-with-commit-and-date"]
+    changed = cases["changed-sibling-list-changes-the-hash"]
+    assert set(changed["siblings"]) > set(base["siblings"])
+    assert changed["expected_hash"] != base["expected_hash"]
+    fewer = _remote_reproducibility_hash(_remote_info(base, base["siblings"][:-1]))
+    assert fewer != base["expected_hash"]
+
+
+def test_non_ascii_repro_hash_vectors_require_ascii_escapes() -> None:
+    """Hashing raw UTF-8 instead of JSON escapes would miss every non-ASCII vector."""
+    non_ascii = [
+        case
+        for case in _repro_hash_cases()
+        if not case["repo_id"].isascii()
+        or not all(name.isascii() for name in case["siblings"])
+    ]
+    assert len(non_ascii) >= 3
+    for case in non_ascii:
+        stamp = case["last_modified"] or case["created_at"]
+        raw = json.dumps(
+            {
+                "repo_id": case["repo_id"],
+                "sha": case["sha"],
+                "released": stamp[:10] if stamp else None,
+                "siblings": sorted(case["siblings"]),
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
+        unescaped = "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        assert unescaped != case["expected_hash"], case["id"]
