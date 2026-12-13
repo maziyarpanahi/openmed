@@ -34,12 +34,20 @@ from dataclasses import InitVar, dataclass, field
 from enum import Enum
 from typing import Any, Final, NoReturn
 
+from openmed.core.errors import LegacyRootedError
+
 from .federated_schema_fingerprint import fingerprint_update_schema
 from .federated_update_metadata import (
     FederatedParameterMetadata,
     FederatedUpdateMetadata,
     FederatedUpdateMetadataError,
 )
+
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
 
 FEDERATED_UPDATE_ENCODING_VERSION = "openmed.training.federated_update_encoding.v1"
 DEFAULT_MAX_ENCODED_BYTES = 1 << 30
@@ -101,7 +109,7 @@ class FederatedUpdateEncodingReason(str, Enum):
         return self.value
 
 
-class FederatedUpdateEncodingError(ValueError):
+class FederatedUpdateEncodingError(ValueError, LegacyRootedError):
     """Raised for a rejected update encoding with only a stable reason code.
 
     Args:

@@ -304,10 +304,28 @@ universal prompt-injection resistance or clinical validation.
 `openmed_decide` scores bounded caller-supplied options, preserves caller
 ordering, applies the selected calibration profile, and returns typed
 abstention, denial, conflict, unsupported, timeout, and failure states. It is a
-read-only, non-destructive, idempotent, closed-world tool. The result always
-requires human review and never authorizes a clinical action. Its request and
-result schemas are identical to the Python and REST contracts described in
+read-only, non-destructive, idempotent, closed-world tool. It also accepts a
+`question_set` of named questions over one input and reports each question's
+state separately. The result always requires human review and never authorizes
+a clinical action. Its request and result schemas are identical to the Python
+and REST contracts described in
 [Fixed-option decision API](api/fixed-option-decisions.md).
+
+## Capability descriptor
+
+Read the `openmed://capabilities` resource before choosing a tool. It returns
+the value-free [capability descriptor](api/capabilities.md) as
+`application/json`: which optional backends and surfaces are installed, the
+model ids the server's runtime serves, the canonical schema versions, the
+bundled policy profile names, and a `sha256:` digest. The server builds it with
+the same function as REST `GET /v1/capabilities` and `openmed capabilities`,
+so a client can compare the MCP server with the REST service or the CLI of the
+same install by digest alone. The CLI serves no models, so its digest matches
+only when the server's served model list is the same.
+
+The resource loads no model and makes no network call. It never contains
+hostnames, filesystem paths, cache locations, tokens or other environment
+values.
 
 ## Canonical clinical agent workflow
 
