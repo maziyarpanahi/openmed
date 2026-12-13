@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Tolerate bounded clock skew between federated sites and the coordinator with
+  a v2 round schedule that declares `max_clock_skew_seconds` (0 to 900). Sites
+  start a phase only inside the skew-shrunk window, and the coordinator admits
+  arrivals by receipt time only, with stable reason codes. Admission evidence
+  is ordered by coordinator sequence and carries no site timestamps or clock
+  offsets; v1 schedules parse and serialize unchanged (#3878).
+
 ## [4.1.0] - 2026-12-06
 
 This release brings shared task packs to the native kits, a local ONNX catalog
