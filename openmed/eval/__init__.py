@@ -895,9 +895,13 @@ from openmed.eval.privacy_corpus import (
     write_privacy_corpus_manifest,
 )
 from openmed.eval.quant_delta import (
+    DECISION_QUANT_DELTA_GATE,
+    INT4_DECISION_SCORE_DELTA_LIMIT,
     INT4_RECALL_DELTA_LIMIT,
+    INT8_DECISION_SCORE_DELTA_LIMIT,
     INT8_RECALL_DELTA_LIMIT,
     QuantRecallDeltaResult,
+    evaluate_decision_quant_delta,
     evaluate_quant_recall_delta,
 )
 from openmed.eval.regression_significance import (
@@ -1687,6 +1691,9 @@ __all__ = [
     "HeatmapCell",
     "INT4_RECALL_DELTA_LIMIT",
     "INT8_RECALL_DELTA_LIMIT",
+    "INT8_DECISION_SCORE_DELTA_LIMIT",
+    "INT4_DECISION_SCORE_DELTA_LIMIT",
+    "DECISION_QUANT_DELTA_GATE",
     "LabelingQueueArtifact",
     "LabelingQueueItem",
     "RetrainingSliceArtifact",
@@ -2064,6 +2071,7 @@ __all__ = [
     "normalize_radiology_uncertainty",
     "normalize_temporal_edges",
     "evaluate_release_risk_evidence",
+    "evaluate_decision_quant_delta",
     "evaluate_quant_recall_delta",
     "evaluate_readiness",
     "evaluate_surrogate_quality",
