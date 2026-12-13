@@ -40,8 +40,16 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Any, Final, cast
 
+from openmed.core.errors import LegacyRootedError
+
 from .federated_schema_fingerprint import fingerprint_update_schema
 from .federated_update_metadata import FederatedUpdateMetadata
+
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
 
 SERVER_OPTIMIZER_STATE_SCHEMA_VERSION: Final = (
     "openmed.training.federated_server_optimizer_state.v1"
@@ -111,7 +119,7 @@ _STATE_FIELDS: Final = frozenset(
 _SCHEMA_FIELDS: Final = frozenset({"parameters", "update_schema_fingerprint"})
 
 
-class ServerOptimizerError(ValueError):
+class ServerOptimizerError(ValueError, LegacyRootedError):
     """Fixed-code refusal that never echoes submitted names or values.
 
     Args:
