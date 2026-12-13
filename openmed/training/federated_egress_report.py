@@ -26,6 +26,8 @@ from enum import Enum
 from fractions import Fraction
 from typing import Any, Final, Protocol, TypeVar
 
+from openmed.core.errors import LegacyRootedError
+
 from .federated_schema_fingerprint import fingerprint_update_schema
 from .federated_update_metadata import (
     FEDERATED_UPDATE_METADATA_SCHEMA_VERSION,
@@ -34,6 +36,12 @@ from .federated_update_metadata import (
     FederatedUpdateMetadataError,
     FederatedUpdatePolicy,
 )
+
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
 
 FEDERATED_EGRESS_REPORT_SCHEMA_VERSION: Final = (
     "openmed.training.federated_egress_report.v1"
@@ -196,7 +204,7 @@ class FederatedEgressReasonCode(str, Enum):
         return self.value
 
 
-class FederatedEgressError(ValueError):
+class FederatedEgressError(ValueError, LegacyRootedError):
     """Raised when egress is refused; carries only a stable reason code.
 
     Args:

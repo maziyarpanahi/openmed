@@ -3,13 +3,15 @@
 OpenMed publishes the `openmed` wheel and source distribution from the
 tag-driven `.github/workflows/publish.yml` workflow. The same workflow validates
 and publishes the `openmed` npm package for browsers and Node.js. Both packages
-must match the release tag before either registry upload begins. A guarded
+must match the release tag before either registry upload begins. Once its npm
+trusted publisher is configured, the workflow also publishes the TypeScript
+REST client `@openmed/rest-client`, independently of both uploads. A guarded
 manual dispatch exists only to recover an existing immutable tag after a
 workflow-only failure.
 
 The current PyPI path uses the project-scoped `PYPI_API_TOKEN` GitHub secret.
-The npm path uses the short-lived `NPM_ACCESS_TOKEN` secret from the GitHub
-`npm` environment and publishes with Sigstore provenance.
+The npm path uses GitHub Actions OIDC Trusted Publishing in the `npm`
+environment, with Sigstore provenance and no stored publishing token.
 
 PyPI Trusted Publishing is the preferred future path, but it must not be used
 until the PyPI `openmed` project has a trusted publisher that exactly matches
@@ -73,13 +75,14 @@ under the existing unscoped npm name `openmed`.
 - PyPI and npm publication both depend on the Python provenance job and the npm
   verification job.
 - The `npm-publish` job attaches the `npm` GitHub environment, grants
-  `contents: read` and `id-token: write`, and reads only the environment-scoped
-  `NPM_ACCESS_TOKEN` secret.
-- The publish job builds before exposing the token, then
+  `contents: read` and `id-token: write`, and runs on a GitHub-hosted runner.
+  npm exchanges that job's identity for a short-lived publishing credential;
+  no `NPM_ACCESS_TOKEN` or `NODE_AUTH_TOKEN` is required.
+- The publish job builds first, then
   `npm publish --ignore-scripts --access public --provenance` uploads the package
   without running lifecycle hooks in the credential-bearing step. Provenance
   links the package to the tag workflow and source commit.
-- Recovery dispatches query an existing npm version before accessing the token.
+- Recovery dispatches query an existing npm version before publishing.
   An existing package is skipped only when its registry `gitHead` matches the
   immutable tag and its downloaded tarball contents match a fresh tag build;
   any mismatch fails closed.
@@ -88,6 +91,87 @@ under the existing unscoped npm name `openmed`.
 Do not publish `@openmed/openmedkit-web`; the public package name is `openmed`.
 Do not add another npm publishing workflow or place a plaintext npm token in an
 `.npmrc` file.
+
+### npm trusted publisher setup and recovery
+
+In the npm `openmed` package settings, configure a GitHub Actions trusted
+publisher for user `maziyarpanahi`, repository `openmed`, workflow filename
+`publish.yml` (without a directory), and environment `npm`. Enable direct
+`npm publish`; separate dist-tag management permission is not needed. Keep
+these values aligned with the workflow. npm requires Node.js 22.14.0+ and
+npm 11.5.1+; the workflow uses Node.js 24 with a compatible bundled npm CLI.
+
+If PyPI has already published and only npm failed, retry the failed npm job
+after correcting the trusted publisher. Use `gh run rerun RUN_ID --repo
+maziyarpanahi/openmed --job NPM_JOB_ID` so the successful PyPI job is not
+repeated. For an older tagged workflow that still checks a nonempty npm secret,
+retain that secret until recovery completes: compatible npm versions try OIDC
+before falling back to token authentication. Remove the obsolete secret only
+after a successful OIDC publication. Do not move the existing tag.
+
+See [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) for
+the provider setup and supported runner requirements.
+
+## TypeScript REST client workflow contract
+
+The hand-written REST client in `clients/typescript` is published as the scoped
+package `@openmed/rest-client` from the same tag workflow, by two jobs that are
+independent of the PyPI and `openmed` npm uploads.
+
+- `clients/typescript/package.json`, `openmed/__about__.py`, and the `v*` tag
+  must contain the same semantic version; the release preflight
+  (`scripts/release/check_release_version.py`) also checks the client manifest
+  and lockfile.
+- The `rest-client-verify` job runs on every tag and recovery dispatch with
+  `contents: read`. It uses Node.js 24, installs only from the committed
+  lockfile, rejects any npm audit finding, typechecks and builds the client,
+  runs its offline workflow, decision and example tests, and inspects the
+  package tarball, which may contain only `dist/`, `README.md` and `LICENSE`.
+- The `rest-client-publish` job needs the Python provenance job, the `openmed`
+  npm verification job and `rest-client-verify`. It attaches the `npm` GitHub
+  environment, grants `contents: read` and `id-token: write`, builds, and runs
+  `npm publish --ignore-scripts --access public --provenance` through the same
+  OIDC trusted publishing as the `openmed` package. It uses no stored npm token.
+- `rest-client-publish` runs only from a `v*` tag push or a guarded recovery
+  dispatch, never from a pull request, and only while the repository variable
+  `REST_CLIENT_NPM_TRUSTED_PUBLISHER` is `configured`. Without that variable
+  the job is skipped and nothing is uploaded.
+- Recovery and reruns are idempotent in the same way as for `openmed`: an
+  existing `@openmed/rest-client` version is skipped only when its registry
+  `gitHead` matches the immutable tag, the downloaded tarball matches its
+  registry SHA-1, and its contents match a fresh tag build. Any mismatch fails
+  closed.
+- The PyPI `publish` job, the `openmed` `npm-publish` job, the evidence job and
+  the release SBOM job do not depend on either REST client job, so a REST client
+  failure cannot block or alter them.
+
+### REST client trusted publisher setup
+
+Creating the npm scope and trusted publisher is a maintainer step outside the
+repository:
+
+1. Make sure the `@openmed` npm scope exists and the maintainer account can
+   publish to it. npm configures trusted publishers per package, so if
+   `@openmed/rest-client` does not exist on npm yet, create it first, for
+   example with one manual
+   `npm publish --access public --provenance=false` of the tagged
+   `clients/typescript` build. The flag is needed because the manifest's
+   `publishConfig` requests provenance, which npm can only generate on a
+   supported CI runner.
+2. In the `@openmed/rest-client` package settings, add a GitHub Actions trusted
+   publisher for user `maziyarpanahi`, repository `openmed`, workflow filename
+   `publish.yml` and environment `npm`, the same values as for `openmed`.
+3. Set the GitHub repository variable `REST_CLIENT_NPM_TRUSTED_PUBLISHER` to
+   `configured`.
+
+If the REST client job fails after PyPI has published, fix the cause and rerun
+only that job with `gh run rerun RUN_ID --repo maziyarpanahi/openmed --job
+JOB_ID`, as for the `openmed` npm job; the idempotent check skips an upload that
+already matches. Do not dispatch the whole workflow only to publish the client,
+because the PyPI upload is not idempotent. A tag released before the variable
+was set has no REST client upload; the next release tag publishes the client.
+To stop REST client publication, delete the variable or set it to any other
+value.
 
 ## v1.8.0 Incident Lessons
 
@@ -197,9 +281,7 @@ succeeds through the tokenless path, retire the token path:
   ever required, create a short-lived project-scoped token outside the normal CI
   path and revoke it immediately after use.
 
-Keep `NPM_ACCESS_TOKEN` scoped to the npm `openmed` package with publish access,
-store it only in the GitHub `npm` environment, and rotate it before its 90-day
-expiry. The package already exists, so npm Trusted Publishing can replace the
-token without a bootstrap release. When migrating, configure npm for owner
-`maziyarpanahi`, repository `openmed`, workflow `publish.yml`, and environment
-`npm`; then remove `NODE_AUTH_TOKEN` from the publish step and delete the secret.
+npm uses OIDC Trusted Publishing, so publishing-token rotation is unnecessary.
+After the first successful OIDC publication and any older tagged-run recovery,
+delete the obsolete `NPM_ACCESS_TOKEN` GitHub environment secret. Future tags
+use the workflow identity automatically; do not restore a stored npm token.

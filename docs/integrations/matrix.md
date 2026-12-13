@@ -5,7 +5,7 @@ This page is the human-readable view of the machine-readable
 the integration module, optional requirements, network or resource policy, and
 the offline test files that provide its current support evidence.
 
-All rows support Python `>=3.10`. A `core` requirement means the surface uses
+All rows support Python `>=3.11`. A `core` requirement means the surface uses
 OpenMed's base dependencies and does not require an optional extra. Optional
 requirements are copied from the matching `pyproject.toml` extra; they are
 install-time metadata, not runtime imports performed by the matrix.
@@ -69,8 +69,8 @@ constraints, and PHI-free descriptions.
 | `presidio` | Microsoft Presidio | `presidio-analyzer>=2.2.354,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_presidio_adapter.py` | [Feature Map](../feature-map.md) |
 | `pydeid` | pyDeid | `pyDeid>=0.0.1` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_pydeid_adapter.py` | [Feature Map](../feature-map.md) |
 | `quickumls` | QuickUMLS | `quickumls>=1.4,<2` | `user-supplied-resource` | `offline-unit` (1 test file) | `tests/unit/interop/test_scispacy_linker_adapter.py` | [Feature Map](../feature-map.md) |
-| `ray` | Ray Data | `ray[data]>=2.30,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_ray_data.py` | [Feature Map](../feature-map.md) |
-| `ray_map_batches` | Ray Data map_batches | `ray[data]>=2.30,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/integrations/test_ray_map_batches.py` | [Ray Data map-batches](ray-map-batches.md) |
+| `ray` | Ray Data | `ray[data]>=2.57.0,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_ray_data.py` | [Feature Map](../feature-map.md) |
+| `ray_map_batches` | Ray Data map_batches | `ray[data]>=2.57.0,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/integrations/test_ray_map_batches.py` | [Ray Data map-batches](ray-map-batches.md) |
 | `remote_function` | Warehouse remote function | `fastapi>=0.110` | `configured-network` | `offline-unit` (1 test file) | `tests/unit/integrations/test_remote_function.py` | [Warehouse Remote-Function Handler](warehouse-remote-function.md) |
 | `scispacy` | scispaCy UMLS linker | `scispacy>=0.5.4,<1` | `user-supplied-resource` | `offline-unit` (1 test file) | `tests/unit/interop/test_scispacy_linker_adapter.py` | [Feature Map](../feature-map.md) |
 | `scrubadub` | scrubadub | `scrubadub>=2.0,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_scrubadub_adapter.py` | [Feature Map](../feature-map.md) |
