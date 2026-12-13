@@ -179,6 +179,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Maintain a privacy-safe federated contribution ledger with keyed participant pseudonyms, per-field selective disclosure, and offline continuity verification with stable reason codes (#2874).
 
+- Generate deterministic, value-free private-learning threat reports that map a closed federated or synthetic-data deployment declaration to update-inversion, poisoning, collusion, membership, memorization, retention, transport, replay, and metric-disclosure findings with OpenMed control references and no certification claims (#2879).
+
 ## [4.1.0] - 2026-12-06
 
 This release brings shared task packs to the native kits, a local ONNX catalog
