@@ -117,6 +117,38 @@ When Uvicorn's own proxy-header handling rewrites the peer address
 (`--forwarded-allow-ips`), configure only one of the two mechanisms so the
 header is not interpreted twice.
 
+## Rate-Limit Backends and Replica Shares
+
+The request throttle admits requests through a `RateLimitBackend`: one
+`consume(key)` call that returns whether the request may proceed and, if not,
+when to retry. The default backend is the in-memory `TokenBucketRateLimiter`,
+so `OPENMED_SERVICE_RATE_LIMIT_RPS` and `OPENMED_SERVICE_RATE_LIMIT_BURST`
+apply to each process, and a deployment with several replicas admits the
+configured rate once per replica.
+
+`ReplicaDividedRateLimiter` is a second backend for deployments that know how
+many replicas are live. It treats the rate and burst as the budget of the whole
+cluster and limits each replica to that budget divided by the replica count:
+
+- With a cluster rate of 40 requests per second and four replicas, each
+  replica admits about 10 per second. When two replicas remain, each admits
+  about 20.
+- The burst share never drops below one token, so a small burst spread over
+  many replicas does not turn limiting off.
+- The count comes from a provider that the caller injects, and it is read on
+  every admission. When it changes, the share is recomputed and existing
+  buckets are kept: tokens earned before the change are credited at the old
+  rate, and a depleted bucket stays depleted.
+- A provider that raises, or returns a count below one, leaves the last share
+  in force. Limiting does not turn off because membership is unknown.
+
+Dividing is exact only when traffic is spread evenly. A client pinned to one
+replica is limited to that replica's share, not to the cluster limit.
+
+`create_app` keeps the in-memory backend, and no environment variable selects
+the divided one. Code that constructs `ServiceThrottle` passes it as
+`rate_limit_backend`, so single-replica deployments behave as before.
+
 ## Tuning
 
 Start with a high watermark no larger than the request volume that one replica
