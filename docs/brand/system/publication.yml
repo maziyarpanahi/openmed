@@ -864,6 +864,7 @@ classification:
     - security/budget-migrations.md
     - training/federated-distributed-noise.md
     - security/policy-simulation.md
+    - training/federated-accountant-checkpoints.md
     - security/exception-budgets.md
     - security/export-naming.md
     - security/disclosure-policy.md
