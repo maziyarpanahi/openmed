@@ -221,21 +221,18 @@ def test_mismatched_coordinates_are_rejected() -> None:
         compare_champion_challenger(champion, challenger)
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    (
+def test_mismatched_evidence_corpora_are_rejected(subtests) -> None:
+    """Head-to-head metrics must come from the same committed evidence corpora."""
+    for field, value in (
         ("eval_set_hash", "different-eval"),
         ("leakage_fixture_hash", "different-leakage"),
-    ),
-)
-def test_mismatched_evidence_corpora_are_rejected(field: str, value: str) -> None:
-    """Head-to-head metrics must come from the same committed evidence corpora."""
+    ):
+        with subtests.test(field=field, value=value):
+            champion = _report()
+            challenger = _report(**{field: value})
 
-    champion = _report()
-    challenger = _report(**{field: value})
-
-    with pytest.raises(ValueError, match=field):
-        compare_champion_challenger(champion, challenger)
+            with pytest.raises(ValueError, match=field):
+                compare_champion_challenger(champion, challenger)
 
 
 def test_bootstrap_without_champion_promotes_releasable() -> None:
@@ -273,6 +270,7 @@ def test_ledger_reproduces_byte_identically(tmp_path: Path) -> None:
     assert reloaded.record_hash == first.record_hash
 
 
+@pytest.mark.slow
 def test_record_reproduces_across_process(tmp_path: Path) -> None:
     """A record written by the CLI matches the in-process record byte-for-byte."""
 
@@ -347,56 +345,55 @@ def test_promote_writes_pointer_and_record(tmp_path: Path) -> None:
     assert entry.record_hash == verdict.record_hash
 
 
-@pytest.mark.parametrize(
-    "challenger_kwargs",
-    [
+def test_hold_or_reject_never_advances_pointer(subtests, tmp_path) -> None:
+    """A HOLD/REJECT verdict leaves the committed champion pointer untouched."""
+    case_root = tmp_path
+    for challenger_kwargs in [
         {"per_label_recall": {"SSN": 0.9950, "API_KEY": 0.9999}},  # REJECT
         {},  # HOLD (all ties)
-    ],
-)
-def test_hold_or_reject_never_advances_pointer(
-    tmp_path: Path,
-    challenger_kwargs: dict,
-) -> None:
-    """A HOLD/REJECT verdict leaves the committed champion pointer untouched."""
+    ]:
+        with subtests.test(challenger_kwargs=challenger_kwargs):
+            tmp_path = case_root / str(len(list(case_root.iterdir())))
+            tmp_path.mkdir()
 
-    pointer_path = tmp_path / "champion.json"
-    seeded = ChampionPointer(
-        entries={
-            "pii::tiny::mlx-fp": ChampionPointerEntry(
-                family="pii",
-                tier="tiny",
-                format="mlx-fp",
-                champion="v3",
-                record_hash="sha256:" + "0" * 64,
+            pointer_path = tmp_path / "champion.json"
+            seeded = ChampionPointer(
+                entries={
+                    "pii::tiny::mlx-fp": ChampionPointerEntry(
+                        family="pii",
+                        tier="tiny",
+                        format="mlx-fp",
+                        champion="v3",
+                        record_hash="sha256:" + "0" * 64,
+                    )
+                }
             )
-        }
-    )
-    seeded.save(pointer_path)
-    before = pointer_path.read_bytes()
+            seeded.save(pointer_path)
+            before = pointer_path.read_bytes()
 
-    champion = _report()
-    challenger = _report(**challenger_kwargs)
-    verdict = compare_champion_challenger(champion, challenger)
-    assert verdict.verdict in {HOLD, REJECT}
+            champion = _report()
+            challenger = _report(**challenger_kwargs)
+            verdict = compare_champion_challenger(champion, challenger)
+            assert verdict.verdict in {HOLD, REJECT}
 
-    record_path = tmp_path / "record.json"
-    result = apply_promotion(
-        verdict,
-        pointer_path=pointer_path,
-        record_path=record_path,
-    )
+            record_path = tmp_path / "record.json"
+            result = apply_promotion(
+                verdict,
+                pointer_path=pointer_path,
+                record_path=record_path,
+            )
 
-    assert result.promoted is False
-    # The pointer file is byte-for-byte unchanged and the incumbent survives.
-    assert pointer_path.read_bytes() == before
-    assert (
-        ChampionPointer.load(pointer_path).get("pii", "tiny", "mlx-fp").champion == "v3"
-    )
-    # No pointer/record is advanced; an offline issue draft is emitted instead.
-    assert not record_path.exists()
-    assert result.issue_draft is not None
-    assert result.issue_draft["verdict"] == verdict.verdict
+            assert result.promoted is False
+            # The pointer file is byte-for-byte unchanged and the incumbent survives.
+            assert pointer_path.read_bytes() == before
+            assert (
+                ChampionPointer.load(pointer_path).get("pii", "tiny", "mlx-fp").champion
+                == "v3"
+            )
+            # No pointer/record is advanced; an offline issue draft is emitted instead.
+            assert not record_path.exists()
+            assert result.issue_draft is not None
+            assert result.issue_draft["verdict"] == verdict.verdict
 
 
 def test_issue_draft_is_offline_and_deterministic() -> None:
@@ -441,3 +438,106 @@ def test_committed_champion_pointer_is_loadable() -> None:
 
     pointer = ChampionPointer.load()
     assert pointer.to_dict()["schema_version"] == 1
+
+
+def test_champion_pointer_save_is_atomic_on_write_failure(
+    tmp_path, monkeypatch
+) -> None:
+    """A failed mid-write leaves the committed pointer intact, no temp files."""
+
+    pointer_path = tmp_path / "champion.json"
+    ChampionPointer().save(pointer_path)
+    assert [p.name for p in tmp_path.iterdir()] == ["champion.json"]
+    # Use a different, valid serialization so an in-place overwrite is visible.
+    pointer_path.write_bytes(pointer_path.read_bytes().rstrip(b"\n"))
+    committed = pointer_path.read_bytes()
+
+    def explode(src: object, dst: object) -> None:
+        raise OSError("simulated full disk")
+
+    monkeypatch.setattr(os, "replace", explode)
+    with pytest.raises(OSError, match="simulated full disk"):
+        ChampionPointer().save(pointer_path)
+
+    assert pointer_path.read_bytes() == committed
+    assert [p.name for p in tmp_path.iterdir()] == ["champion.json"]
+
+
+# -- missing axes: a challenger that does not measure what the champion did ----
+
+
+def test_challenger_missing_a_critical_label_recall_blocks() -> None:
+    """A critical label the champion reports and the challenger omits is REJECT."""
+
+    champion = _report(per_label_recall={"SSN": 0.9999, "API_KEY": 0.9995})
+    # The challenger never measured API_KEY, so it cannot be shown to hold the
+    # champion's recall there. That is a blocking regression, not a skipped axis.
+    challenger = _report(per_label_recall={"SSN": 0.9999})
+
+    verdict = compare_champion_challenger(champion, challenger)
+
+    assert verdict.verdict == REJECT
+    entry = next(e for e in verdict.ledger if e.axis == "per_label_recall.API_KEY")
+    assert entry.reason == "missing_in_challenger"
+    assert entry.blocking is True
+    assert any("per_label_recall.API_KEY" in reason for reason in verdict.reasons)
+
+
+def test_challenger_missing_a_gate_the_champion_passed_blocks() -> None:
+    """A gate the champion passed that the challenger omits is REJECT."""
+
+    champion = _report(
+        gate_results=(GateCheck("G3", True), GateCheck("G4", True)),
+    )
+    challenger = _report(gate_results=(GateCheck("G4", True),))
+
+    verdict = compare_champion_challenger(champion, challenger)
+
+    assert verdict.verdict == REJECT
+    entry = next(e for e in verdict.ledger if e.axis == "gate.G3")
+    assert entry.reason == "missing_in_challenger"
+    assert entry.blocking is True
+    assert any("gate.G3" in reason for reason in verdict.reasons)
+
+
+def test_champion_missing_the_axis_stays_unaligned() -> None:
+    """An axis the champion never reported keeps today's behaviour: no entry."""
+
+    champion = _report(per_label_recall={"SSN": 0.9999})
+    challenger = _report(per_label_recall={"SSN": 0.9999, "API_KEY": 0.9995})
+
+    verdict = compare_champion_challenger(champion, challenger)
+
+    assert not any(e.axis == "per_label_recall.API_KEY" for e in verdict.ledger)
+    assert all("missing_in_challenger" != e.reason for e in verdict.ledger)
+
+
+def test_challenger_missing_a_gate_the_champion_failed_does_not_block() -> None:
+    """Dropping a gate the champion already failed is not a regression."""
+
+    champion = _report(gate_results=(GateCheck("G3", False, reason="miss"),))
+    challenger = _report(gate_results=())
+
+    verdict = compare_champion_challenger(champion, challenger)
+
+    assert not any(e.axis == "gate.G3" for e in verdict.ledger)
+
+
+@pytest.mark.parametrize("missing_axis", ["recall", "gate"])
+def test_missing_axis_reason_survives_verified_record_roundtrip(missing_axis):
+    champion = _report(gate_results=(GateCheck("G3", True),))
+    challenger = _report(
+        per_label_recall={"SSN": 0.9999} if missing_axis == "recall" else None,
+        gate_results=(GateCheck("G3", True),) if missing_axis == "recall" else (),
+    )
+    verdict = compare_champion_challenger(champion, challenger)
+    restored = PromotionVerdict.from_dict(json.loads(verdict.to_json()))
+
+    assert restored.verify()
+    assert restored.to_json() == verdict.to_json()
+    assert any(entry.reason == "missing_in_challenger" for entry in restored.ledger)
+
+    tampered = verdict.to_dict()
+    entry = next(item for item in tampered["ledger"] if item.get("reason"))
+    entry["reason"] = "altered_reason"
+    assert not PromotionVerdict.from_dict(tampered).verify()
