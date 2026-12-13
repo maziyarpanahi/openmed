@@ -31,6 +31,7 @@ from types import MappingProxyType
 from typing import Any, Final
 
 from openmed.core.audit import hash_text, stable_hash
+from openmed.core.errors import LegacyRootedError
 from openmed.risk.deletion_plan import (
     DeletionArtifact,
     DeletionExecutionError,
@@ -41,6 +42,12 @@ from openmed.risk.deletion_plan import (
 )
 
 from .federated_round import FederatedRoundLifecycle, FederatedRoundState
+
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
 
 FEDERATED_ARTIFACT_PURGE_SCHEMA_VERSION: Final = (
     "openmed.training.federated_artifact_purge.v1"
@@ -171,7 +178,7 @@ _ERROR_CODES: Final = frozenset(
 )
 
 
-class FederatedPurgeError(ValueError):
+class FederatedPurgeError(ValueError, LegacyRootedError):
     """Fixed-code refusal; references, paths and values are never attached.
 
     Attributes:
