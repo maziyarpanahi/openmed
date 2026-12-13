@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -7,17 +7,20 @@ name = "openmed"
 dynamic = ["version"]
 description = "Local-first SDK for clinical extraction and de-identification workflows on hardware you control."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.11.5"
 classifiers = [
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Operating System :: POSIX :: Linux",
   "Operating System :: Microsoft :: Windows",
   "Operating System :: MacOS",
 ]
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 keywords = [
   "biomedical",
   "clinical",
@@ -48,7 +51,7 @@ authors = [
 
 [project.optional-dependencies]
 dev = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "pre-commit>=4.0",
   "cryptography>=50,<51",
@@ -62,16 +65,21 @@ dev = [
   "jinja2>=3.1.6",
   "mcp>=1.30,<2",
   "mypy==2.3.0",
-  "opencc>=1.4.1,<2",
+  # OpenCC publishes no CPython 3.15 wheel yet; see docs/testing.md.
+  "opencc>=1.4.1,<2; python_version < '3.15'",
   # Pillow 13 fixes the image-parser advisories.
   "Pillow==13.0.0",
-  "duckdb>=1.0,<2",
+  # DuckDB first publishes CPython 3.15 wheels in 2.0.
+  "duckdb>=1.0,<2; python_version < '3.15'",
+  "duckdb>=2.0,<3; python_version >= '3.15'",
   "numpy>=1.26",
+  # Exercise real synthetic DICOM parsing in the offline CI suite.
+  "pydicom>=3.0",
   "openpyxl>=3.1,<4",
   "fastapi>=0.110",
   "httpx>=0.27",
   "dask[dataframe]>=2024.8",
-  "opentelemetry-api>=1.45.1,<2",
+  "opentelemetry-api>=1.45.2,<2",
   "opentelemetry-exporter-otlp-proto-http>=1.26,<2",
   "opentelemetry-sdk>=1.26,<2",
   "pandas>=2.0",
@@ -81,7 +89,10 @@ dev = [
   "fsspec>=2026.6.0",
   "fonttools[woff]==4.61.1",
   "grpcio>=1.64",
-  "grpcio-tools>=1.64",
+  "grpcio-health-checking==1.81.1",
+  # grpcio-tools' first CPython 3.15 release needs protobuf 7; see
+  # docs/testing.md.
+  "grpcio-tools>=1.64; python_version < '3.15'",
   "protobuf>=5.26,<7",
   "ruff==0.15.22",
   "strawberry-graphql[fastapi]>=0.327.2,<1",
@@ -117,7 +128,7 @@ fhir = [
 ]
 
 presidio = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "presidio-analyzer>=2.2.354,<3",
 ]
@@ -159,7 +170,7 @@ dask = [
 ]
 
 dagster = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "mako>=1.4.2",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -178,7 +189,8 @@ spacy = [
 
 zh = [
   "jieba>=0.42",
-  "opencc>=1.4.1,<2",
+  # OpenCC publishes no CPython 3.15 wheel yet; see docs/testing.md.
+  "opencc>=1.4.1,<2; python_version < '3.15'",
   "pypinyin>=0.51",
 ]
 
@@ -188,7 +200,8 @@ indic = [
 
 scispacy = [
   "setuptools>=84.1.0",
-  "scispacy>=0.5.4,<1",
+  # scispacy requires NumPy 1, which has no CPython 3.15 wheels.
+  "scispacy>=0.5.4,<1; python_version < '3.15'",
 ]
 
 quickumls = [
@@ -213,7 +226,7 @@ email-msg-gpl = [
 ]
 
 multimodal = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -250,7 +263,7 @@ zh-pkuseg = [
 ]
 
 zh-hanlp = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "hanlp>=2.1,<3",
   "fsspec>=2026.6.0",
@@ -259,7 +272,7 @@ zh-hanlp = [
 ]
 
 awq = [
-  "filelock>=4.2.1; sys_platform == 'linux'",
+  "filelock>=4.3.3; sys_platform == 'linux'",
   "setuptools>=84.1.0; sys_platform == 'linux'",
   "multidict>=6.9.1; sys_platform == 'linux'",
   "aiohttp>=3.14.4; sys_platform == 'linux'",
@@ -272,7 +285,7 @@ awq = [
 ]
 
 gptq = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "multidict>=6.9.1",
   "aiohttp>=3.14.4",
@@ -333,7 +346,8 @@ beam = [
   "setuptools>=84.1.0",
   "Pillow>=13.0.0",
   "multidict>=6.9.1",
-  "apache-beam>=2.73,<3",
+  # Beam caps NumPy below 2.5, which has no CPython 3.15 wheels.
+  "apache-beam>=2.73,<3; python_version < '3.15'",
   "pymongo>=4.18.3",
   "h2>=4.4.1",
 ]
@@ -346,7 +360,9 @@ airflow = [
 ]
 
 duckdb = [
-  "duckdb>=1.0,<2",
+  # DuckDB first publishes CPython 3.15 wheels in 2.0.
+  "duckdb>=1.0,<2; python_version < '3.15'",
+  "duckdb>=2.0,<3; python_version >= '3.15'",
   "numpy>=1.26",
 ]
 
@@ -360,10 +376,12 @@ prefect = [
   "jinja2>=3.1.6",
   "prefect>=3.7,<4",
   "h2>=4.4.1",
-  "oauthlib>=4.0.0",
+  "oauthlib>=4.0.1",
+  "semver>=3.1.3",
 ]
 
 cloud = [
+  "pyasn1>=0.6.5",
   "multidict>=6.9.1",
   "aiohttp>=3.14.4",
   "fsspec>=2026.6.0",
@@ -371,7 +389,7 @@ cloud = [
   "s3fs>=2025.9.0",
   "gcsfs>=2025.9.0",
   "adlfs>=2025.8.0",
-  "oauthlib>=4.0.0",
+  "oauthlib>=4.0.1",
 ]
 
 journey = [
@@ -381,10 +399,10 @@ journey = [
 ]
 
 ray = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
-  "ray[data]>=2.30,<3",
+  "ray[data]>=2.57.0,<3",
 ]
 
 spark = [
@@ -394,13 +412,13 @@ spark = [
 ]
 
 snowflake = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "snowflake-snowpark-python>=1.0,<2",
 ]
 
 hf = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -414,7 +432,7 @@ hf = [
 # Core pipeline observability. The SDK enables caller-owned in-process
 # providers and test exporters; no network exporter is included or configured.
 otel = [
-  "opentelemetry-api>=1.45.1,<2",
+  "opentelemetry-api>=1.45.2,<2",
   "opentelemetry-sdk>=1.26,<2",
 ]
 
@@ -422,8 +440,9 @@ service = [
   "cryptography>=50,<51",
   "fastapi>=0.110",
   "grpcio>=1.64",
+  "grpcio-health-checking==1.81.1",
   "httpx>=0.27",
-  "opentelemetry-api>=1.45.1,<2",
+  "opentelemetry-api>=1.45.2,<2",
   "opentelemetry-exporter-otlp-proto-http>=1.26,<2",
   "opentelemetry-sdk>=1.26,<2",
   "protobuf>=5.26,<7",
@@ -433,7 +452,7 @@ service = [
 
 # Client libraries only. OpenMed never installs Triton or KServe servers.
 triton = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
   "grpcio>=1.64",
@@ -450,7 +469,7 @@ operator = [
 ]
 
 gliner = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -462,7 +481,7 @@ gliner = [
 # scikit-learn, so they stay out of the base install. The ONNX path uses the
 # onnx-runtime extra instead.
 gliclass = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -474,7 +493,7 @@ gliclass = [
 ]
 
 gliformer = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -486,7 +505,7 @@ gliformer = [
 ]
 
 gliner2 = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -494,8 +513,26 @@ gliner2 = [
   "torch>=2.13.0",
 ]
 
+edge-asr = [
+  "numpy>=2; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "mlx-whisper>=0.4.3,<0.5; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "mlx>=0.32.4; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "torch>=2.13.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "filelock>=4.3.3; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "fsspec>=2026.6.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "jinja2>=3.1.6; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+
+edge-vlm = [
+  # Optional reference provider; model weights are provisioned separately.
+  "mlx-vlm>=0.7.11,<0.8; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  # Earlier releases cannot load this checkpoint's Pillow-only image processor.
+  "transformers>=5.22.1,<6; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "Pillow>=13.0.0",
+]
+
 mlx = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
   "mlx>=0.22",
@@ -509,7 +546,7 @@ mlx = [
 ]
 
 coreml = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -520,7 +557,7 @@ coreml = [
 ]
 
 onnx = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -531,8 +568,15 @@ onnx = [
   "transformers>=4.50",
 ]
 
+# Optional local CPU diarization; weights are supplied separately by the caller.
+edge-diarization = [
+  "sherpa-onnx==2.0.1",
+  "numpy>=1.26",
+  "psutil>=7.1.3",
+]
+
 onnx-runtime = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
   "huggingface-hub>=0.30",
@@ -545,7 +589,7 @@ onnx-runtime = [
 # graph-building, Torch, and Transformers dependencies; use onnx-runtime when
 # the application also needs OpenMed's Hub download path.
 edge-sbc = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
   "numpy>=1.26",
@@ -554,11 +598,12 @@ edge-sbc = [
 ]
 
 openvino = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
   "openvino>=2024.0",
-  "nncf>=2.10",
+  # NNCF caps NumPy below 2.5, which has no CPython 3.15 wheels.
+  "nncf>=2.10; python_version < '3.15'",
   "onnxruntime>=1.16",
   "transformers>=4.50",
 ]
@@ -577,7 +622,7 @@ docs = [
 ]
 
 yasbd = [
-  "yasbd-lib>=0.14.0,<0.15",
+  "yasbd-lib>=1.0,<2",
 ]
 
 [project.scripts]
@@ -589,7 +634,8 @@ openmed-journey = "openmed.deploy.journey:main"
 
 [tool.uv]
 constraint-dependencies = [
-  "filelock>=4.2.1",
+  "pyasn1>=0.6.5",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "certifi>=2026.10.19",
   "Pillow>=13.0.0",
@@ -605,22 +651,39 @@ constraint-dependencies = [
   "pymongo>=4.18.3",
   "datasets>=5.0.1",
   "h2>=4.4.1",
-  "oauthlib>=4.0.0",
+  "oauthlib>=4.0.1",
   # Keep transitive optional model backends above the checkpoint/native-op fixes.
   "torch>=2.13.0",
-  "tornado>=6.6",
+  "tornado>=6.6.1",
   "urllib3>=2.8.0",
   "virtualenv>=21.14.9",
   "brotli>=1.2.1",
   "brotlicffi>=1.2.1.0",
-  "dnspython>=2.9.0",
+  "dnspython>=2.9.2",
   "msgpack>=1.2.3",
   "nltk>=3.10.4",
+  "soupsieve>=4.0.0",
   "graphql-core>=3.2.12",
-  "opentelemetry-api>=1.45.1",
+  "opentelemetry-api>=1.45.2",
   "gitpython>=3.2.1",
   "betterproto==2.0.0b6",
   "pyjwt>=2.14.0",
+  # CPython 3.15: the versions locked for 3.11-3.14 publish no cp315 wheels.
+  # These bounds apply only to the 3.15 resolution fork, so the 3.11-3.14
+  # resolutions in uv.lock stay unchanged.
+  "rpds-py>=2026.5.1; python_version >= '3.15'",
+  "pydantic-core>=2.48.0; python_version >= '3.15'",
+  "cffi>=2.1.0; python_version >= '3.15'",
+  "markupsafe>=3.0.4; python_version >= '3.15'",
+  "grpcio>=1.84.0; python_version >= '3.15'",
+  "numpy>=2.5.2; python_version >= '3.15'",
+  "pandas>=3.0.6; python_version >= '3.15'",
+  "librt>=0.14.0; python_version >= '3.15'",
+  "hypothesis>=6.156.4; python_version >= '3.15'",
+  "pyarrow>=26.0.0; python_version >= '3.15'",
+  "httptools>=0.9.0; python_version >= '3.15'",
+  "uvloop>=0.23.0; python_version >= '3.15'",
+  "watchfiles>=1.3.0; python_version >= '3.15'",
 ]
 override-dependencies = [
   # Beam 2.75 caps these below their patched releases even though its
@@ -635,9 +698,24 @@ override-dependencies = [
   # Snowflake Connector 4.x caps filelock below 4, and every Snowpark release
   # excludes Connector 5. Its cache locks use only the FileLock API that
   # filelock 4 keeps.
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
 ]
 conflicts = [
+  # The qualified ASR numerical stack uses NumPy 2; scispacy 0.6 requires 1.x.
+  [
+    { extra = "edge-asr" },
+    { extra = "scispacy" },
+  ],
+  # AWQ pins an older Transformers runtime than the optional VLM backend.
+  [
+    { extra = "edge-vlm" },
+    { extra = "awq" },
+  ],
+  # The optional VLM runtime needs NumPy 2; SciSpaCy 0.6 requires NumPy 1.
+  [
+    { extra = "edge-vlm" },
+    { extra = "scispacy" },
+  ],
   [
     { extra = "airflow" },
     { extra = "ocr-paddle" },

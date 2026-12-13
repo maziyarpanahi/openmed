@@ -944,3 +944,52 @@ def test_genesis_identifier_is_validated():
             genesis_id=SENTINEL_SITE,
         )
     assert_code(excinfo, "identifier_invalid")
+
+
+def test_error_is_rooted_in_the_openmed_hierarchy():
+    from openmed.core.errors import LegacyRootedError, OpenMedError
+
+    error = AccountantCheckpointError("stale_checkpoint", "generation")
+
+    assert isinstance(error, ValueError)
+    assert isinstance(error, LegacyRootedError)
+    assert isinstance(error, OpenMedError)
+    assert error.code == "stale_checkpoint"
+    assert error.args == ("stale_checkpoint: generation",)
+
+
+def test_module_declares_the_experimental_private_learning_literal():
+    import ast
+    from pathlib import Path
+
+    import openmed.training.federated_accountant_checkpoint as module
+
+    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+    declared = [
+        ast.literal_eval(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "__openmed_stability__"
+            for target in node.targets
+        )
+    ]
+
+    assert declared == [
+        {"level": "experimental", "feature": "private_learning", "ga_target": "7.0"}
+    ]
+
+
+def test_unrepresentable_integers_are_refused_with_a_reason_code():
+    with pytest.raises(AccountantCheckpointError) as excinfo:
+        AccountantCompositionParameters(
+            composition="rdp", delta=1e-5, max_epsilon=10**400
+        )
+    assert_code(excinfo, "parameters_invalid")
+    with pytest.raises(AccountantCheckpointError) as excinfo:
+        AccountantMechanism(
+            round_digest="sha256:" + "0" * 64,
+            mechanism="subsampled_gaussian",
+            parameters={"noise_multiplier": 10**400},
+        )
+    assert_code(excinfo, "mechanism_invalid")

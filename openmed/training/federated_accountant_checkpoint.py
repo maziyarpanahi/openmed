@@ -33,7 +33,14 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Final, Protocol, runtime_checkable
 
+from openmed.core.errors import LegacyRootedError
 from openmed.risk import budget_migration as _budget_migration
+
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
 
 __all__ = [
     "ACCOUNTANT_CHECKPOINT_REASON_CODES",
@@ -172,7 +179,7 @@ _BOUNDARY_KEYS: Final[frozenset[str]] = frozenset(
 )
 
 
-class AccountantCheckpointError(ValueError):
+class AccountantCheckpointError(ValueError, LegacyRootedError):
     """Raised with a fixed reason code when a checkpoint operation is refused.
 
     The message is only ``"<code>: <field>"``. It never echoes input values,
@@ -201,7 +208,10 @@ def _fail(code: str, field_name: str) -> AccountantCheckpointError:
 def _finite(value: Any, *, code: str, field_name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise _fail(code, field_name)
-    parsed = float(value)
+    try:
+        parsed = float(value)
+    except OverflowError:
+        raise _fail(code, field_name) from None
     if not math.isfinite(parsed):
         raise _fail(code, field_name)
     return 0.0 if parsed == 0.0 else parsed

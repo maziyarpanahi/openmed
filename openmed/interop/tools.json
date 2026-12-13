@@ -1069,6 +1069,11 @@
                     "required": [
                       "max_input_chars"
                     ]
+                  },
+                  {
+                    "required": [
+                      "media"
+                    ]
                   }
                 ]
               },
@@ -1078,6 +1083,25 @@
                     "const": "question_set"
                   }
                 }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "schema_version": {
+                  "const": "1.1.0"
+                }
+              },
+              "required": [
+                "schema_version"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "media"
+                ]
               }
             }
           },
@@ -1151,6 +1175,44 @@
             "maximum": 131072,
             "minimum": 1,
             "type": "integer"
+          },
+          "media": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "byte_size": {
+                  "maximum": 8388608,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "data": {
+                  "contentEncoding": "base64",
+                  "maxLength": 11184812,
+                  "type": "string"
+                },
+                "media_type": {
+                  "enum": [
+                    "image/png",
+                    "image/jpeg",
+                    "video/mp4",
+                    "audio/wav"
+                  ]
+                },
+                "sha256": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "media_type",
+                "sha256",
+                "byte_size",
+                "data"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "type": "array"
           },
           "mode": {
             "enum": [
@@ -1358,10 +1420,11 @@
             "type": "array"
           },
           "schema_version": {
-            "description": "Omitted, it resolves to 1.1.0 when a 1.1.0 field is present and to 1.0.0 otherwise.",
+            "description": "Omitted, it resolves to the lowest version carrying every field present: 1.2.0 with media, 1.1.0 with another extension field and 1.0.0 otherwise.",
             "enum": [
               "1.0.0",
-              "1.1.0"
+              "1.1.0",
+              "1.2.0"
             ],
             "type": "string"
           },
@@ -1380,7 +1443,7 @@
       },
       "name": "openmed_decide",
       "output_schema": {
-        "$id": "https://openmed.dev/schemas/decision-result/1.1.0",
+        "$id": "https://openmed.dev/schemas/decision-result/1.2.0",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "allOf": [
@@ -1539,13 +1602,13 @@
                 "type": "string"
               },
               "license_id": {
-                "enum": [
-                  "Apache-2.0",
-                  "BSD-2-Clause",
-                  "BSD-3-Clause",
-                  "MIT",
-                  "MPL-2.0"
-                ],
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9 .()+:/_-]{0,127}$",
+                "type": "string"
+              },
+              "license_sha256": {
+                "pattern": "^[0-9a-f]{64}$",
                 "type": "string"
               },
               "local": {
@@ -2025,7 +2088,8 @@
           "schema_version": {
             "enum": [
               "1.0.0",
-              "1.1.0"
+              "1.1.0",
+              "1.2.0"
             ],
             "type": "string"
           },
@@ -2078,7 +2142,7 @@
         "type": "object"
       },
       "stability": "stable",
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "annotations": {
