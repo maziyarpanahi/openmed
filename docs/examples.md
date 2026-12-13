@@ -94,6 +94,7 @@ content-security policy blocks the optional inline styling.
 | `examples/pii_multilingual_new_languages.py` | Exercises Dutch, Hindi, Telugu, Portuguese, Arabic, Japanese, and Turkish registry entries, locale-specific regex matches, and optional live extraction with the new public checkpoints. |
 | `examples/gradio_deid_app.py` | Interactive Gradio UI to paste synthetic text, pick a `mask`/`replace`/`hash` method, and view the de-identified output plus detected entities (optional `pip install gradio`). |
 | `examples/v16_policy_audit_release_gates.py` | Demonstrates v1.6 policy profiles, canonical spans, signed audit reports, review bundles, redaction previews, leakage heatmaps, and k-anonymity metrics without model downloads. |
+| [`examples/verify_audit_report.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/verify_audit_report.py) | Signs a synthetic de-identification audit report, verifies a received copy, then changes one span offset and shows verification failing. Reads the HMAC key from `OPENMED_AUDIT_KEY` or generates a throwaway one, and never prints it. |
 | `examples/structured_release_risk.py` | Runs a synthetic structured release through advisory quasi-identifier discovery, explicit patient-level k/l/t policy review, anonymization, materialized-output validation, and aggregate expert-review evidence. |
 | `examples/structured_population_risk.py` | Measures exact offline k-map, exact-linkage risk, and delta-presence for a fabricated sample against a fabricated reference population using patient-level joint QI profiles. |
 | `examples/v17_multimodal_browser_interop.py` | Demonstrates v1.7 multimodal and interop surfaces: AsciiDoc offset projection, OCR contracts, chat JSONL, CSV manifests, FHIR, HL7 v2, and Transformers.js browser bundle checks. |
@@ -105,6 +106,7 @@ content-security policy blocks the optional inline styling.
 | `examples/first_five_minutes_redact_extract_fhir.py` | Walks through synthetic redaction, deterministic clinical extraction, and FHIR Bundle assembly. |
 | `examples/interop_fhir_export.py` | Exports synthetic grounded spans through the public `to_fhir()` facade, smoke-checks the transaction Bundle, and prints JSON; see the [FHIR and OMOP interoperability guide](./guides/fhir-omop-interoperability.md). |
 | `examples/v3_golden_journey.py` | Executes the offline five-source v3 conformance Journey and prints a compact receipt derived from real library contracts. |
+| `examples/federated_round_walkthrough.py` | Walks through an offline synthetic metadata-only round: update validation, schema grouping, metric suppression, and JSON or Markdown status; see the [federated round walkthrough](./training/federated-round-lifecycle.md#offline-round-walkthrough). |
 | [`examples/v30_sdoh_timeline.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/v30_sdoh_timeline.py) | Runs section-scoped SDOH extraction, explicitly anchored temporal normalization and a timeline on embedded synthetic data; prints controlled labels, offsets and states only. |
 | [`examples/v30_nli_relations.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/v30_nli_relations.py) | Runs explicit development NLI and a synthetic calibration double, then binds diagnosis/treatment and procedure/indication candidates to evidence and human-review queue bands. |
 | `examples/datasets_walkthrough.py` | Loads one bundled synthetic golden fixture and runs the public `extract_pii`/`deidentify` API with offline-first model handling. |
@@ -237,8 +239,7 @@ python examples/datasets_walkthrough.py
 
 ## Apple Silicon & Swift recipes
 
-The OpenMed `3.2.0` candidate retains release-critical Apple, Android, browser,
-and service entry points. Native feature coverage differs by platform:
+OpenMed 4.1.0 includes Apple, Android, browser, and service entry points. Native feature coverage differs by platform:
 
 - [MLX Backend](./mlx-backend.md) for Python on Apple Silicon Macs, including Privacy Filter, OpenMed Multilingual Privacy Filter, and experimental GLiNER-family artifacts
 - [OpenMedKit (Swift Package)](./swift-openmedkit.md) for macOS, iOS, and iPadOS apps

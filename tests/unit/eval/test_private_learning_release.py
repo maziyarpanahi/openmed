@@ -810,3 +810,15 @@ def test_injected_clock_bounds_evidence_age() -> None:
         row["reason_codes"] == ["evidence_from_future"]
         for row in packet.to_dict()["items"]
     )
+
+
+def test_error_is_rooted_in_the_openmed_hierarchy() -> None:
+    from openmed.core.errors import LegacyRootedError, OpenMedError
+
+    error = PrivateLearningReleaseError("manifest_invalid")
+
+    assert isinstance(error, ValueError)
+    assert isinstance(error, LegacyRootedError)
+    assert isinstance(error, OpenMedError)
+    assert error.args == ("manifest_invalid",)
+    assert str(error) == "manifest_invalid"
