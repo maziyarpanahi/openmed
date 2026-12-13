@@ -101,6 +101,14 @@ is abandoned and retried.
 `checkpoint_missing`, and `genesis` on a non-empty store is refused with
 `genesis_conflict`.
 
+`reservation(round_digest)` returns a value-free view of a reserved round: its
+mechanism, the chain digest of its reservation event (the `head_digest` of the
+receipt `begin_round` returned) and its outcome, `None` while it is uncertain.
+A caller that retries after a crash uses it to recognise its own earlier
+reservation, because `begin_round` refuses a repeated reference with
+`round_duplicate`. The round coordinator's accounting adapter in
+`openmed.training.federated.coordinator_ports` does this.
+
 ## Checkpoint format
 
 A checkpoint is canonical JSON (sorted keys, compact separators, ASCII, no

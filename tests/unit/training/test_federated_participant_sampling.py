@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import math
 import pickle
@@ -554,6 +555,36 @@ def test_malformed_accountant_input_is_rejected(accountant_round: object) -> Non
     declaration = _operational_selection(round_index=9).declaration
     with _raises(E.INVALID_ACCOUNTANT_INPUT):
         require_accountant_rate(declaration, accountant_round)  # type: ignore[arg-type]
+
+
+def test_declaration_digest_is_canonical_and_binds_every_field() -> None:
+    selection = _test_selector(0.25).select(
+        round_index=3, eligible_pseudonyms=_pseudonyms(40), disclosure=UNDISCLOSED
+    )
+    declaration = selection.declaration
+    canonical = json.dumps(
+        declaration.to_dict(), sort_keys=True, separators=(",", ":")
+    ).encode("ascii")
+    expected = hashlib.sha256(
+        b"openmed.training.federated_participant_sampling.v1\x00" + canonical
+    ).hexdigest()
+    assert declaration.digest == "sha256:" + expected
+    # Same seed, same round: the same declaration and digest.
+    again = _test_selector(0.25).select(
+        round_index=3, eligible_pseudonyms=_pseudonyms(40), disclosure=UNDISCLOSED
+    )
+    assert again.declaration.digest == declaration.digest
+    # Another round or rate changes the digest.
+    for other in (
+        _test_selector(0.25).select(
+            round_index=4, eligible_pseudonyms=_pseudonyms(40), disclosure=UNDISCLOSED
+        ),
+        _test_selector(0.5).select(
+            round_index=3, eligible_pseudonyms=_pseudonyms(40), disclosure=UNDISCLOSED
+        ),
+    ):
+        assert other.declaration.digest != declaration.digest
+    assert SENTINEL_PREFIX not in declaration.digest
 
 
 def test_forged_declarations_are_refused() -> None:

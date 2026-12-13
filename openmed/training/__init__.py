@@ -1,6 +1,7 @@
 """Standardized OpenMed training recipes."""
 
 from importlib import import_module
+from types import MappingProxyType
 from typing import Any
 
 __all__ = [
@@ -47,6 +48,7 @@ __all__ = [
     "JOURNEY_SPECIALIST_SCHEMA_VERSION",
     "JOURNEY_SPECIALIST_TASKS",
     "PRESET_BY_MODE",
+    "PRIVATE_LEARNING_STABILITY",
     "QLORA_CONFIG_SCHEMA_VERSION",
     "QLORA_SMOKE_PRESET",
     "QLORA_SMOKE_RESULT_SCHEMA_VERSION",
@@ -156,6 +158,15 @@ __all__ = [
     "FederatedUpdateMetadata",
     "FederatedUpdateMetadataError",
     "FederatedUpdatePolicy",
+    "FEDERATED_PREFLIGHT_SCHEMA_VERSION",
+    "FederatedPreflightFinding",
+    "FederatedPreflightReport",
+    "FederatedPreflightStatus",
+    "check_federated_environment",
+    "check_federated_schedule",
+    "check_federated_update_schema",
+    "check_federated_metric_schema",
+    "run_federated_preflight",
     "HARD_NEGATIVE_CATEGORIES",
     "HardNegativeExample",
     "HardNegativeGenerator",
@@ -213,6 +224,20 @@ __all__ = [
     "build_directid_dataset_evidence",
     "build_federated_round_status",
     "build_federated_metric_envelope",
+    "clip_federated_update",
+    "fingerprint_clipping_policy",
+    "CLIPPING_REASON_CODES",
+    "ClippedFederatedUpdate",
+    "FederatedClippingPolicy",
+    "FederatedClippingReport",
+    "FederatedLayerClipDiagnostics",
+    "FederatedUpdateClippingError",
+    "MAX_CLIPPING_ELEMENTS_PER_LAYER",
+    "MAX_CLIPPING_LAYERS",
+    "MAX_CLIPPING_NORM_BOUND",
+    "MAX_CLIPPING_TOTAL_ELEMENTS",
+    "MAX_CLIPPING_VALUE",
+    "UPDATE_CLIPPING_SCHEMA_VERSION",
     "build_specialist_split",
     "config_hash",
     "clinical_family_recipe_hash",
@@ -288,10 +313,47 @@ __all__ = [
     "load_teacher_ensemble_config",
     "resolve_family_agreement_policy",
     "validate_ensemble_against_manifest",
+    "DEFAULT_FEDERATED_UPDATE_MINIMUM_GROUP_SIZE",
+    "DEFAULT_MAX_BATCH_UPDATES",
+    "FEDERATED_UPDATE_BATCH_REASON_CODES",
+    "FEDERATED_UPDATE_BATCH_SCHEMA_VERSION",
+    "MAX_BATCH_UPDATES",
+    "FederatedUpdateBatchError",
+    "FederatedUpdateBatchFinding",
+    "FederatedUpdateBatchPolicy",
+    "FederatedUpdateBatchReasonCode",
+    "FederatedUpdateBatchReport",
+    "FederatedUpdateBatchStatus",
+    "FederatedUpdateGroup",
+    "FederatedUpdateOutcome",
+    "check_federated_update_batch",
+    "DP_BUDGET_MAX_EPSILON",
+    "DP_BUDGET_POLICY_FIELDS",
+    "DP_BUDGET_POLICY_REASON_CODES",
+    "DP_BUDGET_POLICY_SCHEMA_VERSION",
+    "DPAccountant",
+    "DPBudgetPolicy",
+    "DPBudgetPolicyError",
+    "DPBudgetPolicyFinding",
+    "DPBudgetPolicyRejected",
+    "DPBudgetPolicyReport",
+    "DPBudgetScope",
+    "DPComposition",
+    "DPExhaustion",
+    "build_dp_budget_policy",
+    "fingerprint_dp_budget_policy",
+    "validate_dp_budget_policy",
 ]
 
 
 def __getattr__(name: str) -> Any:
+    if name == "PRIVATE_LEARNING_STABILITY":
+        # The experimental package's literal declaration is the single source;
+        # importing it loads no execution module and emits no warning.
+        federated = import_module(".federated", __name__)
+        stability = MappingProxyType(dict(federated.__openmed_stability__))
+        globals()[name] = stability
+        return stability
     if name in {
         "JOURNEY_SPECIALIST_ADAPTER_METHODS",
         "JOURNEY_SPECIALIST_ARCHITECTURES",
@@ -374,6 +436,37 @@ def __getattr__(name: str) -> Any:
             ".federated_update_metadata", __name__
         )
         return getattr(federated_update_metadata, name)
+    if name in {
+        "FEDERATED_PREFLIGHT_SCHEMA_VERSION",
+        "FederatedPreflightFinding",
+        "FederatedPreflightReport",
+        "FederatedPreflightStatus",
+        "check_federated_environment",
+        "check_federated_metric_schema",
+        "check_federated_schedule",
+        "check_federated_update_schema",
+        "run_federated_preflight",
+    }:
+        federated_preflight = import_module(".federated_preflight", __name__)
+        return getattr(federated_preflight, name)
+    if name in {
+        "DEFAULT_FEDERATED_UPDATE_MINIMUM_GROUP_SIZE",
+        "DEFAULT_MAX_BATCH_UPDATES",
+        "FEDERATED_UPDATE_BATCH_REASON_CODES",
+        "FEDERATED_UPDATE_BATCH_SCHEMA_VERSION",
+        "MAX_BATCH_UPDATES",
+        "FederatedUpdateBatchError",
+        "FederatedUpdateBatchFinding",
+        "FederatedUpdateBatchPolicy",
+        "FederatedUpdateBatchReasonCode",
+        "FederatedUpdateBatchReport",
+        "FederatedUpdateBatchStatus",
+        "FederatedUpdateGroup",
+        "FederatedUpdateOutcome",
+        "check_federated_update_batch",
+    }:
+        federated_update_batch = import_module(".federated_update_batch", __name__)
+        return getattr(federated_update_batch, name)
     if name in {
         "DEFAULT_FEDERATED_MINIMUM_GROUP_SIZE",
         "FEDERATED_ROUND_STATUS_SCHEMA_VERSION",
@@ -659,9 +752,47 @@ def __getattr__(name: str) -> Any:
         ensemble = import_module(".ensemble", __name__)
         return getattr(ensemble, name)
     if name in {
+        "CLIPPING_REASON_CODES",
+        "MAX_CLIPPING_ELEMENTS_PER_LAYER",
+        "MAX_CLIPPING_LAYERS",
+        "MAX_CLIPPING_NORM_BOUND",
+        "MAX_CLIPPING_TOTAL_ELEMENTS",
+        "MAX_CLIPPING_VALUE",
+        "UPDATE_CLIPPING_SCHEMA_VERSION",
+        "ClippedFederatedUpdate",
+        "FederatedClippingPolicy",
+        "FederatedClippingReport",
+        "FederatedLayerClipDiagnostics",
+        "FederatedUpdateClippingError",
+        "clip_federated_update",
+        "fingerprint_clipping_policy",
+    }:
+        update_clipping = import_module(".federated.update_clipping", __name__)
+        return getattr(update_clipping, name)
+    if name in {
         "ReproVerificationResult",
         "verify_reproducibility_inputs",
     }:
         repro_verify = import_module(".repro_verify", __name__)
         return getattr(repro_verify, name)
+    if name in {
+        "DP_BUDGET_MAX_EPSILON",
+        "DP_BUDGET_POLICY_FIELDS",
+        "DP_BUDGET_POLICY_REASON_CODES",
+        "DP_BUDGET_POLICY_SCHEMA_VERSION",
+        "DPAccountant",
+        "DPBudgetPolicy",
+        "DPBudgetPolicyError",
+        "DPBudgetPolicyFinding",
+        "DPBudgetPolicyRejected",
+        "DPBudgetPolicyReport",
+        "DPBudgetScope",
+        "DPComposition",
+        "DPExhaustion",
+        "build_dp_budget_policy",
+        "fingerprint_dp_budget_policy",
+        "validate_dp_budget_policy",
+    }:
+        dp_budget_policy = import_module(".dp_budget_policy", __name__)
+        return getattr(dp_budget_policy, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

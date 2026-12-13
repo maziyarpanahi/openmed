@@ -24,6 +24,7 @@ from openmed.training.federated.robust_aggregate import (
     RobustAggregate,
     RobustAggregationConfig,
     RobustAggregationError,
+    RobustAggregationFunction,
     aggregate_adapter_updates,
 )
 from openmed.training.federated_update_metadata import (
@@ -817,3 +818,129 @@ def test_module_declares_the_experimental_private_learning_literal() -> None:
     assert declared == [
         {"level": "experimental", "feature": "private_learning", "ga_target": "7.0"}
     ]
+
+
+# --- Flat-vector aggregation function --------------------------------------
+
+
+def _flatten(value) -> tuple[float, ...]:
+    if isinstance(value, tuple):
+        return tuple(item for nested in value for item in _flatten(nested))
+    return (value,)
+
+
+@pytest.mark.parametrize("strategy", ROBUST_AGGREGATION_STRATEGIES)
+def test_function_matches_the_adapter_aggregate(strategy):
+    policy = _policy((2, 2), extra=True)
+    rows = [
+        [0.5, -1.0, 2.0, 0.25, 1.0, -0.5],
+        [1.5, 0.0, -2.0, 0.75, -1.0, 0.5],
+        [2.5, 1.0, 0.0, -0.25, 3.0, 1.5],
+        [3.5, 2.0, 1.0, 0.0, 2.0, -1.5],
+        [SENTINEL, -SENTINEL, SENTINEL, SENTINEL, -SENTINEL, SENTINEL],
+    ]
+    updates = [
+        _update(
+            policy,
+            index,
+            {NAME_A: [row[0:2], row[2:4]], NAME_B: row[4:6]},
+        )
+        for index, row in enumerate(rows)
+    ]
+    expected = aggregate_adapter_updates(
+        updates, policy=policy, config=_config(strategy, 1)
+    )
+    function = RobustAggregationFunction(_config(strategy, 1))
+    flat = function.aggregate([tuple(row) for row in rows])
+    assert function.rule_id == strategy
+    assert flat == _flatten(expected.tensor(NAME_A)) + _flatten(expected.tensor(NAME_B))
+    assert type(flat) is tuple
+    assert all(type(value) is float for value in flat)
+
+
+@pytest.mark.parametrize("strategy", ROBUST_AGGREGATION_STRATEGIES)
+def test_function_is_invariant_under_input_permutation(strategy):
+    function = RobustAggregationFunction(_config(strategy, 1))
+    rows = [tuple(row) for row in [*HONEST_ROWS, [100.0, -50.0, 0.0]]]
+    results = {function.aggregate(list(order)) for order in permutations(rows)}
+    assert len(results) == 1
+
+
+def test_function_keeps_one_extreme_update_inside_the_honest_range():
+    function = RobustAggregationFunction(_config(TRIMMED, 1))
+    result = function.aggregate([*map(tuple, HONEST_ROWS), (1e9, -1e9, 1e9)])
+    for index, value in enumerate(result):
+        column = [row[index] for row in HONEST_ROWS]
+        assert min(column) <= value <= max(column)
+
+
+@pytest.mark.parametrize("strategy", ROBUST_AGGREGATION_STRATEGIES)
+@pytest.mark.parametrize(("count", "f"), [(2, 1), (4, 2), (1, 1)])
+def test_function_fails_closed_below_two_f_plus_one(strategy, count, f):
+    function = RobustAggregationFunction(_config(strategy, f))
+    rows = [tuple(row) for row in HONEST_ROWS[:count]]
+    with pytest.raises(RobustAggregationError) as excinfo:
+        function.aggregate(rows)
+    assert _code(excinfo) == "robust_adversary_bound_exceeded"
+
+
+@pytest.mark.parametrize(
+    ("updates", "code"),
+    [
+        ("abc", "robust_update_invalid"),
+        (None, "robust_update_invalid"),
+        ([], "robust_adversary_bound_exceeded"),
+        ([(1.0, 2.0), (), (3.0, 4.0)], "robust_update_invalid"),
+        ([(1.0, 2.0), "ab", (3.0, 4.0)], "robust_update_invalid"),
+        ([(1.0, 2.0), (2.0,), (3.0, 4.0)], "robust_shape_mismatch"),
+        ([(1.0, 2.0), ((2.0,), 1.0), (3.0, 4.0)], "robust_shape_mismatch"),
+        ([(1.0, 2.0), (2.0, math.nan), (3.0, 4.0)], "robust_non_finite_value"),
+        ([(1.0, 2.0), (2.0, math.inf), (3.0, 4.0)], "robust_non_finite_value"),
+        ([(1.0, 2.0), (2.0, True), (3.0, 4.0)], "robust_update_invalid"),
+        ([(1.0, 2.0), (2.0, "1"), (3.0, 4.0)], "robust_update_invalid"),
+        ([(1.0, 2.0), (2.0, 1.0e13), (3.0, 4.0)], "robust_value_out_of_range"),
+        ([(1.0, 2.0), (1.0, 2.0), (3.0, 4.0)], "robust_duplicate_update"),
+        ([(0.0, 2.0), (-0.0, 2.0), (3.0, 4.0)], "robust_duplicate_update"),
+    ],
+)
+def test_function_refuses_malformed_batches(updates, code):
+    function = RobustAggregationFunction(_config(TRIMMED, 1))
+    with pytest.raises(RobustAggregationError) as excinfo:
+        function.aggregate(updates)
+    assert _code(excinfo) == code
+    assert excinfo.value.__cause__ is None
+
+
+def test_function_enforces_batch_limits(monkeypatch):
+    monkeypatch.setattr(robust_module, "MAX_ROBUST_UPDATES", 3)
+    function = RobustAggregationFunction(_config(TRIMMED, 1))
+    with pytest.raises(RobustAggregationError) as excinfo:
+        function.aggregate([tuple(row) for row in HONEST_ROWS])
+    assert _code(excinfo) == "robust_limit_exceeded"
+    monkeypatch.setattr(robust_module, "MAX_ROBUST_UPDATES", 1024)
+    monkeypatch.setattr(robust_module, "MAX_ROBUST_TOTAL_VALUES", 11)
+    with pytest.raises(RobustAggregationError) as excinfo:
+        function.aggregate([tuple(row) for row in HONEST_ROWS])
+    assert _code(excinfo) == "robust_limit_exceeded"
+
+
+def test_function_errors_never_echo_values():
+    function = RobustAggregationFunction(_config(TRIMMED, 1))
+    with pytest.raises(RobustAggregationError) as excinfo:
+        function.aggregate([(SENTINEL, 1.0), (SENTINEL, math.nan), (1.0, 2.0)])
+    rendered = "".join(traceback.format_exception_only(excinfo.value))
+    assert "987654" not in rendered
+    assert repr(function).count("987654") == 0
+
+
+@pytest.mark.parametrize("config", [None, "coordinate_trimmed_mean", object()])
+def test_function_requires_a_trusted_config(config):
+    with pytest.raises(RobustAggregationError) as excinfo:
+        RobustAggregationFunction(config)  # type: ignore[arg-type]
+    assert _code(excinfo) == "robust_config_invalid"
+
+
+def test_function_is_immutable():
+    function = RobustAggregationFunction(_config(CLIPPED, 1))
+    with pytest.raises((FrozenInstanceError, AttributeError)):
+        function.config = _config(TRIMMED, 1)  # type: ignore[misc]

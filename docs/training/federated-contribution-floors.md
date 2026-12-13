@@ -197,7 +197,7 @@ The declaration is still a client claim: the coordinator cannot verify the
 counts behind a band. The client guard keeps honest sites from submitting
 low-contribution updates; the coordinator check keeps a declared band below the
 floors from being aggregated. Capability envelopes, local training and DP
-mechanisms are separate work. Both payloads are part of the
-[private-training JSON schemas](private-training-schemas.md) catalog as
+mechanisms are separate work. Both payloads are experimental entries of the
+[private-training JSON schemas](private-training-schemas.md) catalog,
 `federated_contribution_floor_policy` and `federated_contribution_declaration`.
 See also [federated update metadata](federated-update-metadata.md).

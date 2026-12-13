@@ -43,6 +43,9 @@ Lifecycle objects are immutable. Invalid skips, backward transitions, and
 transitions from terminal states raise `FederatedRoundTransitionError` without
 changing the existing value.
 
+Site operators can plan, inspect, hold and abort rounds from the command line
+with the experimental [round operator commands](federated-round-cli.md).
+
 ## Offline round walkthrough
 
 [`examples/federated_round_walkthrough.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/federated_round_walkthrough.py)
@@ -105,6 +108,40 @@ The serialized payload contains exactly two fields:
 Deserialization rejects unknown fields, schema versions, and state values.
 Errors are categorical and do not echo the rejected value, so accidentally
 supplied participant metadata is not copied into routine diagnostics.
+
+To bind a finished round's manifest, quorum, privacy account, aggregate
+commitment, tests and checkpoint into one signed record, see
+[signed private-round evidence](../compliance/assurance/private-round-evidence.md).
+
+## Experimental private-learning records
+
+The lifecycle above is a stable contract. These experimental records build on
+it and may change in a minor release until private learning reaches general
+availability:
+
+- [Federated protocol profile](federated-protocol-profile.md): the versioned,
+  digest-identified rules a federation runs under.
+- [Federated client capabilities](federated-client-capabilities.md): what one
+  client can run, without describing the data it holds.
+- [Federated round manifests](federated-round-manifests.md): the immutable,
+  digest-identified record of what one round runs.
+- [Private-learning compatibility matrix](federated-compatibility-matrix.md):
+  the supported version combinations, migrations and major-version decisions.
+- [Federated update allowlists](federated-update-allowlists.md): screening of
+  received updates against the manifest's parameter allowlist before
+  aggregation.
+- [Federated contribution verification](federated-contribution-verification.md):
+  value-free accept, review or quarantine decisions for each update from
+  declared metadata, screened tensors and aggregate-level signals, never
+  examples.
+- [Federated adapter materialization](federated-adapter-materialization.md):
+  transactional installation of an accepted adapter as a local model
+  generation.
+- [Local federated adapter training](federated-local-adapter-training.md):
+  one site's local adapter training under a verified round manifest.
+- [Federated round replay](federated-round-replay.md): deterministic replay of
+  rounds with synthetic clients, compared field by field against a recorded,
+  non-sensitive transcript.
 
 ## Roster consistency before share release
 

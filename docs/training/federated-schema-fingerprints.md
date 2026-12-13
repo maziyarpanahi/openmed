@@ -37,6 +37,10 @@ No client or site identifier, file path, endpoint, example, gradient, or tensor
 value enters the canonical bytes. Invalid or unvalidated mappings are not
 accepted by the fingerprint API.
 
+Update-compatibility records built from two fingerprints, and the evidence
+bundles that carry them, can be audited for forbidden client data with the
+[private-training artifact guard](private-artifact-guard.md).
+
 Run the offline checks with:
 
 ```sh

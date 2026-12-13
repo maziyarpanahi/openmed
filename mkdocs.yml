@@ -12,6 +12,7 @@ nav:
   - Overview:
       - Welcome: index.md
       - Feature Map: feature-map.md
+      - OpenMed 4.2.0 Release Notes (Draft): release/v4.2.0.md
       - OpenMed 3.3.0 Release Notes: release/v3.3.0.md
       - Migrate from 3.2 to 3.3: migration/3.2-to-3.3.md
       - OpenMed 4.0.0 Upgrade Guide: migration/3.3-to-4.0.md
@@ -384,20 +385,39 @@ nav:
       - Document Adapter Provenance: document-adapter-provenance.md
       - Chat Message Schema: reference/chat-schema.md
       - Training Schema Registry: reference/training-schemas.md
-      - Federated Weighting Sensitivity: training/federated-weighting-sensitivity.md
-      - Federated Round Lifecycle: training/federated-round-lifecycle.md
-      - Federated Aggregate Metrics: training/federated-metrics.md
-      - Federated LoRA Aggregation: training/federated-lora-aggregation.md
-      - Federated Round Status: training/federated-round-status.md
-      - Federated Client Round Runner: training/federated-client-runner.md
-      - Federated Round Scheduling: training/federated-scheduling.md
-      - Federated Update Metadata: training/federated-update-metadata.md
-      - Federated Contribution Floors: training/federated-contribution-floors.md
-      - Robust Adapter Aggregation: private-learning/robust-aggregation.md
+      - Private Learning:
+          - Private Learning Overview: private-learning/index.md
+          - Private-Learning Stability: training/private-learning-stability.md
+          - Federated Round Lifecycle: training/federated-round-lifecycle.md
+          - Federated Round Scheduling: training/federated-scheduling.md
+          - Secure Aggregation Count Preflight: training/secure-aggregation-preflight.md
+          - Federated Update Metadata: training/federated-update-metadata.md
+          - Federated Update Batch Preflight: training/federated-update-batches.md
+          - Federated Contribution Floors: training/federated-contribution-floors.md
+          - Federated Schema Fingerprints: training/federated-schema-fingerprints.md
+          - Federated Capability Compatibility: training/federated-compatibility.md
+          - Federated Aggregate Metrics: training/federated-metrics.md
+          - Federated LoRA Aggregation: training/federated-lora-aggregation.md
+          - Robust Adapter Aggregation: private-learning/robust-aggregation.md
+          - Federated Round Status: training/federated-round-status.md
+          - Federated Client Round Runner: training/federated-client-runner.md
+          - Federated Preflight: training/federated-preflight.md
+          - Deterministic Update Clipping: private-learning/update-clipping.md
+          - Signed Air-gapped Rounds: private-learning/air-gapped-rounds.md
+          - Transparent Coarse Site Weighting: private-learning/site-weighting.md
+          - Federated Weighting Sensitivity: training/federated-weighting-sensitivity.md
+          - Federated Distributed Noise: training/federated-distributed-noise.md
+          - Federated Accountant Checkpoints: training/federated-accountant-checkpoints.md
+          - Federated Checkpoint Ancestry: private-learning/checkpoint-lineage.md
+          - Synthetic Non-IID Partitions: private-learning/non-iid-simulation.md
+          - Privacy Budget Policies: training/dp-budget-policies.md
+          - Differential-Privacy Budget Summaries: training/dp-budget-summaries.md
+          - Patient-Level DP-SGD: training/patient-dp-sgd.md
+          - Synthetic Federation Fixtures: training/synthetic-federation-fixtures.md
+          - Private-Learning Self-check: training/private-learning-self-check.md
+          - Private-learning Release Gate: evaluation/private-learning-release-gate.md
       - Parallel Corpus Governance: languages/parallel-corpus-governance.md
       - Private-Training JSON Schemas: training/private-training-schemas.md
-      - Federated Schema Fingerprints: training/federated-schema-fingerprints.md
-      - Private-learning Release Gate: evaluation/private-learning-release-gate.md
       - Synthetic Data:
           - Overview: training/synthetic/index.md
           - Locale PHI Notes: training/synthetic/locale-phi.md
@@ -437,6 +457,7 @@ nav:
       - Locale-Pack Conformance Checks: i18n/locale-pack-conformance.md
       - Testing & QA: testing.md
       - Eval Harness & Metrics: eval-harness.md
+      - Federated Leakage Harness: evaluation/federated-leakage-harness.md
       - OpenPHI-Vision Development Gates: evaluation/openphi-vision.md
       - OpenPHI-Vision Fixed Fixtures: evaluation/openphi-vision-fixtures.md
       - EdgeHealthBench Device Profiles: evaluation/edge-health-bench.md
@@ -708,6 +729,7 @@ nav:
       - Offline Artifact Inventory: interop/artifact-inventory.md
       - Compliance Posture: compliance.md
       - EU Evidence Index: compliance/eu-evidence.md
+      - Federation Charters: compliance/governance/federation-charters.md
       - Audit-envelope Metadata: compliance/audit-envelopes.md
       - Privacy Report Cardinality Budgets: compliance/report-cardinality.md
       - Privacy Report Field Linting: compliance/report-lint.md
@@ -814,9 +836,7 @@ nav:
       - Export Toolchains and Redistribution: security/export-redistribution.md
       - No-PHI Exception Taxonomy: security/exception-taxonomy.md
       - Differential-Privacy Budget Migrations: security/budget-migrations.md
-      - Federated Distributed Noise: training/federated-distributed-noise.md
       - Privacy-policy Simulation Matrix: security/policy-simulation.md
-      - Federated Accountant Checkpoints: training/federated-accountant-checkpoints.md
       - Privacy Exception Budgets: security/exception-budgets.md
       - Export Filename Policy: security/export-naming.md
       - Security & Disclosure: security/disclosure-policy.md
@@ -840,7 +860,6 @@ nav:
       - Resource Path Portability Audit: security/path-portability.md
       - Tabular Re-identification Risk Report: security/tabular-risk-report.md
       - Aggregate Release Privacy Budgets: security/privacy-budget.md
-      - Patient-Level DP-SGD: training/patient-dp-sgd.md
       - Sensitive Artifact Deletion Verification: security/deletion-verification.md
       - Vulnerability Scanning: supply-chain/vulnerability-scanning.md
       - Offline Dependency Risk Report: security/dependency-risk.md

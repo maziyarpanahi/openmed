@@ -444,6 +444,77 @@ class SiteHoldoutSplit:
             )
         return tuple(train), tuple(holdout)
 
+    def sealed_holdout(
+        self,
+        examples: Iterable[_Example],
+        *,
+        patient_key_of: Callable[[_Example], str | bytes],
+    ) -> SiteSealedHoldout:
+        """Return the committed holdout side of local examples for sealed evaluation.
+
+        The result satisfies the sealed site-evaluation ``SealedHoldout``
+        protocol (:mod:`openmed.eval.sealed_federated_client`): its
+        ``commitment_digest`` is this split's commitment and ``iter_cases``
+        yields only examples of holdout patients. Examples are partitioned
+        once, here, so an unassigned patient is refused before any evaluation
+        starts and the cases cannot change between runs.
+
+        Args:
+            examples: Site-local examples, such as notes, for the evaluation.
+            patient_key_of: Returns the opaque patient key of one example.
+
+        Returns:
+            A site-local holdout view that is never serialized.
+
+        Raises:
+            FederatedHoldoutSplitError: With ``unassigned_patient`` or
+                ``invalid_patient_key``.
+        """
+        _, holdout = self.partition_examples(examples, patient_key_of=patient_key_of)
+        return SiteSealedHoldout(
+            commitment_digest=self.commitment_digest, cases=holdout
+        )
+
+
+class SiteSealedHoldout:
+    """Holdout cases of one site, bound to the split's sealed commitment.
+
+    Build it with :meth:`SiteHoldoutSplit.sealed_holdout`. It holds
+    site-local examples, so ``repr`` shows only the commitment digest and
+    pickling is refused.
+    """
+
+    __slots__ = ("_commitment_digest", "_cases")
+
+    def __init__(self, *, commitment_digest: str, cases: tuple[Any, ...]) -> None:
+        if not _is_sha256(commitment_digest) or type(cases) is not tuple:
+            raise _fail(HoldoutSplitReasonCode.INVALID_EVIDENCE)
+        self._commitment_digest = commitment_digest
+        self._cases = cases
+
+    def __repr__(self) -> str:
+        return f"SiteSealedHoldout(commitment_digest={self._commitment_digest!r})"
+
+    __str__ = __repr__
+
+    def __reduce__(self) -> Any:
+        raise TypeError(
+            "SiteSealedHoldout holds site-local cases and cannot be pickled"
+        )
+
+    @property
+    def commitment_digest(self) -> str:
+        """The public digest of the sealed holdout-membership commitment."""
+        return self._commitment_digest
+
+    def iter_cases(self) -> Iterable[Any]:
+        """Yield the holdout examples in input order; training examples never appear.
+
+        Returns:
+            A fresh iterator over the holdout cases on every call.
+        """
+        return iter(self._cases)
+
 
 def _validate_fraction(holdout_fraction: object) -> int:
     if type(holdout_fraction) is not float or not math.isfinite(holdout_fraction):
@@ -844,5 +915,6 @@ __all__ = [
     "HoldoutSplitVerification",
     "SiteHoldoutEvidence",
     "SiteHoldoutSplit",
+    "SiteSealedHoldout",
     "build_site_holdout_split",
 ]

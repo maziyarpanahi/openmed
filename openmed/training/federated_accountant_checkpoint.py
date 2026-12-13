@@ -53,6 +53,7 @@ __all__ = [
     "AccountantCompositionParameters",
     "AccountantMechanism",
     "AccountantReceipt",
+    "AccountantReservation",
     "AccountantStatePort",
     "CheckpointIntegrityKey",
     "CheckpointedAccountant",
@@ -418,6 +419,27 @@ class StoredAccountantCheckpoint:
 
     generation: int
     payload: str = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class AccountantReservation:
+    """Value-free view of one reserved round in a checkpoint's history.
+
+    Args:
+        round_digest: The opaque round reference passed to
+            :meth:`CheckpointedAccountant.begin_round`.
+        mechanism: The reserved mechanism and its parameters.
+        reservation_digest: Chain digest of the reservation event. It equals
+            the ``head_digest`` of the receipt :meth:`begin_round` returned,
+            so a caller can recognise its own reservation after a restart.
+        outcome: ``None`` while the round is uncertain, otherwise
+            ``"committed"`` or ``"abandoned"``.
+    """
+
+    round_digest: str
+    mechanism: AccountantMechanism
+    reservation_digest: str
+    outcome: str | None
 
 
 @runtime_checkable
@@ -1232,6 +1254,46 @@ class CheckpointedAccountant:
         """Return the receipt for the current generation."""
 
         return _receipt(self._state, self._parameters)
+
+    def reservation(self, round_digest: str) -> AccountantReservation | None:
+        """Return the recorded reservation of a round, if there is one.
+
+        A caller that retries a reservation after a crash uses this to tell
+        its own earlier reservation from a new round, because
+        :meth:`begin_round` refuses a repeated reference.
+
+        Args:
+            round_digest: Opaque ``sha256:`` round reference.
+
+        Returns:
+            The reservation and its reconciliation outcome, or ``None`` when
+            the round was never reserved.
+
+        Raises:
+            AccountantCheckpointError: ``identifier_invalid`` for a malformed
+                reference.
+        """
+
+        reference = _round_reference(round_digest)
+        with self._lock:
+            events = self._state.replay.events
+        reserve: Mapping[str, Any] | None = None
+        outcome: str | None = None
+        for event in events:
+            if event["kind"] == "genesis" or event["round_digest"] != reference:
+                continue
+            if event["kind"] == "reserve":
+                reserve = event
+            else:
+                outcome = event["outcome"]
+        if reserve is None:
+            return None
+        return AccountantReservation(
+            round_digest=reference,
+            mechanism=_mechanism_from_event(reserve),
+            reservation_digest=reserve["chain_digest"],
+            outcome=outcome,
+        )
 
     def __repr__(self) -> str:
         state = self._state

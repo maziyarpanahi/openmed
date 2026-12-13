@@ -82,6 +82,15 @@ Merkle commitments establish pre-publication integrity and selective
 membership. They do not establish dataset quality, regulatory compliance, or
 an autonomous clinical decision guarantee.
 
+A site operator can run a sealed evaluation of a signed candidate against a
+local holdout manifest from the command line with
+[`openmed eval sealed`](../training/sealed-evaluation-cli.md), which writes only
+the signed aggregate result envelope.
+
+An independent site can evaluate a signed model against a committed holdout
+and release only signed aggregates; see
+[sealed evaluation at independent sites](sealed-federated-evaluation.md).
+
 ## Federated patient-level site holdouts
 
 Federated sites reuse the same commitment primitives to fix a patient-level
@@ -143,6 +152,20 @@ try:
     )
 except FederatedHoldoutSplitError as error:
     assert error.code.value == "holdout_member_in_training"
+```
+
+For [sealed evaluation at the site](sealed-federated-evaluation.md),
+`split.sealed_holdout(examples, patient_key_of=...)` returns the committed
+holdout side of the site's examples as the evaluation client's `SealedHoldout`:
+its `commitment_digest` is the split's commitment and `iter_cases()` yields only
+holdout patients' examples. The examples are partitioned once, so an unassigned
+patient is refused before any evaluation runs, and the view hides its cases
+from `repr` and refuses pickling:
+
+```python
+sealed = split.sealed_holdout(notes, patient_key_of=lambda n: n[1])
+assert sealed.commitment_digest == split.commitment_digest
+assert tuple(sealed.iter_cases()) == holdout
 ```
 
 The coordinator keeps a digest-only `FederatedHoldoutLedger`. Training for a

@@ -61,6 +61,7 @@ MAX_ELIGIBLE_CLIENTS: Final = 100_000
 MAX_ROUND_INDEX: Final = 1_000_000
 
 _COMMITMENT_DOMAIN: Final = b"openmed.training.federated_participant_roster.v1\x00"
+_DECLARATION_DOMAIN: Final = b"openmed.training.federated_participant_sampling.v1\x00"
 _COMMITMENT_KEY_BYTES: Final = 32
 _MAX_TEST_SEED: Final = 2**256
 _MAX_ACCOUNTANT_ROUNDS: Final = MAX_ROUND_INDEX + 1
@@ -475,6 +476,19 @@ class ParticipantSamplingDeclaration:
         """
 
         return json.dumps(self.to_dict(), indent=2, sort_keys=True) + "\n"
+
+    @property
+    def digest(self) -> str:
+        """Return the domain-separated ``sha256:`` reference of the declaration.
+
+        Records that rely on the declaration, such as differential-privacy
+        evidence, bind it by this digest.
+        """
+
+        canonical = json.dumps(
+            self.to_dict(), sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode("ascii")
+        return "sha256:" + hashlib.sha256(_DECLARATION_DOMAIN + canonical).hexdigest()
 
 
 class ParticipantSelection:

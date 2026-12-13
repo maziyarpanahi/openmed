@@ -264,7 +264,10 @@ atomically enforce coordinator state and deadlines at acceptance; the runner
 rechecks local conditions after querying coordinator state, but cannot prevent
 a remote state change during transport. The structured offer terms (schedule, update
 policy, step count and memory class) are trusted only after the manifest
-verification port has bound them to the signed manifest. Operator command-line
-bindings are out of scope for this module. Minimum-group suppression,
+verification port has bound them to the signed manifest. The operator command
+`openmed training round run-client` reaches the runner through
+`openmed.cli.training_round_client.FederatedClientRunnerPort` (see the
+[round commands](federated-round-cli.md#services-and-availability)).
+Minimum-group suppression,
 differential privacy accounting and secure aggregation remain with their own
 ports and modules.
