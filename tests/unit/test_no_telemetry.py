@@ -66,6 +66,10 @@ ALLOWED_NETWORK_MODULES: dict[str, str] = {
     "clinical/grounding/vocab.py": "opt-in clinical vocabulary download (offline-gated)",
     "clinical/trials/source.py": "explicit public clinical-trial metadata fetch",
     "core/offline.py": "the offline network-block guard itself (OM-005)",
+    "mlx/models/whisper.py": (
+        "isolated ASR worker installs socket and DNS denial; no network client, "
+        "endpoint, download path or remote fallback"
+    ),
     "deploy/journey.py": "explicit operator-configured worker/model readiness probes",
     "eval/datasets/drugprot.py": "opt-in evaluation dataset download",
     "eval/suites/shield.py": "opt-in evaluation dataset/rows fetch",
@@ -74,19 +78,23 @@ ALLOWED_NETWORK_MODULES: dict[str, str] = {
     "mcp/upstream_endpoint_policy.py": (
         "opt-in user-configured upstream endpoint policy and probe"
     ),
+    "multimodal/decoder_guard.py": (
+        "private socket-denial control after kernel isolation; "
+        "public probes have no outbound operation"
+    ),
     "service/bulk_data.py": "opt-in user-configured FHIR Bulk endpoints",
     "service/client.py": "opt-in REST service HTTP client",
+    "service/egress.py": (
+        "fail-closed egress policy: pinned clients only for allowlisted, "
+        "policy-authorized service destinations"
+    ),
     "service/workflow_client.py": (
         "explicit bounded workflow calls over the caller-configured REST client; "
         "no background polling, automatic mutation retries or telemetry"
     ),
-    "service/backends/remote_inference.py": (
-        "opt-in user-configured KServe V2 remote inference"
-    ),
     "service/openhim_mediator.py": (
         "opt-in OpenHIM mediator registration/heartbeat (user-configured)"
     ),
-    "service/privacy_gateway.py": "opt-in privacy-gateway forwarding (user-configured)",
     "service/security.py": ("opt-in remote MCP/OAuth metadata and token validation"),
     "service/smart_backend.py": "opt-in smart-backend routing (user-configured)",
     "service/webhooks.py": "opt-in user-configured webhooks",
@@ -539,5 +547,5 @@ def test_representative_deidentify_path_opens_no_socket(monkeypatch):
         loader=loader,
         use_smart_merging=False,
     )
-    assert deid_result.deidentified_text == "Patient [NAME] called [PHONE]."
+    assert deid_result.deidentified_text == "Patient [PERSON] called [PHONE]."
     assert blocked_attempts == []
