@@ -79,6 +79,28 @@ class FakeResult:
     recognition_metadata: dict = field(default_factory=dict)
 
 
+@dataclass
+class FakeExplanation:
+    recognizer: str
+    original_score: float
+    textual_explanation: str
+
+
+def _block_network(monkeypatch) -> None:
+    def no_network(*args, **kwargs):
+        raise AssertionError("network access attempted")
+
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    monkeypatch.setattr(socket, "create_connection", no_network)
+
+
+def _assert_no_source_text(results, caplog, *values: str) -> None:
+    for result in results:
+        surfaced = repr(result.analysis_explanation) + repr(result.recognition_metadata)
+        assert not any(value in surfaced for value in values)
+    assert not any(value in caplog.text for value in values)
+
+
 def _fake_recognizer(**kwargs):
     return pr.create_openmed_recognizer(
         extractor=fake_extractor,
@@ -143,11 +165,7 @@ def test_default_extractor_is_lazy_local_only_and_works_with_network_blocked(
     monkeypatch.setattr("openmed.core.pii.extract_pii", cached_extract_pii)
     monkeypatch.setattr("openmed.core.models.ModelLoader", lambda config: object())
 
-    def no_network(*args, **kwargs):
-        raise AssertionError("network access attempted")
-
-    monkeypatch.setattr(socket.socket, "connect", no_network)
-    monkeypatch.setattr(socket, "create_connection", no_network)
+    _block_network(monkeypatch)
 
     recognizer = pr.create_openmed_recognizer(base_cls=FakeBase, result_cls=FakeResult)
     assert calls == []  # load() binds the extractor without running the model
@@ -157,6 +175,43 @@ def test_default_extractor_is_lazy_local_only_and_works_with_network_blocked(
     assert [r.entity_type for r in results] == ["PERSON"]
     assert calls[0]["model_name"] == pr.DEFAULT_MODEL
     assert calls[0]["config"].local_only is True
+
+
+def test_explanations_metadata_and_logs_carry_no_source_text(caplog):
+    recognizer = _fake_recognizer(explanation_cls=FakeExplanation)
+
+    with caplog.at_level(logging.DEBUG):
+        results = recognizer.analyze(NOTE, ["PERSON", "PHONE_NUMBER"])
+
+    assert len(results) == 2
+    assert all(
+        pr.DEFAULT_MODEL in r.analysis_explanation.textual_explanation for r in results
+    )
+    _assert_no_source_text(results, caplog, NAME, PHONE, NOTE)
+
+
+@pytest.mark.slow
+def test_cached_model_run_with_network_blocked(monkeypatch, caplog):
+    """Run the real default model from the local cache with sockets blocked."""
+    pytest.importorskip("transformers")
+    hub = pytest.importorskip("huggingface_hub")
+    weights = hub.try_to_load_from_cache(pr.DEFAULT_MODEL, "model.safetensors")
+    if not isinstance(weights, str):
+        pytest.skip(f"{pr.DEFAULT_MODEL} weights are not in the local cache")
+    for name in ("OPENMED_OFFLINE", *HF_OFFLINE_ENV_VARS):
+        monkeypatch.delenv(name, raising=False)
+    _block_network(monkeypatch)
+    recognizer = pr.create_openmed_recognizer(
+        base_cls=FakeBase, result_cls=FakeResult, explanation_cls=FakeExplanation
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        results = recognizer.analyze(NOTE)
+
+    assert results
+    assert {r.entity_type for r in results} <= set(pr.SUPPORTED_ENTITIES)
+    assert all(0 <= r.start < r.end <= len(NOTE) for r in results)
+    _assert_no_source_text(results, caplog, NAME, PHONE, NOTE)
 
 
 def test_analyzer_engine_returns_person_and_phone_without_leaking_text(caplog):
