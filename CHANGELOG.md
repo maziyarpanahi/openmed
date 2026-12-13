@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Run the biomedical NER suite's model once per fixture and score the
+  per-corpus slices from those same predictions, instead of running every
+  fixture a second time for its corpus slice (#4963).
+
 ## [4.1.0] - 2026-12-06
 
 This release brings shared task packs to the native kits, a local ONNX catalog
