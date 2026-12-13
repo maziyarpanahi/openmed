@@ -126,13 +126,18 @@ def test_packet_binds_checkout_commit_and_verifies_in_a_fresh_process(
         "ok = packet.verify(Path(sys.argv[2]).read_bytes())\n"
         "print(packet.decision if ok else 'UNVERIFIED')\n"
     )
+    # Nix supplies dependencies through PYTHONPATH. Prefer this checkout
+    # while keeping those dependencies available to the verifier.
+    pythonpath = os.pathsep.join(
+        filter(None, (str(_ROOT), os.environ.get("PYTHONPATH")))
+    )
     completed = subprocess.run(
         [sys.executable, "-c", script, str(packet_path), str(key_path)],
         cwd=tmp_path,
         check=True,
         capture_output=True,
         text=True,
-        env={**os.environ, "PYTHONPATH": str(_ROOT)},
+        env={**os.environ, "PYTHONPATH": pythonpath},
     )
     assert completed.stdout.strip() == READY
 
