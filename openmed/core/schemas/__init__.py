@@ -1,5 +1,7 @@
 """Versioned OpenMed schema records and JSON Schema loaders."""
 
+from typing import Any
+
 from .span import (
     CURRENT_SCHEMA_VERSION,
     PACKAGED_SCHEMA_ROOT,
@@ -28,6 +30,19 @@ from .span import (
     schema_version_of,
 )
 
+
+def load_grounding_snapshot_manifest_schema() -> dict[str, Any]:
+    """Load the bundled schema for the local grounding cache manifest.
+
+    Returns:
+        The Draft 2020-12 schema for the seven recorded metadata fields.
+    """
+
+    return load_packaged_schema(
+        "openmed/core/schemas/json/grounding_snapshot_manifest.schema.json"
+    )
+
+
 __all__ = [
     "CURRENT_SCHEMA_VERSION",
     "PACKAGED_SCHEMA_ROOT",
@@ -44,6 +59,7 @@ __all__ = [
     "current_schema_version",
     "hmac_text_hash",
     "load_all_schemas",
+    "load_grounding_snapshot_manifest_schema",
     "load_packaged_schema",
     "load_packaged_schemas",
     "load_schema",

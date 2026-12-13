@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openmed.dev/schemas/grounding_snapshot_manifest.schema.json",
+  "schema_version": "1.0.0",
+  "title": "Grounding Vocabulary Snapshot Manifest",
+  "description": "Metadata written alongside a free vocabulary snapshot in the local grounding cache.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "artifact",
+    "format",
+    "license_note",
+    "sha256",
+    "system",
+    "system_uri",
+    "version"
+  ],
+  "properties": {
+    "artifact": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "format": {
+      "type": "string",
+      "minLength": 1
+    },
+    "license_note": {
+      "type": "string"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "maxLength": 71
+    },
+    "system": {
+      "enum": ["rxnorm", "icd10cm", "loinc", "hpo", "mesh"]
+    },
+    "system_uri": {
+      "type": "string",
+      "format": "uri"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "\\S"
+    }
+  }
+}
