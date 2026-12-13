@@ -122,8 +122,9 @@ Unsupported combinations:
 
 ## Android (Gradle)
 
-The release publication is `org.openmed:openmedkit`. JitPack builds the same
-publication under its own coordinates, `com.github.maziyarpanahi:openmed`. The
+The release publication is `org.openmed:openmedkit`. On JitPack, use the
+[core module](../android-quickstart.md#install) at
+`com.github.maziyarpanahi.openmed:openmed` to keep ML Kit optional. The
 AAR packages the model catalog and policy assets, and the policy profiles as
 classloader resources. ONNX Runtime and DJL tokenizer native libraries arrive
 through its declared runtime dependencies.

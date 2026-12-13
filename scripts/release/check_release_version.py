@@ -107,24 +107,21 @@ def main() -> int:
         else:
             checks.append((unused_origin_tag, f"origin tag {tag} is not already used"))
 
+    jitpack_group = "com.github.maziyarpanahi.openmed"
+    android_core = f"{jitpack_group}:openmed:v{expected_version}"
+    android_ocr = f"{jitpack_group}:openmed-mlkit:v{expected_version}"
     versioned_surfaces = (
         ("README.md", f'from: "{expected_version}"'),
-        (
-            "README.md",
-            f"com.github.maziyarpanahi:openmed:v{expected_version}",
-        ),
-        (
-            "android/README.md",
-            f"com.github.maziyarpanahi:openmed:v{expected_version}",
-        ),
-        (
-            "docs/export-onnx-android.md",
-            f"com.github.maziyarpanahi:openmed:v{expected_version}",
-        ),
-        (
-            "docs/android-quickstart.md",
-            f"com.github.maziyarpanahi:openmed:v{expected_version}",
-        ),
+        ("README.md", android_core),
+        ("README.hi.md", android_core),
+        ("README.sw.md", android_core),
+        ("README.zh-CN.md", android_core),
+        ("android/README.md", android_core),
+        ("android/README.md", android_ocr),
+        ("docs/export-onnx-android.md", android_core),
+        ("docs/android-quickstart.md", android_core),
+        ("docs/android-integration.md", android_core),
+        ("docs/android-integration.md", android_ocr),
         ("android/openmedkit/README.md", f"`v{expected_version}`"),
         (
             "android/openmedkit/src/main/kotlin/com/openmed/openmedkit/OpenMedKit.kt",

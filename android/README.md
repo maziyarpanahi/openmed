@@ -32,18 +32,18 @@ dependencyResolutionManagement {
         mavenCentral()
         maven {
             url = uri("https://jitpack.io")
-            content { includeGroup("com.github.maziyarpanahi") }
+            content { includeGroup("com.github.maziyarpanahi.openmed") }
         }
     }
 }
 ```
 
-After v4.1.0 is published, add the `v4.1.0` coordinate. This candidate does not
-yet have a published release tag:
+In the app module's `build.gradle.kts`, depend on the core module directly.
+The repository-level JitPack package includes both core and ML Kit OCR.
 
 ```kotlin
 dependencies {
-    implementation("com.github.maziyarpanahi:openmed:v4.1.0")
+    implementation("com.github.maziyarpanahi.openmed:openmed:v4.1.0")
 }
 ```
 
@@ -52,14 +52,12 @@ coordinate at the same tag as the core artifact:
 
 ```kotlin
 dependencies {
-    implementation("com.github.maziyarpanahi:openmed-mlkit:v4.1.0")
+    implementation("com.github.maziyarpanahi.openmed:openmed-mlkit:v4.1.0")
 }
 ```
 
-After tag publication, JitPack resolves the immutable `v4.1.0` tag and builds the `openmedkit`
-Android release component as an AAR. Public consumers do not need GitHub
-credentials. Use a commit coordinate only when intentionally testing an
-unreleased build.
+JitPack serves both Android libraries from the immutable `v4.1.0` tag.
+Public consumers do not need GitHub credentials.
 
 ## Toolchain Requirements
 

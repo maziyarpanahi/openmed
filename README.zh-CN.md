@@ -177,7 +177,7 @@ dependencyResolutionManagement {
         mavenCentral()
         maven {
             url = uri("https://jitpack.io")
-            content { includeGroup("com.github.maziyarpanahi") }
+            content { includeGroup("com.github.maziyarpanahi.openmed") }
         }
     }
 }
@@ -187,7 +187,7 @@ dependencyResolutionManagement {
 
 ```kotlin
 dependencies {
-    implementation("com.github.maziyarpanahi:openmed:v4.1.0")
+    implementation("com.github.maziyarpanahi.openmed:openmed:v4.1.0")
 }
 ```
 
