@@ -33,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bands below them; records carry only power-of-two bands, digests and reason
   codes, never exact local counts (#3873).
 
+- Render versioned differential-privacy and federation disclosures in
+  artifact-backed model cards, with byte-stable Markdown and JSON. DP claims
+  require a privacy unit, delta and accountant evidence whose digest matches
+  the disclosed epsilon; federated models without DP state that no formal
+  differential-privacy guarantee applies. Cards carry only codes, bands and
+  digests, and cards without a disclosure are unchanged (#3872).
+
 ## [4.1.0] - 2026-12-06
 
 This release brings shared task packs to the native kits, a local ONNX catalog
