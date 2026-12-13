@@ -12,6 +12,7 @@ import pytest
 
 from openmed.eval.private_candidate_quant_gate import (
     REASON_BASE_PRECISION_INCOMPATIBLE,
+    REASON_MISSING_ARTIFACT_DIGEST,
     REASON_MISSING_RECALL_EVIDENCE,
     REASON_PREDICTION_FAILED,
     REASON_RECALL_DELTA_EXCEEDS_LIMIT,
@@ -100,11 +101,16 @@ def _evaluate(
     candidate_digest: str = _CANDIDATE,
     base_digest: str = _BASE,
     harness_digest: str = _HARNESS,
+    format_artifact_digests: Mapping[str, str] | None = None,
 ):
     cases = _holdout() if holdout is None else holdout
     if format_predictors is None:
         format_predictors = {
             fmt: _predictor(cases) for fmt in formats if fmt.endswith(("int8", "int4"))
+        }
+    if format_artifact_digests is None:
+        format_artifact_digests = {
+            fmt: _artifact(fmt) for fmt in formats if fmt.endswith(("int8", "int4"))
         }
     return evaluate_private_candidate_quant_evidence(
         candidate_digest=candidate_digest,
@@ -116,7 +122,12 @@ def _evaluate(
         reference_predictor=reference_predictor or _predictor(cases),
         format_predictors=format_predictors,
         compatibility_declarations=declarations,
+        format_artifact_digests=format_artifact_digests,
     )
+
+
+def _artifact(fmt: str) -> str:
+    return "sha256:" + format(sum(fmt.encode()), "x").rjust(64, "0")
 
 
 def _by_format(evidence) -> dict[str, Any]:
@@ -442,6 +453,45 @@ def test_results_bind_candidate_base_format_and_harness_digests() -> None:
         assert re.fullmatch(r"sha256:[0-9a-f]{64}", result["evidence_digest"])
     digests = {result["evidence_digest"] for result in payload["format_results"]}
     assert len(digests) == 3
+
+
+def test_quantized_results_bind_the_measured_artifact_digest() -> None:
+    results = _by_format(_evaluate())
+
+    assert results["int8"].artifact_digest == _artifact("int8")
+    assert results["int4"].artifact_digest == _artifact("int4")
+    assert results["fp16"].artifact_digest is None
+    assert results["int8"].to_dict()["artifact_digest"] == _artifact("int8")
+
+    swapped = _by_format(
+        _evaluate(format_artifact_digests={"int8": _OTHER, "int4": _artifact("int4")})
+    )
+    assert swapped["int8"].evidence_digest != results["int8"].evidence_digest
+    assert swapped["int4"].evidence_digest == results["int4"].evidence_digest
+
+
+def test_quantized_format_without_artifact_digest_fails_that_format_only() -> None:
+    evidence = _evaluate(format_artifact_digests={"int4": _artifact("int4")})
+    results = _by_format(evidence)
+
+    assert evidence.failed_formats == ("int8",)
+    assert results["int8"].reason_codes == (REASON_MISSING_ARTIFACT_DIGEST,)
+    assert results["int4"].passed and results["fp16"].passed
+
+
+@pytest.mark.parametrize(
+    ("digests", "code"),
+    [
+        ({"int2": "sha256:" + "f" * 64}, "undeclared_format_artifact"),
+        ({"int8": "not-a-digest"}, "invalid_digest"),
+        (["int8"], "invalid_artifact_digest"),
+    ],
+)
+def test_invalid_artifact_digests_raise_stable_codes(digests: Any, code: str) -> None:
+    with pytest.raises(PrivateCandidateQuantGateError) as caught:
+        _evaluate(format_artifact_digests=digests)
+    assert caught.value.code == code
+    assert "not-a-digest" not in str(caught.value)
 
 
 def test_evidence_digest_is_deterministic() -> None:
