@@ -26,12 +26,14 @@ from openmed.clinical.grounding import (
     ground,
 )
 from openmed.clinical.grounding.provenance import GroundingProvenance
+from openmed.core.capabilities import capability_descriptor
 from openmed.core.errors import (
     ERROR_CODES,
     ConfigurationError,
     InferenceError,
     InputError,
     InternalError,
+    LegacyRootedError,
     MissingExtraError,
     OpenMedError,
 )
@@ -286,7 +288,9 @@ def _error_envelope(error: BaseException) -> Dict[str, Any]:
             },
             "is_error": True,
         }
-    if isinstance(error, OpenMedError):
+    # Rerooted legacy errors keep the specialized mapping below that they had
+    # before they gained the OpenMedError root.
+    if isinstance(error, OpenMedError) and not isinstance(error, LegacyRootedError):
         return mcp_error_payload(error)
     error_module = error.__class__.__module__
     if isinstance(error, ConsentReceiptRequiredError):
@@ -842,14 +846,26 @@ def openmed_decide(
     purpose: str = "care_review",
     calibration_id: str = "openmed.synthetic.fixed_option.v1",
     timeout_ms: int = 5000,
-    schema_version: str = "1.0.0",
+    schema_version: Optional[str] = None,
     compatibility_policy: str = "same_major",
+    question_id: Optional[str] = None,
+    instructions: Optional[str] = None,
+    option_descriptions: Optional[Sequence[Optional[str]]] = None,
+    levels: Sequence[str] = (),
+    questions: Sequence[Mapping[str, Any]] = (),
+    input_format: str = "text",
+    max_input_chars: Optional[int] = None,
+    media: Sequence[Mapping[str, Any]] = (),
     *,
     backend: Optional[DecisionBackend] = None,
     access_policy: Optional[DecisionAccessPolicy] = None,
     calibration_profiles: Optional[Mapping[str, DecisionCalibrationProfile]] = None,
 ) -> Dict[str, Any]:
-    """Evaluate one bounded, local, explicitly review-only decision."""
+    """Evaluate one bounded, local, explicitly review-only decision.
+
+    Unset 1.1.0 fields are treated as absent, so a call without them resolves
+    to schema 1.0.0 exactly like the REST endpoint.
+    """
 
     request = DecisionRequest.from_dict(
         {
@@ -862,6 +878,16 @@ def openmed_decide(
             "timeout_ms": timeout_ms,
             "schema_version": schema_version,
             "compatibility_policy": compatibility_policy,
+            "question_id": question_id,
+            "instructions": instructions,
+            "option_descriptions": (
+                None if option_descriptions is None else list(option_descriptions)
+            ),
+            "levels": list(levels),
+            "questions": list(questions),
+            "input_format": input_format,
+            "max_input_chars": max_input_chars,
+            "media": media,
         }
     )
     return decide(
@@ -992,6 +1018,28 @@ def openmed_health(
         "version": openmed.__version__,
         "loaded_model_count": loaded_model_count,
     }
+
+
+def openmed_capabilities(
+    *,
+    runtime_provider: Optional[RuntimeProvider] = None,
+) -> Dict[str, Any]:
+    """Return the canonical, value-free capability descriptor of this server.
+
+    The descriptor is built by the same function as REST
+    ``GET /v1/capabilities`` and ``openmed capabilities``, with the served
+    model ids of the MCP server's runtime, so its digest matches theirs for the
+    same runtime. It never contains hostnames, paths or environment values.
+
+    Args:
+        runtime_provider: Optional provider of the shared service runtime.
+
+    Returns:
+        The capability descriptor, digest included.
+    """
+
+    served = getattr(_runtime(runtime_provider), "served_model_ids", None)
+    return capability_descriptor(served_models=served() if callable(served) else ())
 
 
 def openmed_unload_model(
@@ -2155,6 +2203,14 @@ def _register_resources(
     )
     def _health_resource() -> str:
         return _json_resource(openmed_health(runtime_provider=runtime_provider))
+
+    @server.resource(
+        "openmed://capabilities",
+        name="OpenMed capability descriptor",
+        mime_type="application/json",
+    )
+    def _capabilities_resource() -> str:
+        return _json_resource(openmed_capabilities(runtime_provider=runtime_provider))
 
 
 def _register_prompts(server: Any) -> None:
