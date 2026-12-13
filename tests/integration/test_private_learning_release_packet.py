@@ -39,7 +39,9 @@ def _git(repo: Path, *args: str) -> str:
         "GIT_COMMITTER_EMAIL": "synthetic@example.invalid",
     }
     return subprocess.run(
-        ["git", "-c", "commit.gpgsign=false", *args],
+        # This temporary repository uses a synthetic identity. A developer's
+        # signing key must never be required to create its fixture commits.
+        ["git", "-c", "commit.gpgSign=false", *args],
         cwd=repo,
         check=True,
         capture_output=True,
@@ -134,19 +136,18 @@ def test_packet_binds_checkout_commit_and_verifies_in_a_fresh_process(
         "    packet, Path(sys.argv[2]).read_bytes())\n"
         "print(packet['tag_decision'] if ok else 'UNVERIFIED')\n"
     )
+    # Nix supplies dependencies through PYTHONPATH. Prefer this checkout
+    # while keeping those dependencies available to the verifier.
+    pythonpath = os.pathsep.join(
+        filter(None, (str(_ROOT), os.environ.get("PYTHONPATH")))
+    )
     completed = subprocess.run(
         [sys.executable, "-c", script, str(packet_path), str(key_path)],
         cwd=tmp_path,
         check=True,
         capture_output=True,
         text=True,
-        env={
-            **os.environ,
-            # Prepend: Nix and similar setups put the dependencies on PYTHONPATH.
-            "PYTHONPATH": os.pathsep.join(
-                filter(None, (str(_ROOT), os.environ.get("PYTHONPATH")))
-            ),
-        },
+        env={**os.environ, "PYTHONPATH": pythonpath},
     )
     assert completed.stdout.strip() == READY
 

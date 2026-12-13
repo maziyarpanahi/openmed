@@ -263,17 +263,24 @@ another incident fails with `operator_authority_invalid`. When several
 incidents hold the same checkpoint, it stays held until each incident is
 lifted.
 
-Re-applying a recorded incident, including after a restart from persisted
-state, returns the same report without a second audit record. A lifted incident
+Restoring the registry checks the counts and digest of the held rounds and
+checkpoints. Duplicate or substituted references cause `invalid_state`.
+The digest detects inconsistent records. Use authenticated storage to protect
+the registry and its report against replacement.
+
+Re-applying an unchanged incident after a restart returns the same report
+without a second audit record. A lifted incident
 is not re-held when it is replayed. An incident ID reused with a different
 payload is refused with `incident_conflict`. Holds are committed before the
 audit append, so an audit failure leaves the lineage held and the append is
 retried on the next application; a lift is only applied after its audit
 record is written.
 
-Reports, audit payloads and persisted state contain only the schema version,
+Reports and audit payloads contain the schema version,
 incident digest, status, window flag, held counts, a held-set digest, an
-affected-commitment digest and the remediation class. They never contain the
+affected-commitment digest and the remediation class. Persisted state also
+stores the incident ID, opaque round and checkpoint references, and audit and
+lift flags. None of these records contain the
 key reference, site identity, signatures, operator references or update
 commitments. Incident IDs must carry 32 to 64 random hex characters so the
 incident digest cannot be linked back to a key reference by enumeration.

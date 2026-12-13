@@ -160,6 +160,16 @@ def _sha256(payload: Any) -> str:
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 
+def _held_set_digest(rounds: Iterable[str], checkpoints: Iterable[str]) -> str:
+    return _sha256(
+        {
+            "domain": _HELD_SET_DOMAIN,
+            "rounds": sorted(rounds),
+            "checkpoints": sorted(checkpoints),
+        }
+    )
+
+
 def _canonical_bytes(domain: bytes, payload: Mapping[str, Any]) -> bytes:
     body = json.dumps(
         dict(payload), sort_keys=True, separators=(",", ":"), ensure_ascii=True
@@ -755,13 +765,7 @@ class KeyCompromiseHoldRegistry:
             window_closed=window_end is not None,
             held_round_count=len(held_rounds),
             held_checkpoint_count=len(held_checkpoints),
-            held_set_digest=_sha256(
-                {
-                    "domain": _HELD_SET_DOMAIN,
-                    "rounds": sorted(held_rounds),
-                    "checkpoints": sorted(held_checkpoints),
-                }
-            ),
+            held_set_digest=_held_set_digest(held_rounds, held_checkpoints),
             affected_commitment_digest=_sha256(
                 {
                     "domain": _AFFECTED_DOMAIN,
@@ -1208,8 +1212,11 @@ def _parse_state(state: Any) -> dict[str, _HoldRecord]:
             or not isinstance(rounds, list)
             or not isinstance(checkpoints, list)
             or not all(_is_reference(value) for value in rounds + checkpoints)
-            or len(set(rounds)) != report.held_round_count
-            or len(set(checkpoints)) != report.held_checkpoint_count
+            or len(rounds) != report.held_round_count
+            or len(checkpoints) != report.held_checkpoint_count
+            or len(set(rounds)) != len(rounds)
+            or len(set(checkpoints)) != len(checkpoints)
+            or _held_set_digest(rounds, checkpoints) != report.held_set_digest
         ):
             raise _error(invalid)
         incident_ids.add(incident_id)
