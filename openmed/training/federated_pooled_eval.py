@@ -28,6 +28,8 @@ from enum import Enum
 from statistics import NormalDist
 from typing import Any, Final, Protocol, runtime_checkable
 
+from openmed.core.errors import LegacyRootedError
+
 from .federated_metrics import (
     DEFAULT_FEDERATED_METRIC_MINIMUM_GROUP_SIZE,
     FederatedMetricEnvelope,
@@ -39,6 +41,12 @@ from .federated_metrics import (
     build_federated_metric_envelope,
 )
 from .federated_status import DEFAULT_FEDERATED_MINIMUM_GROUP_SIZE
+
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
 
 POOLED_EVALUATION_SCHEMA_VERSION = "openmed.training.federated_pooled_eval.v1"
 POOLED_EVALUATION_LAYOUT_VERSION = "openmed.training.federated_pooled_layout.v1"
@@ -110,7 +118,7 @@ _ERROR_MESSAGES: Final[Mapping[PooledEvaluationErrorCode, str]] = {
 }
 
 
-class PooledEvaluationError(ValueError):
+class PooledEvaluationError(ValueError, LegacyRootedError):
     """Raised when pooled evaluation cannot proceed safely.
 
     The message is fixed per code and never contains labels, counts, site

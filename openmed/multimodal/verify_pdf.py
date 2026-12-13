@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from openmed.core.errors import LegacyRootedError
+
 from .documents_pdf import extract_pdf, project_text_spans
 from .exceptions import MissingDependencyError
 
@@ -44,7 +46,7 @@ _BOX_COVER_FRACTION = 0.6
 Rasterizer = Callable[[str | Path, int, "tuple[float, float, float, float]"], bytes]
 
 
-class RedactionFidelityError(RuntimeError):
+class RedactionFidelityError(RuntimeError, LegacyRootedError):
     """Raised when a redacted PDF fails the leakage / visual-fidelity check."""
 
     def __init__(self, report: "PdfFidelityReport") -> None:
@@ -52,7 +54,7 @@ class RedactionFidelityError(RuntimeError):
         super().__init__(report.summary())
 
 
-class RedactedTextRemovalError(RuntimeError):
+class RedactedTextRemovalError(RuntimeError, LegacyRootedError):
     """Raised when source text selected for redaction remains extractable."""
 
     def __init__(self, report: "PdfTextRemovalReport") -> None:
@@ -175,6 +177,7 @@ class TextRemovalRegion:
     residual_word_count: int
     residual_sha256: tuple[str, ...]
     label: str | None = None
+    source_text_required: bool = True
 
     @property
     def source_text_found(self) -> bool:
@@ -183,8 +186,14 @@ class TextRemovalRegion:
 
     @property
     def passed(self) -> bool:
-        """True when source text was measurable and none remains anywhere."""
-        return self.source_text_found and self.residual_word_count == 0
+        """True when required source text was measured and no text remains.
+
+        Image-only code regions do not require selectable source text. Their
+        pixel coverage and residual-code checks are enforced by the renderer.
+        """
+        return (
+            self.source_text_found or not self.source_text_required
+        ) and self.residual_word_count == 0
 
     def to_dict(self) -> dict[str, Any]:
         """Return offsets, counts, and hashes without plaintext identifiers."""
@@ -193,6 +202,7 @@ class TextRemovalRegion:
             "bbox": list(self.bbox),
             "passed": self.passed,
             "source_text_found": self.source_text_found,
+            "source_text_required": self.source_text_required,
             "source_word_count": self.source_word_count,
             "source_sha256": list(self.source_sha256),
             "residual_word_count": self.residual_word_count,
