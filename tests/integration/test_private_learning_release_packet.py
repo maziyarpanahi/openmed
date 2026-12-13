@@ -140,7 +140,13 @@ def test_packet_binds_checkout_commit_and_verifies_in_a_fresh_process(
         check=True,
         capture_output=True,
         text=True,
-        env={**os.environ, "PYTHONPATH": str(_ROOT)},
+        env={
+            **os.environ,
+            # Prepend: Nix and similar setups put the dependencies on PYTHONPATH.
+            "PYTHONPATH": os.pathsep.join(
+                filter(None, (str(_ROOT), os.environ.get("PYTHONPATH")))
+            ),
+        },
     )
     assert completed.stdout.strip() == READY
 

@@ -225,7 +225,15 @@ def test_installed_console_entrypoint_runs_the_registered_command(tmp_path):
 
     root = Path(__file__).resolve().parents[3]
     executable = Path(sys.executable).with_name("openmed")
-    environment = {**os.environ, "PYTHONPATH": str(root)}
+    if not executable.is_file():
+        pytest.skip("the openmed console script is not installed next to Python")
+    environment = {
+        **os.environ,
+        # Prepend: Nix and similar setups put the dependencies on PYTHONPATH.
+        "PYTHONPATH": os.pathsep.join(
+            filter(None, (str(root), os.environ.get("PYTHONPATH")))
+        ),
+    }
     result = subprocess.run(
         [str(executable), "training", "self-check", "--json"],
         cwd=tmp_path,
