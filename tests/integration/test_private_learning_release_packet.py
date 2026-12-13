@@ -37,7 +37,9 @@ def _git(repo: Path, *args: str) -> str:
         "GIT_COMMITTER_EMAIL": "synthetic@example.invalid",
     }
     return subprocess.run(
-        ["git", *args],
+        # This temporary repository uses a synthetic identity. A developer's
+        # signing key must never be required to create its fixture commits.
+        ["git", "-c", "commit.gpgSign=false", *args],
         cwd=repo,
         check=True,
         capture_output=True,
