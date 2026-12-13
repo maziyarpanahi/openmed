@@ -1075,6 +1075,9 @@ def _pii_merge_metadata(entity: Mapping[str, Any]) -> dict[str, Any] | None:
         )
     if entity.get("india_clinical_merge"):
         metadata["india_clinical_merge"] = dict(entity["india_clinical_merge"])
+    if entity.get("calendar"):
+        # Value-free calendar code from a non-Gregorian month-name date rule.
+        metadata["calendar"] = str(entity["calendar"])
     return metadata or None
 
 
@@ -2263,7 +2266,7 @@ def _build_deidentification_result(
             source_surrogates.setdefault(source_key, redacted)
 
         if keep_mapping and actual_entity_method == "remove":
-            redacted = f"[{entity.entity_type}_REMOVED]"
+            redacted = f"[{_placeholder_label(entity)}_REMOVED]"
 
         # Only make repeated placeholders unique for reversible mappings. Plain
         # masking/removal without keep_mapping keeps the legacy redacted text.
@@ -2957,7 +2960,11 @@ def _redact_entity(
                 surrogate_label,
                 lang=lang,
             )
-        return _generate_fake_pii(entity.entity_type, lang=lang)
+        return _generate_fake_pii(
+            entity.entity_type,
+            lang=lang,
+            placeholder_label=_placeholder_label(entity),
+        )
 
     elif method == "format_preserve":
         if _is_mixed_label_union(entity):
@@ -2983,18 +2990,36 @@ def _redact_entity(
         if _is_mixed_label_union(entity):
             return _mask_placeholder(entity)
         if _is_date_entity(entity, lang) and date_shift_days is not None:
-            return _shift_date(
+            from .anonymizer.digit_systems import render_in_source_digits
+
+            # Shift the ASCII fold and render the result in the source span's
+            # digit system and date separators.
+            return render_in_source_digits(
                 entity.text,
-                date_shift_days,
-                keep_year,
-                lang=lang,
-                require_dateutil=require_dateutil,
+                lambda source: _shift_date(
+                    source,
+                    date_shift_days,
+                    keep_year,
+                    lang=lang,
+                    require_dateutil=require_dateutil,
+                    calendar=_entity_calendar_hint(entity),
+                ),
             )
         else:
             # Non-date entities get masked
             return _mask_placeholder(entity)
 
     return entity.text
+
+
+def _entity_calendar_hint(entity: PIIEntity) -> Optional[Any]:
+    """Return the detection-stage calendar code attached to a date span."""
+    from .calendar_dates import CALENDAR_METADATA_KEY
+
+    metadata = getattr(entity, "metadata", None)
+    if isinstance(metadata, Mapping):
+        return metadata.get(CALENDAR_METADATA_KEY)
+    return None
 
 
 def _surrogate_script_constraint(entity: PIIEntity) -> Optional[str]:
@@ -3009,8 +3034,20 @@ def _surrogate_script_constraint(entity: PIIEntity) -> Optional[str]:
     return None
 
 
+def _placeholder_label(entity: PIIEntity) -> str:
+    """Return the canonical taxonomy label used inside redaction placeholders.
+
+    Placeholders name the canonical label (``[PERSON]``, ``[DATE]``) rather
+    than the raw detector label (``[patient_name]``), so Python output matches
+    the OpenMedKit kits and never echoes a model-specific label vocabulary.
+    """
+    from .labels import normalize_label
+
+    return entity.canonical_label or normalize_label(entity.entity_type)
+
+
 def _mask_placeholder(entity: PIIEntity) -> str:
-    return f"[{entity.entity_type}]"
+    return f"[{_placeholder_label(entity)}]"
 
 
 _LABEL_TO_FAKE_KEY: Dict[str, str] = {
@@ -3131,12 +3168,20 @@ def _resolve_fake_data_key(entity_type: str, lang: str = "en") -> str:
     return _CANONICAL_TO_FAKE_KEY.get(canonical, entity_type.upper())
 
 
-def _generate_fake_pii(entity_type: str, lang: str = "en") -> str:
+def _generate_fake_pii(
+    entity_type: str,
+    lang: str = "en",
+    *,
+    placeholder_label: Optional[str] = None,
+) -> str:
     """Generate fake but realistic PII data.
 
     Args:
         entity_type: Type of PII entity
         lang: Language code for language-appropriate fake data
+        placeholder_label: Canonical label for the placeholder returned when
+            no fake data exists for ``entity_type``. Defaults to the
+            normalized ``entity_type``.
 
     Returns:
         Fake replacement text
@@ -3154,7 +3199,11 @@ def _generate_fake_pii(entity_type: str, lang: str = "en") -> str:
     if key in en_data:
         return random.choice(en_data[key])
 
-    return f"[{entity_type}]"
+    if placeholder_label is None:
+        from .labels import normalize_label
+
+        placeholder_label = normalize_label(entity_type, lang)
+    return f"[{placeholder_label}]"
 
 
 def _parse_localized_month_date(
@@ -3373,6 +3422,7 @@ def _shift_date(
     lang: str = "en",
     *,
     require_dateutil: bool = False,
+    calendar: Optional[Any] = None,
 ) -> str:
     """Shift a date string by specified number of days.
 
@@ -3382,6 +3432,9 @@ def _shift_date(
     - DD.MM.YYYY (German)
     - YYYY-MM-DD (ISO)
     - Month DD, YYYY / DD Month YYYY (with localized month names)
+    - Solar Hijri, Ethiopian, Thai Buddhist-era, Umm al-Qura Hijri and
+      Bikram Sambat dates, shifted within their own calendar (see
+      :mod:`openmed.core.calendar_dates`)
 
     Args:
         date_str: Date string to shift
@@ -3391,10 +3444,29 @@ def _shift_date(
         require_dateutil: Raise a clear optional-dependency error when
             python-dateutil is unavailable. When false, fall back to the basic
             regex shifter.
+        calendar: Optional detection-stage calendar code for the span, such
+            as ``"solar_hijri"``, ``"hijri"`` or ``"bikram_sambat"``.
 
     Returns:
         Shifted date string in the same format as input
     """
+    from .calendar_dates import shift_calendar_date
+
+    native = shift_calendar_date(
+        date_str,
+        shift_days,
+        lang=lang,
+        calendar=calendar,
+        keep_year=keep_year,
+    )
+    if native.handled:
+        return native.text if native.text is not None else "[DATE_SHIFTED]"
+
+    from .locale_formats import _CJK_DATE_RE
+
+    if _CJK_DATE_RE.fullmatch(date_str):
+        return _shift_date_basic(date_str, shift_days, keep_year, lang=lang)
+
     localized = _parse_localized_month_date(date_str, lang)
     if localized is not None:
         try:
@@ -3468,7 +3540,7 @@ def _shift_date_basic(
     Returns:
         Shifted date string or placeholder
     """
-    from .locale_formats import parse_date
+    from .locale_formats import _CJK_DATE_RE, parse_date
 
     parsed = parse_date(date_str, lang=lang)
     if parsed.normalized is None:
@@ -3478,6 +3550,34 @@ def _shift_date_basic(
         shifted = original + timedelta(days=shift_days)
         if keep_year:
             shifted = _replace_year_safe(shifted, original.year)
+        cjk = _CJK_DATE_RE.fullmatch(date_str)
+        if cjk is not None:
+            from .anonymizer.digit_systems import render_in_source_digits
+
+            def render_components(source: str) -> str:
+                pieces = []
+                cursor = 0
+                for name in ("year", "month", "day"):
+                    start, end = cjk.span(name)
+                    width = end - start
+                    value = getattr(shifted, name)
+                    if name == "year" and width == 2:
+                        value %= 100
+                    pieces.extend((source[cursor:start], f"{value:0{width}d}"))
+                    cursor = end
+                pieces.append(source[cursor:])
+                return "".join(pieces)
+
+            rendered = render_in_source_digits(date_str, render_components)
+            # A two-digit year must not silently cross the parser's century
+            # pivot. Preserve the existing fail-closed date behavior instead.
+            if rendered is None or parse_date(rendered, lang=lang).normalized != (
+                shifted.year,
+                shifted.month,
+                shifted.day,
+            ):
+                return "[DATE_SHIFTED]"
+            return rendered
         separator = next((c for c in date_str if c in ".-/"), "-")
         parts = {
             "d": f"{shifted.day:02d}",

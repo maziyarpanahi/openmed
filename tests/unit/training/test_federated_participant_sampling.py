@@ -250,18 +250,35 @@ def test_status_with_released_participant_count_discloses_participation() -> Non
     assert declaration.accountant_sampling_rate == 1.0
 
 
-def test_status_with_suppressed_counts_does_not_disclose_participation() -> None:
+def test_status_with_suppressed_counts_still_discloses_participation() -> None:
+    # Both counts are suppressed, but the status still releases the quorum
+    # outcome and the completion band, and the suppression itself reveals that
+    # the realized count is below the minimum group size.
     status = build_federated_round_status(
         state=FederatedRoundState.COLLECTING,
         participant_count=3,
         completed_participant_count=1,
         required_quorum=2,
     )
+    assert status.participant_count is None
+    assert status.completed_participant_count is None
     disclosure = ParticipationDisclosure.for_round_status(
         status, ledger_discloses_participation=False
     )
 
-    assert disclosure.status_discloses_participation is False
+    assert disclosure.status_discloses_participation is True
+    declaration = _operational_selection(disclosure=disclosure).declaration
+    assert declaration.amplification_permitted is False
+    assert declaration.reason_codes == (A.STATUS_DISCLOSES_PARTICIPATION,)
+    assert declaration.accountant_sampling_rate == 1.0
+
+
+def test_round_without_published_status_keeps_amplification() -> None:
+    # Negative control: no status and no ledger disclosure for the round.
+    disclosure = ParticipationDisclosure(
+        ledger_discloses_participation=False,
+        status_discloses_participation=False,
+    )
     declaration = _operational_selection(disclosure=disclosure).declaration
     assert declaration.amplification_permitted is True
 
@@ -818,15 +835,22 @@ def test_status_driven_round_is_accounted_at_full_rate_end_to_end() -> None:
     accountant = FakeAccountant()
     charged_declarations = []
     for round_index in range(4):
-        status = build_federated_round_status(
-            state=FederatedRoundState.COLLECTING,
-            participant_count=12 if round_index % 2 else 0,
-            completed_participant_count=0,
-            required_quorum=1,
-        )
-        disclosure = ParticipationDisclosure.for_round_status(
-            status, ledger_discloses_participation=False
-        )
+        if round_index % 2:
+            # Odd rounds publish a status; even rounds publish none.
+            status = build_federated_round_status(
+                state=FederatedRoundState.COLLECTING,
+                participant_count=12,
+                completed_participant_count=0,
+                required_quorum=1,
+            )
+            disclosure = ParticipationDisclosure.for_round_status(
+                status, ledger_discloses_participation=False
+            )
+        else:
+            disclosure = ParticipationDisclosure(
+                ledger_discloses_participation=False,
+                status_discloses_participation=False,
+            )
         declaration = selector.select(
             round_index=round_index,
             eligible_pseudonyms=clients,

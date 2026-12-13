@@ -22,6 +22,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from openmed.service.app import create_app
+from openmed.service.egress import EGRESS_RULES_ENV_VAR
 from openmed.service.smart_backend import (
     SMARTBackendBulkIngestor,
     SMARTBackendConfig,
@@ -30,6 +31,28 @@ from openmed.service.smart_backend import (
     SMARTBackendIngestionSummary,
     SMARTBackendJobStatus,
 )
+
+
+@pytest.fixture(autouse=True)
+def _allow_synthetic_smart_origins(monkeypatch: pytest.MonkeyPatch) -> None:
+    # SMART egress is deny-by-default; allow only the synthetic test origins.
+    monkeypatch.setenv(
+        EGRESS_RULES_ENV_VAR,
+        json.dumps(
+            [
+                {
+                    "purposes": ["smart_token"],
+                    "destination": "https://auth.example.test",
+                    "allow_credentials": True,
+                },
+                {
+                    "purposes": ["fhir_bulk"],
+                    "destination": "https://fhir.example.test",
+                    "allow_credentials": True,
+                },
+            ]
+        ),
+    )
 
 
 @dataclass
@@ -209,6 +232,7 @@ def _maxrss_bytes() -> int:
     return int(value) * 1024
 
 
+@pytest.mark.slow
 def test_ingests_million_resource_export_with_bounded_memory(tmp_path: Path) -> None:
     server = _FakeBulkServer(resource_counts=[100_000] * 10)
     config = _config(tmp_path, server, max_inflight_downloads=4)
@@ -294,39 +318,47 @@ def test_backpressure_caps_concurrent_file_downloads(tmp_path: Path) -> None:
     assert server.max_file_inflight <= 3
 
 
-@pytest.mark.parametrize("field", ["access_token", "token_type", "expires_in", "scope"])
-def test_rejects_missing_required_token_fields_before_export(tmp_path, field):
-    server = _FakeBulkServer(resource_counts=[1])
-    payload = {
-        "access_token": "private-access",
-        "token_type": "Bearer",
-        "expires_in": 300,
-        "scope": "system/*.read",
-    }
-    del payload[field]
-    server.token_reply = httpx.Response(200, json=payload)
-    with pytest.raises(SMARTBackendError, match="token response invalid"):
-        _run_ingestion(_config(tmp_path, server), server)
-    assert server.requests == [server.token_url]
+def test_rejects_missing_required_token_fields_before_export(subtests, tmp_path):
+    case_root = tmp_path
+    for field in ["access_token", "token_type", "expires_in", "scope"]:
+        with subtests.test(field=field):
+            tmp_path = case_root / str(len(list(case_root.iterdir())))
+            tmp_path.mkdir()
+            server = _FakeBulkServer(resource_counts=[1])
+            payload = {
+                "access_token": "private-access",
+                "token_type": "Bearer",
+                "expires_in": 300,
+                "scope": "system/*.read",
+            }
+            del payload[field]
+            server.token_reply = httpx.Response(200, json=payload)
+            with pytest.raises(SMARTBackendError, match="token response invalid"):
+                _run_ingestion(_config(tmp_path, server), server)
+            assert server.requests == [server.token_url]
 
 
-@pytest.mark.parametrize("scope", ["system/Patient.rs", "system/*.r"])
-def test_narrowed_token_refuses_bulk_export(tmp_path, scope):
-    server = _FakeBulkServer(resource_counts=[1])
-    server.token_reply = httpx.Response(
-        200,
-        json={
-            "access_token": "private-access",
-            "token_type": "Bearer",
-            "expires_in": 300,
-            "scope": scope,
-        },
-    )
-    with pytest.raises(
-        SMARTBackendError, match="token scope narrowed and insufficient"
-    ):
-        _run_ingestion(_config(tmp_path, server), server)
-    assert server.requests == [server.token_url]
+def test_narrowed_token_refuses_bulk_export(subtests, tmp_path):
+    case_root = tmp_path
+    for scope in ["system/Patient.rs", "system/*.r"]:
+        with subtests.test(scope=scope):
+            tmp_path = case_root / str(len(list(case_root.iterdir())))
+            tmp_path.mkdir()
+            server = _FakeBulkServer(resource_counts=[1])
+            server.token_reply = httpx.Response(
+                200,
+                json={
+                    "access_token": "private-access",
+                    "token_type": "Bearer",
+                    "expires_in": 300,
+                    "scope": scope,
+                },
+            )
+            with pytest.raises(
+                SMARTBackendError, match="token scope narrowed and insufficient"
+            ):
+                _run_ingestion(_config(tmp_path, server), server)
+            assert server.requests == [server.token_url]
 
 
 def test_equivalent_v2_grant_allows_legacy_bulk_request(tmp_path):
@@ -343,9 +375,9 @@ def test_equivalent_v2_grant_allows_legacy_bulk_request(tmp_path):
     assert _run_ingestion(_config(tmp_path, server), server).resources_deidentified == 1
 
 
-@pytest.mark.parametrize(
-    "changes",
-    [
+def test_bulk_invalid_response_leaves_no_token_authority(subtests, tmp_path):
+    case_root = tmp_path
+    for changes in [
         {"token_type": "MAC"},
         {"expires_in": 301},
         {"expires_in": True},
@@ -356,28 +388,31 @@ def test_equivalent_v2_grant_allows_legacy_bulk_request(tmp_path):
             "error": "invalid_grant",
             "error_description": "private-endpoint-client-canary",
         },
-    ],
-)
-def test_bulk_invalid_response_leaves_no_token_authority(tmp_path, changes):
-    server = _FakeBulkServer(resource_counts=[1])
-    payload = {
-        "access_token": "private-access",
-        "token_type": "Bearer",
-        "expires_in": 300,
-        "scope": "system/*.read",
-    }
-    payload.update(changes)
-    server.token_reply = httpx.Response(200, json=payload)
-    ingestor = SMARTBackendBulkIngestor(
-        _config(tmp_path, server),
-        transport=server.transport,
-        client_assertion_builder=lambda _: "private-assertion",
-        clock=lambda: 100,
-    )
-    with pytest.raises(SMARTBackendError, match="token response invalid") as exc:
-        asyncio.run(ingestor.run())
-    assert "private" not in str(exc.value) and ingestor._token_expires_at == 0
-    assert server.requests == [server.token_url]
+    ]:
+        with subtests.test(changes=changes):
+            tmp_path = case_root / str(len(list(case_root.iterdir())))
+            tmp_path.mkdir()
+            server = _FakeBulkServer(resource_counts=[1])
+            payload = {
+                "access_token": "private-access",
+                "token_type": "Bearer",
+                "expires_in": 300,
+                "scope": "system/*.read",
+            }
+            payload.update(changes)
+            server.token_reply = httpx.Response(200, json=payload)
+            ingestor = SMARTBackendBulkIngestor(
+                _config(tmp_path, server),
+                transport=server.transport,
+                client_assertion_builder=lambda _: "private-assertion",
+                clock=lambda: 100,
+            )
+            with pytest.raises(
+                SMARTBackendError, match="token response invalid"
+            ) as exc:
+                asyncio.run(ingestor.run())
+            assert "private" not in str(exc.value) and ingestor._token_expires_at == 0
+            assert server.requests == [server.token_url]
 
 
 def test_private_assertion_builder_error_is_value_free(tmp_path):
@@ -584,7 +619,11 @@ class _FakeManager:
             summary=self.completed_summary,
         )
 
-    def start(self, config, *, deidentifier=None, job_id=None):
+    def ensure_capacity(self) -> None:
+        return None
+
+    def start(self, config, *, deidentifier=None, job_id=None, owner_digest=None):
+        del owner_digest
         self.started = True
         self.started_config = config
         return self.status
