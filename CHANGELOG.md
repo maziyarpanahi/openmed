@@ -40,6 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   differential-privacy guarantee applies. Cards carry only codes, bands and
   digests, and cards without a disclosure are unchanged (#3872).
 
+- Pool per-label federated evaluation counts through an injected secure-sum
+  port and release precision and recall with Wilson intervals only as
+  federated metric envelopes. Below-quorum and out-of-bound contributions fail
+  closed with stable codes, small label slices are suppressed, and
+  direct-identifier labels are reported in a separate, non-compensable
+  partition; no per-site counts or metrics reach the coordinator (#3856).
+
 ## [4.1.0] - 2026-12-06
 
 This release brings shared task packs to the native kits, a local ONNX catalog
