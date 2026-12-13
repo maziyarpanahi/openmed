@@ -5,8 +5,8 @@ back to source modules, docs, and runnable examples. For release-specific
 coverage, see the
 [OpenMed 4.2.0 release-notes draft](release/v4.2.0.md) for the experimental
 `openmed[federated]` private-learning scope, the
-[OpenMed v4.0.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#400---2026-11-25), the
-[3.3-to-4.0 migration](migration/3.3-to-4.0.md) and the
+[OpenMed v4.1.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#410---2026-12-06), the
+[4.0-to-4.1 migration](migration/4.0-to-4.1.md) and the
 [changelog](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md), the historical
 [OpenMed v2.5.0 Release Notes](./release/v2.5.0.md), the
 [OpenMed v1.9.1 Release Notes](./release/v1.9.1.md), the
@@ -162,7 +162,7 @@ separates the two levels and lists the GA criteria.
 ## Suggested Reading Order
 
 1. [Quick Start](./getting-started.md) - install plus first inference.
-2. [OpenMed 4.0.0 migration](migration/3.3-to-4.0.md) - review wire versions, optional providers and validation requirements.
+2. [OpenMed 4.1.0 migration](migration/4.0-to-4.1.md) - review GraphQL and Android compatibility changes.
 3. [Examples](./examples.md) - runnable notebooks and scripts.
 4. [PII Anonymization](./anonymization.md) - de-identification methods and policy workflows.
 5. [REST Service](./rest-service.md), [Swift Package](./swift-openmedkit.md), and [Transformers.js Export](./export-transformersjs.md) - deployment surfaces.

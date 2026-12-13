@@ -51,7 +51,7 @@ authors = [
 
 [project.optional-dependencies]
 dev = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "pre-commit>=4.0",
   "cryptography>=50,<51",
@@ -136,7 +136,7 @@ fhir = [
 ]
 
 presidio = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "presidio-analyzer>=2.2.354,<3",
 ]
@@ -178,7 +178,7 @@ dask = [
 ]
 
 dagster = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "mako>=1.4.2",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -238,7 +238,7 @@ email-msg-gpl = [
 ]
 
 multimodal = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -275,7 +275,7 @@ zh-pkuseg = [
 ]
 
 zh-hanlp = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "hanlp>=2.1,<3",
   "fsspec>=2026.6.0",
@@ -284,7 +284,7 @@ zh-hanlp = [
 ]
 
 awq = [
-  "filelock>=4.2.1; sys_platform == 'linux'",
+  "filelock>=4.3.3; sys_platform == 'linux'",
   "setuptools>=84.1.0; sys_platform == 'linux'",
   "multidict>=6.9.1; sys_platform == 'linux'",
   "aiohttp>=3.14.4; sys_platform == 'linux'",
@@ -297,7 +297,7 @@ awq = [
 ]
 
 gptq = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "multidict>=6.9.1",
   "aiohttp>=3.14.4",
@@ -389,6 +389,7 @@ prefect = [
   "prefect>=3.7,<4",
   "h2>=4.4.1",
   "oauthlib>=4.0.1",
+  "semver>=3.1.3",
 ]
 
 cloud = [
@@ -410,10 +411,10 @@ journey = [
 ]
 
 ray = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
-  "ray[data]>=2.30,<3",
+  "ray[data]>=2.57.0,<3",
 ]
 
 spark = [
@@ -423,13 +424,13 @@ spark = [
 ]
 
 snowflake = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "snowflake-snowpark-python>=1.0,<2",
 ]
 
 hf = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -463,7 +464,7 @@ service = [
 
 # Client libraries only. OpenMed never installs Triton or KServe servers.
 triton = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
   "grpcio>=1.64",
@@ -480,7 +481,7 @@ operator = [
 ]
 
 gliner = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -492,7 +493,7 @@ gliner = [
 # scikit-learn, so they stay out of the base install. The ONNX path uses the
 # onnx-runtime extra instead.
 gliclass = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -504,7 +505,7 @@ gliclass = [
 ]
 
 gliformer = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -516,7 +517,7 @@ gliformer = [
 ]
 
 gliner2 = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -529,7 +530,7 @@ edge-asr = [
   "mlx-whisper>=0.4.3,<0.5; sys_platform == 'darwin' and platform_machine == 'arm64'",
   "mlx>=0.32.4; sys_platform == 'darwin' and platform_machine == 'arm64'",
   "torch>=2.13.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
-  "filelock>=4.2.1; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "filelock>=4.3.3; sys_platform == 'darwin' and platform_machine == 'arm64'",
   "fsspec>=2026.6.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
   "jinja2>=3.1.6; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
@@ -543,7 +544,7 @@ edge-vlm = [
 ]
 
 mlx = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
   "mlx>=0.22",
@@ -557,7 +558,7 @@ mlx = [
 ]
 
 coreml = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -568,7 +569,7 @@ coreml = [
 ]
 
 onnx = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -587,7 +588,7 @@ edge-diarization = [
 ]
 
 onnx-runtime = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
   "huggingface-hub>=0.30",
@@ -600,7 +601,7 @@ onnx-runtime = [
 # graph-building, Torch, and Transformers dependencies; use onnx-runtime when
 # the application also needs OpenMed's Hub download path.
 edge-sbc = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
   "numpy>=1.26",
@@ -609,7 +610,7 @@ edge-sbc = [
 ]
 
 openvino = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
   "openvino>=2024.0",
@@ -646,7 +647,7 @@ openmed-journey = "openmed.deploy.journey:main"
 [tool.uv]
 constraint-dependencies = [
   "pyasn1>=0.6.5",
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "certifi>=2026.10.19",
   "Pillow>=13.0.0",
@@ -709,7 +710,7 @@ override-dependencies = [
   # Snowflake Connector 4.x caps filelock below 4, and every Snowpark release
   # excludes Connector 5. Its cache locks use only the FileLock API that
   # filelock 4 keeps.
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
 ]
 conflicts = [
   # The qualified ASR numerical stack uses NumPy 2; scispacy 0.6 requires 1.x.

@@ -18,118 +18,17 @@ import {
   type AuditReportCrypto,
   type AuditReportVerificationReason,
 } from "../../js/openmedkit-web/src/index";
+import {
+  EXPECTED_REASONS,
+  keyMaterial,
+  reportTexts,
+  type VectorCase,
+  type Vectors,
+} from "./receipt_verification_support";
 
 const rootDir = fileURLToPath(new URL("../..", import.meta.url));
 const VECTORS_PATH = join(rootDir, "tests", "fixtures", "parity", "receipt_verification_v1.json");
 const RECEIPT_SOURCE = join(rootDir, "js", "openmedkit-web", "src", "receipt.ts");
-
-interface Candidate {
-  span_order: "sorted" | "stored";
-  repro_payload_b64: string;
-  expected_repro_hash: string;
-  signing_payload_b64: string;
-  expected_hmac: string;
-}
-
-interface VectorCase {
-  id: string;
-  covers: string[];
-  key_id: string;
-  report: Record<string, unknown>;
-  candidates: Candidate[];
-  expected: {
-    repro_hash_matches: boolean;
-    verifies: boolean;
-    matched_span_order: "sorted" | "stored" | null;
-  };
-}
-
-interface Vectors {
-  schema: string;
-  version: number;
-  synthetic_only: boolean;
-  signature_algorithm: string;
-  test_keys: { key_id: string; test_only: boolean; encoding: string; material: string }[];
-  cases: VectorCase[];
-}
-
-// The verdict each vector must produce, with the reason codes the Swift and
-// Kotlin verifiers share.
-const EXPECTED_REASONS: Record<string, AuditReportVerificationReason> = {
-  signed_baseline: "valid",
-  unsigned: "signature_mismatch",
-  tampered_offset: "hash_mismatch",
-  tampered_label: "hash_mismatch",
-  tampered_action: "hash_mismatch",
-  tampered_signature_byte: "signature_mismatch",
-  unknown_algorithm: "unsupported_algorithm",
-  legacy_span_order: "valid",
-  non_ascii_keys_and_values: "valid",
-  float_edge_cases: "valid",
-};
-
-/** The exact source text of the JSON value at `path` (no re-encoding). */
-function rawJson(text: string, path: readonly (string | number)[]): string {
-  let index = 0;
-  const whitespace = () => {
-    while (index < text.length && " \t\n\r".includes(text[index]!)) index += 1;
-  };
-  const skip = (): void => {
-    whitespace();
-    const char = text[index];
-    if (char === '"') {
-      index += 1;
-      while (text[index] !== '"') index += text[index] === "\\" ? 2 : 1;
-      index += 1;
-      return;
-    }
-    if (char === "{" || char === "[") {
-      const close = char === "{" ? "}" : "]";
-      index += 1;
-      whitespace();
-      if (text[index] === close) {
-        index += 1;
-        return;
-      }
-      for (;;) {
-        if (char === "{") {
-          skip();
-          whitespace();
-          index += 1;
-        }
-        skip();
-        whitespace();
-        if (text[index++] === close) return;
-      }
-    }
-    while (index < text.length && !",}] \t\n\r".includes(text[index]!)) index += 1;
-  };
-  for (const step of path) {
-    whitespace();
-    const container = text[index++];
-    assert.ok(container === "{" || container === "[", "path leaves the document");
-    for (let position = 0; ; position += 1) {
-      whitespace();
-      if (container === "{") {
-        const keyStart = index;
-        skip();
-        const key = JSON.parse(text.slice(keyStart, index)) as string;
-        whitespace();
-        index += 1;
-        if (key === step) break;
-      } else if (position === step) {
-        break;
-      }
-      skip();
-      whitespace();
-      assert.equal(text[index++], ",", "path not found");
-    }
-  }
-  whitespace();
-  const start = index;
-  skip();
-  return text.slice(start, index);
-}
 
 let cached: Promise<{ text: string; vectors: Vectors }> | undefined;
 function load() {
@@ -143,14 +42,12 @@ function load() {
 /** Each case's report exactly as the generator wrote it, float literals intact. */
 async function reports(): Promise<{ item: VectorCase; raw: string }[]> {
   const { text, vectors } = await load();
-  return vectors.cases.map((item, index) => ({ item, raw: rawJson(text, ["cases", index, "report"]) }));
+  return reportTexts(text, vectors);
 }
 
 async function material(item: VectorCase): Promise<string> {
   const { vectors } = await load();
-  const key = vectors.test_keys.find((entry) => entry.key_id === item.key_id);
-  assert.ok(key?.test_only, item.id);
-  return key.material;
+  return keyMaterial(vectors, item);
 }
 
 function sha256(bytes: Uint8Array): string {

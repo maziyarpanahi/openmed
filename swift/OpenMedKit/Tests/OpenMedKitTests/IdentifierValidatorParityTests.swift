@@ -6,7 +6,7 @@ import XCTest
 /// Replays `tests/fixtures/parity/identifier_validators_v1.json` through
 /// ``OpenMedIdentifierValidators``: every valid value must pass and every
 /// invalid value must fail, exactly as the named Python reference decides.
-final class IdentifierValidatorParityTests: XCTestCase {
+final class IdentifierValidatorParityTests: ContractGateTestCase {
     private typealias Validator = @Sendable (String) -> Bool
 
     /// The Python reference each Swift function ports.
@@ -145,7 +145,7 @@ final class IdentifierValidatorParityTests: XCTestCase {
     private func loadFixture() throws -> [String: Any] {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        let data = try Data(contentsOf: root.appending(path: "tests/fixtures/parity/identifier_validators_v1.json"))
+        let data = try ContractGateReporter.read(root.appending(path: "tests/fixtures/parity/identifier_validators_v1.json"))
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(fixture["synthetic"] as? Bool, true)
         XCTAssertEqual(fixture["fixture"] as? String, "identifier_validators_v1")

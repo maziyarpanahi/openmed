@@ -5,6 +5,7 @@ import com.openmed.openmedkit.TokenClassificationPrediction
 import com.openmed.openmedkit.UnicodeOffsetContract
 import com.openmed.openmedkit.cache.ModelCache
 import com.openmed.openmedkit.download.ModelDownloader
+import com.openmed.openmedkit.parity.ContractGateRule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -24,6 +25,9 @@ class ClinicalEntityPackTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
+    @get:Rule
+    val contractGate = ContractGateRule("clinical_entity_pack_v1")
+
     private val candidates = TaskPacks.resolve(TaskPacks.CLINICAL_ENTITY).repoIds
 
     @Test
@@ -38,7 +42,7 @@ class ClinicalEntityPackTest {
 
     @Test
     fun returnsOnlyMappedLabelsWithScalarOffsetsFromTheSharedFixture() = runTest {
-        val fixture = JSONObject(resource("clinical_entity_pack_v1.json"))
+        val fixture = JSONObject(contractGate.fixtureText())
         assertEquals("clinical_entity", fixture.getString("pack_id"))
         assertEquals("unicode_scalar", fixture.getString("offset_unit"))
         val threshold = fixture.getDouble("confidence_threshold").toFloat()
@@ -117,10 +121,6 @@ class ClinicalEntityPackTest {
 
     private fun downloader(client: FakeHubClient): ModelDownloader =
         ModelDownloader(ModelCache(temporaryFolder.newFolder()), client)
-
-    private fun resource(name: String): String =
-        requireNotNull(javaClass.classLoader?.getResourceAsStream(name)) { "missing $name" }
-            .use { it.readBytes().decodeToString() }
 
     /** Replays a fixture's `model_output` spans, already in scalar offsets. */
     private class FixtureClassifier(

@@ -680,6 +680,74 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   define the experimental level. Importing OpenMed or either package does not
   warn, and the released `openmed/training/federated_*.py` contracts stay
   stable (#5305).
+- Integrate the experimental v4.2 private-learning pieces: PolicyReceipt
+  projections for the site budget, metric disclosure, adapter materialization,
+  aggregate inclusion and exclusion, DP noise share and contribution ledger
+  receipts (epsilon and delta bound only by digest); experimental catalog
+  schemas for the site/coordinator wire records (capability envelopes,
+  protocol profiles, secure-aggregation and dropout-recovery messages,
+  aggregate commitments and receipts, fixed-point codecs, identity records
+  and credentials, transport envelopes, label coverage and holdout evidence);
+  one canonical stdlib-only `candidate_digest` used by promotion, adapter
+  materialization and Hub publication; `RobustAggregationFunction` for the
+  contribution verifier; Renyi accountant adapters for the site budget,
+  metric disclosure and accountant checkpoint ports; a coordinator accounting
+  port backed by a durable accountant checkpoint and a purge-gated promotion
+  port; roster-checked dropout recovery; `SiteHoldoutSplit.sealed_holdout()`
+  for sealed site evaluation; and an `openmed training round run-client`
+  service that holds the sealed update unless `--allow-egress` is given
+  (#4252).
+
+### Changed
+
+- `scripts/release/check_public_api.py` now tracks experimental members: it captures `openmed.training.federated` and `openmed.compliance.governance` with their exporting submodules, reads the module-level `__openmed_stability__` declaration and `@experimental` decorators from source with `ast`, records `"stability": "experimental"` on those members in the baseline, and lists their changes under a separate "Experimental changes" heading that never fails the run. Changes to stable members still fail, the released `openmed/training/federated_*.py` contracts stay stable, and re-marking a baselined stable member experimental fails unless the new `experimental_reclassifications` table of `public_api_allowlist.json` names it (#5308).
+- Tighten the experimental v4.2 private-learning integration: distributed DP
+  shares use the exact discrete Gaussian sampler by default and the noise
+  headroom follows its subgaussian tail bound at beta = 2**-64; fixed-point
+  stochastic rounding is exactly unbiased with an integer source; one
+  `FederatedDpPlacement` enum serves the mechanism check and the DP
+  mechanism; `FederatedClippingAttestation.from_clipping_reports()` attests
+  the whole-update clipping bound; central Poisson noise needs the secret
+  participant sampling declaration before amplification is credited; the
+  local trainer sends the canonical OMFU update encoding and lists noise left
+  to a later placement under `deferred_mechanisms`; the Hub publication gate
+  verifies promotion decisions with a required `promotion_authority` and
+  refuses unsigned, foreign-signed, self-built and tampered decisions; the
+  promotion gate holds a candidate whose DP evidence is not eligible; the
+  contribution verifier's protocol and input are renamed
+  `FederatedAggregationFunction` and `FederatedSiteContribution`, the
+  mechanism check offers only implemented aggregation rules, and the secure
+  aggregate's clipping-bound check allows a declared DP noise margin; the
+  private artifact guard also carries the experimental artifact schemas; the
+  metric disclosure start-up check reconciles composing accountants by their
+  charges; and charter amendments can no longer reopen a terminated
+  federation (#4252).
+
+### Fixed
+
+- Return the typed metadata errors for federated round and schedule JSON that is
+  deeply nested or carries an oversized integer literal, instead of leaking
+  `RecursionError` and the interpreter's integer digit limit (#3880).
+- Refuse NaN budget bounds in the committed `EpsilonPolicy` JSON Schema,
+  which plain numeric bounds accepted (#3615).
+
+## [4.1.0] - 2026-12-06
+
+This release brings shared task packs to the native kits, a local ONNX catalog
+to the web SDK, and one capability descriptor to REST, GraphQL, gRPC, MCP and
+the CLI. The new contract gate compares runtime results on 22 shared fixtures.
+The web offset reporter remains pending while [#5825](https://github.com/maziyarpanahi/openmed/issues/5825)
+tracks Unicode offset differences. See the [upgrade guide](docs/migration/4.0-to-4.1.md)
+for changes affecting existing clients.
+
+The SDK retains the 4.0 model pins. Both clinical summary backends still
+lack adjudicated citation evidence on the synthetic suite. The MLX run
+also missed generation and fact-retention thresholds. The
+[summary evidence](docs/eval-harness.md#clinical-summary-release-evidence)
+remains a separate qualification check.
+
+### Added
+
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
@@ -714,16 +782,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add a `PiiPack` to the Android OpenMedKit that resolves PII candidates from the bundled `task_packs.json`, prepares one from the cache or, only with `allowDownload`, a download, and runs `extract`/`deidentify` with typed fail-closed results and an opt-in local-recognizer fallback labelled by detector (#5383).
 - Add a `ClinicalEntityPack` to the Android OpenMedKit that runs a prepared DiseaseDetect model and returns `ClinicalEntity` values (category, Unicode scalar offsets, confidence, source model id) only for labels that map to the pack's canonical labels, with shared synthetic vectors in `tests/fixtures/parity/clinical_entity_pack_v1.json` (#5404).
 - Add ConText assertion axes (negation, uncertainty, temporality, experiencer) to Android `ClinicalEntityPack` results through a Kotlin port of the English `assert_context` path (`ClinicalContext`) with a bundled byte-identical cue table; it reproduces every case in `tests/fixtures/parity/clinical_assertion_v1.json`, including the recorded `and`/`or` negation-scope gaps, and returns no assertion with an `unsupported_language` reason for non-English input (#5450).
-- Export synthetic clinical assertion vectors (`tests/fixtures/parity/clinical_assertion_v1.json`) and the English ConText cue table (`context_cues_en_v1.json`) from the Python `assert_context` pipeline, with recorded sentence offsets, `reference_gap` codes for the missing conditional axis and the `and`/`or` negation-scope breaks, and `scripts/parity/export_context_cues.py --check` (#5448).
 - Add `MedicationPack` to OpenMedKit Swift: it resolves the `medication` task pack's Apple candidates from the bundled manifest, prepares one with explicit download consent, and returns `MedicationMention` values (scalar offsets, normalized `CHEMICAL` label, confidence, source model id) with the pack's extraction-only notice attached to every result; no result carries dosing, interaction or action fields (#5402).
 - Add `PIIPack` to OpenMedKit Swift: it resolves the `pii` task pack's Apple candidates from a bundled byte-identical `task_packs.json`, prepares the best cached one (downloading only with `allowDownload: true`), skips MLX candidates on the iOS Simulator with a typed `unsupportedOnSimulator` result, and returns offset-only spans and policy de-identification with the pack's review notice (#5380).
 - Add `ClinicalEntityPack` to OpenMedKit Swift: it resolves the `clinical_entity` task pack's Apple candidates from the bundled manifest, prepares one with explicit download consent, runs `analyzeText`, and returns `ClinicalEntity` values with a category from the pack's canonical labels, Unicode scalar offsets, confidence and source model id, dropping labels outside the pack (#5381).
 - Return advisory assertion status (negation, uncertainty, temporality, experiencer) on OpenMedKit Swift `ClinicalEntityPack` spans through `OpenMedClinicalContext`, a port of Python's English `assert_context` path that reads a bundled byte-identical copy of the shared cue table, reproduces `tests/fixtures/parity/clinical_assertion_v1.json` including its recorded `and`/`or` negation-scope gaps, and returns no assertion with `unsupportedLanguage` for non-English input (#5449).
-- Export synthetic clinical assertion vectors (`tests/fixtures/parity/clinical_assertion_v1.json`) and the English ConText cue table (`context_cues_en_v1.json`) from the Python `assert_context` pipeline, with recorded sentence offsets, `reference_gap` codes for the missing conditional axis and the `and`/`or` negation-scope breaks, and `scripts/parity/export_context_cues.py --check` (#5448).
-- Ship a typed ONNX model catalog in the `openmed` web package under the `openmed/catalog` subpath: `listModels()` filters the bundled permissive ONNX rows by format, tier, parameter count, language and license with the Android catalog semantics, `getModel()` looks one up by repo id, and `scripts/web/build_web_catalog.py --check` keeps the generated rows in step with `models.jsonl` (#5384).
 - Pin OpenMedKit Swift downloads of catalog entries to a commit: `OpenMedModelStore.downloadMLXModel(entry:)` recomputes the reproducibility hash from the Hub model info and refuses a mismatch before writing any file, fetches every file from the resolved commit sha, caches the snapshot under that sha, records it in the ready marker (`cachedMLXModelRevisionSHA`), and reuses a verified snapshot offline (#5378).
 - Bundle an `OpenMedModelCatalog` in OpenMedKit Swift, generated from `models.jsonl` by `scripts/swift/build_swift_catalog.py` with the Android row format, filter semantics and license allowlist but Apple MLX/Core ML formats only, so apps discover models offline by format, tier, size, language and license; a `--check` mode fails CI when the resource is stale (#5375).
-- Ship a typed ONNX model catalog in the `openmed` web package under the `openmed/catalog` subpath: `listModels()` filters the bundled permissive ONNX rows by format, tier, parameter count, language and license with the Android catalog semantics, `getModel()` looks one up by repo id, and `scripts/web/build_web_catalog.py --check` keeps the generated rows in step with `models.jsonl` (#5384).
 - Define shared model-catalog filter vectors in `tests/fixtures/parity/catalog_filters_v1.json` (synthetic rows, queries, expected repo ids and lookups covering format equality, mixed-case tokens, null tier, null parameter count and null license), run them against the Android `ModelCatalog` in `CatalogFilterParityTest`, and document the filter rules in the Swift-Kotlin parity guide (#5407).
 - Extend schema fingerprint drift detection to every bundled `*.schema.json` file: `scripts/release/check_schema_fingerprints.py --check` compares them with the committed `scripts/release/schema_fingerprints.json`, reads integer, semver and label versions, and fails on a removed field without a version bump, a removed schema or a schema without an entry (#5332).
 - Generate the TypeScript contract types for the eight core JSON Schemas (span, entity, action, audit event, attestation, relation, code, provenance) into `js/openmedkit-web/src/generated/contract-types.ts` with `scripts/codegen/emit_ts_types.py`; the web package exports the `OpenMedContract*` types, takes `CANONICAL_LABELS`, `POLICY_LABELS` and `SPAN_ACTIONS` from the schema (adding the missing `SENSITIVE_ATTRIBUTE` policy label), type-checks its `OpenMedSpan` against the generated span type, and CI fails when the generated file drifts from the schemas (#5356).
@@ -795,22 +859,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Run the shared error-code vectors in OpenMedKit Swift: `PolicyError`, `OpenMedModelStoreError`, `OpenMedTokenizerError`, `OpenMedMLXRuntimeError` and MLX artifact load failures conform to the new `OpenMedCodedError` protocol and expose the portable `openMedErrorCode` next to their unchanged reason codes, and `ErrorCodeParityTests` runs every required Swift scenario in `error_codes_v1.json` (#5366).
 - Add the shared error-code registry (`openmed/core/error_codes.json`, loader `openmed.core.error_registry`): every stable code with its Python classes, REST, gRPC, GraphQL, MCP and CLI mappings, retryable flag and recorded cross-surface divergences, checked against each surface's real tables, plus generated Swift, Kotlin and TypeScript enums for the portable codes (#5331).
 - Port patient-keyed date-shift offsets to the Android OpenMedKit: `DateShift.stableOffset`, `stableOffsetFromSeed` (any-size seeds) and ISO `shift` match Python `openmed.core.date_shift` on every vector in `date_shift_v1.json`, with JDK crypto only and value-free errors (#5416).
-- Add synthetic cross-runtime date-shift vectors for the patient-keyed and
-  seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
-  seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
-  dates, with a Python test that recomputes every vector and reports
-  mismatches by vector id only (#5413).
 - Port patient-keyed date-shift offsets to the openmed web package: `stableDateShiftOffset()`, `stableDateShiftOffsetFromSeed()` and `shiftIsoDate()` match `openmed.core.date_shift` on every shared vector, with WebCrypto hashing, `BigInt` reduction, UTC proleptic-Gregorian date arithmetic and value-free `DateShiftError` codes (#5417).
-- Add synthetic cross-runtime date-shift vectors for the patient-keyed and
-  seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
-  seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
-  dates, with a Python test that recomputes every vector and reports
-  mismatches by vector id only (#5413).
-- Add synthetic cross-runtime date-shift vectors for the patient-keyed and
-  seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
-  seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
-  dates, with a Python test that recomputes every vector and reports
-  mismatches by vector id only (#5413).
 - Port patient-keyed date-shift offsets to OpenMedKit Swift: `OpenMedDateShift.stableOffset(patientKey:secret:maxDays:)` and `stableOffset(seed:maxDays:)` (plus `seedDecimal:` for seeds beyond `Int`) match `openmed.core.date_shift` with CryptoKit and a byte-wise modulo, `shift(isoDate:byDays:)` shifts `YYYY-MM-DD` dates in the proleptic Gregorian calendar, invalid input throws value-free `OpenMedDateShiftError` codes, and `DateShiftParityTests` replays every `date_shift_v1.json` vector (#5414).
 - Add the portable identifier validator subset to the Android OpenMedKit: `PiiValidators` gains IBAN, Aadhaar, UK NHS number, Dutch BSN, Spanish DNI, French NIR, Chinese resident ID and Canadian SIN checks that match the Python references on every vector in `identifier_validators_v1.json`, next to the existing SSN, Luhn, NPI and US phone validators (#5420).
 - Add the portable identifier validator subset to the openmed web package on the `openmed/validators` subpath: Luhn, SSN, NPI, IBAN, Canadian SIN, UK NHS number, Aadhaar, Chinese resident ID, Dutch BSN, French NIR and Spanish DNI ports that match the Python references on every shared vector, never throw, and leave the main entry's bundle unchanged (#5421).
@@ -818,27 +867,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add runnable Go client examples for `New`, `Deidentify`, `DeidentifyStream`
   and `AsAPIError` that run against an in-process test server with synthetic
   responses and are checked by `go test` (#5428).
-- Integrate the experimental v4.2 private-learning pieces: PolicyReceipt
-  projections for the site budget, metric disclosure, adapter materialization,
-  aggregate inclusion and exclusion, DP noise share and contribution ledger
-  receipts (epsilon and delta bound only by digest); experimental catalog
-  schemas for the site/coordinator wire records (capability envelopes,
-  protocol profiles, secure-aggregation and dropout-recovery messages,
-  aggregate commitments and receipts, fixed-point codecs, identity records
-  and credentials, transport envelopes, label coverage and holdout evidence);
-  one canonical stdlib-only `candidate_digest` used by promotion, adapter
-  materialization and Hub publication; `RobustAggregationFunction` for the
-  contribution verifier; Renyi accountant adapters for the site budget,
-  metric disclosure and accountant checkpoint ports; a coordinator accounting
-  port backed by a durable accountant checkpoint and a purge-gated promotion
-  port; roster-checked dropout recovery; `SiteHoldoutSplit.sealed_holdout()`
-  for sealed site evaluation; and an `openmed training round run-client`
-  service that holds the sealed update unless `--allow-egress` is given
-  (#4252).
+- Add the cross-runtime contract gate: one manifest that pins every shared parity fixture's digest, version and case groups and declares which of Python, Swift, Kotlin and web must pass it (with reasons for `not_applicable` cells), a value-free per-runtime result schema, and `scripts/release/contract_gate.py` with `verify` and `run-python` (#5326).
+- Add one blocking `Contract gate` CI check: `contract_gate.py aggregate` applies the manifest's required-runtime matrix to every runtime's result file and fails on a missing, failed or digest-mismatched cell of an active reporter, and the new `contract-gate.yml` workflow publishes a value-free summary table (fixture, runtime, state and counts, with `not_applicable` reasons and pending reporters) as the job summary and an artifact (#5330).
+- Write contract-gate result files from the Android parity tests: a `ContractGateRule` JUnit rule in every Kotlin consumer records per-case outcomes and the digest of the fixture bytes it loaded into a value-free `kotlin.json` when `-PopenmedContractGateResultsDir` is set, the manifest marks the Kotlin reporter active, and the `Contract gate` workflow uploads `contract-gate-result-kotlin` (#5328).
+- Add the web contract-gate reporter: `npm --prefix js/openmedkit-web run contract-gate` checks every web-required parity fixture case against the web package and writes a schema-valid, value-free `web.json`; the `web-results` job uploads it to the gate, which shows the web package's current `offset_contract` failures (no grapheme snapping, UTF-16 offsets) as failed cases with reason codes. The web reporter stays pending, so those failures do not block the gate until the web offset fix tracked in #5825 (#5329).
+- Write contract-gate result files from the OpenMedKit Swift parity tests: a `ContractGateReporter` XCTest helper records the digest of each fixture the tests read and per-case outcomes as value-free case ids and reason codes, `scripts/release/contract_gate_swift.py` runs the Swift consumers and checks `swift.json`, the Swift reporter is active in the manifest, and the `Contract gate` workflow gains a macOS `swift-results` job (#5327).
+- Register the twelve parity fixtures that v4.1 added (catalog filters, clinical assertion and cues, clinical entity pack, date shift, error codes, identifier validators, model lifecycle and reproducibility hash, receipt verification, SDK config and session lifecycle) with the contract gate, report them from the Python, Swift and Kotlin consumers and the web reporter, and skip directory `README.md` files under the gate roots (#5836).
 
 ### Changed
 
-- `scripts/release/check_public_api.py` now tracks experimental members: it captures `openmed.training.federated` and `openmed.compliance.governance` with their exporting submodules, reads the module-level `__openmed_stability__` declaration and `@experimental` decorators from source with `ast`, records `"stability": "experimental"` on those members in the baseline, and lists their changes under a separate "Experimental changes" heading that never fails the run. Changes to stable members still fail, the released `openmed/training/federated_*.py` contracts stay stable, and re-marking a baselined stable member experimental fails unless the new `experimental_reclassifications` table of `public_api_allowlist.json` names it (#5308).
 - Root every public `openmed.multimodal` exception under `OpenMedError` through `LegacyRootedError`; builtin bases, `args`, `str()`, pickling and transport mapping are unchanged, and each class gains a stable `code` (#5395).
 - Root every public `openmed.clinical` and `openmed.interop` exception under `OpenMedError` through `LegacyRootedError`; builtin bases, `args`, `str()`, pickling and transport mapping are unchanged, and each class gains a stable `code` (#5396).
 - Root every public `openmed.service`, `openmed.structured` and `openmed.agent` exception under `OpenMedError` through `LegacyRootedError`; builtin bases, `args`, `str()`, pickling, and REST, MCP and agent error envelopes are unchanged, and each class gains a stable `code` (#5397).
@@ -848,36 +885,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the SDL in favour of `canonicalLabel` and `textHash`, with unchanged values (#5336).
 - Three Python failures now carry a stable error code. They keep their builtin base and message: an empty `hmac_secret` raises `ConfigurationError` (a `ValueError`), invalid `OpenMedSpan` offsets raise `InputError` (a `ValueError`), and a model missing from the cache in offline mode raises `OfflineModelUnavailableError`, an `OfflineModeError` that is also a `ModelLoadError`. They also gain the taxonomy's extra builtin bases (`TypeError`; `KeyError` for `ConfigurationError`; `ImportError` and `ValueError` for the offline error), and REST, MCP and agent error envelopes now report their taxonomy codes (REST `400 configuration_error`/`input_error` instead of `400 bad_request`, and `503 model_load_error` instead of a generic 500 for the offline miss) (#5331).
 - Android OpenMedKit `PiiValidators.validateSSN`, `validateLuhn`, `validateNPI` and `validatePhoneUS` no longer accept non-ASCII digits. Like their Python references they read only the ASCII digits 0-9, so an Arabic-Indic or fullwidth number that passed in OpenMedKit Android 4.0 is now rejected (#5420).
-- Tighten the experimental v4.2 private-learning integration: distributed DP
-  shares use the exact discrete Gaussian sampler by default and the noise
-  headroom follows its subgaussian tail bound at beta = 2**-64; fixed-point
-  stochastic rounding is exactly unbiased with an integer source; one
-  `FederatedDpPlacement` enum serves the mechanism check and the DP
-  mechanism; `FederatedClippingAttestation.from_clipping_reports()` attests
-  the whole-update clipping bound; central Poisson noise needs the secret
-  participant sampling declaration before amplification is credited; the
-  local trainer sends the canonical OMFU update encoding and lists noise left
-  to a later placement under `deferred_mechanisms`; the Hub publication gate
-  verifies promotion decisions with a required `promotion_authority` and
-  refuses unsigned, foreign-signed, self-built and tampered decisions; the
-  promotion gate holds a candidate whose DP evidence is not eligible; the
-  contribution verifier's protocol and input are renamed
-  `FederatedAggregationFunction` and `FederatedSiteContribution`, the
-  mechanism check offers only implemented aggregation rules, and the secure
-  aggregate's clipping-bound check allows a declared DP noise margin; the
-  private artifact guard also carries the experimental artifact schemas; the
-  metric disclosure start-up check reconciles composing accountants by their
-  charges; and charter amendments can no longer reopen a terminated
-  federation (#4252).
 
 ### Fixed
 
-- Return the typed metadata errors for federated round and schedule JSON that is
-  deeply nested or carries an oversized integer literal, instead of leaking
-  `RecursionError` and the interpreter's integer digit limit (#3880).
+- Generate explicit Python field declarations for the GraphQL span type so
+  static API tools can inspect its fields and constructor-facing class name.
+  The exported GraphQL schema and field deprecations are unchanged.
+- Update the web SDK API documentation tool's matcher to address the npm
+  advisories that blocked its release build.
+- Raise the filelock floor to 4.3.3 in the affected Python extras, universal
+  lock and container builds, and require semver 3.1.3 or later in the Prefect
+  extra to clear the release dependency audit.
+- Require Ray 2.57.0 or later in the optional `ray` extra to address
+  CVE-2026-126195.
+- Refresh the repository-backed claims and website exception reviews used
+  by the documentation build.
+
 - Make the Android `ModelIntegrity.reproducibilityHash` match Python and Swift byte for byte: escape every character outside printable ASCII as `\uXXXX` like Python's `json.dumps` and sort siblings by code point. Hashes change only for repository ids or file names outside printable ASCII. Move the shared vectors to `tests/fixtures/parity/model_repro_hash_v1.json`, add non-ASCII repository-id and supplementary-character ordering vectors, and recompute every vector in Python and Kotlin (#5398).
-- Refuse NaN budget bounds in the committed `EpsilonPolicy` JSON Schema,
-  which plain numeric bounds accepted (#3615).
 
 ## [4.0.0] - 2026-11-25
 

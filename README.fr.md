@@ -102,7 +102,7 @@ Sur le matériel Apple pris en charge, OpenMed peut utiliser **MLX** et **[OpenM
 ```swift
 // Add OpenMedKit to your app
 dependencies: [
-    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.0.0"),
+    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.1.0"),
 ]
 ```
 
@@ -393,7 +393,7 @@ Si OpenMed vous est utile dans vos recherches, merci de le citer :
 
 Si OpenMed vous est utile, une étoile aide les autres à le découvrir.
 
-[5,700+ GitHub stars · 11 Nov 2026 snapshot](https://github.com/maziyarpanahi/openmed/stargazers)
+[6,200+ GitHub stars · 13 Dec 2026 snapshot](https://github.com/maziyarpanahi/openmed/stargazers)
 
 ---
 

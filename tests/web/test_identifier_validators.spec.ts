@@ -12,6 +12,13 @@ import test from "node:test";
 
 import * as mainEntry from "../../js/openmedkit-web/src/index";
 import * as validators from "../../js/openmedkit-web/src/validators";
+import {
+  NAMED,
+  referenceName,
+  validatorMismatches,
+  webValidators,
+  type Vectors,
+} from "./identifier_validators_support";
 
 const rootDir = fileURLToPath(new URL("../..", import.meta.url));
 const VECTORS_PATH = join(rootDir, "tests", "fixtures", "parity", "identifier_validators_v1.json");
@@ -20,34 +27,6 @@ const PACKAGE_DIR = join(rootDir, "js", "openmedkit-web");
 const DIST_DIR = join(PACKAGE_DIR, "dist");
 const SOURCE_PATH = join(PACKAGE_DIR, "src", "validators.ts");
 
-const NAMED: Record<string, (text: string) => boolean> = {
-  validate_aadhaar: validators.validateAadhaar,
-  validate_canadian_sin: validators.validateCanadianSin,
-  validate_chinese_resident_id: validators.validateChineseResidentId,
-  validate_dutch_bsn: validators.validateDutchBsn,
-  validate_french_nir: validators.validateFrenchNir,
-  validate_iban: validators.validateIban,
-  validate_luhn: validators.validateLuhn,
-  validate_npi: validators.validateNpi,
-  validate_spanish_dni: validators.validateSpanishDni,
-  validate_ssn: validators.validateSsn,
-  validate_uk_nhs_number: validators.validateUkNhsNumber,
-};
-
-interface VectorCase {
-  validator: string;
-  reference: string;
-  valid: string[];
-  invalid: string[];
-}
-
-interface Vectors {
-  version: number;
-  fixture: string;
-  synthetic: boolean;
-  cases: VectorCase[];
-}
-
 interface Edges {
   synthetic: boolean;
   cases: { reference: string; value: string; expected: boolean }[];
@@ -55,10 +34,6 @@ interface Edges {
 
 async function vectors(): Promise<Vectors> {
   return JSON.parse(await readFile(VECTORS_PATH, "utf8")) as Vectors;
-}
-
-function referenceName(reference: string): string {
-  return reference.slice(reference.lastIndexOf(".") + 1);
 }
 
 test("the shared vectors are synthetic and name a web port for every reference", async () => {
@@ -78,19 +53,12 @@ test("every shared vector matches the Python result", async () => {
   const mismatches: string[] = [];
   let checked = 0;
   for (const item of fixture.cases) {
-    const name = referenceName(item.reference);
-    for (const [expected, values] of [
-      [true, item.valid],
-      [false, item.invalid],
-    ] as const) {
-      values.forEach((value, index) => {
-        for (const validate of [validators.IDENTIFIER_VALIDATORS[name]!, NAMED[name]!]) {
-          checked += 1;
-          if (validate(value) !== expected) {
-            mismatches.push(`${item.validator}-${expected ? "valid" : "invalid"}-${index + 1}`);
-          }
-        }
-      });
+    const checks = webValidators(item);
+    assert.ok(checks, item.validator);
+    const outcome = validatorMismatches(item, checks);
+    checked += outcome.checked;
+    for (const { expected, index } of outcome.mismatches) {
+      mismatches.push(`${item.validator}-${expected ? "valid" : "invalid"}-${index + 1}`);
     }
   }
   assert.deepEqual([...new Set(mismatches)], []);

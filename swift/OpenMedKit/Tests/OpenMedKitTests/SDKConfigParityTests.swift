@@ -5,7 +5,7 @@ import XCTest
 
 /// Replays `tests/fixtures/parity/sdk_config_v1.json` through
 /// ``OpenMedSDKConfig`` and checks the type against `sdk_config.schema.json`.
-final class SDKConfigParityTests: XCTestCase {
+final class SDKConfigParityTests: ContractGateTestCase {
     private typealias Field = OpenMedSDKConfig.Field
 
     func testValidVectorsDecodeToTheirResolvedForm() throws {
@@ -234,7 +234,7 @@ final class SDKConfigParityTests: XCTestCase {
     private func loadJSON(_ path: String) throws -> [String: Any] {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        let data = try Data(contentsOf: root.appending(path: path))
+        let data = try ContractGateReporter.read(root.appending(path: path))
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 }

@@ -30,27 +30,14 @@ import {
   type OpenMedSdkConfig,
   type RawTokenClassificationEntity,
   type RawTransformersRuntime,
-  type SdkConfigIssue,
 } from "../../js/openmedkit-web/src/index";
+import { messageLeakCandidates, type Vectors } from "./sdk_config_support";
 
 const rootDir = fileURLToPath(new URL("../..", import.meta.url));
 const VECTORS_PATH = join(rootDir, "tests", "fixtures", "parity", "sdk_config_v1.json");
 const SCHEMA_PATH = join(rootDir, "openmed", "core", "schemas", "json", "sdk_config.schema.json");
 const DTS_PATH = join(rootDir, "js", "openmedkit-web", "dist", "index.d.ts");
 const HUB_MODEL = "synthetic-org/synthetic-pii-model-onnx";
-
-interface Vectors {
-  schema: string;
-  version: number;
-  synthetic: boolean;
-  sdk_config_schema: string;
-  sdk_config_version: number;
-  fields: string[];
-  defaults: Record<string, unknown>;
-  issue_codes: string[];
-  valid: { id: string; config: unknown; resolved: Record<string, unknown> }[];
-  invalid: { id: string; config: unknown; errors: SdkConfigIssue[] }[];
-}
 
 let cached: Promise<Vectors> | undefined;
 function vectors(): Promise<Vectors> {
@@ -143,18 +130,8 @@ test("invalid vectors fail with exactly the fixture's ordered issues", async () 
         assert.deepEqual(error.issues, item.errors, item.id);
         assert.ok(Object.isFrozen(error.issues), item.id);
         // Messages name codes and known fields only, never values or keys.
-        const values =
-          item.config !== null && typeof item.config === "object"
-            ? Object.entries(item.config).flatMap(([key, value]) => [key, String(value)])
-            : [String(item.config)];
-        for (const value of values) {
-          if (
-            value.length >= 3 &&
-            !(SDK_CONFIG_FIELDS as readonly string[]).includes(value) &&
-            !(SDK_CONFIG_ISSUE_CODES as readonly string[]).includes(value)
-          ) {
-            assert.equal(error.message.includes(value), false, item.id);
-          }
+        for (const value of messageLeakCandidates(item.config)) {
+          assert.equal(error.message.includes(value), false, item.id);
         }
         return true;
       },

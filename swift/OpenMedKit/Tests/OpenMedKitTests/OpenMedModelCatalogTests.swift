@@ -31,7 +31,7 @@ private final class CatalogNoNetworkURLProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
-final class OpenMedModelCatalogTests: XCTestCase {
+final class OpenMedModelCatalogTests: ContractGateTestCase {
     private struct Vectors: Decodable {
         struct Query: Decodable {
             let format: String?
@@ -251,6 +251,6 @@ final class OpenMedModelCatalogTests: XCTestCase {
     private static func repositoryBytes(_ path: String) throws -> Data {
         var url = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { url.deleteLastPathComponent() }
-        return try Data(contentsOf: url.appending(path: path))
+        return try ContractGateReporter.read(url.appending(path: path))
     }
 }

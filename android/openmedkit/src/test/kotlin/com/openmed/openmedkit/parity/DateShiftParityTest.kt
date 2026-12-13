@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import org.junit.Rule
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -23,11 +24,10 @@ import kotlin.test.assertTrue
  * `openmed.core.date_shift`, through [DateShift]. Failures name vector ids only.
  */
 class DateShiftParityTest {
-    private val fixture: JsonObject = Json.parseToJsonElement(
-        requireNotNull(javaClass.classLoader?.getResourceAsStream(FIXTURE)) {
-            "shared $FIXTURE was not synced into Android test resources"
-        }.use { String(it.readBytes(), Charsets.UTF_8) },
-    ).jsonObject
+    @get:Rule
+    val contractGate = ContractGateRule("date_shift_v1")
+
+    private val fixture: JsonObject = Json.parseToJsonElement(contractGate.fixtureText()).jsonObject
     private val secrets: Map<String, ByteArray> = fixture.getValue("secrets").jsonArray.associate {
         val secret = it.jsonObject
         assertTrue(secret.getValue("test_only").jsonPrimitive.boolean)
@@ -50,7 +50,7 @@ class DateShiftParityTest {
     fun patientKeyOffsetsMatchPython() {
         val vectors = vectors("patient_key_offsets")
         assertTrue(vectors.size >= 40)
-        for (vector in vectors) {
+        contractGate.cases(vectors, { "patient_key_offsets/${it.text("id")}" }) { vector ->
             val id = vector.text("id")
             val key = vector.text("patient_key")
             val secret = secrets.getValue(vector.text("secret_id"))
@@ -64,7 +64,7 @@ class DateShiftParityTest {
     @Test
     fun seedOffsetsMatchPythonInsideAndOutsideTheLongRange() {
         var outsideLong = 0
-        for (vector in vectors("seed_offsets")) {
+        contractGate.cases(vectors("seed_offsets"), { "seed_offsets/${it.text("id")}" }) { vector ->
             val id = vector.text("id")
             val seed = BigInteger(vector.text("seed_decimal"))
             val maxDays = vector.getValue("max_days").jsonPrimitive.int
@@ -85,7 +85,7 @@ class DateShiftParityTest {
     @Test
     fun isoDatesShiftAcrossLeapDaysMonthEndsAndYears() {
         val covered = mutableSetOf<String>()
-        for (vector in vectors("date_shifts")) {
+        contractGate.cases(vectors("date_shifts"), { "date_shifts/${it.text("id")}" }) { vector ->
             val id = vector.text("id")
             val maxDays = vector.getValue("max_days").jsonPrimitive.int
             val offset = if ("patient_key" in vector) {
@@ -188,7 +188,6 @@ class DateShiftParityTest {
     private fun hexOf(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     private companion object {
-        const val FIXTURE = "date_shift_v1.json"
         const val KEY_SENTINEL = "SYNTH Jane Roe 1970-01-01"
         const val SECRET_SENTINEL = "SYNTH_SECRET_SENTINEL"
     }

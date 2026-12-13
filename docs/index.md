@@ -7,10 +7,9 @@ infrastructure. This documentation keeps copied snippets and workflows close
 at hand: each section is Markdown-first, searchable, and optimized for quick
 scanning or copy/paste into notebooks.
 
-OpenMed 4.0.0 adds recoverable service jobs, production configuration checks,
-and verified model bundles for portable inference. See the
-[3.3-to-4.0 migration guide](migration/3.3-to-4.0.md) for changes to service
-deployments, decision requests, and Swift and Android applications.
+OpenMed 4.1.0 adds portable task packs, capability discovery and tools to
+inspect stored-record migrations. See the [4.0-to-4.1 migration guide](migration/4.0-to-4.1.md)
+for GraphQL field deprecations and Android catalog changes.
 Low-resource cohort languages remain experimental until their
 independent review and graduation gates pass.
 New-model training and checkpoint publication are optional research, not feature
@@ -92,6 +91,7 @@ configuration, zero-shot GLiNER workflows, and advanced processing helpers.
 
 ## Latest release highlights
 
+- [OpenMed 4.1.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#410---2026-12-06) – task packs, capability discovery and cross-runtime contracts.
 - [OpenMed 4.0.0 Release Notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#400---2026-11-25) – service job recovery, portable runtimes, and installation coordinates.
 - [OpenMed 4.0.0 Migration Guide](./migration/3.3-to-4.0.md) – breaking changes for service clients and native applications.
 - [OpenMed 3.3.0 Release Notes](./release/v3.3.0.md) – previous stable release with local multimodal workflows.
@@ -110,7 +110,7 @@ configuration, zero-shot GLiNER workflows, and advanced processing helpers.
 
 1. [Quick Start](./getting-started.md) – fastest path to a working environment plus a copy/paste script.
 2. [Feature Map](./feature-map.md) – see how every capability maps back to the code.
-3. [OpenMed 4.0.0 Migration Guide](./migration/3.3-to-4.0.md) – review contract changes and validation requirements before upgrading.
+3. [OpenMed 4.1.0 Migration Guide](./migration/4.0-to-4.1.md) – review contract changes and validation requirements before upgrading.
 4. Core guides:
     - [Analyze Text Helper](./analyze-text.md) for single-call inference.
     - [REST Service (MVP)](./rest-service.md) for Dockerized HTTP endpoints.
