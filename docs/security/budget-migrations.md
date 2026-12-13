@@ -159,8 +159,8 @@ fewer trials than drawn are all refused.
 
 | Distribution | Declared per-trial guarantee | Charge | Source |
 | --- | --- | --- | --- |
-| `geometric` | `(epsilon, 0)`-DP | `3 * epsilon`, delta 0 | Liu and Talwar (STOC 2019), Theorem 3.2 |
-| `truncated_negative_binomial`, `logarithmic` | `(epsilon, 0)`-DP | `(2 + eta) * epsilon`, delta 0 | Papernot and Steinke (ICLR 2022), Corollary 3 |
+| `geometric` | `(epsilon, 0)`-DP | `3 * epsilon`, delta 0 before truncation | Liu and Talwar (STOC 2019), Theorem 3.2 |
+| `truncated_negative_binomial`, `logarithmic` | `(epsilon, 0)`-DP | `(2 + eta) * epsilon`, delta 0 before truncation | Papernot and Steinke (ICLR 2022), Corollary 3 |
 | `truncated_negative_binomial`, `geometric`, `logarithmic` | RDP curve | Theorem 2, equation 5, minimized over declared orders | Papernot and Steinke (ICLR 2022), Theorem 2 |
 | `poisson` | RDP curve and `(epsilon, delta)`-DP | `epsilon + mu * delta + log(mu) / (order - 1)` where `exp(epsilon_hat) <= 1 + 1 / (order - 1)` | Papernot and Steinke (ICLR 2022), Theorem 6 |
 
@@ -170,6 +170,15 @@ exposes Corollary 4 for zCDP candidates. The expected trial counts follow
 Definition 1 of Papernot and Steinke; geometric stopping has mean `1 / gamma`.
 Schemes whose probability of more than 1,000 trials exceeds `1e-6` are refused
 before any trial runs.
+
+The published bounds are stated for the untruncated distribution, but the
+draw never returns more than 1,000 trials (a draw in the tail is refused and
+can be retried). The realized trial count is therefore within total-variation
+distance `tail` of the declared distribution, where `tail` is the declared
+probability of more than 1,000 trials plus a `1e-12` allowance for
+floating-point rounding in the draw, and the charged delta adds
+`(1 + exp(epsilon)) * tail` to the bound's delta. Pure-DP trials therefore get
+a small positive delta instead of exactly zero.
 
 The declared per-trial guarantee must cover training and every private metric
 evaluation inside that trial; a trial or selection event that would exceed it
