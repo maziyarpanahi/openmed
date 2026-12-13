@@ -30,6 +30,8 @@ from fractions import Fraction
 from numbers import Rational
 from typing import Any, Literal
 
+from openmed.core.errors import LegacyRootedError
+
 __all__ = [
     "DP_SAMPLERS",
     "DPRandomSource",
@@ -62,7 +64,7 @@ _MAX_ROUNDS = 10_000
 _ONE = Fraction(1)
 
 
-class DiscreteSamplerError(RuntimeError):
+class DiscreteSamplerError(RuntimeError, LegacyRootedError):
     """Raised when an exact sampler reaches its rejection bound.
 
     The message is fixed and never contains a parameter or a partial draw.
