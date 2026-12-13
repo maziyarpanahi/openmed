@@ -695,7 +695,9 @@ def test_operational_records_do_not_claim_test_mode():
     assert session.accountant_inputs().test_only is False
 
 
-@pytest.mark.parametrize("returned", [math.nan, math.inf, -0.1, "3.0", True, None])
+@pytest.mark.parametrize(
+    "returned", [math.nan, math.inf, -0.1, "3.0", True, None, 10**400]
+)
 def test_invalid_accountant_output_is_refused(returned):
     session = PatientDPSGD(
         _full_batch(),
@@ -734,6 +736,7 @@ def test_accountant_failure_is_wrapped():
         (reference_accountant, 0.0, "ref"),
         (reference_accountant, 1.0, "ref"),
         (reference_accountant, math.nan, "ref"),
+        (reference_accountant, 10**400, "ref"),
         (reference_accountant, 1e-5, ""),
         (reference_accountant, 1e-5, "Has Space"),
         (reference_accountant, 1e-5, KEY_SENTINEL.lower() * 10),
@@ -890,3 +893,33 @@ def test_huge_integer_gradient_has_value_free_error_and_closes_session():
     with pytest.raises(PatientDPSGDError, match="dp_gradient_invalid"):
         session.step(["a"], _provider([[10**1000]]))
     assert session.closed
+
+
+def test_error_is_rooted_in_the_openmed_hierarchy_and_stays_value_free():
+    from openmed.core.errors import LegacyRootedError, OpenMedError
+
+    error = PatientDPSGDError("dp_config_invalid")
+
+    assert isinstance(error, ValueError)
+    assert isinstance(error, LegacyRootedError)
+    assert isinstance(error, OpenMedError)
+    assert error.args == ("dp_config_invalid",)
+    assert error.to_dict()["message"] == "dp_config_invalid"
+
+
+def test_module_declares_the_experimental_private_learning_literal():
+    tree = ast.parse(Path(dp_module.__file__).read_text(encoding="utf-8"))
+    declared = [
+        ast.literal_eval(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "__openmed_stability__"
+            for target in node.targets
+        )
+    ]
+
+    assert declared == [
+        {"level": "experimental", "feature": "private_learning", "ga_target": "7.0"}
+    ]
+    assert dp_module.__openmed_stability__ == declared[0]

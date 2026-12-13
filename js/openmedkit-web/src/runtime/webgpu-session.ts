@@ -1,3 +1,4 @@
+import { OpenMedError } from "../errors";
 import {
   probeOrtWebCapabilities,
   type CapabilityDetectionOptions,
@@ -8,11 +9,13 @@ import {
 import { CLASSIFY_WGSL_SOURCE } from "./classify-wgsl";
 import {
   assertOfflineAssetPath,
+  assertOfflineExternalData,
   loadOrtWebSession,
   type OrtFeeds,
   type OrtResults,
   type OrtSessionCreateOptions,
   type OrtTensorLike,
+  type OrtWebExternalDataOptions,
   type OrtWebLoadedSession,
   type OrtWebRuntimeProvider,
   type OrtWebSessionCache,
@@ -76,6 +79,7 @@ export interface WebGpuTokenClassificationSessionOptions {
   capabilities?: Partial<OrtWebCapabilityProfile>;
   globalScope?: CapabilityDetectionOptions["globalScope"];
   sessionOptions?: OrtSessionCreateOptions;
+  externalData?: OrtWebExternalDataOptions;
   cache?: OrtWebSessionCache;
   inputNames?: Partial<WebGpuInputNames>;
   outputName?: string;
@@ -307,7 +311,7 @@ export class WebGpuClassificationHead {
         weightsBuffer === undefined ||
         biasBuffer === undefined
       ) {
-        throw new Error("WebGPU classification head was not initialized");
+        throw new OpenMedError("internal_error", "WebGPU classification head was not initialized");
       }
       const bindGroup = this.device.createBindGroup({
         label: `${this.label} bindings`,
@@ -386,7 +390,10 @@ export class WebGpuClassificationHead {
               : `line ${message.lineNum}: ${message.message}`,
           )
           .join("; ");
-        throw new Error(`WebGPU classification shader compilation failed: ${locations}`);
+        throw new OpenMedError(
+          "capability_error",
+          `WebGPU classification shader compilation failed: ${locations}`,
+        );
       }
     }
     const descriptor = {
@@ -414,7 +421,7 @@ export class WebGpuClassificationHead {
 
   private ensureActive(): void {
     if (this.disposed) {
-      throw new Error("WebGPU classification head has been disposed");
+      throw new OpenMedError("input_error", "WebGPU classification head has been disposed");
     }
   }
 }
@@ -496,6 +503,7 @@ export class WebGpuTokenClassificationSession {
     const clock = options.clock ?? defaultClock;
     const modelPaths = validateModelPaths(options.modelPath);
     assertOfflineAssetPath(options.assetPath, "wasm asset path");
+    assertOfflineExternalData(options);
     const probeOptions: Parameters<typeof probeOrtWebCapabilities>[0] = {};
     if (options.globalScope !== undefined) {
       probeOptions.globalScope = options.globalScope;
@@ -698,7 +706,10 @@ export class WebGpuTokenClassificationSession {
 
   private ensureActive(): void {
     if (this.disposed) {
-      throw new Error("WebGPU token-classification session has been disposed");
+      throw new OpenMedError(
+        "input_error",
+        "WebGPU token-classification session has been disposed",
+      );
     }
   }
 }
@@ -965,6 +976,9 @@ async function loadSessionForProfile(
   if (options.sessionOptions !== undefined) {
     loaderOptions.sessionOptions = options.sessionOptions;
   }
+  if (options.externalData !== undefined) {
+    loaderOptions.externalData = options.externalData;
+  }
   return loadOrtWebSession(loaderOptions);
 }
 
@@ -1073,7 +1087,10 @@ function extractLogits(
         : requestedOutputName;
   const tensor = outputs[outputName];
   if (!isOrtTensorLike(tensor) || tensor.data === undefined || tensor.dims === undefined) {
-    throw new Error(`ONNX Runtime output ${JSON.stringify(outputName)} is not a tensor`);
+    throw new OpenMedError(
+      "inference_error",
+      `ONNX Runtime output ${JSON.stringify(outputName)} is not a tensor`,
+    );
   }
   if (tensor.dims.length !== 3) {
     throw new RangeError("token-classification logits must have rank 3");

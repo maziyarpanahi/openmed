@@ -29,6 +29,14 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final
 
+from openmed.core.errors import LegacyRootedError
+
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
+
 PATIENT_DP_SGD_SCHEMA_VERSION: Final = "openmed.training.patient_dp_sgd.v1"
 
 PATIENT_DP_SGD_REASON_CODES: Final = frozenset(
@@ -71,7 +79,7 @@ _CLIP_SHRINK: Final = 1.0 - 2.0**-40
 _BOUND_SOURCES: weakref.WeakSet[Any] = weakref.WeakSet()
 
 
-class PatientDPSGDError(ValueError):
+class PatientDPSGDError(ValueError, LegacyRootedError):
     """Raised with a fixed reason code and no submitted values.
 
     Args:
@@ -105,6 +113,18 @@ def _positive_finite(value: Any) -> float:
         raise _fail("dp_config_invalid") from None
     if not math.isfinite(number) or number <= 0.0:
         raise _fail("dp_config_invalid")
+    return number
+
+
+def _accountant_float(value: Any) -> float:
+    if not _is_real(value):
+        raise _fail("dp_accountant_invalid")
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        raise _fail("dp_accountant_invalid") from None
+    if not math.isfinite(number):
+        raise _fail("dp_accountant_invalid")
     return number
 
 
@@ -520,8 +540,11 @@ class PatientDPSGD:
         """Run one DP-SGD step and return only the noisy normalized update.
 
         Each note carries an opaque patient key (or ``None`` for a note-level
-        unit). Units are Poisson-sampled in first-appearance order with one
-        draw per unit. ``gradient_provider`` receives the ascending note
+        unit). Pass the keys of every note in the training population on
+        every step: the step does the sampling, and a batch pre-selected by
+        the caller breaks the Poisson sampling the accountant assumes.
+        Units are Poisson-sampled in first-appearance order with one draw
+        per unit. ``gradient_provider`` receives the ascending note
         positions of the sampled units and must return one gradient row per
         position, as nested sequences or an object with ``tolist()`` such as
         a numpy array. It is not called when no unit is sampled; noise of the
@@ -598,11 +621,8 @@ class PatientDPSGD:
             raise _fail("dp_test_mode_no_guarantee")
         if not callable(accountant):
             raise _fail("dp_accountant_invalid")
-        if (
-            not _is_real(delta)
-            or not math.isfinite(float(delta))
-            or not 0.0 < float(delta) < 1.0
-        ):
+        target_delta = _accountant_float(delta)
+        if not 0.0 < target_delta < 1.0:
             raise _fail("dp_accountant_invalid")
         if type(accountant_id) is not str or not _ACCOUNTANT_ID.fullmatch(
             accountant_id
@@ -614,19 +634,16 @@ class PatientDPSGD:
                 sampling_rate=inputs.sampling_rate,
                 noise_multiplier=inputs.noise_multiplier,
                 steps=inputs.steps,
-                delta=float(delta),
+                delta=target_delta,
             )
         except Exception:
             raise _fail("dp_accountant_failed") from None
-        if (
-            not _is_real(epsilon)
-            or not math.isfinite(float(epsilon))
-            or float(epsilon) < 0.0
-        ):
+        spent = _accountant_float(epsilon)
+        if spent < 0.0:
             raise _fail("dp_accountant_invalid")
         return PatientDPSGDPrivacyReport(
-            epsilon=float(epsilon),
-            delta=float(delta),
+            epsilon=spent,
+            delta=target_delta,
             accountant_id=accountant_id,
             accountant_inputs=inputs,
             declaration_digest=self._digest,

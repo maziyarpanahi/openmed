@@ -227,6 +227,10 @@ like the parameters. Both import torch lazily and raise
   break the sensitivity bound.
 - Each patient key must stand for one real patient. A patient split across
   several keys gets a multiple of the declared epsilon.
+- Every step must receive the patient keys of all notes in the training
+  population. The step samples patients itself; a batch chosen before the
+  call, for example by a data loader, is not Poisson sampling, and the
+  accountant's amplification by the sampling rate no longer applies.
 - Noise uses floating-point Gaussian draws. They are not hardened against
   floating-point side channels (Mironov, CCS 2012). Treat the report as a
   statement under that assumption.
