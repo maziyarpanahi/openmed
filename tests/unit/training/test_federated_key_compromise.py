@@ -229,6 +229,48 @@ def test_window_without_revocation_stays_open_and_fails_closed(ports):
     assert registry.is_round_held("round-1") is False
 
 
+def test_open_window_is_resolved_again_and_holds_only_grow(ports, audit):
+    ports["revocation"].revoked[COMPROMISED_KEY] = None
+    registry = _registry(ports, audit)
+    first = registry.apply_incident(_incident())
+    assert registry.apply_incident(_incident()) == first
+    assert len(audit.records) == 1
+
+    # The key keeps signing after the incident was recorded, into a round
+    # trained from a clean checkpoint.
+    ports["commitments"].by_key[COMPROMISED_KEY].append(
+        AcceptedUpdateCommitment(_digest("7"), "round-7", 400)
+    )
+    ports["lineage"].nodes.append(LineageNode("ckpt-7", "round-7", ("ckpt-2",)))
+    refreshed = registry.apply_incident(_incident())
+    assert refreshed.incident_digest == first.incident_digest
+    assert refreshed.held_set_digest != first.held_set_digest
+    assert registry.is_round_held("round-7")
+    assert registry.is_checkpoint_held("ckpt-7")
+    assert len(audit.records) == 2
+
+    # A port that forgets an acceptance never shrinks the holds.
+    ports["commitments"].by_key[COMPROMISED_KEY] = []
+    shrunk = registry.apply_incident(_incident())
+    assert shrunk.status is IncidentStatus.HELD
+    assert registry.is_round_held("round-7")
+    assert registry.is_round_held("round-3")
+
+    # Once revocation closes the window the report stops changing.
+    ports["revocation"].revoked[COMPROMISED_KEY] = 450
+    closed = registry.apply_incident(_incident())
+    assert closed.window_closed is True
+    assert registry.apply_incident(_incident()) == closed
+    records = len(audit.records)
+    ports["commitments"].by_key[COMPROMISED_KEY].append(
+        AcceptedUpdateCommitment(_digest("8"), "round-8", 460)
+    )
+    assert registry.apply_incident(_incident()) == closed
+    assert not registry.is_round_held("round-8")
+    assert len(audit.records) == records
+    assert audit.verify()
+
+
 def test_revocation_before_discovery_keeps_window_until_discovery(ports):
     ports["revocation"].revoked[COMPROMISED_KEY] = 120
     report = _registry(ports).apply_incident(_incident())
@@ -295,6 +337,29 @@ def test_new_descendants_created_after_the_hold_are_not_promotable(ports):
         registry.require_promotable(checkpoint_ref="ckpt-7", round_ref="round-7")
     assert caught.value.code is KeyCompromiseErrorCode.CHECKPOINT_HELD
     registry.require_promotable(checkpoint_ref="ckpt-8", round_ref="round-8")
+
+
+def test_descendants_of_a_held_round_checkpoint_created_later_are_refused(ports):
+    # round-9 accepted an affected update but had not produced a checkpoint
+    # when the incident was recorded; its checkpoint and every checkpoint
+    # trained from it appear in the lineage only afterwards.
+    ports["commitments"].by_key[COMPROMISED_KEY].append(
+        AcceptedUpdateCommitment(_digest("9"), "round-9", 160)
+    )
+    registry = _registry(ports)
+    registry.apply_incident(_incident())
+    ports["lineage"].nodes.append(LineageNode("ckpt-9", "round-9", ("ckpt-2",)))
+    ports["lineage"].nodes.append(LineageNode("ckpt-10", "round-10", ("ckpt-9",)))
+    ports["lineage"].nodes.append(LineageNode("ckpt-11", "round-11", ("ckpt-10",)))
+
+    for checkpoint in ("ckpt-9", "ckpt-10", "ckpt-11"):
+        with pytest.raises(KeyCompromiseHoldError) as caught:
+            registry.require_promotable(checkpoint_ref=checkpoint)
+        assert caught.value.code is KeyCompromiseErrorCode.ROUND_HELD
+    # Negative control: a sibling branch from the same clean parent stays
+    # promotable.
+    ports["lineage"].nodes.append(LineageNode("ckpt-12", "round-12", ("ckpt-2",)))
+    registry.require_promotable(checkpoint_ref="ckpt-12")
 
 
 def test_held_round_refuses_promotion_even_with_unknown_checkpoint(ports):

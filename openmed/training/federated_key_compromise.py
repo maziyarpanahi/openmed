@@ -24,10 +24,17 @@ from enum import Enum
 from typing import Any, Final, Protocol
 
 from openmed.compliance.audit_chain import AuditSink
+from openmed.core.errors import LegacyRootedError
 from openmed.training.federated_round import (
     FederatedRoundLifecycle,
     FederatedRoundState,
 )
+
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
 
 FEDERATED_KEY_COMPROMISE_SCHEMA_VERSION = "openmed.training.federated_key_compromise.v1"
 FEDERATED_KEY_COMPROMISE_STATE_SCHEMA_VERSION = (
@@ -83,7 +90,7 @@ class KeyCompromiseErrorCode(str, Enum):
         return self.value
 
 
-class KeyCompromiseHoldError(ValueError):
+class KeyCompromiseHoldError(ValueError, LegacyRootedError):
     """Raised with a fixed message and a controlled :class:`KeyCompromiseErrorCode`.
 
     Args:
@@ -664,7 +671,11 @@ class KeyCompromiseHoldRegistry:
 
         Returns:
             The digest-only incident report. Re-applying a recorded incident
-            returns its current report without a second audit record.
+            returns its current report without a second audit record. While
+            the window is open (the key is not revoked yet), each application
+            resolves the window again: acceptances and descendants found since
+            are added to the holds, which never shrink, and a changed report is
+            audited.
 
         Raises:
             KeyCompromiseHoldError: ``incident_signature_invalid``,
@@ -689,12 +700,22 @@ class KeyCompromiseHoldRegistry:
         if record is None:
             record = self._resolve(incident, digest)
             self._records[digest] = record
+        elif not record.lifted and not record.report.window_closed:
+            refreshed = self._resolve(incident, digest, previous=record)
+            if refreshed.report != record.report:
+                record = refreshed
+                self._records[digest] = record
         if not record.audited:
             self._append(KEY_COMPROMISE_RECORDED_EVENT, record.report.to_dict())
             record.audited = True
         return record.current_report()
 
-    def _resolve(self, incident: KeyCompromiseIncident, digest: str) -> _HoldRecord:
+    def _resolve(
+        self,
+        incident: KeyCompromiseIncident,
+        digest: str,
+        previous: _HoldRecord | None = None,
+    ) -> _HoldRecord:
         window_end = self._window_end(incident)
         affected = self._affected_updates(incident, window_end)
         nodes = self._lineage_nodes()
@@ -718,10 +739,18 @@ class KeyCompromiseHoldRegistry:
             tainted=held_checkpoints,
             excluded=frozenset(update.commitment for update in affected),
         )
+        if previous is not None:
+            # Re-resolving an open window only ever adds holds.
+            held_rounds |= previous.held_rounds
+            held_checkpoints |= previous.held_checkpoints
+            if _SEVERITY[previous.report.remediation] > _SEVERITY[remediation]:
+                remediation = previous.report.remediation
         report = KeyCompromiseIncidentReport(
             incident_digest=digest,
             status=(
-                IncidentStatus.HELD if affected else IncidentStatus.NO_AFFECTED_UPDATES
+                IncidentStatus.HELD
+                if affected or held_rounds or held_checkpoints
+                else IncidentStatus.NO_AFFECTED_UPDATES
             ),
             window_closed=window_end is not None,
             held_round_count=len(held_rounds),
@@ -945,20 +974,27 @@ class KeyCompromiseHoldRegistry:
         ):
             raise _error(KeyCompromiseErrorCode.INVALID_REFERENCE)
         held = self._active_checkpoints()
+        held_rounds = frozenset(self.held_rounds())
         if checkpoint_ref in held:
             raise _error(KeyCompromiseErrorCode.CHECKPOINT_HELD)
-        if round_ref is not None and self.is_round_held(round_ref):
+        if round_ref is not None and round_ref in held_rounds:
             raise _error(KeyCompromiseErrorCode.ROUND_HELD)
-        if not held and not self.held_rounds():
+        if not held and not held_rounds:
             return
         nodes = self._lineage_nodes()
         node = nodes.get(checkpoint_ref)
         if node is None:
             raise _error(KeyCompromiseErrorCode.LINEAGE_UNRESOLVED)
-        if node.round_ref is not None and self.is_round_held(node.round_ref):
+        if node.round_ref is not None and node.round_ref in held_rounds:
             raise _error(KeyCompromiseErrorCode.ROUND_HELD)
-        if _ancestors(nodes, node.parent_refs) & held:
+        ancestors = _ancestors(nodes, node.parent_refs)
+        if ancestors & held:
             raise _error(KeyCompromiseErrorCode.CHECKPOINT_HELD)
+        # A held round that had not produced a checkpoint when the incident was
+        # recorded holds no checkpoint reference, so its later checkpoint and
+        # every checkpoint trained from it are found through the round.
+        if any(nodes[ref].round_ref in held_rounds for ref in ancestors):
+            raise _error(KeyCompromiseErrorCode.ROUND_HELD)
 
     # Lifting -----------------------------------------------------------------
 

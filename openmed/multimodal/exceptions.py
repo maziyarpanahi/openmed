@@ -8,6 +8,7 @@ it builds on is standard-library only, so this stays lightweight.
 from __future__ import annotations
 
 from openmed.core.capabilities import MissingOptionalDependencyError
+from openmed.core.errors import LegacyRootedError
 
 
 class MissingDependencyError(MissingOptionalDependencyError):
@@ -42,11 +43,25 @@ class MissingDependencyError(MissingOptionalDependencyError):
         self.extra = None
 
 
-class UnsupportedDocumentError(ValueError):
+class UnsupportedDocumentError(ValueError, LegacyRootedError):
     """Raised when no handler is registered for a document's file type."""
 
 
-class DocumentGraphError(ValueError):
+class ArchiveDocumentError(UnsupportedDocumentError):
+    """Reject a ZIP document using a stable reason code and count only.
+
+    Args:
+        reason_code: Controlled archive-admission reason.
+        count: Number of findings for that reason.
+    """
+
+    def __init__(self, reason_code: str, count: int = 1) -> None:
+        self.reason_code = reason_code
+        self.count = count
+        super().__init__(f"{reason_code}: {count}")
+
+
+class DocumentGraphError(ValueError, LegacyRootedError):
     """Raised when a document cannot be converted into a safe graph."""
 
 
