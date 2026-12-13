@@ -8,7 +8,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from openmed.service.auth import ServiceAuthConfig
 from openmed.service.privacy_proxy.app import create_app
+from openmed.service.privacy_proxy.settings import PrivacyProxyLimits
 
 SYNTHETIC_NAME = "Avery Example"
 SYNTHETIC_PHONE = "555-0100"
@@ -226,7 +228,9 @@ def test_non_text_content_blocks_fail_closed(block: dict[str, Any]) -> None:
 
 
 def test_messages_without_transport_fail_closed() -> None:
-    with TestClient(create_app(extractor=_extractor)) as client:
+    with TestClient(
+        create_app(extractor=_extractor), base_url="http://127.0.0.1"
+    ) as client:
         response = client.post("/v1/messages", json=_request())
 
     assert response.status_code == 503
@@ -241,3 +245,56 @@ def test_other_top_level_string_fields_are_redacted() -> None:
 
     assert SYNTHETIC_NAME not in json.dumps(transport.payload)
     assert transport.payload["metadata"]["user_id"].startswith("<<OPENMED_PHI_")
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"tools": [{"name": "lookup", "description": f"Find {SYNTHETIC_NAME}"}]},
+        {"tool_choice": {"type": "auto"}},
+    ],
+)
+def test_tool_fields_fail_closed_instead_of_being_rewritten(
+    extra: dict[str, Any],
+) -> None:
+    transport = RecordingTransport()
+    with _client(transport) as client:
+        response = client.post("/v1/messages", json=_request(**extra))
+
+    assert response.status_code == 400
+    assert response.json()["error"]["details"]["reason"] == "tools_unsupported"
+    assert SYNTHETIC_NAME not in response.text
+    assert transport.calls == []
+
+
+def test_message_limits_apply_before_the_transport() -> None:
+    transport = RecordingTransport()
+    app = create_app(
+        transport=transport,
+        extractor=_extractor,
+        tripwire_extractor=lambda *_args, **_kwargs: [],
+        limits=PrivacyProxyLimits(max_messages=1),
+    )
+    messages = [{"role": "user", "content": "hi"}] * 2
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        response = client.post("/v1/messages", json=_request(messages=messages))
+
+    assert response.status_code == 413
+    assert transport.calls == []
+
+
+@pytest.mark.parametrize("path", ["/v1/messages", "/messages"])
+def test_messages_routes_require_auth_even_when_deny_by_default_is_off(
+    path: str,
+) -> None:
+    transport = RecordingTransport()
+    app = create_app(
+        transport=transport,
+        extractor=_extractor,
+        auth_config=ServiceAuthConfig(enabled=True, deny_by_default=False),
+    )
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        response = client.post(path, json=_request())
+
+    assert response.status_code == 401
+    assert transport.calls == []

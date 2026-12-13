@@ -19,6 +19,7 @@ from .app import (
     PrivacyProxy,
     PrivacyProxyRequestError,
     RedactedChatRequest,
+    _enforce_request_limits,
     _transport_content,
     _walk_json_strings,
 )
@@ -29,6 +30,8 @@ MESSAGES_API = "messages"
 _ROLES = frozenset({"user", "assistant"})
 # Forwarded verbatim; every other top-level string leaf is redacted.
 _UNTOUCHED_FIELDS = frozenset({"model", "stop_sequences", "stream"})
+# Tool definitions are contract, not content (#5124); refused until #5518's rule lands here.
+_TOOL_FIELDS = ("tools", "tool_choice")
 
 
 def validate_messages_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -49,6 +52,8 @@ def validate_messages_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     if stream:
         # Messages streaming restoration is tracked separately; fail closed.
         raise PrivacyProxyRequestError(reason_code="stream_unsupported")
+    if any(field in payload for field in _TOOL_FIELDS):
+        raise PrivacyProxyRequestError(reason_code="tools_unsupported")
 
     messages = payload.get("messages")
     if not isinstance(messages, list) or not messages:
@@ -75,6 +80,7 @@ def prepare_messages_request(
 ) -> RedactedChatRequest:
     """Validate and redact one Messages request for the injected transport."""
     normalized = validate_messages_payload(payload)
+    _enforce_request_limits(normalized, proxy.limits)
     placeholder_map: dict[str, str] = {}
 
     def redact(value: str, path: tuple[str, ...]) -> str:

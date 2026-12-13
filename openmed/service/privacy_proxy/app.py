@@ -709,6 +709,7 @@ async def _bounded_items(
         if callable(aclose):
             await aclose()
 
+
 async def _read_json_payload(request: Request) -> Mapping[str, Any]:
     """Return the JSON object body or raise a coded media-type/JSON error."""
     content_types = request.headers.getlist("content-type")
