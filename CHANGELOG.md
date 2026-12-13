@@ -105,6 +105,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the guard refuses mismatched, unverified or expired approvals with
   stable reason codes (#3874).
 
+- Aggregate federated LoRA updates in the low-rank product space with a
+  versioned paired-factor descriptor, round-declared frozen-A, product-space or
+  reject modes, exact digest-ordered summation and deterministic truncated
+  re-factorization. Naive per-factor averaging, unpaired factors, rank and
+  scaling mismatches fail closed with stable reason codes; evidence records only
+  the mode, rank, residual band and digests (#3847).
+
 ## [4.1.0] - 2026-12-06
 
 This release brings shared task packs to the native kits, a local ONNX catalog
