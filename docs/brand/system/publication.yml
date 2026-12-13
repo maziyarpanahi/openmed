@@ -458,6 +458,7 @@ classification:
     - training/federated-scheduling.md
     - training/federated-update-metadata.md
     - training/federated-contribution-floors.md
+    - private-learning/robust-aggregation.md
     - languages/parallel-corpus-governance.md
     - training/private-training-schemas.md
     - training/federated-schema-fingerprints.md
