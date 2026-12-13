@@ -7,12 +7,11 @@ infrastructure. This documentation keeps copied snippets and workflows close
 at hand: each section is Markdown-first, searchable, and optimized for quick
 scanning or copy/paste into notebooks.
 
-The OpenMed `3.1.0` candidate extends longitudinal Journey and local clinical
-interfaces with governed approval, recovery and reviewed evidence workflows.
-It includes documented Python, Swift, Kotlin/Android, JavaScript,
-REST, and local deployment surfaces. Feature availability is platform-specific.
-Review the [3.0-to-3.1 migration guide](migration/3.0-to-3.1.md), including the
-two intentional privacy migrations, before upgrading.
+OpenMed 4.1.0 adds portable task packs, capability discovery and tools to
+inspect stored-record migrations. See the [4.0-to-4.1 migration guide](migration/4.0-to-4.1.md)
+for GraphQL field deprecations and Android catalog changes.
+Low-resource cohort languages remain experimental until their
+independent review and graduation gates pass.
 New-model training and checkpoint publication are optional research, not feature
 or SDK-release prerequisites. The candidate combines policy-aware de-identification,
 expanded clinical and structured-data
@@ -92,8 +91,11 @@ configuration, zero-shot GLiNER workflows, and advanced processing helpers.
 
 ## Latest release highlights
 
-- [OpenMed 3.1.0 Migration Guide](./migration/3.0-to-3.1.md) – intended post-publication coordinates, compatibility guidance and validation requirements; not a publication claim. See the [feature map](./feature-map.md) for capability and platform coverage.
-- [OpenMed 2.5.0 Release Notes](./release/v2.5.0.md) – historical coverage and installation coordinates for the previous stable release.
+- [OpenMed 4.1.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#410---2026-12-06) – task packs, capability discovery and cross-runtime contracts.
+- [OpenMed 4.0.0 Release Notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#400---2026-11-25) – service job recovery, portable runtimes, and installation coordinates.
+- [OpenMed 4.0.0 Migration Guide](./migration/3.3-to-4.0.md) – breaking changes for service clients and native applications.
+- [OpenMed 3.3.0 Release Notes](./release/v3.3.0.md) – previous stable release with local multimodal workflows.
+- [OpenMed 2.5.0 Release Notes](./release/v2.5.0.md) – historical coverage and installation coordinates.
 - [OpenMed 2.0.0 Release Notes](./release/v2.0.0.md) – historical major-version contract and v2 baseline.
 - [OpenMed 1.9.1 Release Notes](./release/v1.9.1.md) – historical Swift packaging, Android release hardening, and dependency-security fixes for the final 1.9 patch.
 - [OpenMed 1.8.0 Release Notes](./release/v1.8.0.md) – historical cross-platform runtime and service release inventory.
@@ -108,7 +110,7 @@ configuration, zero-shot GLiNER workflows, and advanced processing helpers.
 
 1. [Quick Start](./getting-started.md) – fastest path to a working environment plus a copy/paste script.
 2. [Feature Map](./feature-map.md) – see how every capability maps back to the code.
-3. [OpenMed 3.1.0 Migration Guide](./migration/3.0-to-3.1.md) – review contract changes and validation requirements before upgrading.
+3. [OpenMed 4.1.0 Migration Guide](./migration/4.0-to-4.1.md) – review contract changes and validation requirements before upgrading.
 4. Core guides:
     - [Analyze Text Helper](./analyze-text.md) for single-call inference.
     - [REST Service (MVP)](./rest-service.md) for Dockerized HTTP endpoints.

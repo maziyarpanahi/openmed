@@ -7,6 +7,7 @@ import hmac
 import json
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from openmed.core.audit import (
     AuditReport,
@@ -14,10 +15,28 @@ from openmed.core.audit import (
     AuditSpan,
     DetectorInfo,
     hash_text,
+    load_audit_report_schema,
     recompute_repro_hash,
     stable_hash,
     verify_repro_hash,
 )
+
+REPORT_VALIDATOR = Draft202012Validator(load_audit_report_schema())
+# Synthetic manifest digest: the schema pins every hash field to sha256:<hex>.
+MANIFEST_HASH = hash_text("synthetic manifest")
+
+
+@pytest.fixture(autouse=True)
+def _every_serialized_report_matches_the_published_schema(monkeypatch):
+    """Validate every report this module serializes against the schema."""
+    serialize = AuditReport.to_dict
+
+    def validated_to_dict(self: AuditReport) -> dict:
+        payload = serialize(self)
+        REPORT_VALIDATOR.validate(payload)
+        return payload
+
+    monkeypatch.setattr(AuditReport, "to_dict", validated_to_dict)
 
 
 def _report() -> AuditReport:
@@ -71,7 +90,7 @@ def _report() -> AuditReport:
             },
         },
         openmed_version="1.5.5",
-        manifest_hash="sha256:manifest",
+        manifest_hash=MANIFEST_HASH,
         document_length=len(text),
         input_hash=hash_text(text),
         deidentified_text_hash=hash_text("Patient [NAME] called [PHONE]."),
@@ -107,22 +126,24 @@ def test_report_sign_verify_and_tamper_detection():
     assert not tampered.verify("release-key")
 
 
-@pytest.mark.parametrize("key", [None, "", b""])
-def test_report_sign_rejects_missing_or_empty_hmac_key(key):
-    with pytest.raises(ValueError, match="non-empty HMAC release key"):
-        _report().sign(key)
+def test_report_sign_rejects_missing_or_empty_hmac_key(subtests):
+    for key in [None, "", b""]:
+        with subtests.test(key=key):
+            with pytest.raises(ValueError, match="non-empty HMAC release key"):
+                _report().sign(key)
 
 
 def test_unsigned_report_verify_returns_false_with_valid_key():
     assert not _report().verify("release-key")
 
 
-@pytest.mark.parametrize("key", [None, "", b""])
-def test_report_verify_rejects_missing_or_empty_hmac_key(key):
-    report = _report().sign("release-key")
+def test_report_verify_rejects_missing_or_empty_hmac_key(subtests):
+    for key in [None, "", b""]:
+        with subtests.test(key=key):
+            report = _report().sign("release-key")
 
-    with pytest.raises(ValueError, match="non-empty HMAC release key"):
-        report.verify(key)
+            with pytest.raises(ValueError, match="non-empty HMAC release key"):
+                report.verify(key)
 
 
 def test_review_bundle_excludes_full_document_and_span_text():
@@ -517,9 +538,8 @@ def test_release_audit_sanitizer_rejects_forged_closed_vocabulary_strings():
     assert canary not in serialized
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
+def test_context_descriptor_validation_rejects_malformed_fields(subtests):
+    for field, value in [
         ("start", "0"),
         ("start", 0.0),
         ("start", False),
@@ -532,18 +552,17 @@ def test_release_audit_sanitizer_rejects_forged_closed_vocabulary_strings():
         ("length", False),
         ("length", 7),
         ("text_hash", "sha256:not-a-digest"),
-    ],
-)
-def test_context_descriptor_validation_rejects_malformed_fields(field, value):
-    report = _report()
-    span = report.spans[0]
-    descriptor = dict(span.context["before"])
-    descriptor[field] = value
-    span.context = {"before": descriptor}
+    ]:
+        with subtests.test(field=field, value=value):
+            report = _report()
+            span = report.spans[0]
+            descriptor = dict(span.context["before"])
+            descriptor[field] = value
+            span.context = {"before": descriptor}
 
-    assert span.to_dict()["context"] == {}
-    assert report.to_dict()["spans"][0]["context"] == {}
-    assert report.export_review_bundle()["spans"][0]["context"] == {}
+            assert span.to_dict()["context"] == {}
+            assert report.to_dict()["spans"][0]["context"] == {}
+            assert report.export_review_bundle()["spans"][0]["context"] == {}
 
 
 def test_context_descriptor_outside_document_is_dropped_by_report_sinks():
@@ -565,9 +584,8 @@ def test_context_descriptor_outside_document_is_dropped_by_report_sinks():
     assert report.export_review_bundle()["spans"][0]["context"] == {}
 
 
-@pytest.mark.parametrize(
-    ("field", "value", "error"),
-    [
+def test_deserialized_span_offsets_must_be_non_negative_integers(subtests):
+    for field, value, error in [
         ("start", "8", "start"),
         ("start", 8.0, "start"),
         ("start", True, "start"),
@@ -576,37 +594,34 @@ def test_context_descriptor_outside_document_is_dropped_by_report_sinks():
         ("end", 16.0, "end"),
         ("end", True, "end"),
         ("end", -1, "end"),
-    ],
-)
-def test_deserialized_span_offsets_must_be_non_negative_integers(
-    field,
-    value,
-    error,
-):
-    payload = _report().to_dict()
-    payload["spans"][0][field] = value
+    ]:
+        with subtests.test(field=field, value=value, error=error):
+            payload = _report().to_dict()
+            payload["spans"][0][field] = value
 
-    with pytest.raises(ValueError, match=f"audit span {error}"):
-        AuditReport.from_dict(payload)
+            with pytest.raises(ValueError, match=f"audit span {error}"):
+                AuditReport.from_dict(payload)
 
 
-@pytest.mark.parametrize("value", ["33", 33.0, True, -1])
-def test_deserialized_document_length_must_be_a_non_negative_integer(value):
-    payload = _report().to_dict()
-    payload["document_length"] = value
+def test_deserialized_document_length_must_be_a_non_negative_integer(subtests):
+    for value in ["33", 33.0, True, -1]:
+        with subtests.test(value=value):
+            payload = _report().to_dict()
+            payload["document_length"] = value
 
-    with pytest.raises(ValueError, match="document_length"):
-        AuditReport.from_dict(payload)
+            with pytest.raises(ValueError, match="document_length"):
+                AuditReport.from_dict(payload)
 
 
-@pytest.mark.parametrize(("start", "end"), [(16, 8), (8, 34)])
-def test_deserialized_span_bounds_must_be_ordered_and_within_document(start, end):
-    payload = _report().to_dict()
-    payload["spans"][0]["start"] = start
-    payload["spans"][0]["end"] = end
+def test_deserialized_span_bounds_must_be_ordered_and_within_document(subtests):
+    for start, end in [(16, 8), (8, 34)]:
+        with subtests.test(start=start, end=end):
+            payload = _report().to_dict()
+            payload["spans"][0]["start"] = start
+            payload["spans"][0]["end"] = end
 
-    with pytest.raises(ValueError, match="audit span (end|offsets)"):
-        AuditReport.from_dict(payload)
+            with pytest.raises(ValueError, match="audit span (end|offsets)"):
+                AuditReport.from_dict(payload)
 
 
 def test_mutated_span_offsets_fail_closed_at_serialization_boundaries():
@@ -702,7 +717,7 @@ def _multi_span_report(spans: list[AuditSpan]) -> AuditReport:
             },
         },
         openmed_version="1.5.5",
-        manifest_hash="sha256:manifest",
+        manifest_hash=MANIFEST_HASH,
         document_length=len(text),
         input_hash=hash_text(text),
         deidentified_text_hash=hash_text(
@@ -872,3 +887,140 @@ def test_legacy_signed_report_with_unsorted_spans_still_verifies():
     assert [span["start"] for span in json.loads(payload)["spans"]] == [44, 8, 24]
     assert verify_repro_hash(json.loads(payload))
     assert AuditReport.from_json(payload).verify(key)
+
+
+# --- Published AuditReport JSON Schema ---------------------------------------
+
+
+def _schema_errors(payload: dict) -> list[str]:
+    return [error.validator for error in REPORT_VALIDATOR.iter_errors(payload)]
+
+
+def _failed_keywords(payload: dict) -> set[str]:
+    """Return every failing keyword, including those inside ``oneOf`` branches."""
+    pending = list(REPORT_VALIDATOR.iter_errors(payload))
+    keywords: set[str] = set()
+    while pending:
+        error = pending.pop()
+        keywords.add(str(error.validator))
+        pending.extend(error.context or [])
+    return keywords
+
+
+def test_signed_and_unsigned_reports_validate_against_the_schema():
+    unsigned = _report().to_dict()
+    signed = _report().sign("release-key", key_id="test-key").to_dict()
+    multi = _multi_span_report(_example_spans()).to_dict()
+    legacy = _legacy_signed_report_with_unsorted_spans("release-key").to_dict()
+
+    assert unsigned["signature"] is None
+    assert signed["signature"]["algorithm"] == "HMAC-SHA256"
+    for payload in (unsigned, signed, multi, legacy):
+        assert _schema_errors(payload) == []
+        assert _schema_errors(json.loads(json.dumps(payload))) == []
+
+
+def test_report_with_grounding_provenance_validates():
+    report = _report()
+    report.grounding = [{"system": "synthetic", "code": "S-1", "start": 8, "end": 16}]
+    report.__post_init__()
+
+    payload = report.to_dict()
+
+    assert payload["grounding"]
+    assert _schema_errors(payload) == []
+
+
+def _set_span(field: str, value):
+    def mutate(payload: dict) -> None:
+        payload["spans"][0][field] = value
+
+    return mutate
+
+
+def _set_signature(field: str, value):
+    def mutate(payload: dict) -> None:
+        payload["signature"][field] = value
+
+    return mutate
+
+
+@pytest.mark.parametrize(
+    ("mutate", "validator"),
+    [
+        (_set_span("text", "John Doe"), "additionalProperties"),
+        (_set_span("start", -1), "minimum"),
+        (_set_span("end", -3), "minimum"),
+        (_set_span("start", 1.5), "type"),
+        (_set_span("text_hash", "John Doe"), "pattern"),
+        (_set_signature("algorithm", "HMAC-SHA1"), "const"),
+        (_set_signature("value", "John Doe"), "pattern"),
+        (
+            lambda payload: payload.update(original_text="John Doe"),
+            "additionalProperties",
+        ),
+        (lambda payload: payload.update(document_length=-1), "minimum"),
+        (lambda payload: payload.update(input_hash="John Doe"), "pattern"),
+        (
+            lambda payload: payload["spans"][0]["context"].update(
+                before={"start": 0, "end": 8, "length": 8, "text": "Patient "}
+            ),
+            "additionalProperties",
+        ),
+        (
+            lambda payload: payload["detectors"][0].update(raw_text="John Doe"),
+            "additionalProperties",
+        ),
+        (lambda payload: payload.pop("repro_hash"), "required"),
+    ],
+)
+def test_schema_rejects_raw_text_negative_offsets_and_unknown_algorithms(
+    mutate, validator
+):
+    payload = _report().sign("release-key").to_dict()
+    assert _schema_errors(payload) == []
+
+    mutate(payload)
+
+    assert validator in _failed_keywords(payload)
+
+
+def test_schema_is_versioned_registered_and_in_the_fingerprint_snapshot():
+    from openmed.core.schemas import (
+        SCHEMA_NAMES,
+        load_schema,
+        load_schema_snapshot,
+    )
+
+    schema = load_audit_report_schema()
+
+    Draft202012Validator.check_schema(schema)
+    assert schema == load_schema("audit_report")
+    assert schema["$id"] == "https://openmed.dev/schemas/v1/audit_report.schema.json"
+    assert schema["schema_version"] == 1
+    assert schema["properties"]["schema_version"]["const"] == 1
+    assert "schema_version" not in schema["required"]
+    assert "audit_report" in SCHEMA_NAMES
+    assert load_schema_snapshot()["audit_report"]["schema_version"] == 1
+    # The per-span event schema is a different document.
+    assert load_schema("audit")["title"] == "OpenMedAuditEvent"
+    assert schema["title"] == "OpenMedAuditReport"
+    assert schema["additionalProperties"] is False
+    assert schema["$defs"]["span"]["additionalProperties"] is False
+
+
+def test_schema_fields_track_the_serialized_report():
+    schema = load_audit_report_schema()
+    defs = schema["$defs"]
+    report = _report().sign("release-key")
+    payload = report.to_dict()
+
+    assert set(schema["properties"]) - {"schema_version", "grounding"} == set(payload)
+    assert set(schema["required"]) == set(payload)
+    assert set(defs["span"]["properties"]) == set(payload["spans"][0])
+    assert set(defs["span"]["required"]) == set(payload["spans"][0])
+    assert set(defs["detector"]["properties"]) == set(payload["detectors"][0])
+    assert set(defs["signature"]["properties"]) == set(payload["signature"])
+    context = payload["spans"][0]["context"]
+    assert set(context) == {"before", "after"}
+    assert set(defs["context_descriptor"]["properties"]) == set(context["before"])
