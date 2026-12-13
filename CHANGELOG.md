@@ -181,6 +181,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Generate deterministic, value-free private-learning threat reports that map a closed federated or synthetic-data deployment declaration to update-inversion, poisoning, collusion, membership, memorization, retention, transport, replay, and metric-disclosure findings with OpenMed control references and no certification claims (#2879).
 
+- Evaluate the private-learning release definition of done into a signed, offline-verifiable evidence packet with independent, non-compensable item results, stable reason codes and moved-work rationale checks (#3852).
+
 ## [4.1.0] - 2026-12-06
 
 This release brings shared task packs to the native kits, a local ONNX catalog
