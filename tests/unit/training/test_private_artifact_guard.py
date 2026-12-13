@@ -895,7 +895,8 @@ def test_text_artifacts_report_offsets_only(tmp_path: Path) -> None:
         "client_id = placeholder-client-id\n"
     )
     path = tmp_path / "summary.md"
-    path.write_text(leaked, encoding="utf-8")
+    # Write bytes so Windows newline translation cannot shift the offsets.
+    path.write_bytes(leaked.encode("utf-8"))
     report = audit_private_artifact(path)
     assert report.artifact_format == "text"
     spans = {

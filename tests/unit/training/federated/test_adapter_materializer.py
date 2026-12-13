@@ -153,7 +153,7 @@ def _refusal(call, code: str) -> FederatedAdapterMaterializationError:
 
 def _tree(root: Path) -> list[str]:
     return sorted(
-        str(path.relative_to(root))
+        path.relative_to(root).as_posix()
         for path in root.rglob("*")
         if path.is_file() and path.name != ".lock"
     )

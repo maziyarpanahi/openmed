@@ -837,7 +837,8 @@ def test_directory_store_is_atomic_owner_only_and_slot_checked(tmp_path: Path) -
 
     path = tmp_path / "store" / "default.ckpt"
     assert store.load("default") == b"two"
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name == "posix":  # Windows has no owner-only POSIX mode bits
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert sorted(item.name for item in path.parent.iterdir()) == ["default.ckpt"]
     store.discard("default")
     store.discard("default")
