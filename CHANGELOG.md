@@ -7,6 +7,184 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Tolerate bounded clock skew between federated sites and the coordinator with
+  a v2 round schedule that declares `max_clock_skew_seconds` (0 to 900). Sites
+  start a phase only inside the skew-shrunk window, and the coordinator admits
+  arrivals by receipt time only, with stable reason codes. Admission evidence
+  is ordered by coordinator sequence and carries no site timestamps or clock
+  offsets; v1 schedules parse and serialize unchanged (#3878).
+
+- Add exact discrete Laplace and discrete Gaussian samplers that use only
+  integer and `Fraction` arithmetic, with integer count, histogram and
+  aggregate-ledger releases built on them. Add grid-snapped real-valued
+  releases that charge the documented adjusted epsilon. Operational sampling
+  uses `secrets`; seeded draws require `DPRandomSource.for_testing`. Spend
+  records now name their sampler, so ledgers built by `release_aggregate`
+  gain a `sampler` entry and a different digest; direct `spend()` records are
+  unchanged. Existing float helpers and their outputs are otherwise unchanged
+  (#3875).
+
+- Add federated round-contract floors for local examples, local steps and
+  effective batch size, with stricter defaults when no DP mechanism is declared
+  and an explicit policy field required to lower a floor. A client guard refuses
+  to seal updates below the floors and a coordinator check rejects declared
+  bands below them; records carry only power-of-two bands, digests and reason
+  codes, never exact local counts (#3873).
+
+- Render versioned differential-privacy and federation disclosures in
+  artifact-backed model cards, with byte-stable Markdown and JSON. DP claims
+  require a privacy unit, delta and accountant evidence whose digest matches
+  the disclosed epsilon; federated models without DP state that no formal
+  differential-privacy guarantee applies. Cards carry only codes, bands and
+  digests, and cards without a disclosure are unchanged (#3872).
+
+- Pool per-label federated evaluation counts through an injected secure-sum
+  port and release precision and recall with Wilson intervals only as
+  federated metric envelopes. Below-quorum and out-of-bound contributions fail
+  closed with stable codes, small label slices are suppressed, and
+  direct-identifier labels are reported in a separate, non-compensable
+  partition; no per-site counts or metrics reach the coordinator (#3856).
+
+- Bind declared federated `update_digest` values to a versioned canonical
+  tensor encoding: name-sorted entries with fixed name, dtype and shape
+  headers, contiguous little-endian payloads and exact lengths, hashed with
+  domain-separated SHA-256. Admission verifies the digest alongside the schema
+  fingerprint before aggregation and rejects padding, trailing bytes, metadata
+  sections, unsorted or duplicate entries and dtype or length mismatches with
+  stable, value-free reason codes (#3850).
+
+- Commit patient-level federated site holdout splits before training with
+  keyed patient assignment, reused holdout-commitment primitives and a
+  digest-and-count-band-only export. The training port refuses batches with
+  committed holdout members, and a digest-only ledger refuses re-commitment
+  without a recorded rotation and invalidates evaluation evidence citing a
+  different or rotated-out commitment (#3857).
+
+- Purge per-client update payloads, masked inputs, share material, local caches
+  and resume checkpoints through `deletion_plan` once a federated round commits,
+  a client submits or a round aborts. Round policies declare retention classes,
+  commitments and evidence are preserved, finalization and evidence emission
+  wait for mandatory purges, restarts resume idempotently, and receipts carry
+  only digests and counts (#3858).
+
+- Verify a signed, consistent round roster before releasing secure-aggregation
+  shares: canonical roster commitments, threshold co-signatures through
+  injected signers, an operator-attested peer floor and a per-round client
+  guard that aborts on equivocation and refuses double mask reveals (#3854).
+
+- Added compromised site key holds for federated training. A signed incident
+  record resolves accepted updates inside the exposure window through injected
+  identity, commitment and lineage ports, holds the affected rounds and every
+  descendant checkpoint, refuses their promotion, classifies remediation, and
+  requires signed operator authority to lift a hold. Reports and audit records
+  are digest-only (#3861).
+
+- Added content-free per-site label coverage declarations for federated
+  training, validated against a coordinator-owned round label schema with a
+  guideline-version digest and text form; a framework-neutral BIO loss-mask
+  builder that removes each site's unannotated labels from the negative class;
+  a coordinator gate that blocks rounds where a critical direct-identifier
+  label has no annotating site; and band-only coverage evidence with stable
+  reason codes (#3851).
+
+- Add per-format quantized-deployment recall-delta evidence for private model
+  candidates. Each declared INT8 or INT4 format is judged separately against
+  the full-precision merge with the existing quant-delta limits, the base
+  precision used during training is recorded, and a quantized training base
+  deployed at another precision fails with `base_precision_incompatible`
+  unless an explicit compatibility declaration applies. Results bind the
+  candidate, base, format and harness digests and contain no text or spans
+  (#3859).
+
+- Require site approval of a byte-stable, value-free egress report before a
+  federated update is submitted. Reports carry only parameter names, shapes,
+  element counts, clipping and noise codes, privacy-spend bands and digests;
+  approvals bind the report, sealed update and round digests to an expiry,
+  and the guard refuses mismatched, unverified or expired approvals with
+  stable reason codes (#3874).
+
+- Aggregate federated LoRA updates in the low-rank product space with a
+  versioned paired-factor descriptor, round-declared frozen-A, product-space or
+  reject modes, exact digest-ordered summation and deterministic truncated
+  re-factorization. Naive per-factor averaging, unpaired factors, rank and
+  scaling mismatches fail closed with stable reason codes; evidence records only
+  the mode, rank, residual band and digests (#3847).
+
+- Added deterministic federated server optimizers that apply aggregated adapter
+  deltas through declared server SGD, heavy-ball or Nesterov momentum, FedAdagrad,
+  FedAdam, and FedYogi rules, with canonical hyperparameter codes, versioned
+  integrity-checked state checkpoints, digest-only lineage records, and
+  post-processing privacy accounting (#3876).
+
+- Select federated round participants by secret Poisson sampling with an
+  injected OS random source and exact integer inclusion, and emit a sampling
+  declaration for privacy accounting. Fixed-size, availability-driven and
+  operator-chosen rosters, seeded test selection and rounds whose ledger or
+  status records disclose participation are accounted at `q = 1` with stable
+  reason codes; accountant inputs whose rate differs from the declaration are
+  rejected. Records carry only rates, a population band and a keyed roster
+  commitment, never pseudonyms, rosters or seeds (#3848).
+
+- Charge privacy budget for private hyperparameter and checkpoint selection.
+  `openmed.risk.private_selection.TuningLedger` records every candidate,
+  including abandoned ones, with mechanism parameters, a lineage digest and a
+  banded outcome, and charges the composition of all trials plus every private
+  selection evaluation (best-of-k, early stopping, checkpoint or round
+  selection) by default. Declared random-stopping schemes draw the trial count
+  with an injected CSPRNG and apply the Liu and Talwar (2019) and Papernot and
+  Steinke (2022) private-selection bounds; fixed trial counts are refused.
+  Promotion evidence citing only the selected trial is refused. Records hold
+  no metric values, seeds or site identities (#3853).
+
+- Add a fail-closed federated client round runner that verifies a round,
+  declines on manifest drift, capability, data-use or budget refusals before
+  training, binds each round to one sealed update digest, resends
+  byte-identical bytes on retry and refuses submission after hold, abort or
+  deadline. All ports are injected and status records are value-free. See
+  [federated client runner](docs/training/federated-client-runner.md)
+  (#3846).
+
+- Add patient-level DP-SGD for single-site adapter fine-tuning in
+  `openmed.training.patient_dp_sgd`. The framework-neutral step Poisson-samples
+  patients with an injected CSPRNG, clips each patient's mean note gradient,
+  adds Gaussian noise scaled to the clip norm and normalizes by the expected
+  batch size. It refuses fixed-size or shuffled batches under an amplification
+  claim, missing noise, reused or deterministic operational randomness, and a
+  note-level unit when patient keys exist. It binds an injected accountant
+  through its inputs and adds an optional lazy torch adapter. See
+  [Patient-level DP-SGD](docs/training/patient-dp-sgd.md).
+
+- Add a federated weighting-sensitivity guard that derives exact client-level
+  sensitivity from clip norm, capped band weights and a fixed denominator,
+  rejects count-proportional weights, exact count inputs, floors above the cap,
+  realized-sum normalization and under-calibrated mechanisms with stable reason
+  codes, and emits a value-free receipt binding the weighting-policy, mechanism
+  and accountant digests. See
+  [federated weighting sensitivity](docs/training/federated-weighting-sensitivity.md).
+
+- Add dropout-aware distributed discrete Gaussian noise shares for secure
+  aggregation, calibrated to the recovery threshold with exact CSPRNG sampling,
+  a below-quorum abort, a modulus wraparound check and a value-free mechanism
+  record (#3860).
+
+- Add poisoning-resistant federated adapter aggregation with deterministic
+  coordinate-wise trimmed mean and median-norm clipped mean strategies, strict
+  adapter compatibility checks, a declared suspected-adversary bound that fails
+  closed below `2f + 1` updates, stable reason codes and aggregate-only
+  diagnostics with banded norm quantiles and digests (#2832).
+
+- Checkpoint composed federated privacy-accountant state as versioned, HMAC-sealed, hash-chained canonical JSON; restore only compatible monotonic histories checked by the budget-migration verifier, retain uncertain round spend until reconciled, and fence concurrent writers by generation compare-and-swap (#3687).
+
+- Maintain a privacy-safe federated contribution ledger with keyed participant pseudonyms, per-field selective disclosure, and offline continuity verification with stable reason codes (#2874).
+
+- Generate deterministic, value-free private-learning threat reports that map a closed federated or synthetic-data deployment declaration to update-inversion, poisoning, collusion, membership, memorization, retention, transport, replay, and metric-disclosure findings with OpenMed control references and no certification claims (#2879).
+
+- Evaluate the private-learning release definition of done into a signed, offline-verifiable evidence packet with independent, non-compensable item results, stable reason codes and moved-work rationale checks (#3852).
+
+- Add an optional Flower strategy bridge and `flower` marker extra that validate every fit result against the trusted update policy, schema fingerprint and tensor digest before aggregation, failing the round closed, plus a client wrapper that refuses unclipped or non-allowlisted updates (#3877).
+
 ## [4.1.0] - 2026-12-06
 
 This release brings shared task packs to the native kits, a local ONNX catalog

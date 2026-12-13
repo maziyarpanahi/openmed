@@ -12,6 +12,13 @@ import pytest
 from jsonschema import Draft202012Validator, ValidationError
 from referencing import Registry
 
+from openmed.training.federated_contribution_floors import (
+    FEDERATED_CONTRIBUTION_FLOOR_POLICY_SCHEMA_VERSION,
+    FEDERATED_CONTRIBUTION_SCHEMA_VERSION,
+    FederatedContributionBand,
+    FederatedContributionFloorPolicy,
+    seal_federated_contribution,
+)
 from openmed.training.federated_metrics import (
     FEDERATED_METRIC_SCHEMA_VERSION,
     FederatedMetricEnvelope,
@@ -28,6 +35,8 @@ from openmed.training.federated_round import (
 )
 from openmed.training.federated_schedule import (
     FEDERATED_SCHEDULE_SCHEMA_VERSION,
+    FEDERATED_SCHEDULE_V2_SCHEMA_VERSION,
+    MAX_FEDERATED_CLOCK_SKEW_SECONDS,
     FederatedRoundSchedule,
 )
 from openmed.training.federated_status import (
@@ -51,6 +60,7 @@ from openmed.training.private_training_schemas import (
     build_private_training_schemas,
     build_schema,
     render_private_training_schemas,
+    render_schema,
 )
 
 MODEL = "sha256:" + "a" * 64
@@ -70,6 +80,18 @@ def _schedule_payload() -> dict[str, Any]:
         aggregation_starts_at=_BASE + 2 * _DAY,
         evaluation_starts_at=_BASE + 3 * _DAY,
         finishes_at=_BASE + 4 * _DAY,
+    ).to_dict()
+
+
+def _schedule_v2_payload() -> dict[str, Any]:
+    return FederatedRoundSchedule(
+        enrollment_starts_at=_BASE,
+        update_submission_starts_at=_BASE + _DAY,
+        aggregation_starts_at=_BASE + 2 * _DAY,
+        evaluation_starts_at=_BASE + 3 * _DAY,
+        finishes_at=_BASE + 4 * _DAY,
+        schema_version=FEDERATED_SCHEDULE_V2_SCHEMA_VERSION,
+        max_clock_skew_seconds=120,
     ).to_dict()
 
 
@@ -120,12 +142,29 @@ def _metric_payload() -> dict[str, Any]:
     ).to_dict()
 
 
+def _contribution_policy_payload() -> dict[str, Any]:
+    return FederatedContributionFloorPolicy().to_dict()
+
+
+def _contribution_payload() -> dict[str, Any]:
+    return seal_federated_contribution(
+        FederatedContributionFloorPolicy(),
+        update_digest=UPDATE,
+        local_examples=300,
+        local_steps=10,
+        effective_batch_size=40,
+    ).to_dict()
+
+
 _VALID_PAYLOADS: dict[str, Callable[[], dict[str, Any]]] = {
     "federated_round_lifecycle": _lifecycle_payload,
     "federated_round_schedule": _schedule_payload,
+    "federated_round_schedule_v2": _schedule_v2_payload,
     "federated_round_status": _status_payload,
     "federated_update_metadata": _update_payload,
     "federated_aggregate_metric": _metric_payload,
+    "federated_contribution_floor_policy": _contribution_policy_payload,
+    "federated_contribution_declaration": _contribution_payload,
 }
 
 
@@ -169,6 +208,38 @@ def test_malformed_or_content_bearing_payloads_fail(subtests) -> None:
             "federated_round_schedule",
             lambda p: p["maximum_duration_seconds"].update({"enrollment": 0}),
         ),
+        (
+            "federated_round_schedule",
+            lambda p: p.update({"max_clock_skew_seconds": 60}),
+        ),
+        (
+            "federated_round_schedule_v2",
+            lambda p: p.pop("max_clock_skew_seconds"),
+        ),
+        (
+            "federated_round_schedule_v2",
+            lambda p: p.update({"max_clock_skew_seconds": -1}),
+        ),
+        (
+            "federated_round_schedule_v2",
+            lambda p: p.update({"max_clock_skew_seconds": 901}),
+        ),
+        (
+            "federated_round_schedule_v2",
+            lambda p: p.update({"max_clock_skew_seconds": True}),
+        ),
+        (
+            "federated_round_schedule_v2",
+            lambda p: p.update({"max_clock_skew_seconds": 1.5}),
+        ),
+        (
+            "federated_round_schedule_v2",
+            lambda p: p.update({"schema_version": FEDERATED_SCHEDULE_SCHEMA_VERSION}),
+        ),
+        (
+            "federated_round_schedule_v2",
+            lambda p: p.update({"site_clock_offset_seconds": 3}),
+        ),
         ("federated_round_status", lambda p: p.update({"site_ids": ["site-a"]})),
         (
             "federated_round_status",
@@ -200,6 +271,38 @@ def test_malformed_or_content_bearing_payloads_fail(subtests) -> None:
             "federated_aggregate_metric",
             lambda p: p.update({"privacy_mechanism_version": "latest"}),
         ),
+        (
+            "federated_contribution_floor_policy",
+            lambda p: p.update({"min_local_steps": 1}),
+        ),
+        (
+            "federated_contribution_floor_policy",
+            lambda p: p.update({"min_local_examples": 300}),
+        ),
+        (
+            "federated_contribution_floor_policy",
+            lambda p: p.update({"min_effective_batch_size": 1 << 17}),
+        ),
+        (
+            "federated_contribution_floor_policy",
+            lambda p: p.update({"allow_floors_below_default": True}),
+        ),
+        (
+            "federated_contribution_floor_policy",
+            lambda p: p.update({"privacy_mechanism": "none"}),
+        ),
+        (
+            "federated_contribution_declaration",
+            lambda p: p.update({"local_examples": 300}),
+        ),
+        (
+            "federated_contribution_declaration",
+            lambda p: p.update({"local_step_band": "10"}),
+        ),
+        (
+            "federated_contribution_declaration",
+            lambda p: p.update({"contract_digest": "sha256:" + "A" * 64}),
+        ),
     ]:
         with subtests.test(name=name, mutate=mutate):
             payload = _VALID_PAYLOADS[name]()
@@ -215,9 +318,12 @@ def test_catalog_exposes_every_schema_name_exactly_once() -> None:
     assert set(catalog) == {
         "federated_round_lifecycle",
         "federated_round_schedule",
+        "federated_round_schedule_v2",
         "federated_round_status",
         "federated_update_metadata",
         "federated_aggregate_metric",
+        "federated_contribution_floor_policy",
+        "federated_contribution_declaration",
     }
     for name in catalog:
         assert catalog[name]["$schema"] == PRIVATE_TRAINING_SCHEMA_DIALECT
@@ -240,6 +346,20 @@ def test_schemas_are_bounded_and_closed() -> None:
         ][0]["maximum"]
         == 365 * 24 * 60 * 60
     )
+    schedule_v2 = build_schema("federated_round_schedule_v2")
+    skew = schedule_v2["properties"]["max_clock_skew_seconds"]
+    assert skew == {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": MAX_FEDERATED_CLOCK_SKEW_SECONDS,
+    }
+    assert (
+        schedule_v2["properties"]["boundaries"] == schedule["properties"]["boundaries"]
+    )
+    assert (
+        schedule_v2["properties"]["maximum_duration_seconds"]
+        == schedule["properties"]["maximum_duration_seconds"]
+    )
     update = build_schema("federated_update_metadata")
     assert update["properties"]["total_elements"]["minimum"] == 1
     metric = build_schema("federated_aggregate_metric")
@@ -261,6 +381,10 @@ def test_schema_fields_enums_and_versions_track_python_sources() -> None:
     ]
     assert schedule["properties"]["schema_version"]["const"] == (
         FEDERATED_SCHEDULE_SCHEMA_VERSION
+    )
+    schedule_v2 = build_schema("federated_round_schedule_v2")
+    assert schedule_v2["properties"]["schema_version"]["const"] == (
+        FEDERATED_SCHEDULE_V2_SCHEMA_VERSION
     )
     assert status["properties"]["schema_version"]["const"] == (
         FEDERATED_ROUND_STATUS_SCHEMA_VERSION
@@ -295,6 +419,28 @@ def test_schema_fields_enums_and_versions_track_python_sources() -> None:
     assert metric["properties"]["uncertainty_method"]["enum"] == [
         item.value for item in FederatedUncertaintyMethod
     ]
+    floors = build_schema("federated_contribution_floor_policy")
+    contribution = build_schema("federated_contribution_declaration")
+    assert floors["properties"]["schema_version"]["const"] == (
+        FEDERATED_CONTRIBUTION_FLOOR_POLICY_SCHEMA_VERSION
+    )
+    assert floors["properties"]["privacy_mechanism"]["enum"] == [
+        item.value for item in FederatedPrivacyMechanism
+    ]
+    assert floors["properties"]["min_local_steps"]["enum"] == [
+        item.lower_bound for item in FederatedContributionBand
+    ]
+    assert contribution["properties"]["schema_version"]["const"] == (
+        FEDERATED_CONTRIBUTION_SCHEMA_VERSION
+    )
+    for field in (
+        "local_example_band",
+        "local_step_band",
+        "effective_batch_size_band",
+    ):
+        assert contribution["properties"][field]["enum"] == [
+            item.value for item in FederatedContributionBand
+        ]
 
 
 def test_schema_rendering_is_byte_stable_and_returns_fresh_mappings() -> None:
@@ -306,7 +452,16 @@ def test_schema_rendering_is_byte_stable_and_returns_fresh_mappings() -> None:
     assert build_private_training_schemas()["federated_round_lifecycle"]["properties"]
     assert encoded == render_private_training_schemas()
     assert hashlib.sha256(encoded.encode("ascii")).hexdigest() == (
-        "39baf45336aa417a4d17576cf7f61eaa24cccd4051e604bef76a0984815c2be8"
+        "b8f2d5e791aa87dc9d83fb28dcc33e73a8ee9e13ca8e9934ade8a1926d97df95"
+    )
+
+
+def test_v1_schedule_schema_render_is_unchanged_by_the_v2_schema() -> None:
+    encoded = render_schema("federated_round_schedule")
+
+    assert "max_clock_skew_seconds" not in encoded
+    assert hashlib.sha256(encoded.encode("ascii")).hexdigest() == (
+        "a0524be7ca290cb802d62b7e474cb6f62ad41f0274d2cda12d8b8d13bee9370e"
     )
 
 
@@ -425,6 +580,49 @@ def test_schema_rejects_out_of_range_dimensions_and_newline_digest():
     payload["model_digest"] += "\n"
     with pytest.raises(ValidationError):
         _validator("federated_update_metadata").validate(payload)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"min_local_examples": 64, "allow_floors_below_default": True},
+        {"min_local_steps": 1, "allow_floors_below_default": True},
+        {"min_effective_batch_size": 8, "allow_floors_below_default": True},
+        {"privacy_mechanism": "gaussian", "min_local_examples": 64},
+        {"privacy_mechanism": "laplace", "min_local_steps": 1},
+        {
+            "privacy_mechanism": "gaussian",
+            "min_effective_batch_size": 4,
+            "allow_floors_below_default": True,
+        },
+    ],
+)
+def test_floor_policy_schema_accepts_runtime_overrides(changes):
+    payload = {**_contribution_policy_payload(), **changes}
+
+    FederatedContributionFloorPolicy.from_dict(payload)
+    _validator("federated_contribution_floor_policy").validate(payload)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"min_local_examples": 64},
+        {"min_local_steps": 4},
+        {"min_effective_batch_size": 16},
+        {"privacy_mechanism": "gaussian", "min_local_examples": 32},
+        {"privacy_mechanism": "gaussian", "allow_floors_below_default": True},
+        {"min_local_steps": 0, "allow_floors_below_default": True},
+        {"min_local_steps": 3, "allow_floors_below_default": True},
+    ],
+)
+def test_floor_policy_schema_rejects_unauthorized_lowering(changes):
+    payload = {**_contribution_policy_payload(), **changes}
+
+    with pytest.raises(ValueError):
+        FederatedContributionFloorPolicy.from_dict(payload)
+    with pytest.raises(ValidationError):
+        _validator("federated_contribution_floor_policy").validate(payload)
 
 
 def test_schema_ids_are_unique_and_fragment_definitions_resolve_offline():

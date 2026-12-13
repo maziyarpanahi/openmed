@@ -449,14 +449,20 @@ classification:
     - document-adapter-provenance.md
     - reference/chat-schema.md
     - reference/training-schemas.md
+    - training/federated-weighting-sensitivity.md
     - training/federated-round-lifecycle.md
     - training/federated-metrics.md
+    - training/federated-lora-aggregation.md
     - training/federated-round-status.md
+    - training/federated-client-runner.md
     - training/federated-scheduling.md
     - training/federated-update-metadata.md
+    - training/federated-contribution-floors.md
+    - private-learning/robust-aggregation.md
     - languages/parallel-corpus-governance.md
     - training/private-training-schemas.md
     - training/federated-schema-fingerprints.md
+    - evaluation/private-learning-release-gate.md
     - training/synthetic/index.md
     - training/synthetic/locale-phi.md
     - training/synthetic/burned-in.md
@@ -672,6 +678,7 @@ classification:
     - reidentification-risk.md
     - security/minimum-necessary.md
     - privacy/structured-risk-lab.md
+    - privacy/dp-samplers.md
     - security/deletion-plans.md
     - security/surrogate-audit.md
     - security/redaction-idempotence.md
@@ -737,6 +744,7 @@ classification:
     - integrations/postgres.md
     - integrations/pandas-on-spark.md
     - integrations/ray-map-batches.md
+    - integrations/flower.md
     - integrations/sqlalchemy.md
     - integrations/omop-cohort-check.md
     - duckdb-deidentification.md
@@ -758,6 +766,7 @@ classification:
     - compliance/report-lint.md
     - compliance/policy-coverage.md
     - compliance/21-cfr-part-11-audit-trail.md
+    - compliance/governance/contribution-ledger.md
     - compliance/reproducible-release.md
     - compliance/v3.1-clinician-review.md
     - compliance/access-scope.md
@@ -856,7 +865,9 @@ classification:
     - security/export-redistribution.md
     - security/exception-taxonomy.md
     - security/budget-migrations.md
+    - training/federated-distributed-noise.md
     - security/policy-simulation.md
+    - training/federated-accountant-checkpoints.md
     - security/exception-budgets.md
     - security/export-naming.md
     - security/disclosure-policy.md
@@ -864,6 +875,7 @@ classification:
     - security/clinical-brief-threat-model.md
     - security/journey-threat-model.md
     - security/service-threat-model.md
+    - compliance/assurance/private-learning-threats.md
     - security/threat-model-multilingual-ingestion.md
     - security/threat-model-multimodal-ambient.md
     - security/openmedkit-threat-model.md
@@ -879,6 +891,7 @@ classification:
     - security/path-portability.md
     - security/tabular-risk-report.md
     - security/privacy-budget.md
+    - training/patient-dp-sgd.md
     - security/deletion-verification.md
     - supply-chain/vulnerability-scanning.md
     - security/dependency-risk.md
@@ -921,6 +934,7 @@ classification:
     - compliance/waiver-ledger.md
     - compliance/eu-pseudonymisation-terms.md
     - demo/browser-egress.md
+    - evaluation/private-candidate-quant-gate.md
     - integrations-llamaindex.md
     - i18n/glossary.md
     - leaderboard/index.md
