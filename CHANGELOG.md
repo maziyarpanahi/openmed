@@ -74,6 +74,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   injected signers, an operator-attested peer floor and a per-round client
   guard that aborts on equivocation and refuses double mask reveals (#3854).
 
+- Added compromised site key holds for federated training. A signed incident
+  record resolves accepted updates inside the exposure window through injected
+  identity, commitment and lineage ports, holds the affected rounds and every
+  descendant checkpoint, refuses their promotion, classifies remediation, and
+  requires signed operator authority to lift a hold. Reports and audit records
+  are digest-only (#3861).
+
 ## [4.1.0] - 2026-12-06
 
 This release brings shared task packs to the native kits, a local ONNX catalog
