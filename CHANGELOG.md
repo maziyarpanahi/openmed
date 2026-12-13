@@ -183,6 +183,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Evaluate the private-learning release definition of done into a signed, offline-verifiable evidence packet with independent, non-compensable item results, stable reason codes and moved-work rationale checks (#3852).
 
+- Add an optional Flower strategy bridge and `flower` marker extra that validate every fit result against the trusted update policy, schema fingerprint and tensor digest before aggregation, failing the round closed, plus a client wrapper that refuses unclipped or non-allowlisted updates (#3877).
+
 ## [4.1.0] - 2026-12-06
 
 This release brings shared task packs to the native kits, a local ONNX catalog
