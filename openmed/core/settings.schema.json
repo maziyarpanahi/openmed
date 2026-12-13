@@ -1093,6 +1093,14 @@
           "x-secret": false,
           "x-module": "openmed.service.runtime"
         },
+        "OPENMED_SERVICE_RATE_LIMIT_SCOPE": {
+          "description": "Declare that token-bucket limits apply per process. Cluster-wide limiting is unavailable.",
+          "type": "string",
+          "default": "process",
+          "enum": ["process"],
+          "x-secret": false,
+          "x-module": "openmed.service.runtime"
+        },
         "OPENMED_SERVICE_REPLICA_ACCEPT_LOCAL_STATE": {
           "description": "Comma-separated replica-local components accepted in multi-replica mode.",
           "type": "array",

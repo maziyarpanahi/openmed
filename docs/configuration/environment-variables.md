@@ -61,7 +61,7 @@ Library settings that map onto OpenMedConfig fields declared in config.schema.js
 
 REST, gRPC and GraphQL service settings read under openmed/service/.
 
-144 settings.
+145 settings.
 
 | Variable | Description | Type | Default | Bounds | Secret | Module |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -178,6 +178,7 @@ REST, gRPC and GraphQL service settings read under openmed/service/.
 | `OPENMED_SERVICE_RATE_LIMIT_BURST` | Token-bucket burst capacity; 0 disables rate limiting. | integer | `0` | minimum 0 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_RATE_LIMIT_MAX_CONCURRENCY` | Largest number of in-flight model requests; 0 leaves it unlimited. | integer | `0` | minimum 0 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_RATE_LIMIT_RPS` | Token-bucket refill rate in requests per second; 0 disables rate limiting. | number | `0.0` | minimum 0 | no | `openmed.service.runtime` |
+| `OPENMED_SERVICE_RATE_LIMIT_SCOPE` | Declare that token-bucket limits apply per process. Cluster-wide limiting is unavailable. | string | `process` | one of `process` | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_REPLICA_ACCEPT_LOCAL_STATE` | Comma-separated replica-local components accepted in multi-replica mode. | list (comma-separated) | empty | - | no | `openmed.service.replica_state` |
 | `OPENMED_SERVICE_REPLICA_DISABLE_LOCAL_STATE` | Comma-separated replica-local components to disable. | list (comma-separated) | empty | - | no | `openmed.service.replica_state` |
 | `OPENMED_SERVICE_REPLICA_MODE` | Replica topology the service is deployed in. | string | `single` | one of `single`, `multi` | no | `openmed.service.replica_state` |

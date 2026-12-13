@@ -176,10 +176,12 @@ class ReplicaStateReport:
     Attributes:
         mode: Replica mode the report was evaluated under.
         components: One status per inventory component, in inventory order.
+        notes: Controlled advisory codes that do not change readiness.
     """
 
     mode: ReplicaMode
     components: tuple[ReplicaComponentStatus, ...]
+    notes: tuple[str, ...] = ()
 
     @property
     def unsafe_categories(self) -> tuple[str, ...]:
@@ -204,20 +206,26 @@ class ReplicaStateReport:
 
     def readiness_details(self) -> dict[str, Any]:
         """Return the category-only details used by the readiness envelope."""
-        return {
+        details: dict[str, Any] = {
             "replica_mode": self.mode.value,
             "components": list(self.unsafe_categories),
         }
+        if self.notes:
+            details["notes"] = list(self.notes)
+        return details
 
     def to_dict(self) -> dict[str, Any]:
         """Return the versioned JSON-ready report."""
-        return {
+        report: dict[str, Any] = {
             "schema": REPLICA_STATE_REPORT_SCHEMA,
             "replica_mode": self.mode.value,
             "ready": self.ready,
             "reason_code": self.reason_code,
             "components": [status.to_dict() for status in self.components],
         }
+        if self.notes:
+            report["notes"] = list(self.notes)
+        return report
 
 
 @dataclass(frozen=True)
