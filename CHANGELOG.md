@@ -17,13 +17,995 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and accountant digests. See
   [federated weighting sensitivity](docs/training/federated-weighting-sensitivity.md).
 
+## [4.1.0] - 2026-12-06
+
+This release brings shared task packs to the native kits, a local ONNX catalog
+to the web SDK, and one capability descriptor to REST, GraphQL, gRPC, MCP and
+the CLI. The new contract gate compares runtime results on 22 shared fixtures.
+The web offset reporter remains pending while [#5825](https://github.com/maziyarpanahi/openmed/issues/5825)
+tracks Unicode offset differences. See the [upgrade guide](docs/migration/4.0-to-4.1.md)
+for changes affecting existing clients.
+
+The SDK retains the 4.0 model pins. Both clinical summary backends still
+lack adjudicated citation evidence on the synthetic suite. The MLX run
+also missed generation and fact-retention thresholds. The
+[summary evidence](docs/eval-harness.md#clinical-summary-release-evidence)
+remains a separate qualification check.
+
+### Added
+
+- Add synthetic cross-runtime date-shift vectors for the patient-keyed and
+  seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
+  seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
+  dates, with a Python test that recomputes every vector and reports
+  mismatches by vector id only (#5413).
+- Export synthetic clinical assertion vectors (`tests/fixtures/parity/clinical_assertion_v1.json`) and the English ConText cue table (`context_cues_en_v1.json`) from the Python `assert_context` pipeline, with recorded sentence offsets, `reference_gap` codes for the missing conditional axis and the `and`/`or` negation-scope breaks, and `scripts/parity/export_context_cues.py --check` (#5448).
+- Ship a typed ONNX model catalog in the `openmed` web package under the `openmed/catalog` subpath: `listModels()` filters the bundled permissive ONNX rows by format, tier, parameter count, language and license with the Android catalog semantics, `getModel()` looks one up by repo id, and `scripts/web/build_web_catalog.py --check` keeps the generated rows in step with `models.jsonl` (#5384).
+- Add an offline example that signs a synthetic de-identification audit report,
+  verifies a received copy and shows verification failing after one span offset
+  changes; the key comes from `OPENMED_AUDIT_KEY` or is generated and is never
+  printed (#5424).
+- Document the shared parity fixtures in `tests/fixtures/parity/`: each
+  fixture's version, its Python, Swift and Android consumers, the workflow
+  path filters that run them and how to add a synthetic case, with a test that
+  every fixture has a README row (#5425).
+- Load the per-span audit event schema as `audit_event` and list schema-name
+  aliases with `schema_aliases()`; `audit` keeps working and
+  `load_all_schemas()` and the fingerprint snapshot are unchanged (#5390).
+- Add an EU evidence index page to the Compliance docs that links the existing
+  DPIA, DPA, GDPR DSAR export, EU AI Act model-card field, and ISO 27701
+  evidence pages, says what each is for and what it is not, and states that it
+  is an index and not legal advice (#5427).
+- Check the built wheel and sdist metadata against `pyproject.toml`
+  (`Requires-Python`, Python classifiers, `License-Expression` and shipped
+  `License-File` entries) and run `twine check --strict` in the CI build job.
+  The license metadata now uses the PEP 639 SPDX form (#5400).
+- Document which optional extras install on Python 3.14 on Linux and macOS,
+  with the date and commands used (#5426).
+- Add a PII task pack to the openmed web package: `piiPack.resolve()` returns the pack's web candidates in the Python resolver's order from the bundled task pack manifest joined with the web ONNX catalog, and `piiPack.load()` loads the first available candidate through the ONNX loader from local files only unless `allowRemoteModels: true`, failing with a coded `TaskPackError` instead of fetching (#5406).
+- Declare portable PII, clinical-entity and medication task packs in one generated manifest (`openmed/core/data/task_packs.json`) with a JSON Schema, an offline `scripts/manifest/build_task_packs.py --check` generator and a download-free `openmed.core.task_packs.resolve(pack_id, runtime)`; the medication pack carries an extraction-only notice (#5379).
+- Add a `MedicationPack` to the Android OpenMedKit that runs a prepared PharmaDetect model and returns `MedicationMention` values (`CHEMICAL` label, Unicode scalar offsets, confidence, source model id) with the pack's extraction-only notice on every result; it has no dose, interaction or action field and triggers no follow-up action (#5405).
+- Add a `PiiPack` to the Android OpenMedKit that resolves PII candidates from the bundled `task_packs.json`, prepares one from the cache or, only with `allowDownload`, a download, and runs `extract`/`deidentify` with typed fail-closed results and an opt-in local-recognizer fallback labelled by detector (#5383).
+- Add a `ClinicalEntityPack` to the Android OpenMedKit that runs a prepared DiseaseDetect model and returns `ClinicalEntity` values (category, Unicode scalar offsets, confidence, source model id) only for labels that map to the pack's canonical labels, with shared synthetic vectors in `tests/fixtures/parity/clinical_entity_pack_v1.json` (#5404).
+- Add ConText assertion axes (negation, uncertainty, temporality, experiencer) to Android `ClinicalEntityPack` results through a Kotlin port of the English `assert_context` path (`ClinicalContext`) with a bundled byte-identical cue table; it reproduces every case in `tests/fixtures/parity/clinical_assertion_v1.json`, including the recorded `and`/`or` negation-scope gaps, and returns no assertion with an `unsupported_language` reason for non-English input (#5450).
+- Add `MedicationPack` to OpenMedKit Swift: it resolves the `medication` task pack's Apple candidates from the bundled manifest, prepares one with explicit download consent, and returns `MedicationMention` values (scalar offsets, normalized `CHEMICAL` label, confidence, source model id) with the pack's extraction-only notice attached to every result; no result carries dosing, interaction or action fields (#5402).
+- Add `PIIPack` to OpenMedKit Swift: it resolves the `pii` task pack's Apple candidates from a bundled byte-identical `task_packs.json`, prepares the best cached one (downloading only with `allowDownload: true`), skips MLX candidates on the iOS Simulator with a typed `unsupportedOnSimulator` result, and returns offset-only spans and policy de-identification with the pack's review notice (#5380).
+- Add `ClinicalEntityPack` to OpenMedKit Swift: it resolves the `clinical_entity` task pack's Apple candidates from the bundled manifest, prepares one with explicit download consent, runs `analyzeText`, and returns `ClinicalEntity` values with a category from the pack's canonical labels, Unicode scalar offsets, confidence and source model id, dropping labels outside the pack (#5381).
+- Return advisory assertion status (negation, uncertainty, temporality, experiencer) on OpenMedKit Swift `ClinicalEntityPack` spans through `OpenMedClinicalContext`, a port of Python's English `assert_context` path that reads a bundled byte-identical copy of the shared cue table, reproduces `tests/fixtures/parity/clinical_assertion_v1.json` including its recorded `and`/`or` negation-scope gaps, and returns no assertion with `unsupportedLanguage` for non-English input (#5449).
+- Pin OpenMedKit Swift downloads of catalog entries to a commit: `OpenMedModelStore.downloadMLXModel(entry:)` recomputes the reproducibility hash from the Hub model info and refuses a mismatch before writing any file, fetches every file from the resolved commit sha, caches the snapshot under that sha, records it in the ready marker (`cachedMLXModelRevisionSHA`), and reuses a verified snapshot offline (#5378).
+- Bundle an `OpenMedModelCatalog` in OpenMedKit Swift, generated from `models.jsonl` by `scripts/swift/build_swift_catalog.py` with the Android row format, filter semantics and license allowlist but Apple MLX/Core ML formats only, so apps discover models offline by format, tier, size, language and license; a `--check` mode fails CI when the resource is stale (#5375).
+- Define shared model-catalog filter vectors in `tests/fixtures/parity/catalog_filters_v1.json` (synthetic rows, queries, expected repo ids and lookups covering format equality, mixed-case tokens, null tier, null parameter count and null license), run them against the Android `ModelCatalog` in `CatalogFilterParityTest`, and document the filter rules in the Swift-Kotlin parity guide (#5407).
+- Extend schema fingerprint drift detection to every bundled `*.schema.json` file: `scripts/release/check_schema_fingerprints.py --check` compares them with the committed `scripts/release/schema_fingerprints.json`, reads integer, semver and label versions, and fails on a removed field without a version bump, a removed schema or a schema without an entry (#5332).
+- Generate the TypeScript contract types for the eight core JSON Schemas (span, entity, action, audit event, attestation, relation, code, provenance) into `js/openmedkit-web/src/generated/contract-types.ts` with `scripts/codegen/emit_ts_types.py`; the web package exports the `OpenMedContract*` types, takes `CANONICAL_LABELS`, `POLICY_LABELS` and `SPAN_ACTIONS` from the schema (adding the missing `SENSITIVE_ATTRIBUTE` policy label), type-checks its `OpenMedSpan` against the generated span type, and CI fails when the generated file drifts from the schemas (#5356).
+- Generate Swift `Codable, Equatable, Sendable` contract types (`OpenMedContractSpan`, `OpenMedContractEntity`, `OpenMedContractAction`, `OpenMedContractAuditEvent`, `OpenMedContractDataResidencyAttestation`, `OpenMedContractRelation`, `OpenMedContractCode`, `OpenMedContractProvenance`, their nested records and enums, and `OpenMedContractJSONValue`) from the core JSON Schemas into `OpenMedKit/Generated/ContractTypes.swift` with `scripts/codegen/emit_swift_types.py`; decoding fails closed on missing keys, undeclared keys, unknown enum values and wrong constants without echoing values, and CI fails when the file drifts (#5357).
+- Generate Kotlin contract types for the core JSON Schemas into the new `com.openmed.openmedkit.contract` package with `scripts/codegen/emit_kotlin_types.py`: `OpenMedContract*` data classes and enums with `fromJson`/`toJson` on kotlinx `JsonObject` and no serialization plugin, where missing, undeclared, mistyped or unknown values fail closed with a value-free `OpenMedContractException`; CI fails when the file drifts (#5358).
+- Register the clinical review packet, review packet mapping, decision result and DP budget snapshot migrators in the stored-record migration registry, with a synthetic before/after fixture pair for every edge and the budget normalisation marked lossy (#5393).
+- Add `openmed migrate records <dir> --dry-run`, which runs every `.json` and `.jsonl` record under a directory through its registered migration chain in memory and prints only counts per schema id, version and outcome (`current`, `migratable`, `lossy`, `no_path`, `invalid`), with bounded walks and symlinks that leave the directory counted as invalid (#5394).
+- Add `openmed migrate check <file>`, a read-only dry run that identifies one stored JSON record's schema id and version, runs its registered migration chain in memory, and prints only the field paths, versions, counts and digests, with a usage exit code when no path exists (#5364).
+- Add a release gate that fails when a packaged JSON Schema version bump since the last release tag has neither a registered record migration chain nor a `no_record_migration` exemption with a reason, and when a registered migrator names a missing fixture pair (#5363).
+- Add `openmed.core.record_migrations`, a registry of stored-record migrators keyed by schema id and version that resolves unique chains, refuses duplicate, cyclic and ambiguous edges, and reports only the field paths a migration adds, moves, changes or drops (#5362).
+- Serve the canonical, value-free capability descriptor (backends, surfaces, served
+  models, schema versions, policy profiles and a digest) at `GET /v1/capabilities`,
+  built by `openmed.core.capabilities.capability_descriptor()` and typed in OpenAPI
+  by the bundled descriptor schema (#5343).
+- Add a GraphQL `capabilities` query that returns the canonical capability descriptor,
+  digest included, behind the same `models:read` scope as `GET /v1/capabilities` (#5344).
+- Add a `GetCapabilities` RPC to `OpenMedService` that returns the canonical capability
+  descriptor as typed fields with its digest, authorized like `GET /v1/capabilities` (#5345).
+- Add `openmed capabilities`, which prints the canonical capability descriptor and digest
+  in a stable order, or as the standard `--json` envelope, and always exits 0 (#5346).
+- Expose the canonical capability descriptor, digest included, as the MCP resource
+  `openmed://capabilities` (#5347).
+- Admit `openmed.multimodal.apple.v1` evidence packets in the Android OpenMedKit with the same canonical-form, digest, size, float-hex and refusal rules as Python and Swift, typed visual, transcript and clock projections, and the shared `AssetManifest` and `ProviderResultEnvelope` types, checked against every case in the shared fixture (#5369).
+- Commit API Extractor reports of the `openmed` web package's public declarations under `js/openmedkit-web/api/`, one per `exports` entry; `npm run api:check` fails in CI when the declarations differ from the reviewed baseline and `npm run api:update` refreshes it (#5361).
+- Publish every packaged JSON Schema whose `$id` is on `openmed.life` at its `$id` URL on the docs site, byte-identical to the packaged file, with `schemas/index.json` listing every packaged schema once (`$id`, `schema_version`, sha256, source path); off-host `$id`s fail staging and `openmed.dev` ids are listed as unpublished (#5334).
+- Load the portable SDK configuration in the openmed web package: `parseSdkConfig()` and `validateSdkConfig()` check a document against the shared vectors with the same ordered, value-free issue codes as Python, and `toLoadModelOptions()` / `toExtractPiiOptions()` map it onto the existing option types, with `local_only` (default `true`) becoming `localFilesOnly: true, allowRemoteModels: false` (#5389).
+- Define the portable SDK configuration subset (`local_only`, `model_id`, `model_revision`, `confidence_threshold`, `policy_profile`, `onnx_variant`) as `sdk_config.schema.json` with a fail-closed Python validator, `OpenMedConfig.to_sdk_config()`, a Swift/Kotlin/TypeScript spelling map and shared value-free vectors in `tests/fixtures/parity/sdk_config_v1.json` (#5342).
+- Load the portable SDK configuration in the Android OpenMedKit: `OpenMedSdkConfig.parse`/`validate` read the six portable keys with the shared bounds, defaults and ordered value-free issue codes, `OpenMed(backend, config)` applies the configured confidence threshold, and `ModelDownloader(cache, config)` fails closed before any network call when `local_only` is true (the portable default) and pins `model_revision` for `model_id`; the existing constructors are unchanged (#5388).
+- Load the portable SDK configuration in OpenMedKit Swift: `OpenMedSDKConfig` decodes `sdk_config.schema.json` documents strictly with the shared ordered issue codes, reading strict RFC 8259 JSON in which the last value of a repeated key wins, as in Python, Kotlin and the web kit, and `OpenMed(backend:config:)` and `OpenMed.load(backend:config:)` map it onto the existing initializers with `allowNetworkAccess = !localOnly`, so the default `local_only: true` makes no network request; every `sdk_config_v1.json` vector passes (#5387).
+- Port the streaming speech data contract to the Android OpenMedKit: `SpeechTokenTiming`, `SpeechRecognition` and `SpeechEngineProvenance` validate token order, millisecond bounds, `confidence_ppm` and provenance like Swift and Python, refuse with both the Swift code and the Python category, and are checked against the shared speech fixture (#5371).
+- Add `family`, `task` and `canonical_labels` to the bundled Android model catalog, expose them as optional `ModelCatalogEntry.family`, `task` and `canonicalLabels` (older assets still load), and add a `family` predicate to `ModelCatalog.filter`, keeping the previous constructor, `copy` and `filter` signatures binary-compatible (#5422).
+- Add `LegacyRootedError`, a compatibility root that lets existing builtin-based exceptions join `OpenMedError` with unchanged `args`, `str()`, MRO and transport mapping, plus a shrink-only gate for unrooted public exceptions (#5365).
+- List, measure and delete OpenMedKit Swift cached models through `OpenMedModelStore.listCachedModels`, `totalCacheSizeBytes` and `deleteModel`: the ready marker goes first so an interrupted delete is never reported ready, and symlinked or escaping cache paths are refused with a path-free error (#5376).
+- Define one session lifecycle vocabulary (`openmed.session.lifecycle.v1`: `open`, `cancelling`, `finalized`, `cancelled`, `failed`, `closed`) with `session_lifecycle.schema.json`, a `lifecycle_state` projection and `check_lifecycle_transition()` on the Python runtime and streaming ASR sessions, a documented mapping from each existing enum and shared vectors in `tests/fixtures/parity/session_lifecycle_v1.json`; existing state values and reports are unchanged (#5354).
+- Report OpenMedKit Swift speech session states in the shared lifecycle vocabulary: `SpeechSessionState.lifecycleState` maps `finished` to `finalized`, `StreamingSpeechSession.lifecycleState` and `snapshot().lifecycleState` keep the first terminal state, `checkLifecycleTransition(to:)` throws `OpenMedSessionLifecycleError` with the shared reason code, and `SessionLifecycleParityTests` replays `session_lifecycle_v1.json`; native raw values and errors are unchanged (#5355).
+- Generate the environment-variable reference page `docs/configuration/environment-variables.md` from the settings schema with `scripts/docs/render_settings_reference.py`, grouped by section with type, default, bounds, secret flag and owning module; secrets render as "secret, no default" and the docs publication tests run its `--check` drift mode (#5339).
+- Declare every `OPENMED_SERVICE_*` setting the service reads, plus the core `OpenMedConfig` environment variables, in a sectioned Draft 2020-12 `openmed/core/settings.schema.json` with type, default, bounds, secret flag and owning module, covered by the schema fingerprint snapshot and an AST scan of service environment reads; `openmed.core.settings_registry` returns the declarations without reading the environment (#5337).
+- Fail tests when code under `openmed/` reads an `OPENMED_*` environment variable, or carries an `OPENMED_*` identifier, that `settings.schema.json` does not declare; failures name the variable and its `path:line` only, runtime-built names need a reasoned allowlist entry, and the seeded allowlist for not-yet-declared sections only shrinks (#5340).
+- Declare the MCP, OpenHIM, Journey, evaluation-dataset, integration, runtime and release-evidence settings in `settings.schema.json`, with dataset paths marked user-supplied and without defaults, and list `OPENMED_*` constants that only look like settings in `x-excluded-identifiers` with a reason; the undeclared-read allowlist is now empty (#5386).
+- Report value-free configuration provenance for every declared service setting with `resolve_service_configuration()`: each `OPENMED_SERVICE_*` setting gets a `default`, `environment` or `secret_file` source class and a conflict category, secrets report presence only, and the report is identical for reordered environment snapshots (#5341).
+- Admit `openmed.multimodal.apple.v1` evidence packets in the `openmed` web package from the `openmed/multimodal` subpath: strict canonical parsing, the 64 KiB limit, WebCrypto SHA-256 evidence and clock-result digests, the shared refusal codes and typed, frozen asset, visual, transcript, provider and clock projections that keep values above 2^53 as `bigint`; validated against every case of the shared `multimodal_contract_v1.json` fixture (#5370).
+- Publish `audit_report.schema.json`, a JSON Schema for the signed de-identification `AuditReport` with closed span, context, detector and signature objects (raw-text keys, negative offsets and unknown signature algorithms fail), a `load_audit_report_schema()` loader and an entry in the schema fingerprint snapshot (#5348).
+- Document how OpenMed evidence maps to EHDS (Regulation (EU) 2025/327) secondary-use concepts, with article citations, the Article 105 application dates, and what OpenMed is not: a health data access body, a secure processing environment or a permit issuer (#5408).
+- Add `scripts/release/schema_release_diff.py`, which compares every packaged JSON Schema with the last `v*` release tag straight from Git, classifies it as added, removed, compatible, version bump or breaking, and fails the release gates on breaks or removals that lack a reviewed allowlist entry with a reason and target version (#5333).
+- Report byte progress and support cancellation for OpenMedKit Swift model downloads: `OpenMedModelStore.startMLXModelDownload` returns an `OpenMedModelDownloadTask` with a value-free `progress` stream and `cancel()`, files stream through a delegate-based `URLSessionDownloadTask`, and cancelling removes the files the download wrote without writing the ready marker (#5377).
+- Publish the TypeScript REST client `@openmed/rest-client` from the tag-driven release workflow: a `rest-client-verify` job checks the version, lockfile install, npm audit, build, tests and tarball on every release, and a `rest-client-publish` job uploads with npm provenance through OIDC trusted publishing only from tags or recovery dispatches and only once the `REST_CLIENT_NPM_TRUSTED_PUBLISHER` repository variable is `configured`, skipping an already-published version only after a gitHead, SHA-1 and content-digest match; the PyPI and `openmed` npm jobs are unchanged (#5360).
+- Commit a normalized `.d.ts` API baseline for the TypeScript REST client at `clients/typescript/api/rest-client.api.d.ts`, covering every emitted declaration file including the generated Journey workflow types; `npm run api:check` fails when an exported name or a request or response field type changes without `npm run api:update`, and a new CI job runs it with the client's typecheck, build and offline tests (#5392).
+- Map OpenMed evidence to every Annex IV technical-documentation section of the AI Act (Regulation (EU) 2024/1689), with the owner of each remainder, the consolidated Article 113 application dates and a checked-on date (#5409).
+- Port the streaming speech contract to the `openmed` web package under the `openmed/speech` subpath: token timings, recognition results, partial hypotheses, finalized segments and engine provenance with the Swift and Python bounds, code-point text lengths, coded `SpeechContractError`s that name the field but never the value, and text kept out of JSON, strings and inspection; checked against the shared `speech_contract_v1.json` fixture (#5372).
+- Export receipt verification vectors for the Swift, Kotlin and web verifiers: `tests/fixtures/parity/receipt_verification_v1.json` records the canonical payload bytes, expected `repro_hash`, expected HMAC and verdict for synthetic `AuditReport`s signed with published test-only HMAC material, covering tampering, an unknown algorithm, legacy span order, non-ASCII keys and float encodings, with a byte-stable generator in `scripts/parity/generate_receipt_vectors.py` (#5349).
+- Verify signed audit reports in the Android OpenMedKit: `ReceiptVerifier` reproduces Python canonical JSON (code-point member order, ASCII escaping, Python float formatting), checks `repro_hash` and HMAC-SHA256 with platform crypto and a constant-time compare, accepts the legacy stored span order, and returns a sealed `ReceiptVerification` with the `valid`, `hash_mismatch`, `signature_mismatch`, `unsupported_algorithm` and `malformed` codes, replayed against `receipt_verification_v1.json` (#5351).
+- Verify Python-signed audit reports in the openmed web package: `verifyAuditReport(json, key)` recomputes the `repro_hash` with a canonical encoder that matches Python (code-point key order, `\uXXXX` escaping, Python float formatting), checks the HMAC-SHA256 signature with `crypto.subtle.verify`, accepts the legacy span order, and returns `{ result, reason, spanOrder }` with the native verifiers' reason codes; every shared receipt vector passes byte for byte (#5352).
+- Verify Python-signed audit reports in OpenMedKit Swift: `OpenMedReceiptVerifier` recomputes `repro_hash` and the HMAC-SHA256 signature offline with a Python-compatible canonical JSON encoder (code-point key order, `\uXXXX` escapes, Python `repr` floats), accepts the legacy stored span order, compares in constant time with CryptoKit, refuses other algorithms and returns value-free reason codes (`valid`, `hash_mismatch`, `signature_mismatch`, `unsupported_algorithm`, `malformed`) checked against every shared vector (#5350).
+- Generate the protobuf `OpenMedSpan` message from `span.schema.json` with
+  `scripts/codegen/span_proto.py`, keep wire numbers stable through a committed field map
+  that reserves removed fields, and run its `--check` mode in `make grpc-proto-check` (#5335).
+- Define OpenMed de-identification terms against GDPR Article 4(5) and Recital 26, EDPB Guidelines 01/2025 on Pseudonymisation and Court of Justice case law, mapping every policy action and `deidentify()` method, plus k-anonymity and differential-privacy outputs, to its default GDPR category and the evidence an anonymisation claim would need (#5410).
+- Emit value-free `openmed.model.lifecycle.v1` events (`requested`, `fetching`, `verified`, `integrity_failed`, `ready`, `activated`, `rolled_back`, `evicted`, `failed`) from `prefetch_model` and `ModelCachePolicy` through an injectable `lifecycle_sink` whose default records nothing, with `model_lifecycle_event.schema.json`, activation and rollback hooks, a `reason` code on `DownloadIntegrityError`, and ordered vectors in `tests/fixtures/parity/model_lifecycle_v1.json` (#5353).
+- Report byte progress and shared lifecycle events from the Android `ModelDownloader`: a new constructor takes a `ModelLifecycleSink` (value-free `openmed.model.lifecycle.v1` bodies: `requested`, per-file `fetching`/`verified`/`integrity_failed`, `ready`, `failed` with a reason code) and a `ModelDownloadProgressListener` (monotonic per-file byte progress ending at the file size), a file that fails its size or digest check is fetched once more as in Python, `ModelDownloadStatus.lifecycleEvent` maps the legacy statuses, and `ModelDownloadLogger` is unchanged (#5391).
+- Download Core ML token-classification snapshots through `OpenMedModelStore.downloadCoreMLModel`: the store reads `openmed-coreml.json` and the package's provenance inventory, confines every declared path, compiles the `.mlpackage` into the cache only after every file has downloaded (keeping the source package), and reports `missing`, `partial` or `ready` until the label map and tokenizer are present (#5401).
+- Add CPython 3.14 to the supported interpreters: the `Programming Language :: Python :: 3.14` classifier, all three operating systems in the full `sdk-compatibility` matrix, and the newest-interpreter pull-request slots; `docs/testing.md` states which extras the lane covers (#5373).
+- Add CPython 3.15 to the supported interpreters: the `Programming Language :: Python :: 3.15` classifier, all three operating systems in the full `sdk-compatibility` matrix, and the newest-interpreter pull-request slots. Dependencies that publish no 3.15 wheels at their 3.11-3.14 versions get 3.15-only lower bounds, so only the 3.15 resolution moves (including `pandas` 3, `pyarrow` 26 and `duckdb` 2). `opencc` (`dev`, `zh`), `grpcio-tools` (`dev`), `apache-beam`, `nncf` and `scispacy` are excluded on 3.15, as documented in `docs/testing.md` (#5374).
+- Add an `OpenMedIntents` Swift library product with an on-device "Redact Text with OpenMed" App Intent (`RedactTextIntent`, `OpenMedIntentsPackage`) that redacts with an already cached model, never downloads or opens the app, logs nothing about its input, and returns only the redacted text (#5382).
+- Add an on-device `PIISummaryIntent` that returns per-label identifier counts with the redacted text and never the detected values or offsets, register both OpenMed intents as App Shortcuts in the Swift demo app, and document the App Intents boundary in `docs/runtimes/apple-app-intents.md` (#5403).
+- Add an experimental, core-only `free-threading-smoke` CI job and `scripts/release/free_threading_smoke.py`. On free-threaded CPython 3.14t the script reports GIL re-enablement at import and fails on a crash or on concurrent `safety_sweep()` results that differ from the single-threaded baseline (#5399).
+- Throw coded errors from the openmed web package: `OpenMedError` (an `Error`) carries the portable registry code in `errorCode` at every former plain `Error` site, `PortablePolicyError` and `OpenMedOfflineError` extend it and keep their reason codes in `code`, messages are unchanged and value-free, and the web runs every required scenario in `error_codes_v1.json` (#5368).
+- Publish cross-runtime error-code vectors (`tests/fixtures/parity/error_codes_v1.json`): every portable code with its HTTP status, CLI exit code and retryable flag, plus offline scenarios marked per runtime, with a Python test that runs the Python scenarios (#5331).
+- Run the shared error-code vectors in the Android OpenMedKit: Kotlin failures expose the portable registry code as `errorCode` through `OpenMedCodedError` next to their unchanged reason codes (`PolicyProfileException`, `InferenceError`, the downloader exceptions, `ArtifactAcquisitionResult`, and the new `OpenMedArgumentException`, still an `IllegalArgumentException`, for invalid `OpenMedSpan` fields and an empty `hashSalt`), and `ErrorCodeParityTest` runs every required Kotlin scenario offline (#5367).
+- Run the shared error-code vectors in OpenMedKit Swift: `PolicyError`, `OpenMedModelStoreError`, `OpenMedTokenizerError`, `OpenMedMLXRuntimeError` and MLX artifact load failures conform to the new `OpenMedCodedError` protocol and expose the portable `openMedErrorCode` next to their unchanged reason codes, and `ErrorCodeParityTests` runs every required Swift scenario in `error_codes_v1.json` (#5366).
+- Add the shared error-code registry (`openmed/core/error_codes.json`, loader `openmed.core.error_registry`): every stable code with its Python classes, REST, gRPC, GraphQL, MCP and CLI mappings, retryable flag and recorded cross-surface divergences, checked against each surface's real tables, plus generated Swift, Kotlin and TypeScript enums for the portable codes (#5331).
+- Port patient-keyed date-shift offsets to the Android OpenMedKit: `DateShift.stableOffset`, `stableOffsetFromSeed` (any-size seeds) and ISO `shift` match Python `openmed.core.date_shift` on every vector in `date_shift_v1.json`, with JDK crypto only and value-free errors (#5416).
+- Port patient-keyed date-shift offsets to the openmed web package: `stableDateShiftOffset()`, `stableDateShiftOffsetFromSeed()` and `shiftIsoDate()` match `openmed.core.date_shift` on every shared vector, with WebCrypto hashing, `BigInt` reduction, UTC proleptic-Gregorian date arithmetic and value-free `DateShiftError` codes (#5417).
+- Port patient-keyed date-shift offsets to OpenMedKit Swift: `OpenMedDateShift.stableOffset(patientKey:secret:maxDays:)` and `stableOffset(seed:maxDays:)` (plus `seedDecimal:` for seeds beyond `Int`) match `openmed.core.date_shift` with CryptoKit and a byte-wise modulo, `shift(isoDate:byDays:)` shifts `YYYY-MM-DD` dates in the proleptic Gregorian calendar, invalid input throws value-free `OpenMedDateShiftError` codes, and `DateShiftParityTests` replays every `date_shift_v1.json` vector (#5414).
+- Add the portable identifier validator subset to the Android OpenMedKit: `PiiValidators` gains IBAN, Aadhaar, UK NHS number, Dutch BSN, Spanish DNI, French NIR, Chinese resident ID and Canadian SIN checks that match the Python references on every vector in `identifier_validators_v1.json`, next to the existing SSN, Luhn, NPI and US phone validators (#5420).
+- Add the portable identifier validator subset to the openmed web package on the `openmed/validators` subpath: Luhn, SSN, NPI, IBAN, Canadian SIN, UK NHS number, Aadhaar, Chinese resident ID, Dutch BSN, French NIR and Spanish DNI ports that match the Python references on every shared vector, never throw, and leave the main entry's bundle unchanged (#5421).
+- Add the portable identifier validator subset to OpenMedKit Swift: `OpenMedIdentifierValidators` ports the Luhn, SSN, NPI, IBAN, Aadhaar, UK NHS, Dutch BSN, Spanish DNI, French NIR, Chinese resident ID and Canadian SIN validators from Python, returns value-free `Bool` verdicts, and `IdentifierValidatorParityTests` matches every `identifier_validators_v1.json` vector; detection patterns are unchanged (#5419).
+- Add runnable Go client examples for `New`, `Deidentify`, `DeidentifyStream`
+  and `AsAPIError` that run against an in-process test server with synthetic
+  responses and are checked by `go test` (#5428).
+- Add the cross-runtime contract gate: one manifest that pins every shared parity fixture's digest, version and case groups and declares which of Python, Swift, Kotlin and web must pass it (with reasons for `not_applicable` cells), a value-free per-runtime result schema, and `scripts/release/contract_gate.py` with `verify` and `run-python` (#5326).
+- Add one blocking `Contract gate` CI check: `contract_gate.py aggregate` applies the manifest's required-runtime matrix to every runtime's result file and fails on a missing, failed or digest-mismatched cell of an active reporter, and the new `contract-gate.yml` workflow publishes a value-free summary table (fixture, runtime, state and counts, with `not_applicable` reasons and pending reporters) as the job summary and an artifact (#5330).
+- Write contract-gate result files from the Android parity tests: a `ContractGateRule` JUnit rule in every Kotlin consumer records per-case outcomes and the digest of the fixture bytes it loaded into a value-free `kotlin.json` when `-PopenmedContractGateResultsDir` is set, the manifest marks the Kotlin reporter active, and the `Contract gate` workflow uploads `contract-gate-result-kotlin` (#5328).
+- Add the web contract-gate reporter: `npm --prefix js/openmedkit-web run contract-gate` checks every web-required parity fixture case against the web package and writes a schema-valid, value-free `web.json`; the `web-results` job uploads it to the gate, which shows the web package's current `offset_contract` failures (no grapheme snapping, UTF-16 offsets) as failed cases with reason codes. The web reporter stays pending, so those failures do not block the gate until the web offset fix tracked in #5825 (#5329).
+- Write contract-gate result files from the OpenMedKit Swift parity tests: a `ContractGateReporter` XCTest helper records the digest of each fixture the tests read and per-case outcomes as value-free case ids and reason codes, `scripts/release/contract_gate_swift.py` runs the Swift consumers and checks `swift.json`, the Swift reporter is active in the manifest, and the `Contract gate` workflow gains a macOS `swift-results` job (#5327).
+- Register the twelve parity fixtures that v4.1 added (catalog filters, clinical assertion and cues, clinical entity pack, date shift, error codes, identifier validators, model lifecycle and reproducibility hash, receipt verification, SDK config and session lifecycle) with the contract gate, report them from the Python, Swift and Kotlin consumers and the web reporter, and skip directory `README.md` files under the gate roots (#5836).
+
+### Changed
+
+- Root every public `openmed.multimodal` exception under `OpenMedError` through `LegacyRootedError`; builtin bases, `args`, `str()`, pickling and transport mapping are unchanged, and each class gains a stable `code` (#5395).
+- Root every public `openmed.clinical` and `openmed.interop` exception under `OpenMedError` through `LegacyRootedError`; builtin bases, `args`, `str()`, pickling and transport mapping are unchanged, and each class gains a stable `code` (#5396).
+- Root every public `openmed.service`, `openmed.structured` and `openmed.agent` exception under `OpenMedError` through `LegacyRootedError`; builtin bases, `args`, `str()`, pickling, and REST, MCP and agent error envelopes are unchanged, and each class gains a stable `code` (#5397).
+- The TypeScript REST client `@openmed/rest-client` is now a publishable package: it is no longer private, tracks the `openmed` release version (checked by the release preflight and `tests/unit/test_publish_workflow_version.py`), declares its Apache-2.0 license, repository, Node.js 20 engine, ESM `exports` map and public provenance `publishConfig`, ships a lockfile, and packs only `dist/`, `README.md` and `LICENSE` (#5359).
+- Generate the canonical fields of the GraphQL `OpenMedSpan` type from `span.schema.json`
+  and check the Strawberry type against the schema; `label` and `text` are now deprecated in
+  the SDL in favour of `canonicalLabel` and `textHash`, with unchanged values (#5336).
+- Three Python failures now carry a stable error code. They keep their builtin base and message: an empty `hmac_secret` raises `ConfigurationError` (a `ValueError`), invalid `OpenMedSpan` offsets raise `InputError` (a `ValueError`), and a model missing from the cache in offline mode raises `OfflineModelUnavailableError`, an `OfflineModeError` that is also a `ModelLoadError`. They also gain the taxonomy's extra builtin bases (`TypeError`; `KeyError` for `ConfigurationError`; `ImportError` and `ValueError` for the offline error), and REST, MCP and agent error envelopes now report their taxonomy codes (REST `400 configuration_error`/`input_error` instead of `400 bad_request`, and `503 model_load_error` instead of a generic 500 for the offline miss) (#5331).
+- Android OpenMedKit `PiiValidators.validateSSN`, `validateLuhn`, `validateNPI` and `validatePhoneUS` no longer accept non-ASCII digits. Like their Python references they read only the ASCII digits 0-9, so an Arabic-Indic or fullwidth number that passed in OpenMedKit Android 4.0 is now rejected (#5420).
+
+### Fixed
+
+- Generate explicit Python field declarations for the GraphQL span type so
+  static API tools can inspect its fields and constructor-facing class name.
+  The exported GraphQL schema and field deprecations are unchanged.
+- Update the web SDK API documentation tool's matcher to address the npm
+  advisories that blocked its release build.
+- Raise the filelock floor to 4.3.3 in the affected Python extras, universal
+  lock and container builds, and require semver 3.1.3 or later in the Prefect
+  extra to clear the release dependency audit.
+- Require Ray 2.57.0 or later in the optional `ray` extra to address
+  CVE-2026-126195.
+- Refresh the repository-backed claims and website exception reviews used
+  by the documentation build.
+
+- Make the Android `ModelIntegrity.reproducibilityHash` match Python and Swift byte for byte: escape every character outside printable ASCII as `\uXXXX` like Python's `json.dumps` and sort siblings by code point. Hashes change only for repository ids or file names outside printable ASCII. Move the shared vectors to `tests/fixtures/parity/model_repro_hash_v1.json`, add non-ASCII repository-id and supplementary-character ordering vectors, and recompute every vector in Python and Kotlin (#5398).
+
+## [4.0.0] - 2026-11-25
+
+OpenMed 4.0 adds recoverable service jobs and a common way to verify model bundles across OpenMedKit runtimes. This is a major upgrade for service operators and native app developers. Review the deployment, key management, and API changes below before moving from 3.3.
+
+### Service deployment and recovery
+
+Async de-identification jobs can resume from checkpoints after a restart. Clients can send an `Idempotency-Key` when retrying job submissions and FHIR bulk or SMART ingestion starts. Workers acquire expiring leases, and terminal jobs record their webhook intent with their final checkpoint. If an input is damaged or cannot be authenticated, the job can enter `quarantined`. Treat that status as pending operator action. Drain in-flight 3.3 jobs before upgrading because older in-flight records cannot resume under the new format. [Async jobs](https://github.com/maziyarpanahi/openmed/blob/master/docs/serving/async-jobs.md)
+
+The production profile checks authentication, storage, outbound access, and replica configuration. Remote gRPC binds require TLS. PostgreSQL Journey stores require certificate and hostname verification in production. GraphQL clients must use POST. Move version probes from `/health` to the authenticated `/service/metadata` endpoint. Operators can rehearse schema migrations, back up and restore encrypted service state, and inspect or plan recovery before applying it. [Security profile](https://github.com/maziyarpanahi/openmed/blob/master/docs/serving/security-profile.md) · [Recovery CLI](https://github.com/maziyarpanahi/openmed/blob/master/docs/cli/service-recovery.md)
+
+### Portable inference and document redaction
+
+Signed bundle manifests bind model assets, tokenizer inputs, and optional decision calibration profiles. Mobile and browser runtimes can verify assets before loading them. Swift and Android document intake share evidence coordinates for reviewing redactions before an explicit export. The browser kit adds cancellable workers with bounded queues. Packaged-consumer tests exercise native SDKs and bridges outside the source checkout.
+
+Platform coverage varies by model family, runtime, and device. The frozen matrix identifies the Python reference contract and Apple Silicon macOS Swift cells with supporting CI evidence. Android, browser, and bridge users should check their specific combination. Physical-device qualification and signed release evidence are recorded separately. [OpenMedKit support matrix](https://github.com/maziyarpanahi/openmed/blob/master/docs/openmedkit-support-matrix.md)
+
+### Upgrade from 3.3
+
+| If you use | Action for 4.0 |
+| --- | --- |
+| Python | Use Python 3.11.5 or newer. Update imports that previously came from service implementation modules. Supply a signing key when running relation or federated leakage evaluations. Load biomedical NER corpora from pinned, script-free data or a local export. |
+| Decisions API | Send either the OpenMed or OpenAI-compatible request shape to `/v1/decisions`. For OpenMed requests with local media, declare schema `1.2.0` or omit the version. Existing text-only 1.0 and 1.1 requests retain their result version. |
+| Swift | Bundle tokenizer assets locally or opt into acquisition with an explicit tokenizer pin. Update switches over policy and model-loading errors to use the documented codes or asset roles. |
+| Android | Supply a secret provider for keyed hashing. Add `openmedkit-mlkit` if using ML Kit OCR, pass an OCR adapter explicitly to document intake, and rebuild consumers against the new API. |
+
+The migration guide includes replacement imports, Swift case changes, and Kotlin and Java signatures. The changelog also covers model-cache invalidation, stable Maple response error codes, and synthetic gait fixtures. [3.3-to-4.0 migration guide](https://github.com/maziyarpanahi/openmed/blob/master/docs/migration/3.3-to-4.0.md)
+
+### Installation after publication
+
+| Surface | Coordinate |
+| --- | --- |
+| Python | `pip install "openmed==4.0.0"` |
+| JavaScript | `npm install openmed@4.0.0` |
+| Swift Package Manager | `.package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.0.0")` |
+| Android / JitPack | `com.github.maziyarpanahi:openmed:v4.0.0` |
+| Service image | `ghcr.io/maziyarpanahi/openmed:v4.0.0` |
+
+This candidate concerns the library and SDKs. Clinical use requires independent validation for the intended population, device, and workflow, with qualified human review.
+
+### Added
+
+- Add a standard-library synthetic side-view walker fixture for pose and gait
+  tests: seeded joint sequences with heel-strike, toe-off, cadence, step-time and
+  double-support truth, asymmetry, far-leg occlusion, joint jitter and a
+  second walker, plus seven curated scenarios with literature-grounded
+  parameters and pinned digests. The truth is checked against the generated
+  contact geometry and an independent pelvis-relative event detector (#4760).
+- Added a body-signal model license provenance page listing code, weight and
+  training-data licenses, intended use and check dates for candidate pose,
+  audio, sleep and chest X-ray models, and marking models with unstated weight
+  licenses as user-supplied only (#4759).
+- Added versioned JSON Schemas for the async job record, the terminal webhook
+  payload, and the REST error envelope, registered in the bundled schema
+  fingerprint snapshot, with drift tests that fail when a required field is
+  removed or an undeclared field appears (#3925).
+- Give `MapleResponseError` a stable `code` attribute drawn from the closed set
+  `MAPLE_RESPONSE_ERROR_CODES` (for example `invalid_json`, `invalid_span`,
+  `label_not_allowed`), so callers can branch on why a Maple response was
+  rejected without parsing the message. Messages and parsing behaviour are
+  unchanged, and unknown codes fall back to `invalid_response` (#5086).
+- Run bounded ASGI resource-recovery soak profiles with independent residue and stuck-worker failure controls (#3705).
+- Standard gRPC health Check/Watch statuses tied to explicit runtime preload and terminal drain notification (#3917).
+- Reload REST API-key and JWT verifier generations atomically with validation, bounded overlap, revocation and generation-pinned decisions (#3699).
+- Recheck authorization for queued service work and long-lived streams: bind work to an authorization epoch, revalidate before protected output, resume, effects and declared checkpoints, and stop or quarantine with honest effect reconciliation (#3700).
+- Add post-restore authorization reconciliation that opens a new recovery epoch, burns pre-restore approval nonces, rechecks recorded authority against current status, and holds or requires fresh review instead of reviving spent or revoked authority (#3707).
+- Add fail-closed required audit for declared service operations: durable intent/commit receipts on the action ledger, denied or reconcile-required outcomes when audit storage fails, and exactly-once reconciliation that never re-runs a committed effect (#3708).
+- Declare the v3.4 reference deployment, supported transports with their security posture, replica modes, durable components with recovery objectives, and unsupported deployments in a schema-validated file with a matching docs page (#3919).
+- Add a local `openmed service-recovery` operator CLI with read-only inspect, plan and verify commands and explicit apply commands that bind single-use approvals to the exact plan, active generation and state digest (#3703).
+- Add validated service security-policy generations: complete non-secret limit, authorization-policy and egress candidates activate atomically or are rejected with controlled findings, in-flight work stays pinned to one generation, and emergency tighten-only reloads apply at declared checkpoints (#3704).
+- Add service incident runbooks for leaked API keys, JWKS or webhook secrets, compromised client certificates, full disks and damaged job or Journey stores, with source-checked settings, commands and reason codes (#3926).
+- Make async `/jobs` work durable: workers claim jobs with expiring leases whose epoch fences every store write, coalesced checkpoints with chained output digests are the resume points, and the terminal state commits together with the final checkpoint and the webhook intent. Retryable failures back off within a bounded budget, poison or damaged work is quarantined until an authorized `DeidentifyJobQueue.replay()`, and a startup and periodic reconcile reclaims expired leases, resumes queued work, re-drives undelivered webhooks through the bounded dispatcher and fails corrupt recovery state closed. `POST /jobs` honours `Idempotency-Key` like the FHIR bulk starts, with keyed, owner-scoped digests (#3574).
+
+### Changed
+
+- Async jobs can now be `quarantined` (non-terminal, waiting for an operator replay), including jobs whose input fails authentication or is damaged, which used to end `failed`; transient document errors retry the job with backoff instead of failing the document; with encrypted payloads, a drain or shutdown leaves unfinished jobs checkpointed and `queued` for the next start instead of `cancelled`; and in-flight job records written before durable recovery fail closed at startup with `legacy_job_not_resumable`. Treat `quarantined` as pending operator action and call `replay()` or `cancel()` (#3574).
+- The GraphQL endpoint now executes operations over `POST` only, keeps the
+  GraphiQL IDE behind the explicit `OPENMED_PROFILE=dev` development profile,
+  and returns `Cache-Control: no-store`, `Pragma: no-cache` and
+  `Referrer-Policy: no-referrer` on every `/graphql` response (#3544).
+
+### Fixed
+
+- Key opt-in result-cache entries on the model revision and a model generation
+  counter, and clear the cache when a registry promotion, pointer flip or
+  rollback changes the served weights, so a model that keeps its name no longer
+  returns the previous weights' cached results (#4538).
+- Reject challengers that omit a critical recall measurement or a gate the
+  champion passed, preserving the missing-axis reason across signed comparison
+  record round trips (#4544).
+- Package the Android NDK r28c `libc++_shared.so` in the OpenMedKit AAR for
+  `arm64-v8a`, `armeabi-v7a`, `x86` and `x86_64`. DJL's `libdjl_tokenizer.so`
+  links against it and no dependency ships it, so the tokenizer failed to load
+  on devices unless the host app happened to ship the runtime. The NDK is
+  pinned through `android.ndkVersion`; apps that already ship
+  `libc++_shared.so` need `packaging.jniLibs.pickFirsts += "**/libc++_shared.so"`.
+- Keep exact container runtime packages available through a signed Debian
+  snapshot, and recover release image SBOMs by verifying and scanning the
+  published image's immutable digest.
+- Require patched Soup Sieve for optional HTML/document dependencies and
+  Python 3.11.5 or newer, matching its supported Python patch level.
+- Require OpenTelemetry API 1.45.2 or newer to reject oversized trace context
+  headers before parsing.
+- Restored the Transformers.js runtime environment exactly after concurrent
+  model loads, so overlapping local and remote loads no longer leave
+  `allowLocalModels` or `allowRemoteModels` behind on the shared module object
+  (#3953).
+- Stop rewriting the local async job store after every document. Progress is
+  saved in coalesced checkpoints (at most 100 per job, at least 1 second
+  apart) while status changes and terminal results are saved immediately, so
+  bytes written grow linearly with job size. Failed writes roll back only the
+  affected record and still leave the previous store and no temporary file
+  (#3904).
+- Release the model reference when a streaming de-identification response
+  times out or the client disconnects mid-window. Cleanup no longer fails with
+  `generator already executing`; a still-running window keeps the reference
+  until it returns, then its output is discarded and the timeout or
+  cancellation is recorded as the request outcome (#3901).
+- Deliver async job webhooks on a bounded background executor so failing
+  receivers no longer hold job workers for hours. Delivery is recorded as
+  `pending` until it settles, capped by a server-side wall-time ceiling, and
+  backoff waits are cancelled on shutdown, which settles unfinished deliveries
+  as `abandoned` within a drain bound. `webhook_delivery` now stores only
+  controlled error codes, attempt counts and status codes (#3899).
+- Key service throttles by trusted proxy hops: `X-Forwarded-For` is honored only
+  from `OPENMED_SERVICE_TRUSTED_PROXIES` peers and resolved to the rightmost
+  untrusted address within `OPENMED_SERVICE_TRUSTED_PROXY_HOPS`, so rotated
+  leftmost values no longer bypass rate or authentication-failure limits.
+  Without trusted proxies the header is ignored and the direct peer is used.
+  The authentication-failure limiter shares this resolution by default. Bound
+  limiter state with `OPENMED_SERVICE_THROTTLE_MAX_TRACKED_KEYS`, evicting only
+  fully refilled buckets and idle semaphores and falling back to a shared
+  overflow bucket; Helm exposes the new settings (#3900).
+- Enforce the declared JSON depth, node and longest-string limits on REST and
+  GraphQL request bodies with a streaming structural pre-scan in the shared
+  request-limit middleware. Violations return `json_structure_exceeded` with
+  only the limit category and ceiling before JSON decoding, Pydantic validation
+  or the route handler runs; `/cohort/resolve` documents a 250,000-value
+  ceiling for concept hierarchies (#3906).
+- Require verified PostgreSQL TLS for Journey stores in the production
+  profile. `PostgresJourneyStore.connect` and `openmed-journey` accept an
+  operator CA bundle and optional client certificate and key
+  (`sslrootcert`/`sslcert`/`sslkey`, `OPENMED_JOURNEY_POSTGRES_SSL*`), build a
+  verify-full context with host-name checks, and refuse plaintext or
+  non-verifying DSNs with `postgres_tls_required` before opening a socket.
+  Plaintext now needs an explicit `OPENMED_PROFILE=dev` or `test`; the Compose
+  bundle and Helm chart mount the CA bundle, and a value-free transport posture
+  is exported for deployment self-checks (#3915).
+- Reuse and explicitly dispose package-owned web inference pipelines. Release
+  settled and pending ONNX Runtime Web cached sessions once, draining active
+  native runs and preserving caller pipeline ownership (#3935).
+
+### Security
+
+- **Breaking:** evaluation reports no longer fall back to signing keys
+  published in the source, which let anyone forge a signature that verifies.
+  `run_relation_suite`, `run_suite(suite="relations")` and
+  `run_federated_leakage_eval` need `signing_key` or
+  `OPENMED_RELATION_SCORECARD_KEY` / `OPENMED_FEDERATED_EVAL_KEY`. Without
+  one, they raise `ValueError` before any fixture or detector runs. Treat
+  reports signed with the old built-in keys as unsigned.
+- **Breaking (Android):** `DeidentifyEngine` no longer keys `HASH`
+  replacements or span digests with the published
+  `openmed-android-deidentify-v1` salt. Hashing is keyed through an
+  `OpenMedSecretProvider` such as `AndroidKeystoreSecretProvider`, so the key
+  never sits in app memory. An engine built without a provider omits span
+  digests and refuses `HASH` with `OpenMedSecretException`. Pass
+  `LEGACY_PUBLIC_HASH_SALT` with `HashKeyPolicy.ALLOW_LEGACY_PUBLIC_SALT` only
+  to reproduce digests made before 4.0.
+- **Breaking:** the public biomedical NER corpus loaders never run dataset
+  code from a repository. JNLPBA, Species-800 and BC2GM load Parquet files
+  pinned to a commit through the packaged `parquet` builder. BC5CDR and NCBI
+  Disease are published only as loading scripts, which `datasets` 4 and later
+  already refuse, so they need a local export. `BiomedicalNerSource` drops
+  `trust_remote_code` and gains `revision` and `data_dir`.
+- Bound inbound `X-Request-ID` values to `^[A-Za-z0-9_.:-]{1,128}$` in the REST
+  service. Oversized, non-ASCII or separator-bearing ids are replaced with a
+  random UUID before they reach response headers, error envelopes, access logs
+  or spans. The privacy proxy, privacy gateway and filters, and `OpenMedClient`
+  now share the one grammar in `openmed.service.request_id` (#3913).
+- Apply the shared trusted-host allowlist (loopback by default), opt-in API-key
+  or JWT auth and operational request-byte bound to the local privacy proxy
+  before any body parsing. Bound message count, total text characters and
+  streaming duration before redaction or transport calls, with controlled
+  `privacy_proxy_limit_exceeded` and `privacy_proxy_timeout` codes; refusals
+  carry no message text, placeholders or mappings (#3898).
+- Reject revoked REST mTLS client certificates from operator-supplied local CRL
+  files. CRL signatures are verified against the configured CA bundle at
+  startup, revocation and `nextUpdate` freshness (with a configurable grace
+  period) are checked per request before principal mapping, and invalid or
+  stale CRLs fail closed outside the `dev` and `test` profiles. Errors and logs
+  use only `client_certificate_revoked`, `crl_stale` and `crl_invalid`, never
+  subjects, SANs, serial numbers or file paths (#3922).
+- Hide REST discovery surfaces from unauthenticated production callers. Swagger
+  UI, ReDoc and the live `/openapi.json` are served only in the `dev` profile;
+  `OPENMED_SERVICE_OPENAPI_ENABLED=true` serves only `/openapi.json` behind
+  authentication elsewhere. Outside `dev`, `/health` returns status and service
+  name only, and version and profile move to the authenticated
+  `GET /service/metadata` route. The reference launcher no longer sends a
+  `server` header (#3911).
+- Add opt-in inbound HMAC signature enforcement for configured REST route
+  templates. Checks run after body limits and before routing, load the secret
+  from a file, fail closed at startup on bad settings and return value-free
+  `401` codes (`signature_missing`, `signature_invalid`, `signature_stale`,
+  `signature_replayed`); replay protection is per process (#3924).
+- Send `Cache-Control: no-store`, `Pragma: no-cache`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+  `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`
+  on every non-probe REST response, including NDJSON streams and error
+  envelopes for unhandled exceptions. Probe routes are unchanged, the
+  generated API documents declare `Cache-Control: no-cache`, and headers
+  already set, such as on `/graphql`, are never duplicated (#3912).
+
+## [3.3.0] - 2026-11-08
+
+See the [3.3.0 release notes](docs/release/v3.3.0.md) and [3.2-to-3.3 migration guide](docs/migration/3.2-to-3.3.md).
+
+### Fixed
+
+- Save evaluator rollout state and champion pointers atomically (#4949).
+- Probe the application readiness endpoint on loopback in the Docker Compose health check (#4662).
+- Normalize line endings before checking the OpenPHI-Vision fixture catalog digest, so the bundled fixtures load from Windows and Unix checkouts.
+- Keep synthetic federated example snapshots comparable across Windows and Unix checkouts.
+
+- Return HTTP 415 for missing, repeated, or unsupported content types on the local privacy proxy's chat routes before reading the request body (#5185).
+
+- Discover nested public multimodal packages in the API compatibility gate,
+  require committed baseline coverage, and document baseline updates for new
+  packages. Private packages and unavailable optional shims are skipped
+  without loading their runtimes during discovery (#3844).
+
+### Added
+
+- Add value-free configuration provenance to the CLI (#5472), a reviewer disagreement schema (#5473), and an offline Node.js de-identification example (#5474).
+- Ship privacy manifests with OpenMedKit and its extension products, declare the scan demo's user-defaults access, and check Swift sources for undeclared required-reason APIs in CI (#3946, #4248).
+- Localize OpenMedKit share-extension controls, messages, policy names, and accessibility labels in English, Chinese, and Hindi. Update fonts and picker rows when Dynamic Type changes, preserve the selected policy, and keep controls and the scrollable text preview usable at accessibility sizes (#3955, #4229).
+- Add a metadata-only federated round walkthrough (#4130) and enforce native Tauri checks when relevant (#4129).
+
+- Add a runnable TypeScript REST client example that de-identifies a note
+  with an injected `fetch` and handles `OpenMedApiError` by its code, with
+  offline stubbed-fetch tests (#5429).
+
+- Document multimodal dependency licenses through the existing offline inventory,
+  with separate guidance for the Tesseract binary and TCIA collection terms (#257).
+
+- Add an optional pinned Core ML English speech adapter for OpenMedKit, with bounded PCM ownership, incremental hypotheses, acoustic timing, explicit compute refusals and cancellation that fences late results (#3823).
+
+- Session-scoped opaque voice embedding handles in Python and OpenMedKit, with
+  same-session similarity, value-free evidence, retention erasure callbacks and
+  buffer destruction on pause, withdrawal, cancellation and finalization.
+  Serialization, persistence and cross-session comparison are refused (#3818).
+
+- Export, validate, and import fixed, reviewed ambient notes as a bounded FHIR R4 document in Python and OpenMedKit. Bind confirmation to the reviewed digest and preserve evidence and speaker references, freshness checks, correction holds, and counts-only conversion-loss reports (#3837).
+
+- Add a reusable local OpenMedKit review view for visual conflicts, handwriting and uncertain speakers, with explicit revision-bound decisions and stale or missing source holds (#3681).
+
+- Add experimental Android mirrors of multimodal asset manifests, profile references, preflight findings, abstention records, and provider result envelopes, with strict content-free parsing and shared Python/Kotlin fixtures for v1 records and v1.1 waveform manifests (#3843, #3814).
+
+- Mirror bounded multimodal asset, visual, transcript, clock and provider contracts in OpenMedKit, with strict shared evidence identities, explicit unsupported outcomes and offline Python/Swift parity vectors (#3679).
+
+- Connect synthetic image and audio inputs through bounded preflight, actual redaction, local fixture providers, evidence fusion, clock lineage, unresolved-speaker review and conservative owned-buffer cleanup, with cancellation and resource-failure controls (#3204).
+
+- Bind native Apple audio capture to explicit microphone permission and ambient consent, with interruption and cohort fences, bounded local PCM delivery, and owned-buffer cleanup accounting (#3680).
+
+- Add local fixed ambient-draft evaluation with separate omissions, unsupported
+  claims, contradictions, speaker/experiencer attribution and negation rates,
+  conservative small-slice suppression, descriptive confidence intervals and
+  revision-bound blinded review imports. Bundle hand-authored synthetic encounters;
+  no clinical validation or autonomous action is implied (#3822).
+
+- Dependency-free, counts-only PDF hidden-content inventory for annotations,
+  form values, embedded files, XFA, layers, JavaScript, OpenAction, Launch and
+  incremental revisions, including superseded definitions. Strict/review
+  policies and explicit PDF asset preflight expose controlled findings without
+  overriding existing raster-budget abstentions (#3824).
+
+- Add six executable synthetic multimodal validation packs with artifact-bound blinded review, independent disagreement adjudication, non-compensable privacy/provenance failures, and suppressed case-level confidence intervals; no completed clinician review or clinical-validation claim (#3207).
+
+- Dedicated Linux/macOS lightweight multimodal CI tests, synthetic eval and
+  parser fuzz coverage, with required-resource checks and a zero-skip gate (#3811).
+
+- Fixed, versioned OpenPHI-Vision document, slide-label, mixed-script and
+  two-patient packet fixtures with verified pixel/gold digests, critical flags,
+  packet splits and value-free loader representations (#3829).
+
+- Add executed OpenPHI-Vision synthetic leakage controls and immutable EdgeHealthBench device profiles with separate privacy, quality, utility, abstention, parity and measured resource gates (#3205).
+
+- Add aligned offline Python and OpenMedKit non-ECG waveform acquisition
+  contracts for PPG, respiration, pressure and capnography, with controlled
+  quality states, content-free reports and explicit reviewer confirmation.
+  These engineering checks expose no derived vital signs or alarms (#3840).
+
+- Align actual audio, finalized transcript, ECG and image evidence through explicitly bound monotonic clocks, qualified drift/uncertainty envelopes and discontinuity exclusions, withholding ambiguous translations for review (#2819).
+
+- Mute timed identifiers in a separate local PCM buffer under the original retention deadline; uncertain alignment withholds the entire derivative (#3838).
+
+- Gate local OpenMedKit multimodal work on Apple thermal notifications, measured queue age and rolling latency, with explicit cadence/window limits, sustained cooling before recovery and value-free evidence (#3836).
+
+- Shared consent, capture interruption, language and policy abstention codes with
+  strict stage gates and code-specific v2 wire versions. Legacy abstention and
+  provider-result records retain byte-identical v1 serialization (#3834).
+
+- Gate ambient capture on unanimous consent in Python and OpenMedKit, with explicit interruption/resume, non-renewable retention, revocable owned-memory references and draft-only review exports with conservative deletion accounting (#3208).
+
+- Add an isolated local MLX Whisper streaming provider on Apple Silicon through the optional `edge-asr` extra, with bounded PCM, private partials, stability and PHI gates, word timing, language confidence, explicit unknown speakers and cancellation cleanup (#3203).
+
+- Flag ASR hypotheses over non-speech audio and repetition loops for review, using bounded provider statistics, voice-activity evidence and content-free decisions (#3815).
+
+- Score fixed transcript pairs with deterministic WER, CER, clinical-term error rates, identifier preservation and streaming revision churn, using counts-only reports and bounded uncertainty estimates (#3821).
+
+- Route finalized transcripts by language confidence in Python and OpenMedKit, with installed-pack detectors, token-boundary code-switch splits, exact source offsets and explicit review before release (#3819).
+
+- Optional bounded local audio sample conversion for ASR, with explicit channel
+  policy, anti-alias filtering, PCM16 output, rational timing lineage, protected
+  buffers and reviewer-confirmed handoff. Add the aligned on-device OpenMedKit
+  converter and synthetic offline safety controls (#3673).
+
+- Explicit offline document, transcription and ambient-draft CLI adapters over
+  injected session services, with separate protected/evidence outputs, consent
+  and review gates, interruption cleanup and synthetic examples (#3678).
+
+- Add bounded local speech endpoints in Python and OpenMedKit with injected detectors, exact sample boundaries, explicit uncertainty and gaps, audio-free state and cancellation cleanup (#3674).
+
+- Add a local SmolVLM2 adapter on Apple Silicon through the optional `edge-vlm` extra, with pinned asset provenance, bounded image admission, mandatory generated-text screening, and an opt-in synthetic real-device qualification profile (#3202).
+
+- Add executable synthetic VLM preprocessing conformance in Python and OpenMedKit, with versioned pixel operators, exact coordinate and mask checks, bounded tensor tolerances and stale qualification/evidence rejection (#3684).
+
+- Waveform manifest metadata and v1.1 profiles for EDF-, WFDB- and DICOM-ECG-shaped
+  inputs, explicit non-pixel DICOM admission, bounded waveform ceilings and
+  saturating decoded-memory plans. Legacy v1 serialization stays unchanged;
+  unknown WFDB source types still abstain. Resource admission is non-diagnostic
+  and does not qualify readers or clinical use (#3814).
+
+- Add bounded, local-only Python and OpenMedKit WFDB ECG reading for formats
+  16, 212 and 80 with windowed integer outputs, streamed checksum verification,
+  value-safe metadata and MIT annotation summaries, synthetic privacy fixtures
+  and explicit human review boundaries (#3827).
+
+- Attach ECG timing candidates to complete lead-specific waveform windows, original fiducial brackets and transform/quality provenance, with source-verified metadata replay and protected local sample access (#2810).
+
+- Compare OCR/VLM field observations with explicit text, geometry, semantic and confidence policies; preserve original values only for permitted agreements and route conflicts with source citations to bounded review (#2799).
+
+- Run a pinned, user-supplied d1-omni-600M snapshot on CPU for local text, image, and English voice-command decisions. Record the model revision, license label, and license-file digest separately from the Apache-2.0 adapter (#4263).
+
+- Add bounded local speaker-diarization observations and an optional CPU adapter with explicit acoustic uncertainty, pinned caller-supplied artifacts, cancellation and alias lineage; clinical roles remain separate (#3676).
+
+- Reconcile fixed overlapping ASR outputs by exact token/timing evidence, preserving ambiguous alternatives and explicit gaps, emitting existing transcript revision events, and retaining PHI-withholding control over release (#3675).
+
+- Generate bounded non-diagnostic waveform stimuli with declared event timing and synthetic device metadata (#2850).
+
+- Offline synthetic dialogue rendering through licensed local speech adapters,
+  sample-exact PHI chunks and word timing manifests, a model-free waveform fixture,
+  and seeded noise, gain, overlap and bandpass augmentation provenance (#3831).
+
+- Generate reproducible synthetic DICOM files with paired metadata, burned-in identifier masks, annotation and ruler geometry, native pixel roundtrips and source-bound privacy-mask lineage (#2849).
+
+- Compare packet-scoped identity digests, page numbering, rendered pixels, template anchors and continuation cues across document pages; preserve original evidence and masks when splitting or quarantining inconsistent groups (#2805).
+
+- Gate fresh image exports on actual full-frame and carrier inspection, resolved critical-region masks, verified transform lineage and residual detection, with value-free regional evidence and no partial output on failure (#2795).
+
+- Gate sustained local VLM execution and speech PHI screening on measured latency, queue age, fresh thermal state and memory pressure, preserving fallback history and withholding stale outputs (#2820).
+
+- Add bounded local EDF/EDF+ readers for Python and OpenMedKit with windowed
+  integer/scaled samples, withheld identification/date/annotation text, explicit
+  discontinuous gaps, controlled diagnostics and reviewer-confirmed handoff (#3826).
+
+- Add bounded, entity-safe HL7 aECG readers in Python and OpenMedKit with
+  separate rhythm and representative-beat signals, withheld identifying
+  metadata, controlled rejection codes and mandatory review notices (#3839).
+
+- Extract review-only ECG rate, PR, QRS and QT candidates from freshly quality-gated samples, retaining original lead fiducials and algorithm provenance while withholding ambiguous or disagreeing measurements (#2809).
+
+- Local, metadata-only ambient correction ledgers in Python and OpenMedKit,
+  with revision-bound authority, dependent claim invalidation, deterministic
+  replay, and explicit review guards on current exports (#3682).
+
+- Assemble ambient note drafts from finalized, PHI-screened, role-reviewed transcript evidence with original-offset citations, local claim verification, conflict holds and current clinician-custody checks before local export (#2816).
+
+- Own bounded transient audio buffers, enforce non-renewable session deadlines, and verify lifecycle cleanup of declared buffers and enrolled local files with value-free receipts and conservative crash recovery (#2818).
+
+- Associate form values and controls with original visual labels and sections, retain ambiguous alternatives, and require exact-content association and handwriting review before protected structured export (#2797).
+
+- Opt-in experimental single-asset REST preflight with in-memory binary intake,
+  core report byte parity, bounded manifests and bodies, and content-free errors
+  and access logs (#3835).
+
+- Add the opt-in, authenticated `POST /v1/systemone` route and Python client method. The route de-identifies text and question criteria before local decision scoring and records a text-free audit (#4264).
+
+- Run the pinned d3-edge model on CPU for local text, image and video decisions with an explicit custom-code allowlist (#4262).
+
+- Multimodal and ambient STRIDE threat model mapping media, artifacts, capture,
+  retention, provenance and review/export threats to enforcing code/tests or
+  tracked gaps, with offline dangling-reference and publication regression gates (#3830).
+
+- Contain optional media decoder probes in disposable Linux workers with hard resource limits, denied writes/network/process creation, content-free outcomes and synthetic crash/recovery controls (#3206).
+
+- Render deterministic synthetic clinical forms, letters, labels and fax-like pages with actual glyph boxes, PHI truth, page reading order and reproducible scan corruption, preserving hidden annotations and source-linked image evidence (#2848).
+
+- Bounded, offline DICOM ECG multiplex decoding with physical calibration,
+  source-coded channels, relative skew, withheld annotation counts, static
+  rejection codes and explicit reviewer confirmation (#3825).
+
+- Record actual DICOM decoding and display transforms in reproducible digest chains, bind downstream image regions and local VLM evidence to their pixels, and reject stale or unreproducible evidence (#2801).
+
+- Redact ECG fields and rendered annotations together, with source-bound review, cross-surface identifier matching, verified in-memory PNG export, unchanged waveforms and refusal on residual identifiers or unknown coverage (#2811).
+
+- Keep ambient speaker-role hypotheses separate from aliases and require exact-source reviewer decisions before role-sensitive extraction and note finalization, with explicit provisional drafts and stale-attribution rejection (#2817).
+
+- Bounded HEIF/M4A header preflight in Python and OpenMedKit, with primary image
+  geometry, item-role and EXIF/XMP presence inventory, declared audio metadata,
+  decoder-required results, value-free refusals and shared synthetic fixtures
+  (#3841). No media decoding or metadata-value extraction is performed.
+
+- Opt-in BigTIFF pyramid metadata preflight in Python and OpenMedKit, with
+  declared tiled IFD-chain/SubIFD profiles, bounded directory and tile-table
+  traversal, value-free failures and shared synthetic geometry fixtures (#3683).
+
+- Verify complete whole-slide tile references, original source coordinates, transform history and tissue-selection evidence before computing protected feature aggregates with value-free provenance (#2802).
+
+- Keep handwritten alternatives explicitly unverified and gate structured exports on exact-candidate reviewer selection or correction, retaining original visual coordinates and content-free review lineage (#2798).
+
+- Screen localized OCR and visual text for instruction cues, quarantine complete implicated regions, and require exact-content policy or reviewer release before including held text in prompt data (#2804).
+
+- Gate ECG measurements on versioned per-lead missingness, clipping, flatline, drift/noise proxies and acquisition calibration, with fresh source/sample binding and explicit review before downstream callbacks (#2808).
+
+- Propagate protected source regions through bounded affine, crop and raster stages, retaining coordinate identities and failing closed on coverage holes, singular transforms or lost mask support (#2803).
+
+- Withhold bounded provisional speech until context is finalized and local PHI screening resolves identifiers, preserving known redactions across context changes and discarding pending text on overflow or deadline expiry (#2815).
+
+- Carry verified local images and bounded video clips through Python and MCP decision requests and the System One bridge over loopback or a Unix socket. Strip metadata before dispatch and keep media out of audit logs (#4261).
+
+- Add an experimental CPU ONNX streaming speech adapter for pinned local character-CTC exports, with bounded timed hypotheses and content-free reports (#3842).
+
+- Export a strict, self-contained Draft 2020-12 schema for provider capability matrix records, sharing Python identifiers, bounds and outcome/reason combinations (#3118).
+
+- Add offline `openmed multimodal preflight` with opaque reports, bounded headers, shared resource admission and opt-in symlink-safe directory traversal (#3053).
+
+- Compare versioned local multimodal provider capability declarations against
+  content-free modality profiles, with stable exact, transform-required,
+  unsupported and missing-capability JSON and Markdown reports (#3095).
+
+- Add deterministic DICOM series sampling with acquisition-aware geometry coverage, bounded native previews, source-bound manifests, and local VLM drafts that distinguish selected evidence from unexamined frames (#2793).
+
+- Ship bounded synthetic malformed-header fixtures exercising the existing multimodal preflight and batch contracts (#3007).
+
+- Run ordered multimodal batch preflight with shared per-asset reports, aggregate ceilings, duplicates and explicit stop policies (#3009).
+
+- Add a bounded Python session for injected local image, PDF and streaming-audio providers, with preflighted immutable snapshots, explicit ownership, cooperative cancellation and metadata-only ordered results (#3677).
+
+- Added deterministic synthetic malformed PDF and DICOM header fixtures with
+  recorded pre-decode boundaries, expected reason codes and payload digests,
+  plus offline regression tests (#3094).
+
+- Added a bounded, dependency-free DICOM transfer-syntax preflight that classifies
+  declared file-meta transfer syntaxes into closed native, optional-decoder,
+  review, and unsupported outcomes with stable reason codes, and reports no
+  patient tags, non-transfer-syntax UIDs, pixels, or paths, plus offline tests
+  (#3089).
+
+- Plan bounded multiresolution whole-slide tiles with explicit source transforms, overlap, conservative tissue-mask filtering, auditable exclusions and declared concurrent buffer ceilings (#2794).
+
+- Measure bounded image resolution, exposure, contrast, sharpness and optional blank-margin quality before local visual extraction, with explicit reacquisition or review reasons and inference suppression on failure (#2800).
+
+- Offline critical transcript-token classification and value-free confirmation
+  holds in Python and OpenMedKit, with fixed citation propagation, current-evidence
+  reviewer receipts, guarded export permits and unchanged local dosing checks (#3820).
+
+- Track transcript insert, delete, replace, timestamp-shift and finalize operations with stable segment/token identities, deterministic span remapping and explicit invalidation of ambiguous citations (#2814).
+
+- Review ECG lead identity, expected sets, display positions and grouped acquisition timing before canonical reordering, with explicit rhythm-strip declarations and value-free non-diagnostic findings (#2807).
+
+- Maintain session-scoped speaker aliases through explicit diarization relabels, merges and splits, with atomic revisions, value-free lineage and reviewer-confirmed clinical roles (#2813).
+
+- Preserve distinct image, OCR, metadata and normalized-fact sources in bounded fused-evidence graphs, with source coordinates, typed derivations, deterministic reports and propagated review holds (#2796).
+
+- Add deterministic edge-VLM execution memory plans with explicit device budgets, bounded preprocessing estimates and local-only abstention before allocation (#2792).
+
+- Define an offline edge-VLM provider contract with bounded image/prompt inputs, source-linked evidence, model/preprocessing digests, shared abstentions, content-free reports and explicit human review for non-diagnostic drafts (#2791).
+
+- Define an offline streaming-ASR provider contract with typed audio, hypotheses, token timing, provenance, bounded session accounting and explicit cancellation (#2812).
+
+- Define a non-diagnostic ECG waveform input contract with canonical lead ordering, explicit unit and ADC calibration, aligned timing, missingness masks and digest-only provenance (#2806).
+
+- Bind versioned non-diagnostic notices to multimodal review references and
+  Python/OpenMedKit vision generations, with strict decoding, notice-preserving
+  JSON/CLI output, explicit reviewer confirmation guards, shared synthetic wire
+  fixtures and public result registry checks. Structured vision results carry
+  the fixed catalog notice (#3828).
+
+- Add deterministic Draft 2020-12 JSON Schema exports for the multimodal
+  preflight artifacts (asset manifests, asset batches, abstention records,
+  processing summaries and provider result envelopes) with offline resolution,
+  pinned rendering digests and drift tests binding each document to its Python
+  loader (#3051).
+
+### Security
+
+- Require the typed `externalData` option for browser ONNX Runtime and WebGPU session loading. Reject remote or query-bearing shard locations, duplicate shard paths, and untyped `sessionOptions.externalData`. Check declared per-shard and configured total byte limits before creating a session, and include the shard declarations in the session cache key (#3934, #4249).
+
+- Enforce conservative, policy-selectable asset limits before Python image,
+  PDF and DICOM pixel redaction decodes media, with bounded header reads,
+  runtime page/frame guards and code-and-number-only admission errors (#3832).
+
+- Admit DOCX, XLSX, PPTX, EPUB and ODT ZIP containers against the existing
+  archive-safety limits before parsing, verify actual member sizes with bounded
+  decompression, and report archive failures using content-free codes/counts
+  (#3812).
+
+- Bounded local TIFF/BigTIFF slide de-identification in Python and OpenMedKit:
+  remove associated images and identifying metadata while preserving pyramid
+  payloads and reporting roles, counts and digests. Refuse DICOM whole-slide
+  label/overview outputs unless explicitly retained after verified pixel
+  redaction and reviewer confirmation. Synthetic fixtures cover privacy and
+  hostile layout controls; structural removal does not certify pixel privacy (#3817).
+
+- Screen buffered Python MLX and OpenMedKit Compass generations with injected
+  local PHI detectors and same-asset identifier digests. Bind release decisions
+  to metadata, abstain on detector failure or timeout, and suppress reconstructable
+  token IDs. Callers must supply a local guard and asset provenance to release text (#3813).
+
+- Local barcode, QR and DataMatrix region detection across image, DICOM pixel
+  and PDF raster redaction, with a caller-installed optional ZXing backend,
+  deterministic fake, payload-free coverage reports, explicit unavailable
+  coverage policy and residual-code verification (#3816).
+
+- Require OAuthLib 4.0.1 or newer in the optional cloud and Prefect integrations to fix device-code token validation. [CVE-2026-49272](https://github.com/oauthlib/oauthlib/security/advisories/GHSA-3jp2-3mrg-2vxc)
+
+- Fail closed before publishing redacted DOCX, XLSX, and PPTX packages with uncovered OOXML content. Clear properties, custom XML, alt text, thumbnails, printer settings, and presentation template text. Refuse unsupported hidden carriers with category, count, and digest evidence before touching the destination. Caller-supplied output streams must be seekable and writable, and successful exports replace and truncate existing stream contents (#3810).
+
+### Changed
+
+- Decision result schemas accept a model-weight license label and an optional license-file digest bound to an immutable revision. GLiNER2 uses an explicit declaration or the loaded snapshot's local model card. Custom GLiNER2 and GLiClass revisions without a license declaration or applicable local evidence report `NOASSERTION` (#4263).
+
+- Use the stable 1.x release of the optional `yasbd-lib` sentence segmentation backend (#3596).
+
+- Group multimodal guides into a dedicated workflow-ordered section with an
+  overview of supported contracts and experimental surfaces, preserving all
+  existing page URLs (#3845).
+
+## [3.2.0] - 2026-10-30
+
+Global languages, synthetic clinical data and local decision-model backends.
+This release candidate was prepared on 2026-10-30 from v3.1.0 and retains the
+model catalog, artifact pins and registry pointer targets. Publication and the final release
+date remain pending. See the [release notes](docs/release/v3.2.0.md) and
+[migration guide](docs/migration/3.1-to-3.2.md).
+
+### Breaking Changes
+
+- Burned-in synthetic rendering now requires covering fonts and complex-script shaping; missing default fonts require explicit `font_fallback=True` (#3868).
+  Dataset-recipe callers can opt into checked image fallback through
+  `builtin_recipe_generators(font_fallback=True)`; the policy is provenance-bound.
+
+- Require Python 3.11 or newer for the v3.2 development line so dependency
+  security fixes can be installed. Upgrade Python 3.10 environments before
+  updating OpenMed; published v3.1.0 remains available for the older interpreter.
+  See the [dependency migration guidance](docs/security/dependency-policy.md#python-311-floor-and-the-snowflake-filelock-override).
+
+### Added
+
+- Record resolved source identity, available source license, toolchain versions
+  and exact file inventories for MLX, ONNX and CoreML exports, with an explicit
+  offline provenance verifier.
+
+- Document existing synthetic generators, offline examples, public exports and
+  dataset provenance limits in a shared navigation group (#3896).
+
+- Document local decision-model support, native backend limits, compatible server requirements, and the pinned MedDecider NLI qualification recipe.
+
+- Add offline decision-backend qualification with development-only threshold fitting, held-out evaluation, value-free reports and explicit calibration profile output.
+
+- Generate structured multilingual synthetic dialogue with grapheme-safe spans, Journey fact evidence and explicit adjudication truth (#2846).
+
+- Validate synthetic releases against disclosure, lineage, licenses, withdrawals, benchmark contamination and subgroup utility evidence (#3214).
+
+- Add language-family adapter distillation plans, per-language teacher loss helpers, and non-compensable edge promotion gates.
+
+- Add deterministic dialect-distance policies for explicit fallback, ensemble routing, and abstention with value-free result metadata.
+
+- Define the initial experimental low-resource language cohort and non-compensable recall, review, packaging and regression graduation gates.
+  The live inventory includes explicit augmentation-only generators independently of model-backed language support.
+
+- Lock the language readiness Markdown contract to synthetic golden snapshots and escape version code spans safely (#3122).
+
+- Build minimal native-language reviewer packets with opaque item IDs, separate provenance manifests and closed-code decision imports (#2864).
+
+- Merge native-review labels through explicit policy-bound adjudication, invalidating stale projections and ambiguous supersession chains (#3696).
+
+- Add configurable morphology-aware clinical label projection with exact code-point, grapheme and byte offsets, and explicit ambiguity review.
+
+- Add an offline translation guard for protected terminology, numeric values, placeholders and span maps, with explicit surface-check limits.
+
+- Add explicitly marked augmentation-only synthetic notes for six national-ID-only or user-model language routes, with validator-backed identifiers and value-free failure diagnostics.
+
+- Add deterministic rare-case synthetic privacy stress records with configurable attribute tiers, value-free risk labels, and linkage-attack truth.
+
+- Add deterministic synthetic patient-intake conversations with causal turn-level PHI, assertion, revision, consent, and provenance labels.
+
+- Expose typed GLiNER2.5 entities, classification, relations and JSON extraction, six checkpoint capability records and a local fixed-option decision backend with opt-in offline checkpoint checks.
+
+- Add a pinned local GLiNER2.5 language-decision benchmark with synthetic fixture digests and value-free comparisons against deterministic routing.
+
+- Detect and convert suspected Zawgyi Burmese before routing, preserving source offsets and abstaining on mixed encoding evidence (#3889).
+
+- Extend fixed-option decisions with named question sets, per-question definitions, ordered levels and System One converters; preserve the 1.0 contract, reject unsupported question context, and keep malformed Unicode out of exception payloads.
+
+- Add an opt-in System One and Decisions server backend with loopback defaults, explicit non-PHI private-network approval, bounded responses and deadlines, and typed transport failures.
+
+- Extend synthetic golden date and identifier traps across fourteen low-resource locales, with exact spans, hard negatives, deterministic masks, and explicit coverage inventories.
+
+- Add declarative localized medical-record-number labels shared by semantic merging and safety sweeps, retaining exact identifier spans and label-free negative controls.
+
+- Detect UK postcodes through the English en_GB overlay, including bounded address context for lookalike inward codes and explicit UK detection aliases.
+
+- Add an experimental Sinhala route for user-supplied models, structural Sri Lanka NIC handling and synthetic script-aware surrogate approximations without adding bundled model support.
+
+- Recognize short Thai address lines without consuming adjacent native-script date spans.
+
+- Propagate context-gated national-ID validator rejections through semantic merging and safety sweeps while preserving unrelated and validated spans.
+
+- Keep six-digit Bengali PIN codes detectable near dotted date fragments by requiring a four-digit date year.
+
+- Add a GLiClass v4 fixed-option decision backend over optional torch and ONNX runtimes, retaining calibrated and initial scores without request text and rejecting malformed backend settings with value-free errors.
+
+- Record surrogate-provider versions and digest-only probe receipts, and expose
+  optional strict drift checks for the seeded synthetic corpus (#3893).
+
+- Package and install signed offline language bundles with explicit resource, license, checksum and synthetic self-test gates (#2866).
+
+- Activate verified local language bundles with qualified task records, atomic registry generations and explicit rollback (#3695).
+
+- Generate seeded Devanagari and Telugu name surrogates from disjoint,
+  well-formed aksara while preserving token shape (#3892).
+
+- Generate local-convention African address and town surrogates, with mask
+  fallback when source-disjoint vocabulary is exhausted (#3891).
+
+- Add an opt-in live surrogate quality gate with deterministic per-language and per-label checks, hash-only reports, and explicit documented approximation exemptions.
+
+- Generate opt-in native-digit and native-calendar synthetic dates while respecting historical month bounds (#3886).
+
+- Render generated identifiers, phones and shifted dates in the source digit system and grouping (#3871).
+
+- Detect native-calendar month-name dates with exact spans and value-free calendar tags (#3866).
+
+- Shift Solar Hijri, Ethiopian and Thai Buddhist-era dates within bounded native-calendar ranges (#3867).
+
+- Shift declared Hijri and Bikram Sambat dates through bounded, digest-verified permissive calendar tables (#3888).
+
+- Add synthetic fhir records with bounded offline contracts, synthetic controls
+  and documented behavior (#2840).
+
+- Add synthetic omop cohorts with bounded offline contracts, synthetic controls
+  and documented behavior (#2841).
+
+- Add synthetic lab time series with bounded offline contracts, synthetic controls
+  and documented behavior (#2843).
+
+- Add synthetic medication courses with bounded offline contracts, synthetic controls
+  and documented behavior (#2844).
+
+- Add synthetic prior-authorization packets with bounded offline contracts, synthetic controls
+  and documented behavior (#2842).
+
+- Add synthetic clinical note grammars with bounded offline contracts, synthetic controls
+  and documented behavior (#2838).
+
+- Add synthetic longitudinal trajectories with bounded offline contracts, synthetic controls
+  and documented behavior (#2839).
+
+- Compose existing synthetic generators through a versioned transactional local dataset CLI (#3693).
+
+- Add deterministic synthetic dataset partitions that preserve shared trajectory,
+  derivation lineage and transitive ancestry, with explicit unmet-stratum export
+  refusal (#3692).
+
+- Report independent synthetic fidelity axes, Wilson intervals and aggregate
+  reference distribution comparisons without retaining reference records (#2852).
+
+- Bind synthetic image/text/label pairs to permissive declarations and reproducible transform chains (#2851).
+
+- Validate synthetic artifact facts, times, labels and coordinates against shared Journey truth (#3694).
+
+- Gate multilingual corpus shard uses on declared license, consent, translation lineage and restricted user-supplied custody (#2869).
+
+- Package controlled synthetic recipes and evidence into canonical offline-verifiable release capsules (#2854).
+
+- Add clinical transliteration provenance with bounded offline contracts, synthetic controls
+  and documented behavior (#2857).
+
+- Add local abbreviation mining with bounded offline contracts, synthetic controls
+  and documented behavior (#2858).
+
+- Add code-switch span projection with bounded offline contracts, synthetic controls
+  and documented behavior (#2860).
+
+- Add deterministic metadata-only native-review selection with scarcity, disagreement,
+  diversity ties, and simultaneous language, label and total budget caps (#2863).
+
+- Add independent-source cross-lingual pseudo-label consensus with explicit
+  adjudication for conflicting or overlapping projections (#2862).
+
+- Added a bounded, value-free synthetic memorization audit that fingerprints
+  protected reference material, blocks exact, paraphrase-style and exposure
+  matches on configurable signals, and renders canonical digest-only JSON
+  evidence with offline golden tests (#2853).
+
+- Added a strict, fail-closed synthetic dataset license and lineage manifest
+  validator that binds source class, SPDX license expression, generator digest,
+  model provenance, bounded dependencies and the redistribution decision, and
+  renders canonical reason-code-only reports (#3099).
+
+- Add language coverage diffs with bounded offline contracts, synthetic controls
+  and documented behavior (#3101).
+
+- Add clinical language readiness with bounded offline contracts, synthetic controls
+  and documented behavior (#2855).
+
+- Audit synthetic script tokenization fragmentation, unknown-token rates,
+  grapheme splits and offset recovery against pinned local limits (#2856).
+
+- Stratify language uncertainty and minimum-detectable-effect planning without ranking underpowered slices (#2865).
+
+- Gate paired multilingual checkpoint changes against every declared last-green language/label cell (#2870).
+
+- Added versioned, offline JSON Schemas for the synthetic training records the
+  package already emits (`locale_phi_example`, `burned_in_annotation`,
+  `social_history_example`, `section_label_record`,
+  `translation_augmented_example`), with `record_schema_id`, schema and
+  fingerprint export helpers, deterministic file writing and a `validate_record`
+  check that pairs schema validation with offset invariants and rejects records
+  claiming real PHI (#3895).
+
+- Generate seeded synthetic HL7 v2 ADT, ORU and ORM messages with a field-level
+  PHI truth manifest addressed by segment, field, repetition, component,
+  subcomponent and raw-text offsets across encoding-character variants, escape
+  sequences, repetitions, timestamp precisions, free text and Z-segments. A
+  value-free leakage harness reports residual PHI after `redact_hl7v2()` by
+  field position and label (#3884).
+
+- Generate seeded synthetic C-CDA documents (CCD, discharge summary, progress
+  note) with element-level PHI truth, narrative-to-structured links and
+  placeholder codes, plus a value-free leakage harness over `redact_cda()`
+  that reports residuals by element path and label and rejects remote schema
+  or entity-bearing options (#3885).
+
+- Added deterministic clinical language-pack readiness matrices with closed
+  capability and state vocabularies, `sha256:` evidence digests, alias-normalized
+  locale folding, byte-stable JSON/Markdown rendering and registry-derived
+  entries, plus offline golden tests (#3100).
+
+- Added the offline `openmed i18n check` locale-pack conformance command
+  with one independent result per component, a closed set of stable reason
+  codes, deterministic text/JSON output and offline golden tests (#3103).
+
+- Add deterministic Nepali (`ne`) patterns for `+977` mobile and landline
+  numbers, context-gated citizenship-certificate and national identity card
+  numbers without checksum claims, numeric Bikram Sambat dates and postal
+  codes, in Devanagari and ASCII digits. Add the `ne` number-separator entry
+  and a synthetic `ne.jsonl` golden fixture. Nepali remains a user-supplied
+  model route, and Hindi and Marathi outputs are unchanged (#3864).
+
+- Detect Hausa, Yoruba, Igbo and Kinyarwanda month-name dates in day-month-year
+  and month-day-year order from CLDR month vocabularies and common spellings.
+  Yoruba and Igbo match NFC, NFD and unmarked forms on grapheme-safe spans; a
+  month word without a day and year stays unflagged. Adds synthetic month-name
+  fixtures, including a new Kinyarwanda golden fixture (#3865).
+
 - Support native GLiFormer and current GLiNER2 / GLiNER2.5 NER through
   `analyze_text`, `ModelLoader.create_pipeline`, and `openmed.ner.infer`, with
   optional `gliformer` / `gliner2` extras, index-free checkpoint selection,
   device-isolated caches, offline loading, exact spans, and disease-label
   defaults for `OpenMed/GLiFormer-BioNER-Disease-Base-v1` (#4329).
 
+### Changed
+
+- Write independent CoreML package manifests using schema v2 while retaining
+  schema v1 conversion observations and sibling labels outside packages. Keep
+  v1/v2 segmenter validation compatible; move variable export observations out
+  of canonical artifact metadata. See [export provenance](docs/export-matrix.md#producer-provenance-and-offline-verification).
+
 ### Fixed
+
+- Shift Chinese, Japanese and Korean marker-based dates without dateutil, retaining numeric field widths, whitespace, two-digit years and source digit systems (#4328).
+
+- Keep HTML entity highlights aligned with original source offsets across escaped characters, preserving source text and metadata escaping (#4326).
+  Crossing, nested and adjacent spans retain each label's exact source coverage.
+
+- Make security-support guidance version independent and distinguish published stable releases from candidates (#4131, #4133).
+
+- Require banking context for pattern-only SWIFT/BIC matches so clinical section headers remain intact; retain contextual codes and model detections (#4152, #4230).
+
+- Preserve every splitlines separator, including form-feed PDF page breaks, in plaintext geometry and redaction boundaries (#3567, #4228).
+
+- Keep active-learning queues retryable when event persistence fails, applying queued and labeled memory updates only after a successful append (#4203, #4220).
+
+- Preserve teacher identities on typed weak-label spans, keeping typed and mapping consensus consistent without mutating caller-owned spans (#4202, #4219).
+
+- Register `OpenMed/GLiNER2.5-BioNER-Disease-Base-v1` with its disease label
+  default and recognize saved GLiNER2.5 boundary-extractor configurations for
+  offline local loading.
+
+- Retain the `openmed.service.schemas.DECISION_SCHEMA_VERSION` compatibility
+  export while adding the decision 1.1 question-set contract.
+
+- Refresh the wheel-size baseline from verified current-master artifacts after accepted library growth, retaining 10% headroom and independent CI measurement.
+
+- Refresh the exact service-image timezone-data pin to the available Debian Forky release so image builds, SBOM generation and vulnerability scans can complete.
+
+- Preserve registered non-CJK honorifics and grammatical cues in person
+  surrogates, and retain Vietnamese family-first order (#3887).
+
+- Keep Arabic (`ar`) and Amharic (`am`) name, city, and street surrogates in
+  the source script. Arabic-script spans use Faker's `ar_AA` names and curated
+  synthetic Egyptian place templates unless a regional locale ships
+  Arabic-script data; Ethiopic spans recombine the curated `am` values, and
+  `LocalePhiGenerator` emits native-script names and addresses for both
+  (#3863).
 
 - Load GLiNER2 checkpoints with the `gliner2[local]` package's architecture-aware
   extractor and retain native span offsets and confidence scores instead of
@@ -60,6 +1042,14 @@ clinical efficacy. Package publication remains a separate release action.
   scales, utility estimates, and seeded Gaussian outputs intentionally change;
   unrepresentable calibration fails closed. Update deterministic expectations
   without restoring the invalid classical scale (#3724).
+
+- Bound the FHIR Bulk Data and SMART ingestion job managers. Starts beyond
+  `OPENMED_SERVICE_BULK_MAX_RUNNING_JOBS` return `503` `bulk_jobs_saturated`
+  with `Retry-After` before any task or output directory exists. Terminal
+  records expire after `OPENMED_SERVICE_BULK_JOB_TTL_SECONDS` and are capped by
+  `OPENMED_SERVICE_BULK_MAX_RETAINED_JOBS`, oldest first; running jobs are never
+  evicted. Request tuning now has server ceilings, including a one-second
+  minimum poll interval; out-of-range values return `422` (#3909).
 
 ### Added
 
@@ -402,6 +1392,8 @@ clinical efficacy. Package publication remains a separate release action.
 
 ### Security
 
+- Require patched pyasn1 0.6.5 in the optional `cloud` profile and frozen
+  lockfile to address four ASN.1 decoder CPU-exhaustion advisories (#4372).
 - Require patched OpenTelemetry API 1.45.1 in the optional `dev`, `otel` and
   `service` profiles and GitPython 3.2.1 in the `docs` profile, and lock
   patched virtualenv 21.14.13, Brotli 1.2.1 and graphql-core 3.2.12. A
@@ -500,6 +1492,12 @@ clinical efficacy. Package publication remains a separate release action.
   profile on every supported Python version. Reject basic, week-date, ordinal
   and compact-offset input with value-free errors while retaining supported
   extended values, caller timezone rules and golden digests.
+- Run REST trusted-host, CORS and header-only authentication checks before
+  request bodies are buffered or throttle tokens are spent. Preflights no
+  longer need credentials, error responses keep CORS headers for allowed
+  origins, and preflights allow `X-OpenMed-Priority` plus credential headers
+  when authentication is enabled while exposing `X-Request-ID` and
+  `Retry-After` (#3897).
 
 - Honor per-call ONNX revision overrides before configured and default revisions
   (#3504).

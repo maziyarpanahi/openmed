@@ -18,7 +18,9 @@ The guard reads no tensors, site identities or record counts. It does not
 compute site weights or apply noise; weighting strategies and the update
 mechanism are separate components. All arithmetic uses exact
 `fractions.Fraction` values. A float input is read by its shortest decimal
-form, so `0.1` means exactly `1/10`.
+form, so `0.1` means exactly `1/10`. Every numeric input must be at most
+`10**9` with a reduced denominator of at most `10**12`, so a float such as
+`1 / 3` (sixteen decimal places) is refused; pass `Fraction(1, 3)` instead.
 
 ## Sensitivity derivation
 
