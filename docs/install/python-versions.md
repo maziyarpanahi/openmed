@@ -62,6 +62,7 @@ source builds.
 | `lid` | install | install | Builds `pycld2` from source: needs a C++ compiler. |
 | `openmrs` | install | install |  |
 | `fhir` | install | install |  |
+| `flower` | install | install | Marker only. Operators install the Flower framework separately. |
 | `presidio` | install | install |  |
 | `medspacy` | install | install | Builds `pyrush`, `pysimstring`, `medspacy-unqlite` and `quicksectx` from source: needs a C/C++ compiler. |
 | `philter` | install | install |  |
