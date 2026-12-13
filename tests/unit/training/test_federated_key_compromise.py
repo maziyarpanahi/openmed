@@ -928,6 +928,22 @@ def test_tampered_state_counts_are_refused(ports):
     assert caught.value.code is KeyCompromiseErrorCode.INVALID_STATE
 
 
+@pytest.mark.parametrize("field", ["held_rounds", "held_checkpoints"])
+def test_restart_checks_held_references_even_when_counts_match(ports, field):
+    registry = _registry(ports)
+    registry.apply_incident(_incident())
+    state = registry.to_dict()
+    references = state["incidents"][0][field]
+    references.reverse()
+    assert _registry(ports, state=state).to_dict() == registry.to_dict()
+
+    references[0] = "unrelated-reference"
+    with pytest.raises(KeyCompromiseHoldError) as caught:
+        _registry(ports, state=state)
+    assert caught.value.code is KeyCompromiseErrorCode.INVALID_STATE
+    assert "unrelated-reference" not in str(caught.value)
+
+
 def test_malformed_revocation_time_fails_closed(ports):
     ports["revocation"].revoked[COMPROMISED_KEY] = "yesterday"
     with pytest.raises(KeyCompromiseHoldError) as caught:
