@@ -28,6 +28,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Protocol
 
+from openmed.core.errors import LegacyRootedError
 from openmed.training.federated_schema_fingerprint import fingerprint_update_schema
 from openmed.training.federated_update_metadata import (
     FederatedParameterMetadata,
@@ -35,6 +36,12 @@ from openmed.training.federated_update_metadata import (
     FederatedUpdateMetadataError,
     FederatedUpdatePolicy,
 )
+
+__openmed_stability__ = {
+    "level": "experimental",
+    "feature": "private_learning",
+    "ga_target": "7.0",
+}
 
 FLOWER_BRIDGE_SCHEMA_VERSION = "openmed.integrations.flower_strategy.v1"
 FLOWER_METADATA_METRIC = "openmed.update_metadata"
@@ -92,7 +99,7 @@ _METADATA_CODES: Final = {
 _LOGGER = logging.getLogger(__name__)
 
 
-class FlowerBridgeError(RuntimeError):
+class FlowerBridgeError(RuntimeError, LegacyRootedError):
     """Fail-closed bridge error that carries only a fixed reason code.
 
     Args:

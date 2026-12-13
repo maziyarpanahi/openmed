@@ -898,3 +898,37 @@ def test_flower_extra_is_an_empty_marker_and_passes_the_license_policy(
     results = policy.audit_pyproject(ROOT / "pyproject.toml")
     assert not [result for result in results if result.entry.group == "flower"]
     assert all(result.allowed for result in results)
+
+
+def test_error_is_rooted_in_the_openmed_hierarchy() -> None:
+    from openmed.core.errors import LegacyRootedError, OpenMedError
+
+    error = FlowerBridgeError("update_digest_mismatch")
+
+    assert isinstance(error, RuntimeError)
+    assert isinstance(error, LegacyRootedError)
+    assert isinstance(error, OpenMedError)
+    assert error.code == "update_digest_mismatch"
+    assert error.args == ("update_digest_mismatch",)
+
+
+def test_module_declares_the_experimental_private_learning_literal() -> None:
+    import ast
+    from pathlib import Path
+
+    import openmed.integrations.flower_strategy as module
+
+    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+    declared = [
+        ast.literal_eval(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "__openmed_stability__"
+            for target in node.targets
+        )
+    ]
+
+    assert declared == [
+        {"level": "experimental", "feature": "private_learning", "ga_target": "7.0"}
+    ]

@@ -131,9 +131,100 @@ content, and every failure raises `SpeechProviderError` whose message is a
 category string such as `buffer_limit_exceeded`. A session report names the
 provider, its revision, model fingerprint, lifecycle state and counters. Provider labels must be static asset identifiers, never patient or site identifiers; syntactic validation does not de-identify caller-supplied labels. Fingerprints are linkage metadata and require appropriate access and retention controls.
 
+## Android data contract
+
+The Android OpenMedKit validates transcripts with the same rules in
+`com.openmed.openmedkit.speech`. This package is the data contract only. Android
+has no audio capture or ASR provider yet.
+
+| Kotlin type | Rules |
+| --- | --- |
+| `SpeechTokenTiming` | `tokenIndex` 0 to 4096, millisecond times 0 to 86400000 with end not before start, `confidencePpm` 0 to 1000000, text up to 8192 Unicode scalars. |
+| `SpeechRecognition` | Text up to 8192 scalars, at most 4096 tokens with strictly increasing index and non-decreasing start and end times, optional decoder confidence in parts per million, and tokens only when `alignmentStatus` is `ALIGNED`. |
+| `SpeechEngineProvenance` | `providerId`, `providerRevision`, `modelFingerprint` and `language` follow the grammar in the table above. |
+
+A failure raises `SpeechContractException`. Its `error` is the Swift
+`StreamingSpeechError` code (`speech_hypothesis_invalid` or
+`speech_artifact_unverified`) and its `category` is the Python
+`SpeechProviderError` category, such as `token_start_ms_out_of_range`. Messages
+contain only those codes. `toString()` never includes transcript or token text,
+and the types hold no audio, path or endpoint. `SpeechContractParityTest` runs
+every case in `tests/fixtures/parity/speech_contract_v1.json`, the fixture the
+Python and Swift tests use:
+
+```bash
+cd android
+./gradlew :openmedkit:testDebugUnitTest --tests '*SpeechContractParityTest'
+```
+
+## Browser and Node.js types
+
+The `openmed` npm package carries the same data contract on the
+`openmed/speech` subpath. Browser and Electron hosts that run their own speech
+provider can check its output there. The subpath includes no audio capture,
+ASR engine or session, and the default `openmed` entry does not include it.
+
+```ts
+import { SpeechRecognition, SpeechTokenTiming } from "openmed/speech";
+
+const token = new SpeechTokenTiming({
+  tokenIndex: 0,
+  startMilliseconds: 500,
+  endMilliseconds: 650,
+  confidencePPM: 750_000,
+  text: tokenText,
+});
+const result = new SpeechRecognition({ text: hypothesisText, tokenTimes: [token] });
+```
+
+`SpeechTokenTiming`, `SpeechRecognition`, `SpeechPartialHypothesis`,
+`SpeechFinalizedSegment` and `SpeechEngineProvenance` apply the rules in the
+table above. Their field bounds and alignment-status rule follow OpenMedKit's
+Swift types:
+
+- token indices 0 to 4096, at most 4096 token timings;
+- times between 0 and 86400000 ms with `end` not before `start`;
+- confidences in parts per million;
+- text of at most 8192 Unicode code points (Swift `unicodeScalars`, Python
+  `len`), not UTF-16 code units;
+- `alignmentStatus` is `aligned` exactly when token timings are present.
+
+Finalized and partial tokens must also lie inside their segment or window, as
+in Python. Invalid timing or text throws `SpeechContractError` with code
+`speech_hypothesis_invalid`, and invalid provenance throws it with code
+`speech_artifact_unverified`, the same codes Swift's `StreamingSpeechError`
+uses. Each error names the offending field, never the value. Text is readable
+through `text` but stays out of `JSON.stringify` (which emits Python's
+value-free `to_dict()` fields), `String()` and `util.inspect`.
+`tests/web/test_speech_contract.spec.ts` runs the shared
+`tests/fixtures/parity/speech_contract_v1.json` fixture against these types.
+
 ## See also
 
 - [Streaming audio windows](../audio-windows.md)
 - [ASR audio profiles](../asr-audio-profiles.md)
 - [OCR through memory](../ocr-streaming.md)
 - Issue [#2812](https://github.com/maziyarpanahi/openmed/issues/2812)
+
+## Experimental ONNX speech adapter
+
+`openmed.onnx.streaming_asr.OnnxSpeechModel` runs a caller-supplied, self-contained, pinned character-CTC graph on the CPU using the optional `openmed[onnx]` dependencies. This is an experimental Python adapter. It does not qualify a checkpoint, estimate word error rate, ship an Android package, export graphs or transcribe using a remote provider.
+
+Use a trusted local export trained for **this exact frontend**: mono signed 16-bit little-endian PCM at 16 kHz, scaled by 32768; left-aligned periodic 400-sample Hann window, 160-sample hop, 512-point real FFT, squared magnitudes divided by 512, 40 unnormalized triangular HTK mel bands uniformly spaced in mel from 0 to 8 kHz, natural log floored at `1e-10` before taking the log. No pre-emphasis, mean subtraction or centered framing. Short windows are padded with zeros on the right. Input is float32 `features[1,T,40]`; output is float32 `logits[1,T,V]`. Choose 1–3,000 hops; the declared output alignment must be one row per 10 ms. Graphs with external tensor data, runtime-defined shapes, custom operators or nested graphs are refused. The graph digest is checked before graph parsing; signatures are checked before runtime initialization. Trusted pins identify code and assets; static shapes do not make arbitrary graphs safe.
+
+Supply the exact ordered character vocabulary (empty blank at index zero), its SHA-256 from the export manifest, and the model SHA-256. `vocabulary_digest` documents the canonical vocabulary hash: SHA-256 of compact, ASCII-escaped JSON. Use previously verified pins. Sites loading models from a Hub must download them separately; this adapter accepts an absolute local graph path and does not resolve Hub names or media URLs.
+
+```python
+from openmed.onnx.streaming_asr import OnnxSpeechModel, OnnxSpeechProfile
+from openmed.multimodal.streaming.speech.providers import AudioChunk
+
+profile = OnnxSpeechProfile(model_sha256=model_sha256, labels=labels,
+    vocabulary_sha256=vocabulary_sha256, frames=100, language="en")
+stream = OnnxSpeechModel.load(local_onnx_path, profile).open_stream()
+partial = stream.feed(AudioChunk(0, first_pcm, 16000, 1, len(first_pcm) // 32))
+final, aggregate = stream.finish()
+```
+
+Chunks must cover an integer number of milliseconds, with contiguous sequence numbers. Each feed re-decodes the current bounded utterance; `end_segment=True` commits a final segment and frees that window. Split longer speech explicitly before the limit. CTC collapses repeated classes and blanks; padded tail rows are ignored. Token timing is derived from the declared hop alignment. Token confidence is the minimum winning-class softmax probability across its run, not a calibrated clinical score.
+
+Use `stream.cancel()` to discard pending audio and request cancellation of an active native run. A racing result is withheld even when the runtime returns after cancellation. Protected text is available only on the typed hypothesis; serialize the separate `envelope` or `stream.report()` for content-free diagnostics. Hosts must supply consent, retention, review and any required PHI screening before using or releasing a transcript.
