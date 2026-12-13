@@ -10,6 +10,13 @@ F1 and recall remain visible as secondary metrics, but a higher F1 can never
 outrank a report with lower leakage. Tabs separate benchmark suites, and model
 family headings keep comparisons within the same model class legible.
 
+Reported confidence intervals appear next to their corresponding point
+estimates. Adjacent rows within one suite and model family share a display
+rank when their leakage intervals have a common overlap at the same reported
+confidence level. The point estimates still determine row order. Recall uses
+an interval explicitly associated with that recall metric. Unavailable
+intervals appear as `interval not reported`.
+
 ## Public artifacts
 
 The stable publication path is
@@ -75,6 +82,8 @@ Each row includes:
 | `model_family` | Manifest or report model family. |
 | `model_name` / `device` | Evaluated model and runtime. |
 | `leakage` | Primary lower-is-better ranking metric in `[0, 1]`. |
+| `rank` | Display rank in the row's suite and model family, including shared ranks for overlapping reported leakage intervals. |
+| `leakage_interval` / `recall_interval` | Bounds and optional alpha for the displayed metric, or `null` if unavailable. |
 | `recall` / `f1` | Secondary higher-is-better metrics in `[0, 1]`. |
 | `release_tag` | Release that published or originally stamped the report. |
 | `run_date` | ISO `YYYY-MM-DD` date derived from the report timestamp. |
