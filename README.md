@@ -745,7 +745,7 @@ papers, posters, and derived documentation.
 
 If OpenMed is useful to you, a star helps others discover it.
 
-[5,700+ GitHub stars · 11 Nov 2026 snapshot](https://github.com/maziyarpanahi/openmed/stargazers)
+[6,200+ GitHub stars · 13 Dec 2026 snapshot](https://github.com/maziyarpanahi/openmed/stargazers)
 
 ---
 
