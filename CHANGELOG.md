@@ -156,6 +156,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through its inputs and adds an optional lazy torch adapter. See
   [Patient-level DP-SGD](docs/training/patient-dp-sgd.md).
 
+- Add a federated weighting-sensitivity guard that derives exact client-level
+  sensitivity from clip norm, capped band weights and a fixed denominator,
+  rejects count-proportional weights, exact count inputs, floors above the cap,
+  realized-sum normalization and under-calibrated mechanisms with stable reason
+  codes, and emits a value-free receipt binding the weighting-policy, mechanism
+  and accountant digests. See
+  [federated weighting sensitivity](docs/training/federated-weighting-sensitivity.md).
+
 ## [4.1.0] - 2026-12-06
 
 This release brings shared task packs to the native kits, a local ONNX catalog
