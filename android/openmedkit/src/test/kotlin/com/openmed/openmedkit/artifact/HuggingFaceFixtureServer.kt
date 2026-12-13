@@ -1,10 +1,14 @@
 package com.openmed.openmedkit.artifact
 
 import com.openmed.openmedkit.download.HttpHuggingFaceModelClient
+import com.openmed.openmedkit.download.HuggingFaceModelClient
+import com.openmed.openmedkit.download.ModelFileTransfer
+import com.openmed.openmedkit.download.ModelFileTransferOutcome
 import com.openmed.openmedkit.download.ModelIntegrity
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -18,6 +22,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
 
 /**
  * Loopback-only, Hugging Face shaped HTTP/1.1 fixture built on [ServerSocket]
@@ -41,13 +47,12 @@ internal class HuggingFaceFixtureServer(
 
     val requests = CopyOnWriteArrayList<RecordedRequest>()
 
-    /** File that one-shot [dropAfterBytes] and [pauseAfterBytes] faults apply to. */
+    /** File targeted by [dropAfterBytes] and [clientPausingAfterWrite]. */
     @Volatile
     var faultPath: String = "model.onnx"
     val dropAfterBytes = AtomicReference<Int?>(null)
-    val pauseAfterBytes = AtomicReference<Int?>(null)
-    val paused = CountDownLatch(1)
-    val release = CountDownLatch(1)
+    private val firstWrite = CompletableDeferred<Long>()
+    private val release = CountDownLatch(1)
 
     @Volatile
     var cdnStatusOverride: Int? = null
@@ -77,6 +82,38 @@ internal class HuggingFaceFixtureServer(
         connectTimeoutMillis = 10_000,
         readTimeoutMillis = 10_000,
     )
+
+    /** Pause the real HTTP client once, after a write to the staged model file. */
+    fun clientPausingAfterWrite(): HuggingFaceModelClient {
+        val http = client()
+        return object : HuggingFaceModelClient by http {
+            override fun downloadFile(
+                repoId: String,
+                path: String,
+                revision: String,
+                destination: File,
+                transfer: ModelFileTransfer,
+            ): ModelFileTransferOutcome {
+                if (path == faultPath) {
+                    // Flushing the server socket doesn't guarantee a client-side write.
+                    val progress = transfer.onBytes
+                    transfer.onBytes = { written ->
+                        progress?.invoke(written)
+                        if (firstWrite.complete(written)) {
+                            check(release.await(30, TimeUnit.SECONDS))
+                        }
+                    }
+                }
+                return http.downloadFile(repoId, path, revision, destination, transfer)
+            }
+        }
+    }
+
+    suspend fun <T> whilePaused(block: suspend (Long) -> T): T = try {
+        block(withTimeout(30_000) { firstWrite.await() })
+    } finally {
+        release.countDown()
+    }
 
     fun digest(): String = ModelIntegrity.reproducibilityHash(
         repoId = repoId,
@@ -170,21 +207,9 @@ internal class HuggingFaceFixtureServer(
         }
         val faulted = path == faultPath
         val drop = if (faulted) dropAfterBytes.getAndSet(null) else null
-        val pause = if (faulted) pauseAfterBytes.getAndSet(null) else null
         writeHead(output, status, body.size, extra)
-        when {
-            // Close before Content-Length is met: the client sees a truncated body.
-            drop != null -> output.write(body, 0, minOf(drop, body.size))
-            pause != null -> {
-                val first = minOf(pause, body.size)
-                output.write(body, 0, first)
-                output.flush()
-                paused.countDown()
-                release.await(30, TimeUnit.SECONDS)
-                output.write(body, first, body.size - first)
-            }
-            else -> output.write(body)
-        }
+        // A dropped connection closes before Content-Length is met.
+        output.write(body, 0, minOf(drop ?: body.size, body.size))
         output.flush()
     }
 
