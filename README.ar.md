@@ -470,7 +470,7 @@ curl -X POST http://127.0.0.1:8080/pii/extract \
 
 </div>
 
-[5,700+ GitHub stars · 11 Nov 2026 snapshot](https://github.com/maziyarpanahi/openmed/stargazers)
+[6,200+ GitHub stars · 13 Dec 2026 snapshot](https://github.com/maziyarpanahi/openmed/stargazers)
 
 ---
 
