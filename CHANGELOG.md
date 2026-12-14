@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Draft multilingual lexical injection cue packs for Spanish, French, German,
+  Portuguese, Chinese and Hindi, with offset-only findings, synthetic coverage
+  budgets and explicit pending fluent contributor review (#3782).
 - Add a versioned FHIR R4 reference-server compatibility suite that reports only
   server name, declared version, case, outcome and a fixed reason code, with an
   opt-in local container profile (#3197).
