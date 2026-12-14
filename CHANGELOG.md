@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Build de-identification fixtures offline from Synthea FHIR notes and count
+  missing notes and unmatched patient identifiers (#4966).
 - Add the 4.2.0 release-notes draft (`docs/release/v4.2.0.md`): the
   experimental `openmed[federated]` install lines, the experimental stability
   level for the new private-learning packages, the stable metadata contracts,
