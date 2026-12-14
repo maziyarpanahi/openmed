@@ -725,6 +725,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix `structure_vital_sign` cutting a decimal reading down to its integer part
+  when an unrecognized suffix followed it (`Temp 38.5°C` returned 38). The whole
+  number must now match, and body temperature units written with a degree sign
+  (`°C`, `°F`, `℃`, `℉`) are captured as written.
 - Return the typed metadata errors for federated round and schedule JSON that is
   deeply nested or carries an oversized integer literal, instead of leaking
   `RecursionError` and the interpreter's integer digit limit (#3880).
