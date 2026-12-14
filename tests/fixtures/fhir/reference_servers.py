@@ -14,9 +14,3 @@ MATRIX = {
     }
     for server in SERVERS
 }
-
-
-def synthetic_patient(resource_id: str) -> dict[str, str]:
-    """Create an identifier-free synthetic resource for isolated containers."""
-
-    return {"resourceType": "Patient", "id": resource_id, "active": True}

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -99,8 +100,12 @@ def test_transport_failure_never_serializes_sensitive_request_data() -> None:
 
 
 @pytest.mark.integration
-def test_synthetic_reference_transport_covers_read_search_and_write_safety() -> None:
+@pytest.mark.parametrize("atomic", [True, False], ids=["atomic", "non-atomic"])
+def test_synthetic_reference_transport_covers_read_search_and_write_safety(
+    atomic: bool,
+) -> None:
     resources: dict[str, dict] = {}
+    issued: list[str] = []
     statement = build_capability_statement(
         resource_type="Patient",
         resource_interactions=("read", "search-type", "update", "create"),
@@ -109,73 +114,91 @@ def test_synthetic_reference_transport_covers_read_search_and_write_safety() -> 
     )
     statement["software"] = {"name": "HAPI FHIR", "version": "8.0.0"}
 
+    def marker(patient: dict) -> str:
+        return patient["identifier"][0]["value"]
+
+    def create(patient: dict) -> dict:
+        # Like most servers, assign the id; never accept one from the client.
+        patient = {key: value for key, value in patient.items() if key != "id"}
+        patient["id"] = uuid4().hex
+        patient["meta"] = {"versionId": "1", "lastUpdated": "2026-01-01T00:00:00Z"}
+        resources[patient["id"]] = patient
+        issued.append(patient["id"])
+        return patient
+
+    def searchset(entries: list[dict], next_page: bool = False) -> httpx.Response:
+        bundle = {
+            "resourceType": "Bundle",
+            "type": "searchset",
+            "entry": [{"resource": resource} for resource in entries],
+        }
+        if next_page:
+            bundle["link"] = [
+                {
+                    "relation": "next",
+                    "url": "http://127.0.0.1:8080/fhir/Patient?page=2",
+                }
+            ]
+        return httpx.Response(200, json=bundle)
+
     def transport(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path.endswith("/metadata"):
             return httpx.Response(200, json=statement)
         if path.endswith("/fhir/") and request.method == "POST":
             bundle = json.loads(request.content)
-            if bundle["type"] == "transaction":
+            # The failing entry must be a well-formed stale update of an
+            # existing Patient, not a Bundle the server rejects while parsing.
+            failing = bundle["entry"][1]["request"]
+            if failing.get("ifMatch") != 'W/"openmed-stale"' or (
+                failing["url"].rsplit("/", 1)[-1] not in resources
+            ):
                 return httpx.Response(400)
+            if bundle["type"] == "transaction":
+                if not atomic:
+                    create(bundle["entry"][0]["resource"])
+                return httpx.Response(409)
+            created = create(bundle["entry"][0]["resource"])
             return httpx.Response(
                 200,
                 json={
                     "resourceType": "Bundle",
                     "type": "batch-response",
                     "entry": [
-                        {"response": {"status": "201 Created"}},
-                        {"response": {"status": "400 Bad Request"}},
+                        {
+                            "response": {
+                                "status": "201 Created",
+                                "location": f"Patient/{created['id']}/_history/1",
+                            }
+                        },
+                        {"response": {"status": "409 Conflict"}},
                     ],
                 },
             )
         if path.endswith("/Patient"):
             if request.method == "POST":
                 patient = json.loads(request.content)
-                key = patient["identifier"][0]["value"]
-                if key in resources:
-                    return httpx.Response(200, json=resources[key])
-                patient["id"] = key
-                resources[key] = patient
-                return httpx.Response(201, json=patient)
-            if request.url.params.get("page") == "2":
-                return httpx.Response(
-                    200,
-                    json={
-                        "resourceType": "Bundle",
-                        "type": "searchset",
-                        "entry": [{"resource": list(resources.values())[1]}],
-                    },
+                if request.headers.get("If-None-Exist"):
+                    for existing in resources.values():
+                        if marker(existing) == marker(patient):
+                            return httpx.Response(200, json=existing)
+                return httpx.Response(201, json=create(patient))
+            params = request.url.params
+            if params.get("identifier"):
+                value = params["identifier"].split("|", 1)[1]
+                return searchset(
+                    [item for item in resources.values() if marker(item) == value]
                 )
-            ids = set(request.url.params.get("_id", "").split(","))
-            entries = [
-                {"resource": resource}
-                for key, resource in resources.items()
-                if key in ids
-            ]
-            return httpx.Response(
-                200,
-                json={
-                    "resourceType": "Bundle",
-                    "type": "searchset",
-                    "entry": entries[:1],
-                    "link": [
-                        {
-                            "relation": "next",
-                            "url": "http://127.0.0.1:8080/fhir/Patient?page=2",
-                        }
-                    ]
-                    if len(entries) > 1
-                    else [],
-                },
-            )
+            if params.get("page") == "2":
+                return searchset([resources[issued[1]]])
+            ids = params.get("_id", "").split(",")
+            entries = [resources[key] for key in ids if key in resources]
+            return searchset(entries[:1], next_page=len(entries) > 1)
         key = path.rsplit("/", 1)[-1]
         if request.method == "PUT":
             if request.headers.get("If-Match") == 'W/"openmed-stale"':
                 return httpx.Response(412)
-            resource = json.loads(request.content)
-            resource["meta"] = {"versionId": "1", "lastUpdated": "2026-01-01T00:00:00Z"}
-            resources[key] = resource
-            return httpx.Response(201)
+            return httpx.Response(400)
         if request.method == "GET" and key in resources:
             return httpx.Response(200, json=resources[key])
         if request.method == "DELETE":
@@ -187,19 +210,25 @@ def test_synthetic_reference_transport_covers_read_search_and_write_safety() -> 
     with httpx.Client(transport=httpx.MockTransport(transport)) as client:
         results = run_reference_server(profile, client)
     assert [item.case for item in results] == list(CASES)
-    assert {item.case for item in results if item.outcome is Outcome.PASS} == {
+    passed = {
         "read_search_pagination",
         "capability_preflight",
         "etag_conflict",
         "conditional_write",
-        "transaction_atomicity",
         "batch_partial_failure",
     }
+    if atomic:
+        passed.add("transaction_atomicity")
+    else:
+        failed = [item for item in results if item.case == "transaction_atomicity"]
+        assert failed[0].outcome is Outcome.FAIL
+    assert {item.case for item in results if item.outcome is Outcome.PASS} == passed
+    # Leaked transaction and batch writes are found by marker and removed.
     if resources:
         pytest.fail("synthetic cleanup incomplete")
     serialized = str([item.to_dict() for item in results])
     assert "127.0.0.1" not in serialized
-    assert "openmed-test-" not in serialized
+    assert issued and not any(resource_id in serialized for resource_id in issued)
 
 
 @pytest.mark.integration
@@ -290,8 +319,16 @@ def test_opt_in_local_reference_server_profile() -> None:
     version = os.environ.get("OPENMED_FHIR_REFERENCE_VERSION", "")
     base_url = os.environ.get("OPENMED_FHIR_REFERENCE_URL", "")
     profile = ReferenceProfile(server, version, base_url)
-    with httpx.Client(timeout=10, follow_redirects=False, trust_env=False) as client:
+    # Servers that require authentication take a caller-issued token for the
+    # disposable local instance. It stays in the client headers only.
+    token = os.environ.get("OPENMED_FHIR_REFERENCE_TOKEN", "")
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    with httpx.Client(
+        timeout=10, follow_redirects=False, trust_env=False, headers=headers
+    ) as client:
         results = run_reference_server(profile, client)
+    if token:
+        assert token not in str([result.to_dict() for result in results])
     assert {result.case for result in results} == set(CASES)
     assert all(
         result.to_dict()["matrix_version"] == MATRIX_VERSION for result in results

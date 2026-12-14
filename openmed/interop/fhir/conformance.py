@@ -40,6 +40,9 @@ CASES = (
     "token_revocation",
 )
 SERVERS = ("hapi", "medplum", "aidbox")
+_STALE_VERSION = 'W/"openmed-stale"'
+_MARKER_SYSTEM = "urn:uuid"
+_SERVER_ID = re.compile(r"[A-Za-z0-9.-]{1,64}")
 
 
 class Outcome(str, Enum):
@@ -185,6 +188,70 @@ def classify(
     )
 
 
+def _marked_patient(marker: str) -> dict[str, object]:
+    """Return a synthetic Patient whose only identifier is a random marker."""
+
+    return {
+        "resourceType": "Patient",
+        "active": True,
+        "identifier": [{"system": _MARKER_SYSTEM, "value": marker}],
+    }
+
+
+def _created_id(response: object) -> str | None:
+    """Return the server-assigned Patient id from a successful create."""
+
+    if getattr(response, "status_code", None) not in {200, 201}:
+        return None
+    try:
+        body = response.json()  # type: ignore[attr-defined]
+    except (TypeError, ValueError):
+        body = None
+    returned_id = body.get("id") if isinstance(body, dict) else None
+    if not returned_id:
+        location = response.headers.get("Location", "")  # type: ignore[attr-defined]
+        parts = urlsplit(location).path.split("/")
+        if "Patient" in parts:
+            index = parts.index("Patient")
+            if index + 1 < len(parts):
+                returned_id = parts[index + 1]
+    if isinstance(returned_id, str) and _SERVER_ID.fullmatch(returned_id):
+        return returned_id
+    return None
+
+
+def _failing_bundle(bundle_type: str, marker: str, anchor_id: str) -> dict:
+    """Return one marked create and one stale conditional update of ``anchor_id``.
+
+    The failing entry is well formed, so it fails while the server processes
+    the Bundle rather than while it parses it.
+    """
+
+    return {
+        "resourceType": "Bundle",
+        "type": bundle_type,
+        "entry": [
+            {
+                "fullUrl": f"urn:uuid:{uuid4()}",
+                "resource": _marked_patient(marker),
+                "request": {"method": "POST", "url": "Patient"},
+            },
+            {
+                "resource": {
+                    "resourceType": "Patient",
+                    "id": anchor_id,
+                    "active": True,
+                },
+                "request": {
+                    "method": "PUT",
+                    "url": f"Patient/{anchor_id}",
+                    "ifMatch": _STALE_VERSION,
+                },
+            },
+        ],
+    }
+
+
 def run_reference_server(
     profile: ReferenceProfile, client: object
 ) -> tuple[ConformanceResult, ...]:
@@ -192,7 +259,9 @@ def run_reference_server(
 
     ``client`` is an HTTPX-compatible client configured by the caller. No
     response body, URL, token, or generated resource ID enters the result.
-    Cleanup is best effort; discard the isolated container after a run.
+    Synthetic Patients are created with the ``create`` interaction and
+    server-assigned IDs, so the probe needs no client-assigned IDs. Cleanup is
+    best effort; discard the isolated container after a run.
 
     Args:
         profile: Validated loopback profile with the exact declared
@@ -212,12 +281,30 @@ def run_reference_server(
         raise TypeError("profile must be ReferenceProfile")
     base = profile.base_url.rstrip("/")
     results: list[ConformanceResult] = []
-    ids = [f"openmed-test-{uuid4().hex}" for _ in range(2)]
+    ids: list[str] = []
     created: list[str] = []
 
     def request(method: str, path: str, **kwargs: object) -> object:
         # The profile's URL is validated as loopback before any request.
         return client.request(method, f"{base}/{path}", **kwargs)  # type: ignore[attr-defined]
+
+    def marked(marker: str) -> list[str]:
+        response = request(
+            "GET", "Patient", params={"identifier": f"{_MARKER_SYSTEM}|{marker}"}
+        )
+        if response.status_code != 200:  # type: ignore[attr-defined]
+            raise ValueError("marker search failed")
+        bundle = response.json()  # type: ignore[attr-defined]
+        return [
+            resource_id
+            for entry in bundle.get("entry", [])
+            if isinstance(entry, dict)
+            and isinstance(
+                resource_id := entry.get("resource", {}).get("id"),
+                str,
+            )
+            and _SERVER_ID.fullmatch(resource_id)
+        ]
 
     try:
         metadata = request("GET", "metadata")
@@ -233,15 +320,24 @@ def run_reference_server(
             return tuple(
                 classify(profile, case, supported=True, passed=False) for case in CASES
             )
-        preflight = preflight_write_plan(
-            statement, FHIRWritePlan(FHIRWriteInteraction.UPDATE, "Patient")
+        plans = [
+            preflight_write_plan(statement, FHIRWritePlan(interaction, "Patient"))
+            for interaction in (
+                FHIRWriteInteraction.CREATE,
+                FHIRWriteInteraction.UPDATE,
+            )
+        ]
+        write_supported = all(
+            plan.status is FHIRPreflightStatus.COMPATIBLE for plan in plans
         )
-        write_supported = preflight.status is FHIRPreflightStatus.COMPATIBLE
         results.append(
             classify(
                 profile,
                 "capability_preflight",
-                supported=preflight.status is not FHIRPreflightStatus.INCOMPATIBLE,
+                supported=all(
+                    plan.status is not FHIRPreflightStatus.INCOMPATIBLE
+                    for plan in plans
+                ),
                 passed=write_supported,
             )
         )
@@ -261,15 +357,19 @@ def run_reference_server(
                 )
             )
         else:
-            for resource_id in ids:
-                response = request(
-                    "PUT",
-                    f"Patient/{resource_id}",
-                    json={"resourceType": "Patient", "id": resource_id, "active": True},
+            for _ in range(2):
+                resource_id = _created_id(
+                    request(
+                        "POST",
+                        "Patient",
+                        json=_marked_patient(uuid4().hex),
+                        headers={"Prefer": "return=representation"},
+                    )
                 )
-                if response.status_code in {200, 201}:  # type: ignore[attr-defined]
+                if resource_id is not None:
                     created.append(resource_id)
-            if len(created) == 2:
+                    ids.append(resource_id)
+            if len(ids) == 2:
                 read = request("GET", f"Patient/{ids[0]}")
                 reader = FHIRServerClient(FHIRServerConfig(base), client=client)
                 pages = list(
@@ -305,7 +405,7 @@ def run_reference_server(
                     stale = request(
                         "PUT",
                         f"Patient/{ids[0]}",
-                        headers={"If-Match": 'W/"openmed-stale"'},
+                        headers={"If-Match": _STALE_VERSION},
                         json=resource,
                     )
                     etag_ok = stale.status_code in {409, 412, 428}  # type: ignore[attr-defined]
@@ -324,37 +424,20 @@ def run_reference_server(
                 FHIRWritePlan(FHIRWriteInteraction.CREATE, "Patient", conditional=True),
             )
             if conditional.status is FHIRPreflightStatus.COMPATIBLE:
-                conditional_id = f"openmed-test-{uuid4().hex}"
-                patient = {
-                    "resourceType": "Patient",
-                    "active": True,
-                    "identifier": [{"system": "urn:uuid", "value": conditional_id}],
-                }
+                marker = uuid4().hex
                 headers = {
-                    "If-None-Exist": f"identifier=urn:uuid|{conditional_id}",
+                    "If-None-Exist": f"identifier={_MARKER_SYSTEM}|{marker}",
                     "Prefer": "return=representation",
                 }
-                first = request("POST", "Patient", json=patient, headers=headers)
-                if first.status_code in {200, 201}:  # type: ignore[attr-defined]
-                    try:
-                        returned = first.json()  # type: ignore[attr-defined]
-                    except (TypeError, ValueError):
-                        returned = {}
-                    returned_id = (
-                        returned.get("id") if isinstance(returned, dict) else None
-                    )
-                    if not returned_id:
-                        location = first.headers.get("Location", "")  # type: ignore[attr-defined]
-                        parts = urlsplit(location).path.split("/")
-                        if "Patient" in parts:
-                            index = parts.index("Patient")
-                            if index + 1 < len(parts):
-                                returned_id = parts[index + 1]
-                    if isinstance(returned_id, str) and re.fullmatch(
-                        r"[A-Za-z0-9.-]{1,64}", returned_id
-                    ):
-                        created.append(returned_id)
-                second = request("POST", "Patient", json=patient, headers=headers)
+                first = request(
+                    "POST", "Patient", json=_marked_patient(marker), headers=headers
+                )
+                returned_id = _created_id(first)
+                if returned_id is not None:
+                    created.append(returned_id)
+                second = request(
+                    "POST", "Patient", json=_marked_patient(marker), headers=headers
+                )
                 conditional_ok = (
                     first.status_code == 201  # type: ignore[attr-defined]
                     and second.status_code == 200  # type: ignore[attr-defined]
@@ -376,35 +459,19 @@ def run_reference_server(
         interactions = parse_capability_statement(statement).system_interactions
         batch_supported = write_supported and "batch" in interactions
         transaction_supported = write_supported and "transaction" in interactions
-        if transaction_supported:
-            transaction_id = f"openmed-test-{uuid4().hex}"
-            created.append(transaction_id)
-            transaction_bundle = {
-                "resourceType": "Bundle",
-                "type": "transaction",
-                "entry": [
-                    {
-                        "resource": {
-                            "resourceType": "Patient",
-                            "id": transaction_id,
-                            "active": True,
-                        },
-                        "request": {
-                            "method": "PUT",
-                            "url": f"Patient/{transaction_id}",
-                        },
-                    },
-                    {
-                        "resource": {"resourceType": "InvalidSyntheticResource"},
-                        "request": {
-                            "method": "POST",
-                            "url": "InvalidSyntheticResource",
-                        },
-                    },
-                ],
-            }
-            transaction_response = request("POST", "", json=transaction_bundle)
-            after = request("GET", f"Patient/{transaction_id}")
+        # Both Bundles fail on a stale update of a Patient created above.
+        anchor = ids[1] if len(ids) == 2 else None
+        if transaction_supported and anchor is None:
+            results.append(
+                classify(profile, "transaction_atomicity", supported=True, passed=False)
+            )
+        elif transaction_supported:
+            marker = uuid4().hex
+            transaction_response = request(
+                "POST", "", json=_failing_bundle("transaction", marker, anchor)
+            )
+            leaked = marked(marker)
+            created.extend(leaked)
             results.append(
                 classify(
                     profile,
@@ -412,8 +479,8 @@ def run_reference_server(
                     supported=True,
                     passed=(
                         transaction_response.status_code >= 400  # type: ignore[attr-defined]
-                        and after.status_code == 404
-                    ),  # type: ignore[attr-defined]
+                        and not leaked
+                    ),
                 )
             )
         else:
@@ -422,34 +489,18 @@ def run_reference_server(
                     profile, "transaction_atomicity", supported=False, passed=False
                 )
             )
-        if batch_supported:
+        if batch_supported and anchor is None:
+            results.append(
+                classify(profile, "batch_partial_failure", supported=True, passed=False)
+            )
+        elif batch_supported:
             # A batch is used here because transaction atomicity must not leave
             # a deliberately failed write committed. Responses are inspected
             # in memory and never included in the report.
-            batch_id = f"openmed-test-{uuid4().hex}"
-            created.append(batch_id)
-            batch = {
-                "resourceType": "Bundle",
-                "type": "batch",
-                "entry": [
-                    {
-                        "resource": {
-                            "resourceType": "Patient",
-                            "id": batch_id,
-                            "active": True,
-                        },
-                        "request": {"method": "PUT", "url": f"Patient/{batch_id}"},
-                    },
-                    {
-                        "resource": {"resourceType": "InvalidSyntheticResource"},
-                        "request": {
-                            "method": "POST",
-                            "url": "InvalidSyntheticResource",
-                        },
-                    },
-                ],
-            }
+            marker = uuid4().hex
+            batch = _failing_bundle("batch", marker, anchor)
             response = request("POST", "", json=batch)
+            created.extend(marked(marker))
             if response.status_code in {200, 201}:  # type: ignore[attr-defined]
                 from openmed.interop.fhir.compensation_report import (
                     build_compensation_report,
@@ -482,7 +533,7 @@ def run_reference_server(
             classify(profile, case, supported=True, passed=False) for case in CASES
         )
     finally:
-        for resource_id in created:
+        for resource_id in dict.fromkeys(created):
             try:
                 request("DELETE", f"Patient/{resource_id}")
             except Exception:
