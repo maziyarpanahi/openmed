@@ -1698,6 +1698,14 @@
           "x-secret": false,
           "x-module": "openmed.eval.datasets.cmeee"
         },
+        "OPENMED_I2B2_2010_PATH": {
+          "description": "Directory of i2b2/VA 2010 concept, assertion and relation data (credentialed corpus under data-use terms).",
+          "type": "string",
+          "x-env-format": "path",
+          "x-user-supplied": true,
+          "x-secret": false,
+          "x-module": "openmed.eval.datasets.i2b2_2010"
+        },
         "OPENMED_I2B2_PATH": {
           "description": "Directory of i2b2 2006 or 2014 de-identification data (credentialed corpus under data-use terms).",
           "type": "string",
