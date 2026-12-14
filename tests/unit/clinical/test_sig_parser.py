@@ -117,14 +117,23 @@ def test_partial_sig_flags_missing_dose():
     [
         "take 0,5 mg PO BID",
         "take 1,000 mg PO BID",
+        "take .5 mg PO BID",
     ],
 )
-def test_unsupported_comma_quantity_does_not_parse_a_numeric_suffix(text):
+def test_unsupported_number_prefix_does_not_parse_a_numeric_suffix(text):
     sig = parse_sig(text)
 
     assert sig["dose"] is None
     assert sig["unit"] is None
     assert "dose" in sig["missing"]
+
+
+def test_comma_separated_export_keeps_supported_dose():
+    sig = parse_sig("metformin,500 mg PO BID")
+
+    assert sig["dose"] == 500.0
+    assert sig["unit"] == "mg"
+    assert "dose" not in sig["missing"]
 
 
 def test_empty_sig_flags_everything_missing():
