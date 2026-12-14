@@ -44,6 +44,8 @@ _MAX_STREAM_SECONDS_CEILING: Final = 86_400.0
 PRIVACY_PROXY_ROUTE_SCOPES: Final[Mapping[tuple[str, str], tuple[str, ...]]] = {
     ("POST", "/v1/chat/completions"): ("pii:write",),
     ("POST", "/chat/completions"): ("pii:write",),
+    ("POST", "/v1/messages"): ("pii:write",),
+    ("POST", "/messages"): ("pii:write",),
 }
 
 
