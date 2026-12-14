@@ -182,6 +182,10 @@ status has already been sent as `200`.
 | `stream_invalid` | 400 | `privacy_proxy_invalid_request` | `stream` is not a boolean. | Send `true` or `false`. |
 | `request_id_invalid` | 400 | `privacy_proxy_invalid_request` | The `X-Request-ID` header is not 1-128 characters from `A-Z`, `a-z`, `0-9`, `_`, `.`, `:` and `-`. | Fix or omit the header. |
 | `unsupported_content_type` | 415 | `privacy_proxy_invalid_request` | The `Content-Type` header is missing, repeated, or not `application/json`. | Send one `Content-Type: application/json` header. |
+| `message_count_exceeded` | 413 | `privacy_proxy_limit_exceeded` | The request has more messages than `OPENMED_PRIVACY_PROXY_MAX_MESSAGES` allows. | Send fewer messages or raise the limit. |
+| `text_length_exceeded` | 413 | `privacy_proxy_limit_exceeded` | The text the proxy would redact is longer in total than `OPENMED_PRIVACY_PROXY_MAX_TEXT_CHARS` allows. | Send shorter text or raise the limit. |
+| `limit_exceeded` | 413 | `privacy_proxy_limit_exceeded` | The general code for a request over a message or text limit. | Check the message and text limits. |
+| `stream_duration_exceeded` | Stream event | `privacy_proxy_timeout` | A streaming response ran longer than `OPENMED_PRIVACY_PROXY_MAX_STREAM_SECONDS`; the stream ends with this error event. | Ask for a shorter answer or raise the limit. |
 | `redaction_failed` | 400 | `privacy_proxy_redaction_failed` | The local detector or redaction step failed. | Check the detector or model installation; the request was not forwarded. |
 | `outbound_tripwire_detected` | 400 | `privacy_proxy_redaction_failed` | The independent tripwire scan found possible PHI left after redaction. | Treat it as a blocked request; review the detector and policy. |
 | `redaction_confidence_below_threshold` | 400 | `privacy_proxy_redaction_failed` | A detected entity scored below the policy's minimum confidence. | Review the policy threshold or the detector model. |
