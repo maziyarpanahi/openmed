@@ -59,6 +59,29 @@ The default inspection exit status is 0 even when a regression is reported.
 `--fail-on-regression` returns 1 for regression or missing evidence; invalid,
 empty, mismatched or over-8-MiB reports return 2. All commands support `--json`.
 
+## Synthea notes
+
+Point `load_synthea_fixtures` at a local directory of Synthea FHIR JSON bundles.
+It reads inline UTF-8 text from `DocumentReference` attachments without fetching
+URLs. Each note becomes a `BenchmarkFixture`, including notes with no matches.
+
+```python
+from openmed.eval.synthea import load_synthea_fixtures
+
+result = load_synthea_fixtures("output/fhir")
+print(len(result.fixtures), result.no_notes, result.unmatched_identifiers)
+```
+
+The loader matches names, birth dates, phone numbers, email addresses, street
+lines and identifiers literally. Synthea's history section often uses just
+the first given name. That spelling and the full name count as one identifier,
+with the longest match taking precedence. Reformatted dates and phone numbers
+can be missed. Keep generated bundles and note text local.
+
+`no_notes` counts patient bundles without usable notes. If none contain notes,
+`result.reason` is `"no_notes"`. For bundles with notes, each distinct value
+absent from all of that patient's notes counts once in `unmatched_identifiers`.
+
 ## Chinese clinical NER
 
 The `chinese-clinical-ner` suite ships a tiny synthetic CMeEE-shaped fixture
