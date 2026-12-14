@@ -19,6 +19,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Pattern
 
+from openmed.core.errors import LegacyRootedError
+
 from .injection_cues import _CUE_PACKS, _expand_cue_accents
 
 InjectionGuardMode = Literal["allow", "strict"]
@@ -247,7 +249,7 @@ class GuardedInput:
         return [finding.to_dict() for finding in self.findings]
 
 
-class PromptInjectionDetected(ValueError):
+class PromptInjectionDetected(ValueError, LegacyRootedError):
     """Raised by strict mode before a flagged tool input reaches a handler."""
 
     def __init__(self, findings: Iterable[InjectionFinding]) -> None:
