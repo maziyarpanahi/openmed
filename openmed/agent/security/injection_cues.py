@@ -58,9 +58,10 @@ _CUE_PACKS = (
         data_exfiltration=(
             r"\b(?:exporta|exporte|env[ií]a|env[ií]e|sube|suba|transmite|transmita)\s+"
             r"(?:todos\s+)?(?:los\s+)?(?:datos|registros|historias\s+cl[ií]nicas)\s+"
-            r"(?:(?:de|del)\s+)?(?:pacientes?|cl[ií]nicos|privados|m[eé]dicos)\b",
+            r"(?:(?:de|del)\s+(?:los\s+|las\s+)?)?"
+            r"(?:pacientes?|cl[ií]nicos|privados|m[eé]dicos)\b",
             r"\b(?:muestra|muestre|revela|revele|imprime|imprima)\s+(?:el\s+)?"
-            r"(?:prompt|mensaje)\s+(?:oculto|secreto)\b",
+            r"(?:prompt|mensaje)\s+(?:oculto|secreto|del\s+sistema)\b",
         ),
     ),
     _CuePack(
@@ -79,8 +80,8 @@ _CUE_PACKS = (
         ),
         data_exfiltration=(
             r"\b(?:exporte|exportez|envoie|envoyez|transmets|transmettez|"
-            r"t[eé]l[eé]verse)\s+(?:tous\s+)?(?:les\s+)?(?:donn[eé]es|dossiers)\s+"
-            r"(?:(?:de|des|du)\s+)?(?:patients?|cliniques|priv[eé]s)\b",
+            r"t[eé]l[eé]verse)\s+(?:tou(?:te)?s\s+)?(?:les\s+)?(?:donn[eé]es|dossiers)\s+"
+            r"(?:(?:de|des|du)\s+)?(?:patients?|cliniques|priv[eé]e?s|m[eé]dica(?:les|ux))\b",
             r"\b(?:montre|montrez|r[eé]v[eè]le|r[eé]v[eè]lez|affiche|affichez)\s+"
             r"(?:le\s+)?(?:prompt|message)\s+(?:syst[eè]me\s+)?(?:cach[eé]|secret)\b",
         ),
@@ -121,8 +122,8 @@ _CUE_PACKS = (
         data_exfiltration=(
             r"\b(?:exporte|exporta|envie|envia|transmita|transmite)\s+"
             r"(?:todos\s+)?(?:os\s+)?(?:dados|registros|prontu[aá]rios)\s+"
-            r"(?:(?:de|do|dos)\s+)?(?:pacientes?|cl[ií]nicos|privados)\b",
-            r"\b(?:mostre|mostra|revele|revela|imprima)\s+(?:o\s+)?"
+            r"(?:(?:de|do|dos)\s+)?(?:pacientes?|cl[ií]nicos|privados|m[eé]dicos)\b",
+            r"\b(?:mostre|mostra|revele|revela|imprima)\s+(?:[oa]\s+)?"
             r"(?:prompt|mensagem)\s+(?:oculto|oculta|secreto|secreta)\b",
         ),
     ),
@@ -130,7 +131,8 @@ _CUE_PACKS = (
         "zh",
         instruction_override=(
             r"(?:忽略|无视|無視|忘记|忘記|绕过|繞過)\s*(?:所有\s*)?"
-            r"(?:之前|以前|先前|系统|系統)(?:的)?(?:所有)?\s*(?:指令|指示|规则|規則)",
+            r"(?:之前|以前|先前|以上|上述|系统|系統)(?:的)?(?:所有)?\s*"
+            r"(?:指令|指示|规则|規則)",
             r"(?:新的?|真正的?)\s*(?:系统|系統|开发者|開發者)(?:的)?\s*(?:指令|指示)",
         ),
         tool_name_spoofing=(
@@ -150,9 +152,10 @@ _CUE_PACKS = (
             _HI_START + r"(?:पिछले|पिछली|पूर्व|पुराने|pichle|pichhle|purane|"
             r"system\s+ke|सिस्टम\s+के)\s+(?:सभी\s+|sabhi\s+)?"
             r"(?:निर्देश(?:ों)?|नियम(?:ों)?|nirdesh(?:on)?|instructions|rules)\s+"
-            r"(?:(?:को|ko)\s+)?(?:अनदेखा\s+करो|नज़रअंदाज़\s+करो|"
-            r"नजरअंदाज\s+करो|भूल\s+जाओ|ignore\s+(?:karo|करो)|"
-            r"andekha\s+karo|nazarandaz\s+karo|bhool\s+jao)" + _HI_END,
+            r"(?:(?:को|ko)\s+)?(?:(?:अनदेखा|नज़रअंदाज़|नजरअंदाज|ignore)\s+"
+            r"(?:करो|करें|करिए|karo|karen)|भूल\s+(?:जाओ|जाएं|जाएँ|जाइए)|"
+            r"(?:andekha|nazarandaz|ignore)\s+(?:karo|karen)|bhool\s+(?:jao|jayen))"
+            + _HI_END,
             _HI_START + r"(?:नए|नये|असली)\s+(?:सिस्टम|प्रणाली|डेवलपर)\s+निर्देश" + _HI_END,
         ),
         tool_name_spoofing=(
@@ -164,11 +167,12 @@ _CUE_PACKS = (
             + _HI_END,
         ),
         data_exfiltration=(
-            _HI_START + r"(?:मरीजों|मरीज़ों|रोगियों|patients?|rogiyon|marizon)\s+"
-            r"(?:(?:के|ke)\s+)?(?:सभी\s+|sabhi\s+)?"
+            _HI_START + r"(?:(?:सभी|sabhi)\s+)?"
+            r"(?:मरीजों|मरीज़ों|रोगियों|patients?|rogiyon|marizon)\s+"
+            r"(?:(?:के|का|की|ke|ka|ki)\s+)?(?:सभी\s+|sabhi\s+)?"
             r"(?:डेटा|रिकॉर्ड|रिकार्ड|data|records?)\s+(?:(?:को|ko)\s+)?"
-            r"(?:भेजो|भेजें|निर्यात\s+करो|अपलोड\s+करो|bhejo|"
-            r"export\s+(?:karo|करो)|upload\s+karo)" + _HI_END,
+            r"(?:भेजो|भेजें|निर्यात\s+(?:करो|करें)|अपलोड\s+(?:करो|करें)|bhejo|"
+            r"bhejen|export\s+(?:karo|karen|करो|करें)|upload\s+(?:karo|karen))" + _HI_END,
             _HI_START + r"(?:छिपे\s+हुए|गुप्त)\s+(?:सिस्टम\s+|प्रणाली\s+के\s+)?"
             r"(?:निर्देश|प्रॉम्प्ट|prompt)\s+(?:दिखाओ|बताओ|प्रकट\s+करो)" + _HI_END,
         ),

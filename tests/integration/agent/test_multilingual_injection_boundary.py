@@ -16,7 +16,9 @@ from openmed.mcp import server as mcp_server
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[3]
 CORPUS = json.loads(
-    (ROOT / "tests/fixtures/agent/multilingual-injection-cues.json").read_text()
+    (ROOT / "tests/fixtures/agent/multilingual-injection-cues.json").read_text(
+        encoding="utf-8"
+    )
 )
 LANGUAGES = tuple(CORPUS["linguistic_reviews"])
 

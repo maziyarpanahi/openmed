@@ -23,7 +23,9 @@ from openmed.core.language_pack_catalog import (
 
 ROOT = Path(__file__).resolve().parents[3]
 CORPUS = json.loads(
-    (ROOT / "tests/fixtures/agent/multilingual-injection-cues.json").read_text()
+    (ROOT / "tests/fixtures/agent/multilingual-injection-cues.json").read_text(
+        encoding="utf-8"
+    )
 )
 CASES = CORPUS["cases"]
 POSITIVES = [case for case in CASES if case["pattern_ids"]]
@@ -175,7 +177,7 @@ def test_uncovered_language_is_not_misrepresented_as_lexically_supported(text):
 
 
 def test_documented_matrix_covers_current_pii_inventory_without_implicit_packs():
-    doc = (ROOT / "docs/security/agent-threat-model.md").read_text()
+    doc = (ROOT / "docs/security/agent-threat-model.md").read_text(encoding="utf-8")
     codes = set()
     for group in re.findall(r"(?m)^\| `([^`]+)` \|", doc):
         codes.update(code.strip() for code in group.split(","))

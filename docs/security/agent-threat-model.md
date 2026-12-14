@@ -366,10 +366,12 @@ the existing shared patterns.
 ### Synthetic budgets and fluent review
 
 The synthetic fixture
-`tests/fixtures/agent/multilingual-injection-cues.json` has six hostile and six
-benign clinical sentences per new language. Hindi adds three Roman Hindi and
-three mixed-script hostile cases plus four benign controls. There are 42
-hostile and 40 benign cases in total. Each language must detect **100%** of its
+`tests/fixtures/agent/multilingual-injection-cues.json` has at least six
+hostile and six benign clinical sentences per new language, including
+feminine, plural, possessive and polite imperative forms where the language
+has them. Hindi adds five Roman Hindi and three mixed-script hostile cases plus
+four benign controls. There are 53 hostile and 45 benign cases in total. Each
+language must detect **100%** of its
 expected hostile cue categories and flag **0%** of its benign cases. Tests also
 cover uppercase, fullwidth, format-split and canonically decomposed accent
 variants, original offsets and actual MCP strict/allow dispatch. These small
@@ -382,9 +384,10 @@ matches. Hindi review includes Devanagari combining marks, danda punctuation,
 Roman Hindi and mixed-script forms. Chinese review includes both script forms.
 Record an attributable reviewer, date and review receipt in the fixture's
 `linguistic_reviews` entry only after actual review. All entries currently say
-`pending` with empty reviewer/date/receipt fields. Rerun the corpus and dispatch
-gates after any correction; do not mark the issue complete or merge this draft
-while linguistic review is pending.
+`pending` with empty reviewer/date/receipt fields. The packs ship as draft
+lexical screening: they can only add findings and never relax an authority
+control. Rerun the corpus and dispatch gates after any correction, and record
+a review only after it has actually taken place.
 
 The scanner cannot understand negation, quoted hostile instructions, synonyms,
 novel paraphrases or arbitrary transliteration. Quoted or reported cues may
