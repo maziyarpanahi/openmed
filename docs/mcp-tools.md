@@ -36,7 +36,7 @@ the MCP tool list only when their plugin is enabled.
 | `openmed_analyze_text` | Analyze Clinical Text | 1.0.0 | yes | no | yes | no |
 | `openmed_brief` | Build Guarded Clinical Brief | 1.0.0 | yes | no | yes | no |
 | `openmed_clinical_pipeline` | Plan Clinical Pipeline | 1.0.0 | yes | no | yes | yes |
-| `openmed_decide` | Evaluate Fixed-Option Decision | 1.1.0 | yes | no | yes | no |
+| `openmed_decide` | Evaluate Fixed-Option Decision | 1.2.0 | yes | no | yes | no |
 | `openmed_deidentify` | De-identify Clinical Text | 1.0.0 | yes | no | yes | no |
 | `openmed_export_fhir` | Export Clinical Spans to FHIR | 1.0.0 | yes | no | yes | no |
 | `openmed_extract_pii` | Extract PII and PHI | 1.0.0 | yes | no | yes | no |
