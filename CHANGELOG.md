@@ -725,6 +725,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Map every source code point in `normalize_unicode_with_offsets` when canonical
+  normalization reorders or composes combining marks: the offset map used to
+  give the first output an empty span and leave the reordered mark outside every
+  span, so a detected span over the composed character projected short of the
+  source (#4874).
 - Return the typed metadata errors for federated round and schedule JSON that is
   deeply nested or carries an oversized integer literal, instead of leaking
   `RecursionError` and the interpreter's integer digit limit (#3880).
