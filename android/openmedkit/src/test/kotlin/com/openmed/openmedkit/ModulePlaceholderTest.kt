@@ -11,6 +11,6 @@ import org.robolectric.annotation.Config
 class ModulePlaceholderTest {
     @Test
     fun exposesPlaceholderVersion() {
-        assertEquals("4.0.0", OpenMedKit.VERSION)
+        assertEquals("4.1.0", OpenMedKit.VERSION)
     }
 }
