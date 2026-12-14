@@ -304,7 +304,7 @@ Local paths to user-supplied evaluation data. Every path is supplied by the user
 
 Service-adjacent integrations: egress policy, the privacy proxy, the sidecar, webhook signing, terminology caches and out-of-process bridges.
 
-23 settings.
+24 settings.
 
 | Variable | Description | Type | Default | Bounds | Secret | Module |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -322,6 +322,7 @@ Service-adjacent integrations: egress policy, the privacy proxy, the sidecar, we
 | `OPENMED_PRIVACY_PROXY_MAX_REQUEST_BYTES` | Largest privacy-proxy request body in bytes. | integer | `16777216` | minimum 1; maximum 268,435,456 | no | `openmed.service.privacy_proxy.settings` |
 | `OPENMED_PRIVACY_PROXY_MAX_STREAM_SECONDS` | Longest privacy-proxy streaming response, in seconds. | number | `300.0` | above 0; maximum 86,400 | no | `openmed.service.privacy_proxy.settings` |
 | `OPENMED_PRIVACY_PROXY_MAX_TEXT_CHARS` | Largest total message text in one privacy-proxy request, in characters. | integer | `1000000` | minimum 1; maximum 67,108,864 | no | `openmed.service.privacy_proxy.settings` |
+| `OPENMED_PRIVACY_PROXY_MODELS` | Comma-separated model identifiers the privacy proxy advertises at GET /v1/models. | list (comma-separated) | `openmed-local` | - | no | `openmed.service.privacy_proxy.models` |
 | `OPENMED_PRIVACY_PROXY_TRUSTED_HOSTS` | Comma-separated allowed Host header values for the privacy proxy; the global '&#42;' is rejected. | list (comma-separated) | `localhost,127.0.0.1,[::1]` | - | no | `openmed.service.privacy_proxy.settings` |
 | `OPENMED_SIDECAR_HASH_SECRET` | Secret that keys sidecar hashes; unset uses a random per-process secret. | string | secret, no default | - | yes | `openmed.service.sidecar` |
 | `OPENMED_SIDECAR_HASH_SECRET_FILE` | File holding `OPENMED_SIDECAR_HASH_SECRET`, such as a mounted secret. | string (path) | unset | - | no | `openmed.service.sidecar` |

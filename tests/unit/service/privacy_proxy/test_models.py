@@ -10,7 +10,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from openmed.service.privacy_proxy.app import create_app
-from openmed.service.privacy_proxy.models import resolve_models
+from openmed.service.privacy_proxy.models import (
+    DEFAULT_MODEL,
+    PRIVACY_PROXY_MODELS_ENV_VAR,
+    resolve_models,
+)
 
 FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "privacy_proxy"
 
@@ -123,3 +127,19 @@ def test_models_endpoint_requires_authentication_when_auth_is_enabled():
         response = client.get("/v1/models")
 
     assert response.status_code == 401
+
+
+def test_models_environment_variable_is_declared_in_the_settings_schema(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from openmed.core.settings_registry import get_setting_declaration
+
+    declaration = get_setting_declaration(PRIVACY_PROXY_MODELS_ENV_VAR)
+
+    assert declaration.module == "openmed.service.privacy_proxy.models"
+    assert declaration.secret is False
+    assert declaration.env_format == "csv"
+    assert declaration.to_dict()["default"] == [DEFAULT_MODEL]
+
+    monkeypatch.delenv(PRIVACY_PROXY_MODELS_ENV_VAR, raising=False)
+    assert resolve_models() == tuple(declaration.to_dict()["default"])
