@@ -88,11 +88,13 @@ _DOSE_UNITS: frozenset[str] = frozenset(
     {"mg", "mcg", "g", "kg", "ml", "l", "unit", "units", "meq", "iu", "%"}
 )
 
-# A comma immediately before a number may belong to a localized decimal or
-# grouped quantity. Without a language argument, refuse that suffix instead of
-# treating its fractional or grouped tail as a standalone dose.
+# A non-abbreviation dot, or digit-comma immediately before a number, may
+# belong to an unsupported leading-decimal, localized decimal, or grouped
+# quantity. Without a language argument, refuse that suffix instead of
+# treating its fractional or grouped tail as a standalone dose. A dot after a
+# letter remains valid for compact abbreviations such as ``Tab.500 mg``.
 _DOSE_RE = re.compile(
-    r"(?<![\w,])(\d+(?:\.\d+)?)\s*([A-Za-z%]+)",
+    r"(?<!(?<![A-Za-z])\.)(?<!\w)(?<!\d,)(\d+(?:\.\d+)?)\s*([A-Za-z%]+)",
 )
 _ROUTE_RES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(rf"(?<!\w){re.escape(cue)}(?!\w)", re.IGNORECASE), route)
