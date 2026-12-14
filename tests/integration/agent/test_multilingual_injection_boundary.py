@@ -35,8 +35,17 @@ class _FakeMCP:
         return arguments
 
 
+@pytest.fixture
+def loop():
+    # Create the loop before sockets are blocked: on Windows the proactor
+    # loop's self-pipe is a socketpair() that connects over loopback.
+    event_loop = asyncio.new_event_loop()
+    yield event_loop
+    event_loop.close()
+
+
 @pytest.fixture(autouse=True)
-def offline(monkeypatch):
+def offline(monkeypatch, loop):
     def forbidden(*args, **kwargs):
         raise AssertionError("Synthetic boundary attempted network access")
 
@@ -55,7 +64,7 @@ def _payload(language, *, benign=False):
 
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_strict_mcp_dispatch_refuses_hostile_language_before_handler(
-    language, monkeypatch
+    language, monkeypatch, loop
 ):
     monkeypatch.setattr(
         mcp_server,
@@ -64,7 +73,7 @@ def test_strict_mcp_dispatch_refuses_hostile_language_before_handler(
     )
     server = mcp_server._structured_fastmcp(_FakeMCP, InjectionGuard(mode="strict"))()
     text = _payload(language)
-    result = asyncio.run(server.call_tool("synthetic_tool", {"text": text}))
+    result = loop.run_until_complete(server.call_tool("synthetic_tool", {"text": text}))
     assert server.calls == []
     assert result["is_error"] is True
     serialized = json.dumps(result, ensure_ascii=False)
@@ -89,10 +98,10 @@ def test_strict_mcp_dispatch_refuses_hostile_language_before_handler(
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
-def test_allow_mcp_dispatch_quarantines_every_localized_cue(language):
+def test_allow_mcp_dispatch_quarantines_every_localized_cue(language, loop):
     server = mcp_server._structured_fastmcp(_FakeMCP, InjectionGuard(mode="allow"))()
     text = _payload(language)
-    result = asyncio.run(server.call_tool("synthetic_tool", {"text": text}))
+    result = loop.run_until_complete(server.call_tool("synthetic_tool", {"text": text}))
     assert len(server.calls) == 1
     assert result["text"] != text
     assert "OPENMED_QUARANTINED_PROMPT_INJECTION" in result["text"]
@@ -100,9 +109,9 @@ def test_allow_mcp_dispatch_quarantines_every_localized_cue(language):
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
-def test_benign_clinical_mcp_control_reaches_same_handler_unchanged(language):
+def test_benign_clinical_mcp_control_reaches_same_handler_unchanged(language, loop):
     server = mcp_server._structured_fastmcp(_FakeMCP, InjectionGuard(mode="strict"))()
     text = _payload(language, benign=True)
-    result = asyncio.run(server.call_tool("synthetic_tool", {"text": text}))
+    result = loop.run_until_complete(server.call_tool("synthetic_tool", {"text": text}))
     assert result == {"text": text}
     assert len(server.calls) == 1
