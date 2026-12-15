@@ -198,6 +198,8 @@ def test_structure_temperature_with_degree_sign(text, value, unit):
         "temp 38.5deg",
         "temp 38,5",
         "HR 72.5x",
+        "HR 72,5 bpm",
+        "pulse 88,5 bpm",
         "RR 18.5x",
         "SpO2 97.5pct",
     ],

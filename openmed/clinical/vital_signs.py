@@ -100,7 +100,7 @@ _HEART_RATE_RE = re.compile(
     re.IGNORECASE,
 )
 _BPM_ONLY_RE = re.compile(
-    rf"(?<!\w)(?P<value>{_NUMERIC})\s*(?P<unit>bpm){_TRAILING_BOUNDARY}",
+    rf"(?<![\w.,]){_VALUE}\s*(?P<unit>bpm){_TRAILING_BOUNDARY}",
     re.IGNORECASE,
 )
 _LOCALIZED_BLOOD_PRESSURE_VALUE_RE = re.compile(
