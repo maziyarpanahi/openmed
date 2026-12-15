@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Draft multilingual lexical injection cue packs for Spanish, French, German,
+  Portuguese, Chinese and Hindi, with offset-only findings, synthetic coverage
+  budgets and explicit pending fluent contributor review (#3782).
+- Add a versioned FHIR R4 reference-server compatibility suite that reports only
+  server name, declared version, case, outcome and a fixed reason code, with an
+  opt-in local container profile (#3197).
 - Name the prosecutor, journalist and marketer attacker models in the
   re-identification risk guide, map each to the field OpenMed emits and say
   that a public release should lead with the maximum risk (#4978).
