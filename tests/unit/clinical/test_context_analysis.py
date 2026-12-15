@@ -200,3 +200,43 @@ def test_cancellation_and_postprocessing_deadline_cannot_return_partial_success(
     monkeypatch.setattr("openmed.clinical.analysis.resolve_clinical_language", delayed)
     with pytest.raises(ClinicalAnalysisError, match="clinical_timeout"):
         analyze_clinical_context("Diabetes.", [], language="en")
+
+
+@pytest.mark.parametrize(
+    ("previous", "current", "expected", "origin"),
+    [
+        ("Family History:\nAsthma", "Cough", "patient", "default"),
+        ("Family History:\n- Mother with asthma", "Cough", "patient", "default"),
+        ("Social History:\nRoommate with asthma", "Cough", "patient", "default"),
+        ("Family History:\nAsthma.", "Cough", "patient", "default"),
+        ("Family History:\nAsthma", "Father with Cough", "family", "local"),
+        ("Family History:\nAsthma", "Donor with Cough", "other", "local"),
+    ],
+)
+def test_subject_cues_respect_detected_section_start(
+    previous, current, expected, origin
+):
+    text = f"{previous}\nAssessment:\n{current}"
+    result = analyze_clinical_context(
+        text, [span(text, "Cough")], language="en", entity_coverage_complete=True
+    )
+    (record,) = result["tasks"]["assertions"]["records"]
+    assert record["experiencer"] == expected
+    assert record["context_sources"]["experiencer"] == origin
+    assert text[record["start"] : record["end"]] == "Cough"
+    cues = [e for e in record["evidence"] if e["source"] == "subject_cue"]
+    assert len(cues) == int(origin == "local")
+    assert all(e["start"] >= text.index("Assessment:") for e in cues)
+
+
+def test_family_prior_survives_but_does_not_cross_into_assessment():
+    text = "Family History:\n- Asthma\nAssessment:\nCough"
+    spans = [span(text, name) for name in ("Asthma", "Cough")]
+    result = analyze_clinical_context(
+        text, spans, language="en", entity_coverage_complete=True
+    )
+    first, second = result["tasks"]["assertions"]["records"]
+    assert first["experiencer"] == "family"
+    assert first["context_sources"]["experiencer"] == "section"
+    assert second["experiencer"] == "patient"
+    assert second["context_sources"]["experiencer"] == "default"
