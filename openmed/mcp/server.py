@@ -2436,6 +2436,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print the OpenMed package version and exit.",
     )
+    parser.add_argument(
+        "--list-tools",
+        action="store_true",
+        help="Print the registered tools and exit without starting a server.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="With --list-tools, print the tools as JSON.",
+    )
     return parser
 
 
@@ -2445,6 +2455,19 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     if args.version:
         print(openmed.__version__)
+        return 0
+
+    if args.list_tools:
+        specs = TOOL_REGISTRY.latest_specs()
+        if args.json:
+            tools = [
+                {"name": spec.name, "version": spec.version, **spec.annotations()}
+                for spec in specs
+            ]
+            print(json.dumps(tools, indent=2))
+        else:
+            for spec in specs:
+                print(spec.name, spec.version, spec.title, spec.annotations())
         return 0
 
     transport = args.transport

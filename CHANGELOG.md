@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `openmed-mcp --list-tools`, which prints each registered tool's name,
+  version, title and behavior hints without starting a server, and `--json`
+  for machine-readable output; it works without the `mcp` package (#5186).
 - Draft multilingual lexical injection cue packs for Spanish, French, German,
   Portuguese, Chinese and Hindi, with offset-only findings, synthetic coverage
   budgets and explicit pending fluent contributor review (#3782).

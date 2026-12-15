@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import builtins
+import json
 from importlib import metadata
 from typing import Any
 
 import pytest
 
 from openmed.mcp import server
+from openmed.mcp.tool_registry import TOOL_REGISTRY
+
+HINTS = ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")
 
 
 def test_console_entry_point_resolves() -> None:
@@ -64,3 +69,79 @@ def test_console_entry_point_runs_transport(
         },
         "transport": expected_transport,
     }
+
+
+@pytest.fixture
+def no_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail_create_mcp_server(**kwargs: Any) -> None:
+        raise AssertionError("--list-tools must not create the MCP server")
+
+    monkeypatch.setattr(server, "create_mcp_server", fail_create_mcp_server)
+
+
+def test_list_tools_prints_every_registered_tool(
+    no_server: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    exit_code = server.main(["--list-tools"])
+
+    lines = capsys.readouterr().out.splitlines()
+    specs = TOOL_REGISTRY.latest_specs()
+    assert exit_code == 0
+    assert [line.split()[0] for line in lines] == [spec.name for spec in specs]
+    for line, spec in zip(lines, specs):
+        assert spec.version in line
+        assert spec.title in line
+
+
+def test_list_tools_json_carries_the_four_hints_per_tool(
+    no_server: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    exit_code = server.main(["--list-tools", "--json"])
+
+    tools = json.loads(capsys.readouterr().out)
+    specs = TOOL_REGISTRY.latest_specs()
+    assert exit_code == 0
+    assert tools == [
+        {"name": spec.name, "version": spec.version, **spec.annotations()}
+        for spec in specs
+    ]
+    for tool in tools:
+        assert all(isinstance(tool[hint], bool) for hint in HINTS)
+
+
+def test_list_tools_works_without_the_mcp_package(
+    no_server: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    real_import = builtins.__import__
+
+    def import_without_mcp(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "mcp" or name.startswith("mcp."):
+            raise ImportError(f"blocked import of {name}")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_without_mcp)
+
+    exit_code = server.main(["--list-tools", "--json"])
+
+    names = [tool["name"] for tool in json.loads(capsys.readouterr().out)]
+    assert exit_code == 0
+    assert names == [spec.name for spec in TOOL_REGISTRY.latest_specs()]
+
+
+def test_json_without_list_tools_still_runs_the_server(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[str] = []
+
+    class FakeServer:
+        def run(self, *, transport: str) -> None:
+            calls.append(transport)
+
+    monkeypatch.delenv("OPENMED_MCP_TRANSPORT", raising=False)
+    monkeypatch.setattr(server, "create_mcp_server", lambda **kwargs: FakeServer())
+
+    assert server.main(["--json"]) == 0
+    assert calls == ["stdio"]
+    assert capsys.readouterr().out == ""
