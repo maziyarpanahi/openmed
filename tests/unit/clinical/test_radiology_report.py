@@ -226,6 +226,127 @@ def test_earliest_stated_category_wins_when_multiple_present():
 
 
 # ---------------------------------------------------------------------------
+# LI-RADS, PI-RADS, TI-RADS and O-RADS (stated only, never inferred)
+# ---------------------------------------------------------------------------
+
+
+def test_captures_stated_organ_system_category(subtests):
+    for text, system, category in [
+        # LI-RADS: LR-1 to LR-5, LR-M, LR-TIV and LR-NC.
+        ("IMPRESSION: Segment VI observation, LI-RADS 4.", "LI-RADS", "4"),
+        ("IMPRESSION: LI-RADS category 5.", "LI-RADS", "5"),
+        ("IMPRESSION: LI-RADS 5, arterial phase hyperenhancement.", "LI-RADS", "5"),
+        ("IMPRESSION: LI-RADS LR-5.", "LI-RADS", "5"),
+        ("IMPRESSION: LI-RADS category LR-M.", "LI-RADS", "M"),
+        ("IMPRESSION: LI-RADS: LR-TIV.", "LI-RADS", "TIV"),
+        ("IMPRESSION: Not categorizable, LI-RADS NC.", "LI-RADS", "NC"),
+        ("IMPRESSION: li-rads lr-m.", "LI-RADS", "M"),
+        ("IMPRESSION: LIRADS 3.", "LI-RADS", "3"),
+        ("IMPRESSION: LI RADS 2.", "LI-RADS", "2"),
+        ("IMPRESSION: LI-RADS v2018 category LR-4.", "LI-RADS", "4"),
+        # PI-RADS: 1 to 5.
+        ("IMPRESSION: Left peripheral zone lesion, PI-RADS 3.", "PI-RADS", "3"),
+        ("IMPRESSION: PIRADS 2.", "PI-RADS", "2"),
+        ("IMPRESSION: The PI-RADS assessment category is 4.", "PI-RADS", "4"),
+        ("IMPRESSION: PI-RADS v2.1 category 4.", "PI-RADS", "4"),
+        ("IMPRESSION: PI-RADS v2.1: 4.", "PI-RADS", "4"),
+        ("IMPRESSION: PI-RADS version 2.1 score: 5.", "PI-RADS", "5"),
+        # TI-RADS: TR1 to TR5.
+        ("IMPRESSION: Right lobe nodule, TI-RADS 4.", "TI-RADS", "4"),
+        ("IMPRESSION: TI RADS 2.", "TI-RADS", "2"),
+        ("IMPRESSION: TI-RADS: TR 4.", "TI-RADS", "4"),
+        ("IMPRESSION: ACR TI-RADS category TR3.", "TI-RADS", "3"),
+        ("IMPRESSION: ACR-TIRADS TR5.", "TI-RADS", "5"),
+        # O-RADS: 0 to 5, with an optional ultrasound or MRI tag.
+        ("IMPRESSION: Left adnexal lesion, O-RADS 4.", "O-RADS", "4"),
+        ("IMPRESSION: Incomplete evaluation, O-RADS 0.", "O-RADS", "0"),
+        ("IMPRESSION: O-RADS US 3.", "O-RADS", "3"),
+        ("IMPRESSION: O-RADS MRI score 2.", "O-RADS", "2"),
+        ("IMPRESSION: O-RADS-MRI score 4.", "O-RADS", "4"),
+        ("IMPRESSION: ORADS ultrasound category 5.", "O-RADS", "5"),
+        ("IMPRESSION: O-RADS US v2022 category 2.", "O-RADS", "2"),
+    ]:
+        with subtests.test(text=text, system=system, category=category):
+            parsed = parse_radiology_report(text)
+            assert parsed["assessment_system"] == system
+            assert parsed["assessment_category"] == category
+
+
+def test_does_not_capture_organ_system_reference_text(subtests):
+    for text in [
+        # A legend that lists every category is reference material.
+        "Legend: LI-RADS 1, 2, 3, 4, 5, M, TIV.",
+        "Legend: LI-RADS 1 definitely benign, 2 probably benign, 5 definitely HCC.",
+        "Legend: PI-RADS 1, 2, 3, 4, 5.",
+        "Legend: TI-RADS TR1, TR2, TR3, TR4, TR5.",
+        "Legend: O-RADS 0, 1, 2, 3, 4, 5.",
+        "PI-RADS 1: very low; PI-RADS 2: low.",  # legend entries
+        "PI-RADS categories 1 to 5 grade the likelihood of cancer.",  # range
+        "The TI-RADS scale assigns TR1 to TR5.",  # scale
+        "O-RADS categories 0-5 were reviewed.",  # range
+        "We used the LI-RADS lexicon for reporting.",  # token, no category
+        # An edition number is not a category.
+        "Reported using PI-RADS 2.1.",
+        "Reported using PI-RADS v2.1.",
+        "Reported using PI-RADS version 2.1.",
+        "LI-RADS v2018 criteria were applied.",
+        "LI-RADS 2018 was used.",
+        "O-RADS US v2022 lexicon.",
+        # Out of range for the system.
+        "LI-RADS 6.",
+        "PI-RADS 0.",
+        "PI-RADS 6.",
+        "TI-RADS 0.",
+        "TI-RADS 6.",
+        "O-RADS 6.",
+        # Counts next to the token are not categories.
+        "PI-RADS 4 lesions were identified.",
+        "LI-RADS 3 observations in the right lobe.",
+        # Not a diagnostic category, or a word that starts like one.
+        "LI-RADS LR-TR viable.",
+        "LI-RADS major features were assessed.",
+        # Other systems that share a suffix or reuse the digits.
+        "EU-TIRADS 4.",
+        "K-TIRADS 5.",
+        "CO-RADS 4.",
+        "NI-RADS 2.",
+    ]:
+        with subtests.test(text=text):
+            parsed = parse_radiology_report(text)
+            assert parsed["assessment_system"] is None
+            assert parsed["assessment_category"] is None
+
+
+def test_edition_or_count_does_not_shadow_stated_organ_system_category(subtests):
+    for text, system, category in [
+        (
+            "FINDINGS: Reported per PI-RADS v2.1.\nIMPRESSION: PI-RADS category 4.",
+            "PI-RADS",
+            "4",
+        ),
+        (
+            "FINDINGS: Two LI-RADS 3 observations in the right lobe.\n"
+            "IMPRESSION: LI-RADS category 4.",
+            "LI-RADS",
+            "4",
+        ),
+    ]:
+        with subtests.test(text=text):
+            parsed = parse_radiology_report(text)
+            assert parsed["assessment_system"] == system
+            assert parsed["assessment_category"] == category
+
+
+def test_earliest_stated_category_wins_across_systems():
+    parsed = parse_radiology_report(
+        "IMPRESSION: Prostate lesion, PI-RADS 4. Incidental liver observation, "
+        "LI-RADS 3."
+    )
+    assert parsed["assessment_system"] == "PI-RADS"
+    assert parsed["assessment_category"] == "4"
+
+
+# ---------------------------------------------------------------------------
 # Advisory
 # ---------------------------------------------------------------------------
 
@@ -235,3 +356,8 @@ def test_advisory_states_category_is_read_not_computed():
     assert "read verbatim" in lowered
     assert "never computed" in lowered
     assert "makes no assessment decision" in lowered
+
+
+def test_advisory_names_every_supported_system():
+    for system in ("BI-RADS", "Lung-RADS", "LI-RADS", "PI-RADS", "TI-RADS", "O-RADS"):
+        assert system in RADIOLOGY_REPORT_ADVISORY
