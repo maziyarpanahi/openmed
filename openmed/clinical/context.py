@@ -1735,9 +1735,12 @@ def assert_context(
             section=section_signal,
             language=language,
         )
+        # A list can end without punctuation. Keep subject cues inside the
+        # matched section, while returning document offsets on the enriched span.
+        left, right = _offsets_of(matched_section) or (0, len(section_text))
         assignment = resolve_experiencer(
-            section_text,
-            {"start": start, "end": end},
+            section_text[left:right],
+            {"start": start - left, "end": end - left},
             section_experiencer=section_experiencer or assertion.experiencer,
             language=language,
         )

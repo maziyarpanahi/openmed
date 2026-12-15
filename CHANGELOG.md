@@ -731,6 +731,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep subject cues from crossing a detected section boundary when a clinical
+  list ends without punctuation before the next heading.
 - Return the typed metadata errors for federated round and schedule JSON that is
   deeply nested or carries an oversized integer literal, instead of leaking
   `RecursionError` and the interpreter's integer digit limit (#3880).

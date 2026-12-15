@@ -20,6 +20,11 @@ assertion = result["tasks"]["assertions"]["records"][0]
 assert assertion["experiencer"] == "family"
 ```
 
+When a detected section contains a finding, only subject cues in that section
+can override its experiencer prior. A family-history list can end without a
+period before an assessment. A relative in that list does not own the next
+assessment's findings. Explicit subject cues in the assessment still apply.
+
 The upstream caller must verify complete input-token coverage before setting
 `entity_coverage_complete=True`. With incomplete coverage, only the independent
 section task can succeed. Entity/assertion records are withheld. Unknown labels,
