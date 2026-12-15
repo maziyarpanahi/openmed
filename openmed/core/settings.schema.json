@@ -1932,6 +1932,15 @@
           "x-secret": false,
           "x-module": "openmed.service.privacy_proxy.settings"
         },
+        "OPENMED_PRIVACY_PROXY_MODELS": {
+          "description": "Comma-separated model identifiers the privacy proxy advertises at GET /v1/models.",
+          "type": "array",
+          "items": {"type": "string"},
+          "default": ["openmed-local"],
+          "x-env-format": "csv",
+          "x-secret": false,
+          "x-module": "openmed.service.privacy_proxy.models"
+        },
         "OPENMED_PRIVACY_PROXY_TRUSTED_HOSTS": {
           "description": "Comma-separated allowed Host header values for the privacy proxy; the global '*' is rejected.",
           "type": "array",
