@@ -61,6 +61,15 @@ def test_models_endpoint_returns_anthropic_shape_when_version_header_is_present(
     assert client.transport_calls == []  # type: ignore[attr-defined]
 
 
+def test_models_endpoint_returns_openai_shape_when_version_header_is_empty():
+    with _client() as client:
+        response = client.get("/v1/models", headers={"anthropic-version": ""})
+
+    assert response.status_code == 200
+    assert response.json() == _load("models_openai.json")
+    assert client.transport_calls == []  # type: ignore[attr-defined]
+
+
 def test_models_endpoint_lists_explicit_ids_in_order_without_duplicates():
     with _client(models=["alpha-model", "beta-model", "alpha-model"]) as client:
         response = client.get("/v1/models")

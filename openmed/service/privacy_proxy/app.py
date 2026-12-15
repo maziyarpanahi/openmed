@@ -576,7 +576,7 @@ def create_app(
     async def list_models(request: Request) -> Any:
         """List the advertised model ids without invoking a model or transport."""
         model_ids: tuple[str, ...] = request.app.state.privacy_proxy_models
-        if "anthropic-version" in request.headers:
+        if request.headers.get("anthropic-version"):
             data = [
                 {
                     "type": "model",
