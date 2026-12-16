@@ -28,7 +28,7 @@ import random
 import re
 import unicodedata
 from bisect import bisect_left, bisect_right
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -1078,7 +1078,157 @@ def _pii_merge_metadata(entity: Mapping[str, Any]) -> dict[str, Any] | None:
     if entity.get("calendar"):
         # Value-free calendar code from a non-Gregorian month-name date rule.
         metadata["calendar"] = str(entity["calendar"])
+    if entity.get("adjacent_span_merge"):
+        metadata["adjacent_span_merge"] = dict(entity["adjacent_span_merge"])
     return metadata or None
+
+
+# Entity metadata that describes the surface or offsets of one fragment. A
+# merged span has a new surface, so it must not inherit these.
+_FRAGMENT_SURFACE_METADATA_KEYS = frozenset(
+    {
+        "normalized_end",
+        "normalized_start",
+        "normalized_text_hash",
+        "span_valid",
+    }
+)
+
+
+def _merge_adjacent_spans_in_result(
+    text: str,
+    pii_result: Any,
+    *,
+    source_text: Optional[str] = None,
+    to_source_offsets: Optional[Callable[[int, int], tuple[int, int]]] = None,
+    can_join: Optional[Callable[[str, str], bool]] = None,
+) -> tuple[Any, int]:
+    """Join adjacent same-family identifier fragments of a finished result.
+
+    This is the one step behind ``merge_adjacent_spans`` in ``extract_pii``
+    and in the de-identification pipeline. It runs last, on the spans that
+    would otherwise be returned or redacted as they are. So it never changes
+    which fragments are detected: it only replaces an eligible run of
+    fragments by one span that also covers the text between them.
+
+    The rule is the one in
+    :func:`openmed.core.pii_entity_merger.merge_adjacent_identifier_spans`.
+    ``text`` is the text that the entity offsets refer to. When that is a
+    normalized copy, pass the caller's text as ``source_text`` and the offset
+    mapping as ``to_source_offsets``: the gap between two fragments is then
+    read from the source text, with its real whitespace and line breaks.
+
+    Args:
+        text: Text that the entity offsets of ``pii_result`` refer to.
+        pii_result: Prediction result whose entities are merged.
+        source_text: Caller's source text when ``text`` is a normalized copy.
+        to_source_offsets: Maps a ``(start, end)`` span in ``text`` to its
+            span in ``source_text``.
+        can_join: Optional veto. It receives the labels of two fragments
+            that the gap rules accept and returns whether they may be joined.
+
+    Returns:
+        The result and the number of merged spans it now holds.
+    """
+    from .pii_entity_merger import _adjacent_span_groups
+
+    entities = list(getattr(pii_result, "entities", ()) or ())
+    positions = [
+        position
+        for position, entity in enumerate(entities)
+        if _has_text_bounds(entity, text)
+    ]
+    if len(positions) < 2:
+        return pii_result, 0
+
+    groups = _adjacent_span_groups(
+        [_adjacent_merge_entity_dict(entities[position]) for position in positions],
+        text,
+        source_text=source_text,
+        to_source_offsets=to_source_offsets,
+        can_join=(
+            None
+            if can_join is None
+            else lambda left, right: can_join(
+                str(left["entity_type"]), str(right["entity_type"])
+            )
+        ),
+    )
+    merged_at: dict[int, EntityPrediction] = {}
+    absorbed: set[int] = set()
+    for group in groups:
+        if len(group.members) < 2:
+            continue
+        # The merged span keeps the label of one fragment, so it also keeps
+        # the label-bound metadata of that fragment.
+        winner = entities[positions[group.winner]]
+        metadata = {
+            key: value
+            for key, value in dict(getattr(winner, "metadata", None) or {}).items()
+            if key not in _FRAGMENT_SURFACE_METADATA_KEYS
+        }
+        metadata.update(_pii_merge_metadata(group.entity) or {})
+        start = int(group.entity["start"])
+        end = int(group.entity["end"])
+        merged_at[positions[group.members[0]]] = EntityPrediction(
+            text=text[start:end],
+            label=str(group.entity["entity_type"]),
+            start=start,
+            end=end,
+            confidence=float(group.entity["score"]),
+            metadata=metadata,
+        )
+        absorbed.update(positions[member] for member in group.members[1:])
+    if not merged_at:
+        return pii_result, 0
+
+    # Keep the order of the result: a merged span takes the place of its
+    # first fragment.
+    merged_entities = [
+        merged_at.get(position, entity)
+        for position, entity in enumerate(entities)
+        if position not in absorbed
+    ]
+    return (
+        _replace_analysis_result(pii_result, entities=merged_entities),
+        len(merged_at),
+    )
+
+
+def _has_text_bounds(entity: Any, text: str) -> bool:
+    start = getattr(entity, "start", None)
+    end = getattr(entity, "end", None)
+    return (
+        isinstance(start, int)
+        and isinstance(end, int)
+        and 0 <= start < end <= len(text)
+    )
+
+
+def _adjacent_merge_entity_dict(entity: Any) -> dict[str, Any]:
+    """Return the merger's view of a finished entity, with its provenance."""
+
+    metadata = getattr(entity, "metadata", None) or {}
+    entity_dict: dict[str, Any] = {
+        "entity_type": entity.label,
+        "score": entity.confidence,
+        "start": entity.start,
+        "end": entity.end,
+        "word": entity.text,
+    }
+    recorded_sources = metadata.get("detector_sources")
+    entity_dict["detector_sources"] = (
+        list(recorded_sources)
+        if isinstance(recorded_sources, (list, tuple)) and recorded_sources
+        else _entity_sources(entity)
+    )
+    semantic_merge = metadata.get("semantic_merge")
+    if isinstance(semantic_merge, Mapping) and semantic_merge.get("source_labels"):
+        entity_dict["source_labels"] = list(semantic_merge["source_labels"])
+    previous_merge = metadata.get("adjacent_span_merge")
+    if isinstance(previous_merge, Mapping):
+        entity_dict["adjacent_span_merge"] = dict(previous_merge)
+    return entity_dict
 
 
 def _resolve_code_mixed_token_tags(
@@ -1135,6 +1285,7 @@ def _extract_pii_batch(
     loader: Optional["ModelLoader"] = None,
     privacy_filter_pipeline: Optional[Any] = None,
     budget_clock: Optional[BudgetClock] = None,
+    merge_adjacent_spans: bool = False,
     **pipeline_kwargs: Any,
 ) -> list[Any]:
     """Extract PII for multiple texts while reusing the same backend resources."""
@@ -1322,6 +1473,15 @@ def _extract_pii_batch(
             lang=lang,
         )
 
+    if merge_adjacent_spans and use_smart_merging:
+        # Last, and on the caller's text: by now every span is mapped back
+        # from the text the model was given, so the gap rules read the real
+        # whitespace, line breaks and punctuation.
+        results = [
+            _merge_adjacent_spans_in_result(result.text, result)[0]
+            for result in results
+        ]
+
     from .quality_gates import validate_entity_spans
 
     for result in results:
@@ -1355,6 +1515,7 @@ def extract_pii(
     lid_model: Optional["TokenLIDHook"] = None,
     transliterated_name_config: Any = None,
     budget: Optional[RequestBudget] = None,
+    merge_adjacent_spans: bool = False,
 ) -> PredictionResult:
     """Extract PII entities from text with intelligent entity merging.
 
@@ -1414,6 +1575,11 @@ def extract_pii(
         budget: Optional per-request wall-time and input-character budget.
             ``None`` means unlimited. Deadline checks are cooperative, and an
             over-length input is rejected before model inference.
+        merge_adjacent_spans: Opt in to joining adjacent fragments of one
+            identifier (``first_name`` + ``last_name``, ``city`` + ``state`` +
+            ``postcode``) into one span. Off by default. It needs
+            ``use_smart_merging=True``. It runs last, on ``text`` as given,
+            and never joins across a line break or a sentence end.
 
     Returns:
         PredictionResult with detected PII entities
@@ -1494,6 +1660,7 @@ def extract_pii(
         lid_model=lid_model,
         transliterated_name_config=transliterated_name_config,
         budget_clock=budget_clock,
+        merge_adjacent_spans=merge_adjacent_spans,
         **runtime_kwargs,
     )[0]
     if cache_results:
@@ -1945,10 +2112,11 @@ def _resolved_audit_profile(
     use_smart_merging: bool,
     use_safety_sweep: bool,
     config: Any = None,
+    merge_adjacent_spans: bool = False,
 ) -> dict[str, Any]:
     from .offline import offline_mode_assertion
 
-    return {
+    profile = {
         "method": method,
         "model_name": model_name,
         "confidence_threshold": float(confidence_threshold),
@@ -1960,6 +2128,11 @@ def _resolved_audit_profile(
         "use_safety_sweep": bool(use_safety_sweep),
         "offline_assertion": offline_mode_assertion(config),
     }
+    if merge_adjacent_spans:
+        # Recorded only when the opt-in merge ran, so a report made with
+        # the default keeps its earlier shape.
+        profile["merge_adjacent_spans"] = True
+    return profile
 
 
 def _active_calibration_thresholds(
@@ -2020,6 +2193,7 @@ def _build_audit_report(
     use_safety_sweep: bool,
     policy: str,
     config: Any = None,
+    merge_adjacent_spans: bool = False,
 ) -> Any:
     from ..__about__ import __version__
     from .audit import AuditReport, hash_text, manifest_hash
@@ -2057,6 +2231,7 @@ def _build_audit_report(
             use_smart_merging=use_smart_merging,
             use_safety_sweep=use_safety_sweep,
             config=config,
+            merge_adjacent_spans=merge_adjacent_spans,
         ),
         detectors=_detector_infos(
             pii_result,
@@ -2108,6 +2283,7 @@ def _build_deidentification_result(
     policy: str = "hipaa_safe_harbor",
     audit: bool = False,
     config: Any = None,
+    merge_adjacent_spans: bool = False,
 ) -> DeidentificationResult:
     """Build a de-identification result from an existing PII result."""
     from .labels import normalize_label
@@ -2322,6 +2498,7 @@ def _build_deidentification_result(
             use_safety_sweep=use_safety_sweep,
             policy=policy,
             config=config,
+            merge_adjacent_spans=merge_adjacent_spans,
         )
 
     return DeidentificationResult(
@@ -2367,6 +2544,15 @@ def _is_mixed_label_union(entity: PIIEntity) -> bool:
     semantic_merge = metadata.get("semantic_merge")
     return isinstance(semantic_merge, Mapping) and bool(
         semantic_merge.get("mixed_label_union", False)
+    )
+
+
+def _is_adjacent_name_merge(entity: PIIEntity) -> bool:
+    """Return whether the opt-in adjacent merge joined fragments of one name."""
+    metadata = entity.metadata or {}
+    adjacent_merge = metadata.get("adjacent_span_merge")
+    return (
+        isinstance(adjacent_merge, Mapping) and adjacent_merge.get("family") == "name"
     )
 
 
@@ -2600,6 +2786,7 @@ def deidentify(
     cache_results: bool = False,
     max_cache_entries: int = 128,
     budget: Optional[RequestBudget] = None,
+    merge_adjacent_spans: bool = False,
 ) -> DeidentificationResult | "AuditReport":
     """De-identify text by detecting and redacting PII with intelligent merging.
 
@@ -2708,6 +2895,13 @@ def deidentify(
         budget: Optional per-request wall-time and input-character budget.
             ``None`` means unlimited. Deadline checks are cooperative, and an
             over-length input is rejected before model inference.
+        merge_adjacent_spans: Opt in to redacting adjacent fragments of one
+            identifier (``first_name`` + ``last_name``, ``city`` + ``state``
+            + ``postcode``) as one span, together with the text between
+            them, such as a middle initial. Off by default. It needs
+            ``use_smart_merging=True``. It never joins across a line break
+            or a sentence end, and it reads both from ``text`` as given,
+            before whitespace is normalized.
 
     Returns:
         DeidentificationResult with original and de-identified text, or
@@ -2814,6 +3008,7 @@ def deidentify(
         token_language_tags=token_language_tags,
         lid_model=lid_model,
         transliterated_name_config=transliterated_name_config,
+        merge_adjacent_spans=merge_adjacent_spans,
     )
     result = pipeline.run(
         text,
@@ -2907,15 +3102,18 @@ def _redact_entity(
     elif method == "replace":
         if anonymizer is not None:
             original = entity.original_text or entity.text
-            surrogate_label = (
-                "OTHER" if _is_mixed_label_union(entity) else entity.entity_type
-            )
-            if surrogate_vault is not None:
-                label = (
-                    "OTHER"
-                    if _is_mixed_label_union(entity)
-                    else entity.canonical_label or entity.entity_type
+            if _is_mixed_label_union(entity):
+                # ``first_name`` + ``last_name`` fragments that the opt-in
+                # adjacent merge joined are one name: draw one full-name
+                # surrogate for the whole span. Any other mixed union has no
+                # single label to draw from.
+                surrogate_label = label = (
+                    "PERSON" if _is_adjacent_name_merge(entity) else "OTHER"
                 )
+            else:
+                surrogate_label = entity.entity_type
+                label = entity.canonical_label or entity.entity_type
+            if surrogate_vault is not None:
 
                 def _create_surrogate(attempt: int) -> str:
                     key = surrogate_vault.key_for(
@@ -3043,6 +3241,11 @@ def _placeholder_label(entity: PIIEntity) -> str:
     """
     from .labels import normalize_label
 
+    if _is_mixed_label_union(entity) and _is_adjacent_name_merge(entity):
+        # ``first_name`` + ``last_name`` fragments that the opt-in adjacent
+        # merge joined are one whole name. Name it as a person, like the
+        # ``replace`` surrogate, not after whichever fragment scored higher.
+        return "PERSON"
     return entity.canonical_label or normalize_label(entity.entity_type)
 
 

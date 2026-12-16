@@ -379,11 +379,11 @@
       },
       "adeidentify": {
         "kind": "function",
-        "signature": "(text, method=..., model_name=..., confidence_threshold=..., keep_year=..., shift_dates=..., date_shift_days=..., patient_key=..., date_shift_max_days=..., date_shift_secret=..., keep_mapping=..., config=..., use_smart_merging=..., lang=..., normalize_accents=..., use_safety_sweep=..., kw:consistent=..., kw:seed=..., kw:locale=..., kw:surrogate_vault=..., kw:loader=..., kw:policy=..., kw:calibration_thresholds_path=..., kw:custom_recognizer=..., kw:abdm=..., kw:code_mixed=..., kw:token_language_tags=..., kw:lid_model=..., kw:transliterated_name_config=..., kw:audit=..., kw:cache_results=..., kw:max_cache_entries=..., kw:budget=...)"
+        "signature": "(text, method=..., model_name=..., confidence_threshold=..., keep_year=..., shift_dates=..., date_shift_days=..., patient_key=..., date_shift_max_days=..., date_shift_secret=..., keep_mapping=..., config=..., use_smart_merging=..., lang=..., normalize_accents=..., use_safety_sweep=..., kw:consistent=..., kw:seed=..., kw:locale=..., kw:surrogate_vault=..., kw:loader=..., kw:policy=..., kw:calibration_thresholds_path=..., kw:custom_recognizer=..., kw:abdm=..., kw:code_mixed=..., kw:token_language_tags=..., kw:lid_model=..., kw:transliterated_name_config=..., kw:audit=..., kw:cache_results=..., kw:max_cache_entries=..., kw:budget=..., kw:merge_adjacent_spans=...)"
       },
       "aextract_pii": {
         "kind": "function",
-        "signature": "(text, model_name=..., confidence_threshold=..., config=..., use_smart_merging=..., lang=..., cache_results=..., max_cache_entries=..., normalize_accents=..., kw:preserve_whitespace=..., kw:locale=..., kw:loader=..., kw:batch_size=..., kw:num_workers=..., kw:custom_recognizer=..., kw:abdm=..., kw:code_mixed=..., kw:token_language_tags=..., kw:lid_model=..., kw:transliterated_name_config=..., kw:budget=...)"
+        "signature": "(text, model_name=..., confidence_threshold=..., config=..., use_smart_merging=..., lang=..., cache_results=..., max_cache_entries=..., normalize_accents=..., kw:preserve_whitespace=..., kw:locale=..., kw:loader=..., kw:batch_size=..., kw:num_workers=..., kw:custom_recognizer=..., kw:abdm=..., kw:code_mixed=..., kw:token_language_tags=..., kw:lid_model=..., kw:transliterated_name_config=..., kw:budget=..., kw:merge_adjacent_spans=...)"
       },
       "analyze_text": {
         "kind": "function",
@@ -435,7 +435,7 @@
       },
       "deidentify": {
         "kind": "function",
-        "signature": "(text, method=..., model_name=..., confidence_threshold=..., keep_year=..., shift_dates=..., date_shift_days=..., patient_key=..., date_shift_max_days=..., date_shift_secret=..., keep_mapping=..., config=..., use_smart_merging=..., lang=..., normalize_accents=..., use_safety_sweep=..., kw:consistent=..., kw:seed=..., kw:locale=..., kw:surrogate_vault=..., kw:loader=..., kw:policy=..., kw:calibration_thresholds_path=..., kw:custom_recognizer=..., kw:abdm=..., kw:code_mixed=..., kw:token_language_tags=..., kw:lid_model=..., kw:transliterated_name_config=..., kw:audit=..., kw:cache_results=..., kw:max_cache_entries=..., kw:budget=...)"
+        "signature": "(text, method=..., model_name=..., confidence_threshold=..., keep_year=..., shift_dates=..., date_shift_days=..., patient_key=..., date_shift_max_days=..., date_shift_secret=..., keep_mapping=..., config=..., use_smart_merging=..., lang=..., normalize_accents=..., use_safety_sweep=..., kw:consistent=..., kw:seed=..., kw:locale=..., kw:surrogate_vault=..., kw:loader=..., kw:policy=..., kw:calibration_thresholds_path=..., kw:custom_recognizer=..., kw:abdm=..., kw:code_mixed=..., kw:token_language_tags=..., kw:lid_model=..., kw:transliterated_name_config=..., kw:audit=..., kw:cache_results=..., kw:max_cache_entries=..., kw:budget=..., kw:merge_adjacent_spans=...)"
       },
       "deidentify_document_stream": {
         "kind": "function",
@@ -471,7 +471,7 @@
       },
       "extract_pii": {
         "kind": "function",
-        "signature": "(text, model_name=..., confidence_threshold=..., config=..., use_smart_merging=..., lang=..., cache_results=..., max_cache_entries=..., normalize_accents=..., kw:preserve_whitespace=..., kw:locale=..., kw:loader=..., kw:batch_size=..., kw:num_workers=..., kw:custom_recognizer=..., kw:abdm=..., kw:code_mixed=..., kw:token_language_tags=..., kw:lid_model=..., kw:transliterated_name_config=..., kw:budget=...)"
+        "signature": "(text, model_name=..., confidence_threshold=..., config=..., use_smart_merging=..., lang=..., cache_results=..., max_cache_entries=..., normalize_accents=..., kw:preserve_whitespace=..., kw:locale=..., kw:loader=..., kw:batch_size=..., kw:num_workers=..., kw:custom_recognizer=..., kw:abdm=..., kw:code_mixed=..., kw:token_language_tags=..., kw:lid_model=..., kw:transliterated_name_config=..., kw:budget=..., kw:merge_adjacent_spans=...)"
       },
       "find_semantic_units": {
         "kind": "function",
