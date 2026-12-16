@@ -236,6 +236,7 @@ class _StreamState:
             self.seen_placeholders,
         )
         self.mapping_restorers: dict[tuple[str, ...], _IncrementalRestorer] = {}
+        self.tool_call_restorers: dict[tuple[Any, Any], _IncrementalRestorer] = {}
         self.role_sent = False
         self.finish_sent = False
         self.done_sent = False
@@ -397,6 +398,10 @@ class PrivacyProxy:
                 tail = restorer.finish()
                 if tail:
                     yield _raw_stream_chunk(tail, state)
+            for choice_index in dict.fromkeys(k[0] for k in state.tool_call_restorers):
+                tool_calls = _finish_tool_call_arguments(state, choice_index)
+                if tool_calls:
+                    yield _tool_call_stream_chunk(choice_index, tool_calls, state)
             if not state.finish_sent:
                 state.finish_sent = True
                 yield _finish_stream_chunk(state)
@@ -958,6 +963,7 @@ def _stream_mapping_events(
     if not isinstance(choices, list):
         raise PrivacyProxyResponseError(reason_code="invalid_stream_chunk")
     normalized_choices: list[dict[str, Any]] = []
+    events: list[dict[str, Any] | object] = [result]
     for choice in choices:
         if not isinstance(choice, Mapping):
             raise PrivacyProxyResponseError(reason_code="invalid_stream_chunk")
@@ -967,19 +973,38 @@ def _stream_mapping_events(
             message = normalized.pop("message", {})
             normalized["delta"] = dict(message) if isinstance(message, Mapping) else {}
         normalized_choices.append(normalized)
-        if normalized.get("finish_reason") is not None:
+        finish_reason = normalized.get("finish_reason")
+        if finish_reason is not None:
             state.finish_sent = True
+            index = normalized["index"]
+            tool_calls = _finish_tool_call_arguments(state, index)
+            if tool_calls:
+                # Emit the buffered argument text before this choice finishes.
+                normalized["finish_reason"] = None
+                events.append(_tool_call_stream_chunk(index, tool_calls, state))
+                events.append(_tool_call_stream_chunk(index, [], state, finish_reason))
     result["choices"] = normalized_choices
     state.role_sent = True
-    return [result]
+    return events
 
 
 def _restore_stream_value(
     value: Any,
     state: _StreamState,
     path: tuple[str, ...] = (),
+    choice: Optional[Mapping[str, Any]] = None,
 ) -> Any:
     if isinstance(value, str):
+        tool_call_key = _tool_call_arguments_key(path, choice)
+        if tool_call_key is not None:
+            restorer = state.tool_call_restorers.setdefault(
+                tool_call_key,
+                _IncrementalRestorer(
+                    state.prepared.placeholder_map,
+                    state.seen_placeholders,
+                ),
+            )
+            return restorer.feed(value)
         if path and path[-1] == "content":
             restorer = state.mapping_restorers.setdefault(
                 path,
@@ -995,16 +1020,60 @@ def _restore_stream_value(
             state.seen_placeholders,
         )
     if isinstance(value, Mapping):
+        if len(path) == 2 and path[0] == "choices":
+            choice = value
         return {
-            str(key): _restore_stream_value(child, state, (*path, str(key)))
+            str(key): _restore_stream_value(child, state, (*path, str(key)), choice)
             for key, child in value.items()
         }
     if isinstance(value, list):
         return [
-            _restore_stream_value(child, state, (*path, str(index)))
+            _restore_stream_value(child, state, (*path, str(index)), choice)
             for index, child in enumerate(value)
         ]
     return value
+
+
+def _tool_call_arguments_key(
+    path: tuple[str, ...],
+    choice: Optional[Mapping[str, Any]],
+) -> Optional[tuple[Any, Any]]:
+    """Return the choice and tool-call index of a streamed argument fragment."""
+    shape = ("delta", "tool_calls", "function", "arguments")
+    if choice is None or len(path) != 7 or path[2:4] + path[5:] != shape:
+        return None
+    tool_call = choice["delta"]["tool_calls"][int(path[4])]
+    return choice.get("index", 0), tool_call.get("index", int(path[4]))
+
+
+def _finish_tool_call_arguments(
+    state: _StreamState,
+    choice_index: Any,
+) -> list[dict[str, Any]]:
+    """Flush the argument buffers of one choice as tool-call deltas."""
+    tool_calls: list[dict[str, Any]] = []
+    for key in [key for key in state.tool_call_restorers if key[0] == choice_index]:
+        try:
+            tail = state.tool_call_restorers.pop(key).finish()
+        except PrivacyGatewayError:
+            raise PrivacyProxyResponseError(reason_code="mangled_placeholder") from None
+        if tail:
+            tool_calls.append({"index": key[1], "function": {"arguments": tail}})
+    return tool_calls
+
+
+def _tool_call_stream_chunk(
+    choice_index: Any,
+    tool_calls: list[dict[str, Any]],
+    state: _StreamState,
+    finish_reason: Optional[str] = None,
+) -> dict[str, Any]:
+    chunk = _finish_stream_chunk(state)
+    delta = {"tool_calls": tool_calls} if tool_calls else {}
+    chunk["choices"] = [
+        {"index": choice_index, "delta": delta, "finish_reason": finish_reason}
+    ]
+    return chunk
 
 
 def _raw_stream_chunk(text: str, state: _StreamState) -> dict[str, Any]:

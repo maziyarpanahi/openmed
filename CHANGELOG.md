@@ -736,6 +736,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `RecursionError` and the interpreter's integer digit limit (#3880).
 - Refuse NaN budget bounds in the committed `EpsilonPolicy` JSON Schema,
   which plain numeric bounds accepted (#3615).
+- Restore privacy placeholders split across streamed OpenAI tool-call argument
+  fragments in the local privacy proxy, flushing each tool call's buffer before
+  its choice finishes, instead of forwarding partial tokens (#5120).
 
 ## [4.1.0] - 2026-12-06
 
