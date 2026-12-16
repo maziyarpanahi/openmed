@@ -264,7 +264,11 @@ def test_android_onnx_model_card_is_personalized_and_cross_platform():
     assert "const model = await loadOnnxModel(repo);" in card
     assert "## OpenMedKit for Android" in card
     assert 'url = uri("https://jitpack.io")' in card
-    assert f'implementation("com.github.maziyarpanahi:openmed:v{__version__}")' in card
+    assert 'includeGroup("com.github.maziyarpanahi.openmed")' in card
+    assert (
+        f'implementation("com.github.maziyarpanahi.openmed:openmed:v{__version__}")'
+        in card
+    )
     assert "2,200+ medical models" in card
     assert "master-SNAPSHOT" not in card
     assert "OpenMedKit.fromDirectory(modelDirectory)" in card

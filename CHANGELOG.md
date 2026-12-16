@@ -731,6 +731,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Corrected the Android JitPack repository filter and module coordinates so
+  Gradle resolves OpenMedKit and adds ML Kit OCR only when requested.
 - Return the typed metadata errors for federated round and schedule JSON that is
   deeply nested or carries an oversized integer literal, instead of leaking
   `RecursionError` and the interpreter's integer digit limit (#3880).

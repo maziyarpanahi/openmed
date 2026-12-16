@@ -470,9 +470,9 @@ adds to your app):
 
 ```kotlin
 dependencies {
-    implementation("com.github.maziyarpanahi:openmed:v3.2.0")
+    implementation("com.github.maziyarpanahi.openmed:openmed:v4.1.0")
     // Optional ML Kit OCR adapter. Use the same tag as the core artifact.
-    implementation("com.github.maziyarpanahi:openmed-mlkit:v3.2.0")
+    implementation("com.github.maziyarpanahi.openmed:openmed-mlkit:v4.1.0")
 }
 ```
 

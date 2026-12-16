@@ -95,6 +95,7 @@ def release_preflight():
         "docs/rest-recipes.md",
         "examples/openhim-mediator/mediator-config.json",
         "docs/android-quickstart.md",
+        "docs/android-integration.md",
         "android/openmedkit/README.md",
         "android/openmedkit/src/main/kotlin/com/openmed/openmedkit/OpenMedKit.kt",
         "docs/index.zh.md",
@@ -1048,24 +1049,44 @@ def test_jitpack_builds_the_latest_android_release_from_github():
     assert "artifactId = publicationArtifact" in android_build
     assert 'it.name.startsWith("publish")' not in android_build
 
-    coordinates = f"com.github.maziyarpanahi:openmed:v{_release_version()}"
-    assert coordinates in android_readme
-    assert coordinates in (ROOT / "README.md").read_text(encoding="utf-8")
-    assert coordinates in ANDROID_ONNX_GUIDE.read_text(encoding="utf-8")
     assert "master-SNAPSHOT" not in android_readme
+
+
+@pytest.mark.parametrize(
+    "guide",
+    [
+        ROOT / "README.md",
+        ROOT / "README.hi.md",
+        ROOT / "README.sw.md",
+        ROOT / "README.zh-CN.md",
+        ANDROID_README,
+        ANDROID_ONNX_GUIDE,
+        ROOT / "docs" / "android-quickstart.md",
+    ],
+)
+def test_android_install_guides_scope_jitpack_to_the_core_module(guide):
+    text = guide.read_text(encoding="utf-8")
+    group = "com.github.maziyarpanahi.openmed"
+    version = _release_version()
+    assert f'includeGroup("{group}")' in text
+    assert f'implementation("{group}:openmed:v{version}")' in text
+    # The repository-level package pulls in the optional ML Kit stack.
+    assert 'implementation("com.github.maziyarpanahi:' not in text
+    assert 'includeGroup("com.github.maziyarpanahi")' not in text
+    ocr = f'implementation("{group}:openmed-mlkit:v{version}")'
+    if guide == ANDROID_README:
+        assert ocr in text
+    else:
+        assert ":openmed-mlkit:" not in text
 
 
 def test_readme_install_guidance_uses_stable_release_coordinates():
     version = _release_version()
     swift_requirement = f'from: "{version}"'
-    android_coordinate = f"com.github.maziyarpanahi:openmed:v{version}"
     root_readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
     assert swift_requirement in root_readme
     assert swift_requirement in SWIFT_GUIDE.read_text(encoding="utf-8")
-    assert android_coordinate in root_readme
-    assert android_coordinate in ANDROID_README.read_text(encoding="utf-8")
-    assert android_coordinate in ANDROID_ONNX_GUIDE.read_text(encoding="utf-8")
 
     readmes = set(ROOT.glob("README*.md"))
     for directory in ("android", "deploy", "examples", "js", "openmed", "swift"):

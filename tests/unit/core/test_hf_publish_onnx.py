@@ -144,7 +144,11 @@ def test_publish_android_onnx_artifact_renders_runtime_formats(
     assert "`model_fp16.onnx`" in card
     assert "`model.ort`" in card
     assert 'pip install --upgrade "openmed[onnx-runtime]"' in card
-    assert f'implementation("com.github.maziyarpanahi:openmed:v{__version__}")' in card
+    assert 'includeGroup("com.github.maziyarpanahi.openmed")' in card
+    assert (
+        f'implementation("com.github.maziyarpanahi.openmed:openmed:v{__version__}")'
+        in card
+    )
     assert "2,200+ medical models" in card
     assert "openmed[onnx-runtime]>=" not in card
     assert "master-SNAPSHOT" not in card

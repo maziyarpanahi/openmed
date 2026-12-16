@@ -12,7 +12,6 @@ import com.openmed.openmedkit.download.HuggingFaceModelInfo
 import java.io.File
 import java.security.Permission
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -340,15 +339,19 @@ class ArtifactAcquisitionTest {
     @Test
     fun cancellationMidDownloadKeepsBytesForResumeAndNeverExposesThem() = runBlocking<Unit> {
         val server = server()
-        val acquisition = ArtifactAcquisition(newCache(), server.client())
+        val cache = newCache()
+        val acquisition = ArtifactAcquisition(cache, server.clientPausingAfterWrite())
         val ref = onnxRef(server)
-        server.pauseAfterBytes.set(64 * 1024)
 
         val pending = async(Dispatchers.Default) { acquisition.acquire(request(ref)) }
-        assertTrue(server.paused.await(30, TimeUnit.SECONDS))
-        assertNull(acquisition.cachedArtifact(ref))
-        assertTrue(acquisition.cancel(ref))
-        server.release.countDown()
+        val offset = server.whilePaused { written ->
+            val staged = File(cache.resumableStagingDirectory(ref.identity), "model.onnx")
+            assertTrue(written > 0 && written < ONNX_BYTES.size)
+            assertEquals(written, staged.length())
+            assertNull(acquisition.cachedArtifact(ref))
+            assertTrue(acquisition.cancel(ref))
+            written
+        }
         val cancelled = pending.await()
 
         assertIs<ArtifactAcquisitionResult.Cancelled>(cancelled)
@@ -359,57 +362,59 @@ class ArtifactAcquisitionTest {
         val resumed = acquisition.acquire(request(ref))
         assertIs<ArtifactAcquisitionResult.Downloaded>(resumed)
         assertTrue(resumed.resumed)
-        assertNotNull(server.cdnRequests("model.onnx").last().range)
+        assertEquals("bytes=$offset-", server.cdnRequests("model.onnx").last().range)
+        assertEquals(CONFIG.size + ONNX_BYTES.size - offset, resumed.bytesTransferred)
         assertModelBytes(resumed.artifact)
     }
 
     @Test
     fun cancellingTheOnlyCallerStopsTheSharedTransfer() = runBlocking<Unit> {
         val server = server()
-        val acquisition = ArtifactAcquisition(newCache(), server.client())
+        val acquisition = ArtifactAcquisition(newCache(), server.clientPausingAfterWrite())
         val ref = onnxRef(server)
-        server.pauseAfterBytes.set(64 * 1024)
 
         val caller = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
             acquisition.acquire(request(ref))
         }
-        assertTrue(server.paused.await(30, TimeUnit.SECONDS))
-        caller.cancel()
-        caller.join()
-        server.release.countDown()
+        val offset = server.whilePaused { written ->
+            caller.cancel()
+            caller.join()
+            written
+        }
 
         assertTrue(caller.isCancelled)
         val resumed = acquisition.acquire(request(ref))
         assertIs<ArtifactAcquisitionResult.Downloaded>(resumed)
         assertTrue(resumed.resumed)
         assertEquals(2, server.cdnRequests("model.onnx").size)
+        assertEquals("bytes=$offset-", server.cdnRequests("model.onnx").last().range)
+        assertModelBytes(resumed.artifact)
     }
 
     @Test
     fun concurrentCallersShareOneVerifiedArtifactWithoutSeeingPartialFiles() = runBlocking<Unit> {
         val cache = newCache()
         val server = server()
-        val acquisition = ArtifactAcquisition(cache, server.client())
+        val acquisition = ArtifactAcquisition(cache, server.clientPausingAfterWrite())
         val ref = onnxRef(server)
-        server.pauseAfterBytes.set(64 * 1024)
 
         val callers = (1..CONCURRENT_CALLERS).map {
             async(Dispatchers.Default) { acquisition.acquire(request(ref)) }
         }
-        assertTrue(server.paused.await(30, TimeUnit.SECONDS))
-        withTimeout(30_000) {
-            while (acquisition.waiterCount(ref) < CONCURRENT_CALLERS) {
-                delay(5)
+        server.whilePaused {
+            withTimeout(30_000) {
+                while (acquisition.waiterCount(ref) < CONCURRENT_CALLERS) {
+                    delay(5)
+                }
             }
+            val offlineWhileInFlight = acquisition.acquire(request(ref, ArtifactNetworkConsent.DENIED))
+            assertEquals(
+                ArtifactAcquisitionReason.NETWORK_CONSENT_REQUIRED,
+                offlineWhileInFlight.reason,
+            )
+            assertNull(acquisition.cachedArtifact(ref))
+            assertFalse(File(cache.artifactDirectory(ref.identity), "model.onnx").exists())
         }
-        val offlineWhileInFlight = acquisition.acquire(request(ref, ArtifactNetworkConsent.DENIED))
-        assertEquals(
-            ArtifactAcquisitionReason.NETWORK_CONSENT_REQUIRED,
-            offlineWhileInFlight.reason,
-        )
-        assertNull(acquisition.cachedArtifact(ref))
-        assertFalse(File(cache.artifactDirectory(ref.identity), "model.onnx").exists())
-        server.release.countDown()
         val results = callers.awaitAll()
 
         assertTrue(results.all { it is ArtifactAcquisitionResult.Downloaded })

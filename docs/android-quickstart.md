@@ -40,24 +40,24 @@ dependencyResolutionManagement {
         mavenCentral()
         maven {
             url = uri("https://jitpack.io")
-            content { includeGroup("com.github.maziyarpanahi") }
+            content { includeGroup("com.github.maziyarpanahi.openmed") }
         }
     }
 }
 ```
 
-After v4.1.0 is published, add this release coordinate in the module
-`build.gradle.kts`. The candidate's coordinate is not yet a published artifact:
+Add the core module to the app's `build.gradle.kts`. Its group must match
+the JitPack filter above, including the final `.openmed`.
 
 ```kotlin
 dependencies {
-    implementation("com.github.maziyarpanahi:openmed:v4.1.0")
+    implementation("com.github.maziyarpanahi.openmed:openmed:v4.1.0")
 }
 ```
 
-After tag publication, JitPack resolves the immutable `v4.1.0` tag and builds the `openmedkit`
-Android release component as an AAR. Public consumers do not need GitHub
-credentials.
+The core module keeps OCR optional. The repository-level package pulls in
+both modules. See [Optional ML Kit OCR](android-integration.md#optional-ml-kit-ocr-module)
+if your app needs text recognition. Public downloads require no GitHub credentials.
 
 ## Release Builds (R8 and APK Size)
 

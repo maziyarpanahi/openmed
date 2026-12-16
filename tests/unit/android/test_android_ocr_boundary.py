@@ -143,5 +143,5 @@ def test_integration_guide_documents_migration_license_and_telemetry() -> None:
     assert "com.google.android.datatransport" in guide
     assert "OcrImage.fromBitmap" in guide
     assert "OcrImage.fromEncodedBytes" in guide
-    assert "com.github.maziyarpanahi:openmed-mlkit:" in guide
+    assert "com.github.maziyarpanahi.openmed:openmed-mlkit:" in guide
     assert "verifyDependencyBoundary" in guide
