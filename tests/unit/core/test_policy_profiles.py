@@ -1058,3 +1058,200 @@ def test_hipaa_safe_harbor_applies_safe_harbor_action_map(monkeypatch):
     assert load_policy("hipaa_safe_harbor").action_for("DATE") == "mask"
     assert result.deidentified_text == "Visit on [DATE]"
     assert result.pii_entities[0].metadata["policy_action"]["action"] == "mask"
+
+
+def test_hipaa_safe_harbor_clinical_profile_loads_and_lints_clean():
+    from openmed.core.policy_lint import lint_policy as lint_policy_report
+
+    profile = load_policy("hipaa_safe_harbor_clinical")
+
+    assert profile.name == "hipaa_safe_harbor_clinical"
+    assert profile.posture == "hipaa_safe_harbor_clinical_deidentification"
+    assert profile.default_action == "mask"
+    assert profile.safety_sweep_mandatory is True
+    assert profile.forced_cascade_tiers == ("R0", "R1", "R2")
+    assert profile.keep_mapping is False
+    assert set(profile.actions) == set(CANONICAL_LABELS)
+    assert lint_policy("hipaa_safe_harbor_clinical") == ()
+
+    report = lint_policy_report(profile.to_dict())
+    assert report["errors"] == []
+    assert report["warnings"] == []
+
+
+def test_hipaa_safe_harbor_clinical_masks_identifiers_and_keeps_clinical_labels():
+    from openmed.core.labels import (
+        CLINICAL_CONCEPT,
+        DIRECT_IDENTIFIER,
+        SENSITIVE_ATTRIBUTE,
+        policy_label_for,
+    )
+
+    clinical = load_policy("hipaa_safe_harbor_clinical")
+    strict = load_policy("hipaa_safe_harbor")
+
+    # Every direct identifier keeps the hipaa_safe_harbor action.
+    for label in sorted(CANONICAL_LABELS):
+        if policy_label_for(label) == DIRECT_IDENTIFIER:
+            assert clinical.action_for(label) == "mask", label
+
+    # Quasi-identifiers that are Safe Harbor categories stay masked: dates,
+    # ages, geography smaller than a state, and employer/provider names.
+    for label in (
+        "AGE",
+        "DATE",
+        "TIME",
+        "LOCATION",
+        "ZIPCODE",
+        "ORDINAL_DIRECTION",
+        "ORGANIZATION",
+    ):
+        assert clinical.action_for(label) == "mask", label
+
+    # Demographics, roles and clinical content outside the 18 categories are
+    # kept, where hipaa_safe_harbor masks them.
+    for label in (
+        "GENDER",
+        "ETHNICITY",
+        "OCCUPATION",
+        "JOB_TITLE",
+        "CONDITION",
+        "MEDICATION",
+        "DISEASE",
+        "DRUG",
+        "LAB_TEST",
+        "PROCEDURE",
+    ):
+        assert clinical.action_for(label) == "keep", label
+        assert strict.action_for(label) == "mask", label
+
+    # OTHER is where unknown labels land, so it is masked; every other
+    # recognized clinical or sensitive label is kept.
+    for label in sorted(CANONICAL_LABELS):
+        if label == "OTHER":
+            continue
+        if policy_label_for(label) in {CLINICAL_CONCEPT, SENSITIVE_ATTRIBUTE}:
+            assert clinical.action_for(label) == "keep", label
+
+
+def test_hipaa_safe_harbor_clinical_compiles_with_verified_coverage():
+    from openmed.core.policy import compile_policy
+
+    compiled = compile_policy("hipaa_safe_harbor_clinical")
+
+    assert compiled.proof.verified is True
+    required = {entry.label for entry in compiled.plan.entries}
+    assert {"PERSON", "DATE", "AGE", "LOCATION", "ID_NUM", "PHONE"} <= required
+    assert "OTHER" in required
+    assert not ({"GENDER", "ETHNICITY", "CONDITION", "MEDICATION"} & required)
+
+
+def test_hipaa_safe_harbor_clinical_keeps_clinical_text_that_safe_harbor_masks(
+    monkeypatch,
+):
+    text = "John Doe, male, has hypertension on lisinopril, seen 01/15/2024."
+    _patch_extract_many(
+        monkeypatch,
+        [
+            _entity(text, "John Doe", "NAME", 0.95),
+            _entity(text, "male", "GENDER", 0.9),
+            _entity(text, "hypertension", "DISEASE", 0.9),
+            _entity(text, "lisinopril", "DRUG", 0.9),
+            _entity(text, "01/15/2024", "DATE", 0.95),
+        ],
+    )
+
+    clinical = deidentify(
+        text,
+        policy="hipaa_safe_harbor_clinical",
+        use_safety_sweep=False,
+    )
+    strict = deidentify(text, policy="hipaa_safe_harbor", use_safety_sweep=False)
+
+    assert (
+        clinical.deidentified_text
+        == "[PERSON], male, has hypertension on lisinopril, seen [DATE]."
+    )
+    assert clinical.metadata["policy"]["name"] == "hipaa_safe_harbor_clinical"
+    assert "John Doe" not in strict.deidentified_text
+    assert "01/15/2024" not in strict.deidentified_text
+    assert "male," not in strict.deidentified_text
+    assert "hypertension" not in strict.deidentified_text
+    assert "lisinopril" not in strict.deidentified_text
+
+
+def test_hipaa_safe_harbor_clinical_masks_unknown_labels_by_default():
+    from openmed.core.labels import normalize_label
+
+    clinical = load_policy("hipaa_safe_harbor_clinical")
+
+    # A label outside the canonical taxonomy normalizes to OTHER. The profile
+    # masks OTHER, so a new or misspelled detector label cannot be kept by
+    # accident. The other clinical-keeping profiles keep OTHER.
+    for label in ("OTHER", "FUTURE_DETECTOR_LABEL", "accession_reference"):
+        assert normalize_label(label) == "OTHER", label
+        assert clinical.action_for(label) == "mask", label
+    assert clinical.actions["OTHER"] == "mask"
+    assert load_policy("clinical_minimal_redaction").action_for("OTHER") == "keep"
+
+    # Every label the profile keeps is a recognized canonical label.
+    kept = {label for label, action in clinical.actions.items() if action == "keep"}
+    assert kept <= set(CANONICAL_LABELS) - {"OTHER"}
+    assert set(clinical.actions.values()) == {"mask", "keep"}
+
+
+def test_hipaa_safe_harbor_clinical_masks_unknown_label_in_deidentified_text(
+    monkeypatch,
+):
+    text = "John Doe has hypertension, reference QX-4471-ZL."
+    _patch_extract_many(
+        monkeypatch,
+        [
+            _entity(text, "John Doe", "NAME", 0.95),
+            _entity(text, "hypertension", "DISEASE", 0.9),
+            _entity(text, "QX-4471-ZL", "FUTURE_DETECTOR_LABEL", 0.9),
+        ],
+    )
+
+    result = deidentify(
+        text,
+        policy="hipaa_safe_harbor_clinical",
+        use_safety_sweep=False,
+    )
+
+    assert "QX-4471-ZL" not in result.deidentified_text
+    assert "John Doe" not in result.deidentified_text
+    assert "hypertension" in result.deidentified_text
+    assert result.deidentified_text == "[PERSON] has hypertension, reference [OTHER]."
+
+
+def test_hipaa_safe_harbor_clinical_states_its_disclosure_boundary():
+    from openmed.compliance.safe_harbor import SAFE_HARBOR_POLICY
+    from openmed.core.labels import LABEL_TO_HIPAA
+
+    clinical = load_policy("hipaa_safe_harbor_clinical")
+
+    # The profile is not the Safe Harbor attestation profile and says so.
+    assert clinical.name != SAFE_HARBOR_POLICY
+    assert clinical.metadata["unknown_labels"] == "masked"
+    assert "hipaa_safe_harbor" in clinical.metadata["safe_harbor_attestation"]
+    assert "review before disclosure" in clinical.metadata["disclosure_boundary"]
+
+    # It keeps labels that the Safe Harbor mapping assigns to an identifier
+    # class, which is why its output needs review before disclosure.
+    kept_mapped = {
+        label
+        for label, action in clinical.actions.items()
+        if action == "keep" and label in LABEL_TO_HIPAA
+    }
+    assert {"GENDER", "ETHNICITY", "OCCUPATION", "JOB_TITLE"} <= kept_mapped
+    assert {LABEL_TO_HIPAA[label] for label in kept_mapped} == {"UNIQUE_IDENTIFIER"}
+
+
+def test_safe_harbor_attestation_rejects_the_clinical_profile():
+    from openmed.compliance.safe_harbor import generate_safe_harbor_attestation
+
+    with pytest.raises(ValueError, match="require the hipaa_safe_harbor policy"):
+        generate_safe_harbor_attestation(
+            {"policy": "hipaa_safe_harbor_clinical", "spans": []}
+        )
