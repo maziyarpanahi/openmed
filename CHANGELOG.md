@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `crosswalk_resource_to_conceptmap` to export redistributable grounding
+  crosswalks as deterministic FHIR R4 `ConceptMap` resources using registry
+  system URIs where one exists, refusing unredistributable, UMLS-backed, or
+  restricted-system inputs (#4655).
 - Draft multilingual lexical injection cue packs for Spanish, French, German,
   Portuguese, Chinese and Hindi, with offset-only findings, synthetic coverage
   budgets and explicit pending fluent contributor review (#3782).
