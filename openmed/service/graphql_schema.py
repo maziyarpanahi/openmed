@@ -432,20 +432,6 @@ SPAN_TEXT_DEPRECATION = (
     "Use textHash. text can carry the raw span surface and is kept for "
     "compatibility; removing it is a 5.0 decision."
 )
-# GraphQL types emitted by scripts/codegen/span_graphql.py and their Strawberry
-# annotations. A type missing here fails at import rather than at query time.
-_SPAN_FIELD_ANNOTATIONS: Mapping[str, Any] = {
-    "String": Optional[str],
-    "Int": Optional[int],
-    "Float": Optional[float],
-    "Boolean": Optional[bool],
-    "JSON!": JSON,
-    "[String!]!": list[str],
-    "[Int!]!": list[int],
-    "[Float!]!": list[float],
-    "[Boolean!]!": list[bool],
-    "[JSON!]!": list[JSON],
-}
 # Entity mappings name two canonical span fields differently.
 _SPAN_FIELD_FALLBACKS = {"score": "confidence", "replacement": "redacted_text"}
 
@@ -479,8 +465,31 @@ def _span_item_value(kind: str, value: Any) -> Any:
     return str(value)
 
 
-class _OpenMedSpanFields:
-    """Mapping projection shared by the generated ``OpenMedSpan`` type."""
+@strawberry.type(name="OpenMedSpan")
+class OpenMedSpanType:
+    """Canonical OpenMed span fields exposed for selective retrieval."""
+
+    label: str = strawberry.field(deprecation_reason=SPAN_LABEL_DEPRECATION)
+    text: Optional[str] = strawberry.field(deprecation_reason=SPAN_TEXT_DEPRECATION)
+    # BEGIN generated canonical span annotations
+    schema_version: Optional[int]
+    doc_id: Optional[str]
+    start: Optional[int]
+    end: Optional[int]
+    text_hash: Optional[str]
+    entity_type: Optional[str]
+    canonical_label: Optional[str]
+    policy_label: Optional[str]
+    regulatory_tags: list[str]
+    score: Optional[float]
+    detector: Optional[str]
+    evidence: JSON
+    action: Optional[str]
+    replacement: Optional[str]
+    reversible_id: Optional[str]
+    section: Optional[str]
+    metadata: JSON
+    # END generated canonical span annotations
 
     @classmethod
     def from_mapping(cls, item: Mapping[str, Any]) -> OpenMedSpanType:
@@ -499,32 +508,6 @@ class _OpenMedSpanFields:
             or "UNKNOWN"
         )
         return cls(label=str(label), text=_optional_str(item.get("text")), **values)
-
-
-# Canonical fields come from the generated CANONICAL_SPAN_FIELDS, so the type
-# cannot drift from span.schema.json; ``label`` and ``text`` are deprecated
-# compatibility fields that the canonical span does not define.
-OpenMedSpanType = strawberry.type(
-    type(
-        "OpenMedSpanType",
-        (_OpenMedSpanFields,),
-        {
-            "__doc__": "Canonical OpenMed span fields exposed for selective retrieval.",
-            "__module__": __name__,
-            "__annotations__": {
-                "label": str,
-                "text": Optional[str],
-                **{
-                    name: _SPAN_FIELD_ANNOTATIONS[kind]
-                    for name, kind in CANONICAL_SPAN_FIELDS
-                },
-            },
-            "label": strawberry.field(deprecation_reason=SPAN_LABEL_DEPRECATION),
-            "text": strawberry.field(deprecation_reason=SPAN_TEXT_DEPRECATION),
-        },
-    ),
-    name="OpenMedSpan",
-)
 
 
 @strawberry.type

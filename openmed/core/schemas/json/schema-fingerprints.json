@@ -378,5 +378,61 @@
     ],
     "required": [],
     "schema_version": 1
+  },
+  "evidence_ref": {
+    "schema_version": 1,
+    "fingerprint": "sha256:e48100c1a4c3efc239bf04ed00cb28887200f8cfe271ea314190c58f0d7bad76",
+    "required": [
+      "digest",
+      "evidence_type",
+      "kind",
+      "schema_version"
+    ],
+    "properties": [
+      "digest",
+      "evidence_schema",
+      "evidence_type",
+      "kind",
+      "location",
+      "locator",
+      "media_type",
+      "schema_version"
+    ]
+  },
+  "policy_receipt": {
+    "schema_version": 1,
+    "fingerprint": "sha256:d1d0b8111c555b4710dbc0e8d544fc45a881bb5d6d71cd58e12d2c2de6796c5d",
+    "required": [
+      "count_bands",
+      "counts",
+      "decision",
+      "digests",
+      "evidence",
+      "flags",
+      "issued_at",
+      "labels",
+      "policy",
+      "reason_codes",
+      "receipt_type",
+      "schema_version",
+      "signature",
+      "source_schema"
+    ],
+    "properties": [
+      "count_bands",
+      "counts",
+      "decision",
+      "digests",
+      "evidence",
+      "flags",
+      "issued_at",
+      "labels",
+      "policy",
+      "reason_codes",
+      "receipt_type",
+      "schema_version",
+      "signature",
+      "source_schema"
+    ]
   }
 }
