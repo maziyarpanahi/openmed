@@ -286,9 +286,8 @@ def test_service_maps_the_complete_taxonomy_to_documented_http_contract() -> Non
 
 
 def test_mcp_maps_taxonomy_and_specialized_input_codes() -> None:
-    from openmed.mcp.server import MCP_ERROR_CODES, _error_envelope, mcp_error_payload
+    from openmed.mcp.server import _error_envelope, mcp_error_payload
 
-    assert MCP_ERROR_CODES == dict(ERROR_CODES)
     error = InputError(
         "Correct the malformed request and retry.",
         details={"offset": 4},

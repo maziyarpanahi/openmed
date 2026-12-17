@@ -123,7 +123,7 @@
       "id": "drain_refusal_codes",
       "kind": "naming",
       "surfaces": ["http", "graphql", "grpc", "mcp"],
-      "summary": "A drain refusal is not_ready with Retry-After on REST, shutting_down with extensions.retryable on GraphQL, UNAVAILABLE with shutting_down status details and an openmed-retryable trailer on gRPC, and execution_error on MCP. The protocol map still marks the gRPC drain refusal as not applicable.",
+      "summary": "A drain refusal is not_ready with Retry-After on REST, shutting_down with extensions.retryable on GraphQL, UNAVAILABLE with shutting_down status details and an openmed-retryable trailer on gRPC, and shutting_down on MCP. The protocol map still marks the gRPC drain refusal as not applicable.",
       "follow_up": "A breaking release: one drain code on every surface."
     },
     {
@@ -139,20 +139,6 @@
       "surfaces": ["http"],
       "summary": "budget_exceeded is HTTP 503 from the service taxonomy handler and HTTP 413 from the redaction app body and input limits.",
       "follow_up": "A breaking release: one HTTP status per code."
-    },
-    {
-      "id": "mcp_payload_ignores_instance_code",
-      "kind": "naming",
-      "surfaces": ["mcp"],
-      "summary": "mcp_error_payload resolves the code from the class name, so a base taxonomy class raised with an instance code, such as InputError with code bad_request, is reported as input_error on MCP while REST reports bad_request.",
-      "follow_up": "#5365 (exception rooting) or a later MCP mapper fix."
-    },
-    {
-      "id": "mcp_collapses_service_failures",
-      "kind": "category",
-      "surfaces": ["mcp"],
-      "summary": "MCP reports service runtime refusals that are not OpenMedError subclasses by builtin family: model_not_served as invalid_arguments, and circuit-breaker, warm-pool and drain refusals as execution_error.",
-      "follow_up": "#5365 (exception rooting)."
     },
     {
       "id": "rest_inventory_lists_unemitted_codes",
@@ -382,9 +368,9 @@
       "http": [{"status": 400, "code": "bad_request"}, {"status": 404, "code": "bad_request", "note": "HTTPException or unknown route"}, {"status": 405, "code": "bad_request", "note": "HTTPException for an unsupported method"}, {"status": 409, "code": "bad_request", "note": "HTTPException for a state conflict"}, {"status": 400, "code": "bad_request", "app": "redaction"}, {"delivery": "stream_event", "code": "bad_request"}],
       "grpc": [{"status": "INVALID_ARGUMENT", "reason": "invalid_request"}],
       "graphql": [],
-      "mcp": [],
+      "mcp": [{"code": "bad_request"}],
       "cli": [],
-      "divergences": ["mcp_payload_ignores_instance_code", "rest_grpc_code_names"]
+      "divergences": ["rest_grpc_code_names"]
     },
     {
       "code": "budget_exceeded",
@@ -472,9 +458,9 @@
       "http": [{"status": 503, "code": "circuit_breaker_open", "retry_after": true}, {"delivery": "stream_event", "code": "internal_error"}],
       "grpc": [{"status": "INTERNAL", "reason": "internal_error"}],
       "graphql": [{"code": "OPENMED_RESOLVER_ERROR"}],
-      "mcp": [{"code": "execution_error"}],
+      "mcp": [{"code": "circuit_breaker_open"}],
       "cli": [],
-      "divergences": ["graphql_resolver_error_masks_category", "grpc_collapses_taxonomy_codes", "mcp_collapses_service_failures", "rest_stream_errors_collapse_to_internal"]
+      "divergences": ["graphql_resolver_error_masks_category", "grpc_collapses_taxonomy_codes", "rest_stream_errors_collapse_to_internal"]
     },
     {
       "code": "client_certificate_revoked",
@@ -699,7 +685,7 @@
       "graphql": [],
       "mcp": [{"code": "execution_error"}],
       "cli": [],
-      "divergences": ["mcp_collapses_service_failures"]
+      "divergences": []
     },
     {
       "code": "fhir_export_failed",
@@ -1134,7 +1120,7 @@
       "graphql": [],
       "mcp": [{"code": "invalid_arguments"}],
       "cli": [],
-      "divergences": ["mcp_collapses_service_failures"]
+      "divergences": []
     },
     {
       "code": "invalid_consent_receipt",
@@ -1507,9 +1493,9 @@
       "http": [{"status": 422, "code": "model_not_served"}],
       "grpc": [{"status": "INVALID_ARGUMENT", "reason": "model_not_served"}],
       "graphql": [{"code": "model_not_served"}],
-      "mcp": [{"code": "invalid_arguments"}],
+      "mcp": [{"code": "model_not_served"}],
       "cli": [],
-      "divergences": ["graphql_code_casing", "mcp_collapses_service_failures"]
+      "divergences": ["graphql_code_casing"]
     },
     {
       "code": "mtls_certificate_invalid",
@@ -1567,9 +1553,9 @@
       "http": [{"status": 503, "code": "not_ready", "retry_after": true, "note": "drain refusal"}, {"status": 503, "code": "not_ready", "note": "preload, decision backend or mTLS trust not serving"}],
       "grpc": [{"status": "UNAVAILABLE", "reason": null, "details": "shutting_down", "retryable_metadata": true, "note": "drain refusal"}],
       "graphql": [{"code": "shutting_down", "retryable_extension": true}],
-      "mcp": [{"code": "execution_error"}],
+      "mcp": [{"code": "shutting_down"}],
       "cli": [],
-      "divergences": ["drain_refusal_codes", "grpc_status_details_codes", "mcp_collapses_service_failures"]
+      "divergences": ["drain_refusal_codes", "grpc_status_details_codes"]
     },
     {
       "code": "offline_snapshot_unavailable",
@@ -2182,9 +2168,9 @@
       "http": [{"status": 503, "code": "service_busy"}, {"delivery": "stream_event", "code": "internal_error"}],
       "grpc": [{"status": "RESOURCE_EXHAUSTED", "reason": "concurrency_limited"}, {"status": "INTERNAL", "reason": "internal_error", "note": "warm-pool capacity"}],
       "graphql": [{"code": "OPENMED_RESOLVER_ERROR"}],
-      "mcp": [{"code": "execution_error"}],
+      "mcp": [{"code": "service_busy"}],
       "cli": [],
-      "divergences": ["graphql_resolver_error_masks_category", "grpc_collapses_taxonomy_codes", "mcp_collapses_service_failures", "rest_grpc_code_names", "rest_stream_errors_collapse_to_internal"]
+      "divergences": ["graphql_resolver_error_masks_category", "grpc_collapses_taxonomy_codes", "rest_grpc_code_names", "rest_stream_errors_collapse_to_internal"]
     },
     {
       "code": "sha256_mismatch",
@@ -2212,9 +2198,9 @@
       "http": [{"status": 503, "code": "not_ready", "retry_after": true}],
       "grpc": [{"status": "UNAVAILABLE", "reason": null, "details": "shutting_down", "retryable_metadata": true}],
       "graphql": [{"code": "shutting_down", "retryable_extension": true}],
-      "mcp": [{"code": "execution_error"}],
+      "mcp": [{"code": "shutting_down"}],
       "cli": [],
-      "divergences": ["drain_refusal_codes", "graphql_code_casing", "grpc_status_details_codes", "mcp_collapses_service_failures", "protocol_map_graphql_codes_incomplete"]
+      "divergences": ["drain_refusal_codes", "graphql_code_casing", "grpc_status_details_codes", "protocol_map_graphql_codes_incomplete"]
     },
     {
       "code": "signature_invalid",

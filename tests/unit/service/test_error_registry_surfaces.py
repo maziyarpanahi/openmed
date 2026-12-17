@@ -808,18 +808,25 @@ def test_graphql_batch_refusal_answers_as_registered(
 # ---------------------------------------------------------------------------
 
 
-def _mcp_source_codes() -> set[str]:
+_SERVICE_CODES = frozenset(
+    {"model_not_served", "circuit_breaker_open", "service_busy", "shutting_down"}
+)
+
+
+def _mcp_source_codes(instance_codes: frozenset[tuple[str, str]]) -> set[str]:
     """Return every code the MCP error envelope can carry."""
     from openmed.agent.security.injection_guard import PromptInjectionDetected
     from openmed.mcp import governed_workflows, server
     from openmed.service.security import MCPGatewaySecurityError
 
-    codes = set(server.MCP_ERROR_CODES.values())
+    codes = set(taxonomy.ERROR_CODES.values())
+    codes.update(code for _, code in instance_codes)
     codes.update(
         code
         for class_name, code in _input_validation_codes()
         if class_name == "InputValidationError"
     )
+    codes.update(server._SERVICE_REFUSAL_MESSAGES)
     pending = [MCPGatewaySecurityError]
     while pending:
         cls = pending.pop()
@@ -853,6 +860,31 @@ def _mcp_source_codes() -> set[str]:
     return codes
 
 
+@pytest.fixture(scope="module")
+def taxonomy_instance_codes() -> frozenset[tuple[str, str]]:
+    """Return the literal instance codes OpenMed passes to taxonomy classes.
+
+    This scans the whole package, so only slow tests request it.
+    """
+    found: set[tuple[str, str]] = set()
+    for path in sorted((ROOT / "openmed").rglob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        if "code=" not in source:
+            continue
+        for node in ast.walk(ast.parse(source, filename=path.name)):
+            if not isinstance(node, ast.Call):
+                continue
+            function = node.func
+            name = function.attr if isinstance(function, ast.Attribute) else None
+            name = function.id if isinstance(function, ast.Name) else name
+            if name not in taxonomy.ERROR_CODES:
+                continue
+            for keyword in node.keywords:
+                if keyword.arg == "code" and isinstance(keyword.value, ast.Constant):
+                    found.add((str(name), str(keyword.value.value)))
+    return frozenset(found)
+
+
 def _input_validation_codes() -> Iterator[tuple[str, str]]:
     for path in sorted((ROOT / "openmed" / "utils").glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=path.name)
@@ -867,17 +899,26 @@ def _input_validation_codes() -> Iterator[tuple[str, str]]:
                     yield str(name), str(keyword.value.value)
 
 
-def test_mcp_codes_match_the_mcp_mapper(registry) -> None:
+@pytest.mark.slow
+def test_mcp_codes_match_the_mcp_mapper(registry, taxonomy_instance_codes) -> None:
     registered = {
         mapping.code for entry in registry.codes.values() for mapping in entry.mcp
     }
-    assert registered == _mcp_source_codes()
+    assert registered == _mcp_source_codes(taxonomy_instance_codes)
 
 
 def _mcp_cases() -> list[tuple[str, Callable[[], BaseException]]]:
     from openmed.agent.security.injection_guard import PromptInjectionDetected
     from openmed.mcp import consent_receipts, governed_workflows, tool_registry
-    from openmed.service import drain, resilience, security, warm_pool
+    from openmed.service import (
+        batcher,
+        drain,
+        jobs,
+        resilience,
+        security,
+        throttle,
+        warm_pool,
+    )
 
     message = "Synthetic failure."
     raw = f"Synthetic {SENTINEL} failure."
@@ -920,6 +961,15 @@ def _mcp_cases() -> list[tuple[str, Callable[[], BaseException]]]:
         ("validation_error", lambda: ValueError(raw)),
         ("circuit_breaker_open", lambda: resilience.CircuitBreakerOpenError(1)),
         ("shutting_down", drain.ServiceShuttingDownError),
+        ("shutting_down", batcher.BatcherClosedError),
+        ("shutting_down", jobs.JobQueueClosedError),
+        ("shutting_down", warm_pool.WarmPoolClosedError),
+        (
+            "service_busy",
+            lambda: throttle.ServiceBusyError(
+                SimpleNamespace(max_concurrency=1, wait_seconds=0.0), "global"
+            ),
+        ),
         (
             "service_busy",
             lambda: warm_pool.WarmPoolBackpressureError(
@@ -937,9 +987,26 @@ def _mcp_cases() -> list[tuple[str, Callable[[], BaseException]]]:
     "index,code", [(index, code) for index, (code, _) in enumerate(_mcp_cases())]
 )
 def test_mcp_envelopes_carry_the_registered_code(registry, index, code) -> None:
+    _assert_mcp_envelope_as_registered(registry, code, _mcp_cases()[index][1]())
+
+
+@pytest.mark.slow
+def test_mcp_envelopes_carry_taxonomy_instance_codes(
+    registry, taxonomy_instance_codes, subtests
+) -> None:
+    assert taxonomy_instance_codes
+    for name, code in sorted(taxonomy_instance_codes):
+        with subtests.test(error=name, code=code):
+            error = getattr(taxonomy, name)("Synthetic failure.", code=code)
+            _assert_mcp_envelope_as_registered(registry, code, error)
+
+
+def _assert_mcp_envelope_as_registered(
+    registry: ErrorCodeRegistry, code: str, error: BaseException
+) -> None:
     from openmed.mcp.server import _error_envelope
 
-    envelope = _error_envelope(_mcp_cases()[index][1]())
+    envelope = _error_envelope(error)
     assert envelope["is_error"] is True
     assert envelope["error"]["code"] in {
         mapping.code for mapping in registry.entry(code).mcp
@@ -947,16 +1014,26 @@ def test_mcp_envelopes_carry_the_registered_code(registry, index, code) -> None:
     assert SENTINEL not in json.dumps(envelope)
 
 
-def test_mcp_payload_ignores_an_instance_code_as_recorded(registry) -> None:
-    from openmed.mcp.server import mcp_error_payload
+def test_mcp_payload_carries_the_instance_code_like_rest() -> None:
+    from openmed.mcp.server import _error_envelope
     from openmed.service.app import _openmed_error_response
 
     error = taxonomy.InputError("Synthetic failure.", code="bad_request")
     rest_code = json.loads(_openmed_error_response(error).body)["error"]["code"]
-    mcp_code = mcp_error_payload(error)["error"]["code"]
-    assert (rest_code, mcp_code) == ("bad_request", "input_error")
-    assert "mcp_payload_ignores_instance_code" in registry.entry(rest_code).divergences
-    assert not registry.entry("bad_request").mcp
+    assert _error_envelope(error)["error"]["code"] == rest_code == "bad_request"
+
+
+@pytest.mark.parametrize(
+    "index,code",
+    [(i, code) for i, (code, _) in enumerate(_mcp_cases()) if code in _SERVICE_CODES],
+)
+def test_mcp_reports_service_refusals_by_their_own_code(index, code) -> None:
+    from openmed.mcp.server import _error_envelope
+
+    error = _mcp_cases()[index][1]()
+    envelope = _error_envelope(error)
+    assert envelope["error"]["code"] == error.code == code
+    assert set(envelope["error"]) == {"code", "message"}
 
 
 # ---------------------------------------------------------------------------
