@@ -74,6 +74,7 @@ def test_fixture_doc_propagates_context_flags_to_canonical_metadata():
         "is_negated": False,
         "is_uncertain": False,
         "is_historical": True,
+        "is_hypothetical": False,
         "is_family": True,
     }
 
@@ -208,3 +209,94 @@ def test_pipeline_failure_traceback_does_not_echo_source(monkeypatch):
 def test_oversized_default_confidence_is_rejected_cleanly():
     with pytest.raises(ValueError):
         medspacy_context.MedspacyContextAdapterConfig(default_confidence=10**400)
+
+
+def test_is_hypothetical_maps_to_hypothetical_temporality_and_overrides_historical():
+    # Synthetic sentences only (no PHI/PII).
+    return_precaution = "If pneumonia recurs, call the clinic."
+    conditional_history = (
+        "If the patient has a history of pneumonia, review prior imaging."
+    )
+    doc_hypothetical = StubDoc(
+        text=return_precaution,
+        ents=(_span(return_precaution, "pneumonia", is_hypothetical=True),),
+    )
+    doc_both = StubDoc(
+        text=conditional_history,
+        ents=(
+            _span(
+                conditional_history,
+                "pneumonia",
+                is_historical=True,
+                is_hypothetical=True,
+            ),
+        ),
+    )
+
+    hyp_entity = medspacy_context.to_canonical(doc_hypothetical)[0]
+    assert hyp_entity.metadata["clinical_context"] == {
+        "negation": "affirmed",
+        "uncertainty": "certain",
+        "temporality": "hypothetical",
+        "experiencer": "patient",
+    }
+    assert hyp_entity.metadata["medspacy_context"] == {
+        "is_negated": False,
+        "is_uncertain": False,
+        "is_historical": False,
+        "is_hypothetical": True,
+        "is_family": False,
+    }
+
+    both_entity = medspacy_context.to_canonical(doc_both)[0]
+    assert both_entity.metadata["clinical_context"]["temporality"] == "hypothetical"
+    assert both_entity.metadata["medspacy_context"]["is_historical"] is True
+    assert both_entity.metadata["medspacy_context"]["is_hypothetical"] is True
+
+
+def test_is_hypothetical_is_preserved_through_grounding_and_record_filter():
+    from openmed.clinical.grounding.api import _coerce_assertion
+    from openmed.clinical.grounding.assertion_grounding import (
+        assertion_grounding_status,
+    )
+    from openmed.clinical.record_filter import filter_patient_record
+
+    text = "If pneumonia recurs, call the clinic."
+    entity = medspacy_context.to_canonical(
+        StubDoc(text=text, ents=(_span(text, "pneumonia", is_hypothetical=True),))
+    )[0]
+    assertion = _coerce_assertion(entity.metadata["clinical_context"])
+    assert assertion is not None
+
+    grounding = assertion_grounding_status(assertion)
+    assert grounding.status == "hypothetical"
+    assert grounding.verification_status == "provisional"
+    assert grounding.clinical_status is None
+    assert grounding.is_active_patient_condition is False
+
+    included, excluded = filter_patient_record([entity], [assertion])
+    assert included == []
+    assert len(excluded) == 1
+    assert excluded[0].exclusion_reason == "hypothetical"
+
+
+def test_attach_context_merges_is_hypothetical_across_matching_spans():
+    text = "If pneumonia recurs, call the clinic."
+    span_a = _span(text, "pneumonia", is_historical=True)
+    span_b = _span(text, "pneumonia", is_hypothetical=True)
+    existing = PIIEntity(
+        text="pneumonia",
+        label="PROBLEM",
+        entity_type="PROBLEM",
+        confidence=0.9,
+        start=span_a.start_char,
+        end=span_a.end_char,
+    )
+
+    enriched = medspacy_context.attach_context(
+        StubDoc(text=text, ents=(span_a, span_b)),
+        [existing],
+    )[0]
+    assert enriched.metadata["clinical_context"]["temporality"] == "hypothetical"
+    assert enriched.metadata["medspacy_context"]["is_historical"] is True
+    assert enriched.metadata["medspacy_context"]["is_hypothetical"] is True
