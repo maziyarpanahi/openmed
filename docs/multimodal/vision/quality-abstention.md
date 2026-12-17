@@ -4,6 +4,30 @@
 
 This is an opt-in whole-image gate. Existing `run_local_vlm()` callers are unchanged and must adopt the helper to enforce it. A passing image is suitable only for proceeding to the existing reviewed extraction flow. It is not a diagnosis, a completeness check, a PHI-safety certification or clinical validation. OpenMedKit parity is tracked separately in #3679.
 
+## Classify a whole image
+
+`openmed.multimodal.vision.classification.run_quality_gated_classifier(provider, image, policy)`
+returns `(quality, result)`. On abstention, `result` is `None` and the gate
+never reads the provider's declaration. After a pass, a trusted local adapter
+provides an `ImageClassifierDeclaration` with an input kind, ordered label
+codes, one threshold per label, model and preprocessing SHA-256 digests, and
+`requires_network=False`. The input kind describes the pack. Callers still
+need to verify that the image belongs to that pack.
+
+`provider.classify(image)` returns a dictionary with exactly one finite score
+in [0, 1] per declared label. The wrapper compares each score to the pack's
+threshold using `>=` and returns findings in declaration order. For example,
+a synthetic score of 0.5 meets a threshold of 0.5. Invalid outputs raise
+`ImageClassifierError` with stable codes such as
+`image_classifier_undeclared_label`, `image_classifier_missing_label` and
+`image_classifier_invalid_score`. A network requirement raises
+`image_classifier_network_required` before inference.
+
+Keep scores and operating points in memory for human review. The result carries
+the non-diagnostic notice and `review_required=True`. Use `result.to_json()`
+for reporting. It includes public label codes, counts, review status and
+digests, leaving out individual scores, pixels, crops and heatmaps.
+
 ## Supply thresholds for the task
 
 There are no universal clinical quality defaults. Select and qualify thresholds against the intended capture device, modality, task, decoder version and representative evaluation data. The following executable example uses a synthetic checker pattern and deliberately illustrative thresholds; it is not a clinical policy.
