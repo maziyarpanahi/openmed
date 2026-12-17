@@ -4,19 +4,32 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import json
 import logging
 import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn, Protocol
 
 from openmed.core.baseline import load_baseline_store, update_baseline_entry
-from openmed.core.model_card import DEFAULT_ARXIV, render_model_card, write_model_card
+from openmed.core.model_card import (
+    DEFAULT_ARXIV,
+    PRIVATE_LEARNING_MODEL_CARD_DISCLOSURE,
+    render_model_card,
+    write_model_card,
+)
 from openmed.core.model_registry import load_manifest_rows
-from openmed.core.repro_hash import compute_reproducibility_hash, resolve_git_sha
+from openmed.core.repro_hash import (
+    TRAINING_PROVENANCE_FILENAME,
+    ReproducibilityVerificationError,
+    compute_reproducibility_hash,
+    private_learning_provenance,
+    resolve_git_sha,
+)
 from openmed.eval.evidence_bundle import bundle_gate_evidence
 from openmed.eval.model_card_builder import (
     MODEL_DATASHEET_FILENAME,
@@ -63,6 +76,72 @@ _QUANTIZED_FORMAT_ALIASES = {
 
 class HfPublishError(RuntimeError):
     """Raised when a model artifact cannot be published safely."""
+
+
+PRIVATE_LEARNING_PROMOTE_OUTCOME = "promote"
+"""Decision outcome that allows a private-learning checkpoint to be published."""
+
+PRIVATE_LEARNING_REFUSAL_CODES = (
+    "private_learning_provenance_invalid",
+    "private_learning_decision_required",
+    "private_learning_decision_unbound",
+    "private_learning_decision_invalid",
+    "private_learning_decision_mismatch",
+    "private_learning_candidate_mismatch",
+    "private_learning_candidate_invalid",
+    "private_learning_not_promoted",
+    "private_learning_decision_unverified",
+    "private_learning_lineage_unbound",
+    "private_learning_disclosure_missing",
+)
+"""Codes in the fixed message of a refused private-learning publication."""
+
+
+class PrivateModelPromotionDecisionRecord(Protocol):
+    """Structural view of a digest-identified private-model promotion decision.
+
+    The attribute names match ``PrivateModelPromotionDecision`` from
+    ``openmed.eval.private_model_promotion`` (#2880), so that record satisfies
+    this protocol without an adapter.
+
+    Attributes:
+        decision_id: ``sha256:`` digest that identifies the decision.
+        candidate_digest: ``sha256:`` digest of the candidate checkpoint, as
+            computed by :func:`private_learning_candidate_digest`.
+        outcome: ``promote``, ``hold`` or ``reject`` (a string or a string
+            enum).
+        reason_codes: Controlled reason codes of the decision.
+    """
+
+    @property
+    def decision_id(self) -> str:
+        """Digest that identifies the decision."""
+
+    @property
+    def candidate_digest(self) -> str:
+        """Digest of the candidate checkpoint."""
+
+    @property
+    def outcome(self) -> Any:
+        """Decision outcome."""
+
+    @property
+    def reason_codes(self) -> tuple[str, ...]:
+        """Controlled reason codes."""
+
+
+class PrivateModelPromotionAuthority(Protocol):
+    """Signature verifier of the authority that signs promotion decisions.
+
+    The publication gate verifies a decision with
+    ``verify_private_model_promotion_decision`` from
+    ``openmed.eval.private_model_promotion`` (#2880), binding this verifier,
+    so an unsigned or foreign-signed decision is refused. A
+    ``SealedSignatureVerifier`` such as ``HmacSealedKey`` has this shape.
+    """
+
+    def verify(self, payload: bytes, signature: Any) -> bool:
+        """Return whether ``signature`` is the authority's over ``payload``."""
 
 
 @dataclass(frozen=True)
@@ -262,8 +341,20 @@ def publish_artifact(
     recipe: Any | None = None,
     data_manifest: Any | None = None,
     git_sha: str | None = None,
+    promotion_decision: PrivateModelPromotionDecisionRecord | None = None,
+    promotion_authority: PrivateModelPromotionAuthority | None = None,
 ) -> PublishResult:
-    """Create a target repo, upload *artifact_dir*, and emit a manifest row."""
+    """Create a target repo, upload *artifact_dir*, and emit a manifest row.
+
+    A checkpoint whose training provenance carries a ``private_learning`` block
+    is refused before any Hub call unless ``promotion_decision`` is a
+    ``promote`` decision for exactly this checkpoint, bound by digest to the
+    block and signed by ``promotion_authority`` (see
+    :func:`require_private_learning_promotion`). Its manifest row then
+    records the block and its model card states that it came from
+    experimental private learning. Checkpoints without the block publish as
+    before.
+    """
 
     artifact_dir = Path(artifact_dir)
     if not artifact_dir.exists():
@@ -272,6 +363,12 @@ def publish_artifact(
         artifact_dir,
         format_name=format_name,
         formats=formats,
+    )
+    private_learning = require_private_learning_promotion(
+        artifact_dir,
+        training_provenance_path=training_provenance_path,
+        promotion_decision=promotion_decision,
+        promotion_authority=promotion_authority,
     )
 
     verified_gate_report: GateReport | None = None
@@ -315,6 +412,8 @@ def publish_artifact(
         data_manifest=data_manifest,
         git_sha=resolved_git_sha,
     )
+    if private_learning is not None:
+        row["private_learning"] = dict(private_learning)
     if verified_gate_report is not None:
         _write_verified_model_card(
             artifact_dir=artifact_dir,
@@ -330,6 +429,10 @@ def publish_artifact(
         )
     else:
         write_model_card(artifact_dir / "README.md", row)
+    if private_learning is not None:
+        card = (artifact_dir / "README.md").read_text(encoding="utf-8")
+        if PRIVATE_LEARNING_MODEL_CARD_DISCLOSURE not in card:
+            _refuse_private_learning("private_learning_disclosure_missing")
 
     skipped = False
     repo_exists = _repo_exists(api, repo_id=repo_id, token=token)
@@ -573,10 +676,182 @@ def _require_champion_challenger_promotion(
         write_comparison_record(verdict, record_path)
 
 
+def require_private_learning_promotion(
+    artifact_dir: str | Path,
+    *,
+    training_provenance_path: str | Path | None = None,
+    promotion_decision: PrivateModelPromotionDecisionRecord | None = None,
+    promotion_authority: PrivateModelPromotionAuthority | None = None,
+) -> dict[str, Any] | None:
+    """Refuse a private-learning checkpoint without a verified promotion.
+
+    The checkpoint is private-learning when its training provenance (the
+    explicit ``training_provenance_path`` or ``training_provenance.json`` in
+    the artifact) has a ``private_learning`` block. Such a checkpoint passes
+    only when the caller supplies a decision whose ``decision_id`` equals the
+    block's ``promotion_decision_digest``, whose ``candidate_digest`` equals
+    :func:`private_learning_candidate_digest` of the artifact, whose
+    ``outcome`` is ``promote``, and that
+    ``verify_private_model_promotion_decision`` (#2880) accepts with
+    ``promotion_authority`` bound as its signature verifier, and whose
+    evidence digests include the block's ``round_lineage_digest`` (the
+    candidate's checkpoint-lineage evidence). ``decision_id`` is a digest of
+    the decision's own content, so without the authority's signature anyone
+    could build a matching record; an unsigned decision, one signed by
+    another key, or a missing ``promotion_authority`` is refused. No network
+    call is made.
+
+    Args:
+        artifact_dir: Checkpoint directory to publish.
+        training_provenance_path: Optional explicit provenance file.
+        promotion_decision: The #2880 ``PrivateModelPromotionDecision`` (or a
+            record with the same fields) for this checkpoint.
+        promotion_authority: Signature verifier of the decision authority.
+
+    Returns:
+        The validated ``private_learning`` block, or ``None`` for a checkpoint
+        without one.
+
+    Raises:
+        HfPublishError: With a fixed message naming one code from
+            :data:`PRIVATE_LEARNING_REFUSAL_CODES`.
+    """
+
+    artifact_dir = Path(artifact_dir)
+    block = _private_learning_block(artifact_dir, training_provenance_path)
+    if block is None:
+        return None
+    if promotion_decision is None:
+        _refuse_private_learning("private_learning_decision_required")
+    bound = block["promotion_decision_digest"]
+    if bound is None:
+        _refuse_private_learning("private_learning_decision_unbound")
+    decision_id = getattr(promotion_decision, "decision_id", None)
+    candidate = getattr(promotion_decision, "candidate_digest", None)
+    outcome = getattr(promotion_decision, "outcome", None)
+    reason_codes = getattr(promotion_decision, "reason_codes", None)
+    if (
+        not _is_sha256(decision_id)
+        or not _is_sha256(candidate)
+        or not isinstance(reason_codes, tuple)
+        or not all(type(code) is str for code in reason_codes)
+    ):
+        _refuse_private_learning("private_learning_decision_invalid")
+    if not hmac.compare_digest(decision_id, bound):
+        _refuse_private_learning("private_learning_decision_mismatch")
+    digest = private_learning_candidate_digest(artifact_dir)
+    if not hmac.compare_digest(candidate, digest):
+        _refuse_private_learning("private_learning_candidate_mismatch")
+    outcome_value = outcome.value if isinstance(outcome, Enum) else outcome
+    if outcome_value != PRIVATE_LEARNING_PROMOTE_OUTCOME:
+        _refuse_private_learning("private_learning_not_promoted")
+    if promotion_authority is None:
+        _refuse_private_learning("private_learning_decision_unverified")
+    from openmed.eval.private_model_promotion import (
+        verify_private_model_promotion_decision,
+    )
+
+    try:
+        verification = verify_private_model_promotion_decision(
+            promotion_decision, candidate_digest=digest, verifier=promotion_authority
+        )
+    except Exception:
+        verification = None
+    if getattr(verification, "valid", None) is not True:
+        _refuse_private_learning("private_learning_decision_unverified")
+    # The verified decision covers its evidence digests, so the round lineage
+    # the card will publish must be lineage evidence the decision consumed.
+    if block["round_lineage_digest"] not in promotion_decision.evidence_digests:
+        _refuse_private_learning("private_learning_lineage_unbound")
+    return block
+
+
+def private_learning_candidate_digest(path: str | Path) -> str:
+    """Return the digest a promotion decision names for a checkpoint.
+
+    It is the canonical candidate digest of
+    :func:`openmed.training.federated.candidate_digest.candidate_digest`, the
+    one definition that promotion, adapter materialization and this gate
+    share: :func:`artifact_sha256` without ``training_provenance.json``, so
+    the provenance can record the decision digest without changing the
+    candidate the decision is about.
+
+    Args:
+        path: Checkpoint file or directory.
+
+    Returns:
+        A ``sha256:`` digest.
+
+    Raises:
+        HfPublishError: With the fixed refusal message naming
+            ``private_learning_candidate_invalid`` when the checkpoint is
+            missing or unreadable, holds a symbolic link or a special file,
+            or has no file left to hash.
+    """
+
+    from openmed.training.federated.candidate_digest import candidate_digest
+
+    try:
+        return candidate_digest(path)
+    except ValueError:
+        pass
+    _refuse_private_learning("private_learning_candidate_invalid")
+
+
+def _private_learning_block(
+    artifact_dir: Path,
+    training_provenance_path: str | Path | None,
+) -> dict[str, Any] | None:
+    sources: list[Path] = []
+    if training_provenance_path is not None:
+        sources.append(Path(training_provenance_path))
+    local = artifact_dir / TRAINING_PROVENANCE_FILENAME
+    if artifact_dir.is_dir() and local.is_file():
+        sources.append(local)
+    blocks: list[dict[str, Any]] = []
+    for source in sources:
+        try:
+            text = source.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        try:
+            payload = json.loads(text)
+        except (ValueError, RecursionError):
+            # A file that is not JSON is refused only when it mentions the
+            # block, so unrelated provenance files publish as before.
+            if "private_learning" in text:
+                _refuse_private_learning("private_learning_provenance_invalid")
+            continue
+        try:
+            # Parse before looking for the key: a JSON escape such as
+            # ``private\u005flearning`` must not hide the block.
+            block = private_learning_provenance(payload)
+        except ReproducibilityVerificationError:
+            _refuse_private_learning("private_learning_provenance_invalid")
+        if block is not None:
+            blocks.append(block)
+    if not blocks:
+        return None
+    if any(block != blocks[0] for block in blocks[1:]):
+        _refuse_private_learning("private_learning_provenance_invalid")
+    return blocks[0]
+
+
+def _refuse_private_learning(code: str) -> NoReturn:
+    raise HfPublishError(f"private-learning checkpoint publication refused: {code}")
+
+
+def _is_sha256(value: Any) -> bool:
+    return type(value) is str and _SHA256_RE.fullmatch(value) is not None
+
+
 def artifact_sha256(path: str | Path) -> str:
     """Return a deterministic sha256 digest for a file or directory tree."""
 
-    path = Path(path)
+    return _tree_sha256(Path(path), excluded={"README.md", MODEL_DATASHEET_FILENAME})
+
+
+def _tree_sha256(path: Path, *, excluded: set[str]) -> str:
     if not path.exists():
         raise HfPublishError(f"artifact path does not exist: {path}")
 
@@ -588,7 +863,7 @@ def artifact_sha256(path: str | Path) -> str:
 
     for file_path in paths:
         relative = file_path.relative_to(root).as_posix()
-        if relative in {"README.md", MODEL_DATASHEET_FILENAME}:
+        if relative in excluded:
             continue
         digest.update(relative.encode("utf-8"))
         digest.update(b"\0")

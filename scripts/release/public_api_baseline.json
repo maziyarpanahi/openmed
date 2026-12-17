@@ -10626,6 +10626,7 @@
         "signature": "(expected, actual)"
       }
     },
+    "openmed.compliance.governance": {},
     "openmed.core": {
       "AmbiguousPathError": {
         "kind": "class",
@@ -24196,6 +24197,7 @@
         "signature": "(path, records, kw:overwrite=...)"
       }
     },
+    "openmed.training.federated": {},
     "openmed.utils": {
       "BatchMetrics": {
         "kind": "class",
@@ -24212,6 +24214,10 @@
       "InputValidationError": {
         "kind": "class",
         "signature": "(message, kw:code, kw:metadata=..., kw:limit=..., kw:actual=...)"
+      },
+      "OpenMedExperimentalWarning": {
+        "kind": "class",
+        "signature": null
       },
       "PeakRSSMeasurement": {
         "kind": "class",
@@ -24244,6 +24250,10 @@
       "enable_profiling": {
         "kind": "function",
         "signature": "()"
+      },
+      "experimental": {
+        "kind": "function",
+        "signature": "(kw:feature, kw:since, kw:ga_target)"
       },
       "get_default_limits": {
         "kind": "function",
