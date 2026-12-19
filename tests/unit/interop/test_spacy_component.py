@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from openmed.interop import adapter_spec, available_adapters
+from tests.fixtures.clinical.spacy_pipeline import ner as ner
 
 
 @dataclass
@@ -20,6 +21,8 @@ class EntityLike:
     canonical_label: str | None = None
 
 
+@pytest.mark.integration
+@pytest.mark.slow
 def test_registry_lists_spacy_adapter_without_importing_spacy():
     assert "spacy" in available_adapters()
     assert adapter_spec("spacy").extra == "spacy"
@@ -30,7 +33,7 @@ import builtins
 real_import = builtins.__import__
 
 def guarded_import(name, *args, **kwargs):
-    if name == "spacy" or name.startswith("spacy."):
+    if name.split(".")[0] in {"spacy","medspacy"}:
         raise AssertionError(f"unexpected spaCy import: {name}")
     return real_import(name, *args, **kwargs)
 
@@ -117,3 +120,61 @@ def test_spacy_component_resolves_overlaps_when_merging_doc_ents(monkeypatch):
     assert [span.text for span in doc.spans["openmed_pii"]] == ["Jane", "Jane Roe"]
     assert [ent.text for ent in doc.ents] == ["Jane Roe"]
     assert [ent.label_ for ent in doc.ents] == ["PERSON"]
+
+
+def test_ner_feeds_context(ner):
+    from spacy.language import Language
+
+    from openmed.core.results import AnalyzeResult, EntityPrediction
+    from openmed.interop import spacy_component
+
+    assert spacy_component.Language.has_factory("openmed_ner")
+
+    seen = []
+
+    @Language.component("capture_ner_targets")
+    def capture(doc):
+        seen.extend((e.label_, e.start_char, e.end_char) for e in doc.ents)
+        return doc
+
+    ner.result = AnalyzeResult(
+        "No asthma.", [EntityPrediction("asthma", "DISEASE", 0.60, 3, 9)], "test", ""
+    )
+
+    nlp = ner.nlp
+    nlp.add_pipe("openmed_ner")
+    nlp.add_pipe("capture_ner_targets")
+    with pytest.warns(UserWarning, match="unknown"):
+        nlp("No asthma.")
+    assert seen == [("DISEASE", 3, 9)]
+
+
+def test_ner_operating_point(ner, subtests):
+    import spacy
+
+    for model, cutoff, expected in [
+        ("disease_detection_superclinical", None, 0.60),
+        ("OpenMed/OpenMed-NER-DiseaseDetect-SuperClinical-434M", None, 0.60),
+        ("pharma_detection_superclinical", None, 0.65),
+        ("custom", 0, 0),
+        ("custom", 1, 1),
+        ("custom", 0.25, 0.25),
+    ]:
+        with subtests.test(model=model, cutoff=cutoff, expected=expected):
+            from openmed.core.results import AnalyzeResult, EntityPrediction
+
+            ner.result = AnalyzeResult(
+                "a", [EntityPrediction("a", "X", 0.60, 0, 1)], "", ""
+            )
+
+            nlp = spacy.blank("en")
+            pipe = nlp.add_pipe(
+                "openmed_ner",
+                config={"model_name": model, "confidence_threshold": cutoff},
+            )
+            assert pipe.selection_cutoff == expected
+            assert pipe.cutoff_source == (
+                "explicit" if cutoff is not None else "registry"
+            )
+            with pytest.warns(UserWarning, match="unknown"):
+                assert bool(nlp("a").ents) == (expected <= 0.60)

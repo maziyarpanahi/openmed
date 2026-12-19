@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the optional `openmed_ner` spaCy factory for offline clinical mentions
+  before ConText, with per-prediction outcomes, input coverage reporting and
+  an aggregate evaluation example (#4947).
+
 - Draft multilingual lexical injection cue packs for Spanish, French, German,
   Portuguese, Chinese and Hindi, with offset-only findings, synthetic coverage
   budgets and explicit pending fluent contributor review (#3782).
