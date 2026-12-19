@@ -751,6 +751,11 @@ remains a separate qualification check.
 
 ### Fixed
 
+- Keep the `hf`, `mlx`, `onnx-runtime` and `edge-sbc` extras on `tokenizers`
+  0.x. tokenizers 1.0 removed the encoding, padding and truncation methods
+  that ONNX inference, zero-shot export and the GLiClass decision loader
+  call, so a fresh `openmed[onnx-runtime]` install could not load an ONNX
+  model.
 - Return the typed metadata errors for federated round and schedule JSON that is
   deeply nested or carries an oversized integer literal, instead of leaking
   `RecursionError` and the interpreter's integer digit limit (#3880).
