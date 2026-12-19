@@ -1,4 +1,4 @@
-"""spaCy pipeline component for OpenMed PII de-identification spans."""
+"""spaCy pipeline components for clinical mentions and PII de-identification."""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -244,7 +244,16 @@ def _accepts_keyword(func: Extractor, name: str) -> bool:
     )
 
 
+from ._spacy_ner import (  # noqa: E402
+    OpenMedNerComponent,
+    OpenMedNerConfig,
+    make_openmed_ner,
+)
+
 __all__ = [
+    "OpenMedNerComponent",
+    "OpenMedNerConfig",
+    "make_openmed_ner",
     "OpenMedDeidComponent",
     "OpenMedDeidConfig",
     "OpenMedPiiSpan",
