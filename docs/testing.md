@@ -300,3 +300,33 @@ When adding new features, consider tests for:
 - Zero-shot adapters (BIO/BILOU conversions).
 
 Following this checklist keeps the docs accurate and the automation pipelines green.
+
+## spaCy clinical NER
+
+Run each environment separately from the checkout root. Python 3.11 uses
+`uv sync --frozen --python 3.11 --extra dev --extra spacy`. Python 3.12 uses
+`uv sync --frozen --python 3.12 --extra dev --extra spacy --extra medspacy`.
+Both run the first two commands. Only 3.12 runs the scorer and real ConText
+checks in this job.
+
+```bash
+export OPENMED_OFFLINE=1
+.venv/bin/python -m pytest tests/unit/interop/test_spacy_component.py tests/unit/interop/test_spacy_ner_config.py -q
+.venv/bin/python -m pytest tests/unit/interop/test_spacy_ner.py tests/unit/interop/test_spacy_ner_backends.py tests/unit/interop/test_spacy_ner_coverage.py tests/unit/interop/test_spacy_ner_privacy.py tests/unit/interop/test_spacy_ner_state.py tests/unit/interop/test_spacy_ner_workers.py tests/unit/interop/test_medspacy_context_adapter.py -q
+.venv/bin/python -m pytest tests/unit/eval/test_spacy_ner_eval.py tests/unit/eval/test_spacy_ncbi.py tests/unit/eval/test_spacy_ner_cli.py tests/unit/eval/test_threshold_sweep.py -q
+.venv/bin/python -m pytest tests/integration/interop/test_spacy_ner_context.py tests/integration/interop/test_spacy_ner_evaluation.py -q -m "integration and not slow" -rs
+```
+
+The `spacy-integration` job writes one fresh JUnit report per command.
+Ordinary pull requests filter the unit groups with `-m "not slow and not fuzz"`.
+Pushes and pull requests labelled `full-ci` include the subprocess checks.
+Every selected module must run at least one test. A skipped test, collection
+skip, missing module or nonzero exit fails that group. The slow model test
+is deliberately deselected. CI needs neither weights nor an external corpus.
+
+For separate model evidence, add `--extra onnx-runtime` to the Python 3.12
+sync on Linux x86-64. Mount the local checkpoint read-only, set
+`OPENMED_NER_MODEL_DIR`, disable networking and use the same JUnit checks with
+`.venv/bin/python -m pytest tests/integration/interop/test_spacy_ner_context.py -q -m "integration and slow" -rs`.
+A skip here supplies no evidence. Run the synthetic and external evaluations
+separately as described in the [spaCy guide](spacy-component.md).
