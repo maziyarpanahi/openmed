@@ -80,6 +80,7 @@ async def aextract_pii(
     lid_model: Optional["TokenLIDHook"] = None,
     transliterated_name_config: Any = None,
     budget: Optional[RequestBudget] = None,
+    merge_adjacent_spans: bool = False,
 ) -> PredictionResult:
     """Extract PII without blocking the current event loop."""
     return await _run_sync(
@@ -105,6 +106,7 @@ async def aextract_pii(
         lid_model=lid_model,
         transliterated_name_config=transliterated_name_config,
         budget=budget,
+        merge_adjacent_spans=merge_adjacent_spans,
     )
 
 
@@ -143,6 +145,7 @@ async def adeidentify(
     cache_results: bool = False,
     max_cache_entries: int = 128,
     budget: Optional[RequestBudget] = None,
+    merge_adjacent_spans: bool = False,
 ) -> DeidentificationResult | "AuditReport":
     """De-identify text without blocking the current event loop."""
     return await _run_sync(
@@ -180,6 +183,7 @@ async def adeidentify(
         cache_results=cache_results,
         max_cache_entries=max_cache_entries,
         budget=budget,
+        merge_adjacent_spans=merge_adjacent_spans,
     )
 
 
