@@ -266,6 +266,14 @@ from openmed.eval.suites.journey_specialist import (
     finalize_journey_specialist_run,
     render_journey_specialist_model_card,
 )
+from openmed.eval.suites.multilingual_phi import (
+    MULTILINGUAL_PHI,
+    MULTILINGUAL_PHI_FIXTURE_FLOOR,
+    load_multilingual_phi_fixtures,
+    multilingual_phi_suite_metadata,
+    run_multilingual_phi_benchmark,
+    score_multilingual_phi,
+)
 from openmed.eval.suites.multimodal_dicom import (
     MULTIMODAL_DICOM,
     generate_synthetic_dicom_corpus,
@@ -401,7 +409,12 @@ DEFAULT_SUITES: tuple[str, ...] = (
 SUPPORTED_SUITES: tuple[str, ...] = (
     DEFAULT_SUITES
     + PROMOTION_ONLY_RELATION_SUITES
-    + (GROUNDING_CALIBRATION, CLINICAL_DOMAIN_COVERAGE, SDOH_EXTRACTION)
+    + (
+        GROUNDING_CALIBRATION,
+        CLINICAL_DOMAIN_COVERAGE,
+        SDOH_EXTRACTION,
+        MULTILINGUAL_PHI,
+    )
 )
 REGISTERED_EVAL_SUITES: tuple[str, ...] = SUPPORTED_SUITES
 
@@ -430,6 +443,15 @@ def load_suite_fixtures(name: str, **kwargs: Any) -> list[Any]:
         return load_benchmark_fixtures(kwargs.get("path"))
     if suite == OPENMED_SYNTH:
         return load_openmed_synth_fixtures(
+            seed=kwargs.get("seed", OPENMED_SYNTH_DEFAULT_SEED),
+            corpus_size=kwargs.get(
+                "corpus_size",
+                kwargs.get("size", OPENMED_SYNTH_DEFAULT_CORPUS_SIZE),
+            ),
+        )
+    if suite == MULTILINGUAL_PHI:
+        return load_multilingual_phi_fixtures(
+            i18n_path=kwargs.get("path"),
             seed=kwargs.get("seed", OPENMED_SYNTH_DEFAULT_SEED),
             corpus_size=kwargs.get(
                 "corpus_size",
@@ -512,6 +534,7 @@ def load_suite_fixtures(name: str, **kwargs: Any) -> list[Any]:
 _TASK_FALLBACKS = {
     GOLDEN: "clinical_deidentification",
     OPENMED_SYNTH: "clinical_deidentification",
+    MULTILINGUAL_PHI: "clinical_deidentification",
     I2B2: "clinical_deidentification",
     N2C2: "clinical_deidentification",
     SHIELD: "clinical_deidentification",
@@ -580,6 +603,15 @@ def _suite_metadata(name: str, **kwargs: Any) -> dict[str, Any]:
         )
     if suite == MULTILINGUAL_NER:
         return multilingual_ner_suite_metadata(**kwargs)
+    if suite == MULTILINGUAL_PHI:
+        return multilingual_phi_suite_metadata(
+            i18n_path=kwargs.get("path"),
+            seed=kwargs.get("seed", OPENMED_SYNTH_DEFAULT_SEED),
+            corpus_size=kwargs.get(
+                "corpus_size",
+                kwargs.get("size", OPENMED_SYNTH_DEFAULT_CORPUS_SIZE),
+            ),
+        )
     if suite == MASAKHANER:
         return masakhaner_suite_metadata(**kwargs)
     if suite == CMEEE:
@@ -757,6 +789,8 @@ __all__ = [
     "PROMOTION_ONLY_RELATION_SUITES",
     "BIOMEDICAL_NER",
     "MULTILINGUAL_NER",
+    "MULTILINGUAL_PHI",
+    "MULTILINGUAL_PHI_FIXTURE_FLOOR",
     "MASAKHANER",
     "CMEEE",
     "NAAMAPADAM",
@@ -839,6 +873,7 @@ __all__ = [
     "n2c2_suite_metadata",
     "biomedical_ner_suite_metadata",
     "multilingual_ner_suite_metadata",
+    "multilingual_phi_suite_metadata",
     "masakhaner_suite_metadata",
     "CHINESE_CLINICAL_NER_MODEL_DIR_ENV",
     "ChineseClinicalNerAdapter",
@@ -864,6 +899,7 @@ __all__ = [
     "load_drugprot_fixtures",
     "load_biomedical_ner_fixtures",
     "load_multilingual_ner_fixtures",
+    "load_multilingual_phi_fixtures",
     "load_masakhaner_fixtures",
     "drugprot_suite_metadata",
     "load_shield_fixtures",
@@ -886,6 +922,8 @@ __all__ = [
     "score_radiology_entity_relation_fixtures",
     "run_biomedical_ner_benchmark",
     "run_masakhaner_benchmark",
+    "run_multilingual_phi_benchmark",
+    "score_multilingual_phi",
     "load_naamapadam_fixtures",
     "naamapadam_suite_metadata",
     "run_naamapadam",

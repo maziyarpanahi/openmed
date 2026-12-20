@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add the `multilingual_phi` eval suite, which runs one model over the i18n golden fixtures and the multilingual `openmed-synth` rows and reports direct-identifier recall, character recall, critical leakage, exact span F1 and fixture count for every supported PII language, marking languages with fewer than three fixtures as `insufficient_fixtures` (#4882).
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability

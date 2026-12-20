@@ -325,6 +325,56 @@ counts, offsets, hashes, and its patterns version. Raw identifiers, source
 records, restricted dataset payloads, and signing secrets are never copied into
 the release package.
 
+## Per-language PHI recall
+
+The `multilingual_phi` suite reports direct-identifier recall and critical
+leakage for each language rather than one aggregate F1. It loads every
+per-language synthetic fixture under `openmed/eval/golden/fixtures/i18n/` and
+the multilingual `openmed-synth` rows, runs the model once through the standard
+harness, and adds `metrics.per_language` to the usual `BenchmarkReport`.
+
+```python
+from openmed.eval.suites import run_multilingual_phi_benchmark
+
+report = run_multilingual_phi_benchmark(
+    model_name="OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1"
+)
+for language, entry in report.metrics["per_language"].items():
+    if entry["status"] != "scored":
+        print(language, entry["status"], entry["fixture_count"])
+        continue
+    print(
+        language,
+        entry["direct_identifier_recall"]["rate"],
+        entry["critical_leakage"]["rate"],
+    )
+```
+
+The model weights must already be cached; the suite makes no network call
+of its own. Pass `runner=` to evaluate any callable with the harness runner
+signature instead of a local model.
+
+Each scored language reports:
+
+| Field | Meaning |
+| --- | --- |
+| `direct_identifier_recall` | Grapheme recall over gold spans with a G1/G2 label (`G1_G2_LABELS` in `openmed/eval/quant_delta.py`, the set the release gates use). |
+| `character_recall` | Grapheme recall over every gold span. |
+| `critical_leakage` | Gold graphemes of the critical labels (SSN, national IDs, account and card numbers, API keys and similar) not covered by a same-label prediction, as `rate`, `leaked_chars` and `critical_chars`. |
+| `exact_span_f1` | Strict label-aware span precision, recall and F1 with counts. |
+| `fixture_count` | Fixtures scored for the language. |
+
+Every supported PII language appears in the section. A language with fewer
+than three fixtures, including one with none, is reported as
+`{"status": "insufficient_fixtures", "fixture_count": n}` instead of a score,
+so a thin fixture set is never read as evidence for that language. Add
+synthetic fixtures to `openmed/eval/golden/fixtures/i18n/<lang>.jsonl` to bring
+a language over the floor.
+
+The report holds counts, rates, label sets and fixture IDs only, never fixture
+text. All fixtures are synthetic, and the suite runs offline when the model is
+already cached.
+
 ## Metric Bundle
 
 | Metric | Path | Gating? | Description |
