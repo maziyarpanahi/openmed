@@ -69,7 +69,10 @@ under the existing unscoped npm name `openmed`.
 - `js/openmedkit-web/package.json`, `openmed/__about__.py`, and the `v*` tag must
   contain the same semantic version.
 - The `npm-verify` job uses Node.js 24, installs only from the committed lockfile,
-  rejects any npm audit finding, builds both ESM and CommonJS distributions,
+  rejects any npm audit finding in the shipped dependency tree
+  (`npm audit --omit=dev --audit-level=low`), rejects high or critical findings
+  in the build-only tooling that never enters the tarball
+  (`npm audit --audit-level=high`), builds both ESM and CommonJS distributions,
   typechecks the public API, runs the Web runtime tests, and inspects the package
   tarball.
 - PyPI and npm publication both depend on the Python provenance job and the npm
