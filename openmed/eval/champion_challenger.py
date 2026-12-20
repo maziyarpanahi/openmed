@@ -430,6 +430,118 @@ class ChampionPointer:
         return _write_text_atomic(Path(path), self.to_json())
 
 
+_JSON_SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
+_RECORD_HASH_PATTERN = r"^sha256:[0-9a-f]{64}(?![\s\S])"
+
+
+def _closed_schema_object(
+    properties: dict[str, Any], *, optional: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": sorted(properties.keys() - optional),
+        "additionalProperties": False,
+    }
+
+
+def build_comparison_record_schema() -> dict[str, Any]:
+    """Describe the persisted champion-challenger comparison record.
+
+    Returns:
+        A standalone Draft 2020-12 JSON Schema for the v1 record.
+        A valid hash field has the expected syntax; use
+        :meth:`PromotionVerdict.verify` to check the hash against the record.
+    """
+    text = {"type": "string"}
+    number = {"type": "number"}
+    model = _closed_schema_object({"repo_id": text, "repro_hash": text})
+    ledger_entry = _closed_schema_object(
+        {
+            "axis": text,
+            "blocking": {"type": "boolean"},
+            "category": {
+                "enum": [
+                    CATEGORY_RECALL,
+                    CATEGORY_LEAKAGE,
+                    CATEGORY_QUANT,
+                    CATEGORY_LATENCY,
+                    CATEGORY_GATE,
+                ]
+            },
+            "challenger": number,
+            "champion": number,
+            "delta": number,
+            "direction": {"enum": [HIGHER_IS_BETTER, LOWER_IS_BETTER]},
+            "outcome": {"enum": [WIN, TIE, REGRESSION]},
+            "reason": text,
+            "tolerance": {"type": "number", "minimum": 0},
+        },
+        optional=("reason",),
+    )
+    text_array = {"type": "array", "items": text}
+    return {
+        "$schema": _JSON_SCHEMA_DRAFT,
+        "title": "OpenMed champion-challenger comparison record",
+        **_closed_schema_object(
+            {
+                "artifact": {"const": COMPARISON_RECORD_ARTIFACT},
+                "challenger": model,
+                "champion": model,
+                "family": text,
+                "format": text,
+                "ignored_f1": {"type": "object"},
+                "key": text,
+                "ledger": {"type": "array", "items": ledger_entry},
+                "reasons": text_array,
+                "record_hash": {"type": "string", "pattern": _RECORD_HASH_PATTERN},
+                "regressions": text_array,
+                "schema_version": {"const": COMPARISON_RECORD_SCHEMA_VERSION},
+                "tier": text,
+                "ties": text_array,
+                "verdict": {"enum": [PROMOTE, HOLD, REJECT]},
+                "wins": text_array,
+            }
+        ),
+    }
+
+
+def build_champion_pointer_schema() -> dict[str, Any]:
+    """Describe the persisted champion pointer store.
+
+    Returns:
+        A standalone Draft 2020-12 JSON Schema for the v1 store, including
+        empty stores and existing pointer entries without a comparison hash.
+    """
+    text = {"type": "string"}
+    entry = _closed_schema_object(
+        {
+            "champion": text,
+            "family": text,
+            "format": text,
+            "key": text,
+            "previous_champion": {"type": ["string", "null"]},
+            "record_hash": {
+                "anyOf": [
+                    {"const": ""},
+                    {"type": "string", "pattern": _RECORD_HASH_PATTERN},
+                ]
+            },
+            "tier": text,
+        }
+    )
+    return {
+        "$schema": _JSON_SCHEMA_DRAFT,
+        "title": "OpenMed champion pointer store",
+        **_closed_schema_object(
+            {
+                "entries": {"type": "object", "additionalProperties": entry},
+                "schema_version": {"const": CHAMPION_POINTER_SCHEMA_VERSION},
+            }
+        ),
+    }
+
+
 @dataclass(frozen=True)
 class PromotionResult:
     """Outcome of applying a :class:`PromotionVerdict` to the pointer store."""
@@ -1046,6 +1158,8 @@ __all__ = [
     "PromotionVerdict",
     "apply_promotion",
     "build_arg_parser",
+    "build_champion_pointer_schema",
+    "build_comparison_record_schema",
     "build_promotion_issue_draft",
     "compare_champion_challenger",
     "main",
