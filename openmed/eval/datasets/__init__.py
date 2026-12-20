@@ -221,6 +221,7 @@ from .masakhaner import (
     records_from_masakhaner_conll,
     run_masakhaner_benchmark,
 )
+from .meddocan import MEDDOCAN, load_meddocan
 from .mednli import (
     MEDNLI,
     MEDNLI_AUTHORITY,
@@ -483,6 +484,7 @@ __all__ = [
     "MASAKHANER_SOURCES",
     "MASAKHANER_VERSION_1",
     "MASAKHANER_VERSION_2",
+    "MEDDOCAN",
     "MULTILINGUAL_NER",
     "MULTILINGUAL_NER_BENCHMARKS",
     "MULTILINGUAL_NER_SOURCES",
@@ -634,6 +636,7 @@ __all__ = [
     "load_india_clinical_phi_corpus",
     "load_masakhaner_corpus",
     "load_masakhaner_fixtures",
+    "load_meddocan",
     "load_multilingual_ner_benchmark",
     "load_multilingual_ner_fixtures",
     "load_naamapadam",

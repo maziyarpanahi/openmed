@@ -779,6 +779,9 @@ remains a separate qualification check.
 
 ### Added
 
+- Load user-supplied MEDDOCAN BRAT annotations offline for Spanish clinical
+  de-identification evaluation, with canonical label mapping and reporting of
+  unmapped labels. OpenMed bundles only synthetic test data (#4914).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
