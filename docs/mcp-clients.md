@@ -24,6 +24,19 @@ uv sync --extra mcp
 uv run openmed-mcp --version
 ```
 
+To see which tools the server exposes without starting it or connecting a
+client, list them from the tool registry:
+
+```bash
+openmed-mcp --list-tools
+openmed-mcp --list-tools --json
+```
+
+Each tool is printed with its name, version, title and the four MCP behavior
+hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`).
+`--json` prints the same fields as a JSON array. The command exits without
+creating a server and works without the `mcp` package installed.
+
 ## Run in a container
 
 Build the dedicated MCP image from a checkout:
