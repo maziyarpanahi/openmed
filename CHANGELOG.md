@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `openmed.interop.spark_nlp_compat`, a wire-compatible Spark NLP annotation shape with `to_spark_annotations` and `from_spark_annotations` that convert between half-open code point offsets and inclusive UTF-16 offsets, reject surrogate-pair splits and empty spans, and import nothing from PySpark or Spark NLP (#4885).
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability
