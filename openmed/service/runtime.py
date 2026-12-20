@@ -11,6 +11,7 @@ import math
 import os
 import re
 import threading
+import warnings
 from dataclasses import dataclass, field
 from typing import Any, AsyncGenerator, Callable, Dict, Optional, Tuple
 
@@ -44,6 +45,7 @@ from .drain import (
     detect_accelerator_devices,
 )
 from .keep_alive import parse_keep_alive
+from .replica_state import SERVICE_REPLICA_MODE_ENV_VAR, ReplicaMode, parse_replica_mode
 from .resilience import ResilienceManager, ServiceResilienceConfig
 from .warm_pool import (
     DEFAULT_MEMORY_ADMISSION_WAIT_SECONDS,
@@ -84,6 +86,8 @@ SERVICE_STREAM_MAX_EVENTS_ENV_VAR = "OPENMED_SERVICE_STREAM_MAX_EVENTS"
 SERVICE_SHUTDOWN_RELEASE_ENV_VAR = "OPENMED_SERVICE_SHUTDOWN_RELEASE_SECONDS"
 SERVICE_RATE_LIMIT_RPS_ENV_VAR = "OPENMED_SERVICE_RATE_LIMIT_RPS"
 SERVICE_RATE_LIMIT_BURST_ENV_VAR = "OPENMED_SERVICE_RATE_LIMIT_BURST"
+SERVICE_RATE_LIMIT_SCOPE_ENV_VAR = "OPENMED_SERVICE_RATE_LIMIT_SCOPE"
+RATE_LIMIT_SCOPE_IMPLICIT_PROCESS = "rate_limit_scope_implicit_process"
 SERVICE_MAX_CONCURRENCY_ENV_VAR = "OPENMED_SERVICE_RATE_LIMIT_MAX_CONCURRENCY"
 SERVICE_THROTTLE_KEY_ENV_VAR = "OPENMED_SERVICE_THROTTLE_KEY"
 SERVICE_CONCURRENCY_WAIT_ENV_VAR = "OPENMED_SERVICE_CONCURRENCY_WAIT_SECONDS"
@@ -229,11 +233,22 @@ class ServiceThrottleConfig:
     key_by: str = "global"
     proxies: TrustedProxyConfig = TrustedProxyConfig()
     max_tracked_keys: int = DEFAULT_SERVICE_THROTTLE_MAX_TRACKED_KEYS
+    rate_limit_scope: str | None = None
 
     @property
     def rate_limit_enabled(self) -> bool:
         """Return whether token-bucket rate limiting is active."""
         return self.rate_limit_rps > 0 and self.rate_limit_burst > 0
+
+    def rate_limit_scope_note(self, replica_mode: ReplicaMode) -> str | None:
+        """Return a controlled advisory for an implicit multi-replica scope."""
+        if (
+            replica_mode is ReplicaMode.MULTI
+            and self.rate_limit_enabled
+            and self.rate_limit_scope is None
+        ):
+            return RATE_LIMIT_SCOPE_IMPLICIT_PROCESS
+        return None
 
     @property
     def concurrency_enabled(self) -> bool:
@@ -766,7 +781,13 @@ def parse_service_trusted_proxy_config() -> TrustedProxyConfig:
 
 def parse_service_throttle_config() -> ServiceThrottleConfig:
     """Read throttling settings from the current process environment."""
+    scope = os.getenv(SERVICE_RATE_LIMIT_SCOPE_ENV_VAR, "").strip().lower()
+    if scope == "cluster":
+        raise ValueError("rate_limit_scope_cluster_unsupported")
+    if scope not in {"", "process"}:
+        raise ValueError(f"{SERVICE_RATE_LIMIT_SCOPE_ENV_VAR} must be 'process'")
     return ServiceThrottleConfig(
+        rate_limit_scope=scope or None,
         rate_limit_rps=parse_service_rate_limit_rps(
             os.getenv(SERVICE_RATE_LIMIT_RPS_ENV_VAR)
         ),
@@ -1081,6 +1102,14 @@ class ServiceRuntime:
         batching = parse_service_batching_config()
         coalescing = parse_service_coalescing_config()
         throttle = parse_service_throttle_config()
+        replica_mode = parse_replica_mode(os.getenv(SERVICE_REPLICA_MODE_ENV_VAR))
+        if throttle.rate_limit_scope_note(replica_mode) is not None:
+            warnings.warn(
+                "Rate limits are currently enforced separately by each process. "
+                f"Set {SERVICE_RATE_LIMIT_SCOPE_ENV_VAR}=process to declare that scope.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         admission = parse_service_admission_config()
         paged_kv_cache = parse_service_mlx_paged_kv_cache_config()
         resilience_config = parse_service_resilience_config()

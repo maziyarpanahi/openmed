@@ -324,6 +324,7 @@ objects are not backups; use the cluster's encrypted secret manager.
 | `config.metrics.enabled` | `false` | `OPENMED_SERVICE_METRICS_ENABLED`. |
 | `config.throttle.rateLimitRps` | `0` | `OPENMED_SERVICE_RATE_LIMIT_RPS`; `0` disables rate limiting. |
 | `config.throttle.rateLimitBurst` | `0` | `OPENMED_SERVICE_RATE_LIMIT_BURST`. |
+| `config.throttle.rateLimitScope` | `""` | Set `process` to declare that token buckets run separately in each replica. Multi-replica readiness reports `rate_limit_scope_implicit_process` when limits are enabled and scope is unset. `cluster` is unsupported. |
 | `config.throttle.maxConcurrency` | `0` | `OPENMED_SERVICE_RATE_LIMIT_MAX_CONCURRENCY`; `0` disables concurrency limiting. |
 | `config.throttle.concurrencyWaitSeconds` | `0.05` | `OPENMED_SERVICE_CONCURRENCY_WAIT_SECONDS`. |
 | `config.throttle.keyBy` | `global` | `OPENMED_SERVICE_THROTTLE_KEY`; `x-forwarded-for` requires `trustedProxies`. |

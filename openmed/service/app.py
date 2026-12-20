@@ -871,7 +871,8 @@ def replica_state_report(app: FastAPI) -> ReplicaStateReport:
     )
     auth = getattr(app.state, "auth", None)
     auth_config = getattr(auth, "config", None)
-    return _replica_state_policy(app).evaluate(
+    policy = _replica_state_policy(app)
+    report = policy.evaluate(
         {
             ASYNC_JOBS: True,
             FHIR_BULK_JOBS: True,
@@ -886,6 +887,9 @@ def replica_state_report(app: FastAPI) -> ReplicaStateReport:
             REQUEST_COALESCER: coalescing.enabled,
         }
     )
+
+    note = throttle.rate_limit_scope_note(policy.mode)
+    return replace(report, notes=(note,)) if note is not None else report
 
 
 def _replica_component_gate(category: str) -> Callable[[Request], Awaitable[None]]:
@@ -2099,7 +2103,10 @@ def create_app(
         compatibility = await run_in_threadpool(_get_compatibility_gate(request).report)
         if not compatibility.ready:
             return _incompatible_state_response(compatibility.blocking())
-        return {"status": "ready", "service": SERVICE_NAME}
+        ready: dict[str, Any] = {"status": "ready", "service": SERVICE_NAME}
+        if report.notes:
+            ready["notes"] = list(report.notes)
+        return ready
 
     @app.get(_COMPATIBILITY_PATH, include_in_schema=False)
     async def compatibility(request: Request) -> Dict[str, Any]:

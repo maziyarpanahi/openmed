@@ -435,6 +435,7 @@ _SERVICE_SETTINGS: Final[Mapping[str, tuple[str, ...]]] = {
         "RATE_LIMIT_BURST",
         "RATE_LIMIT_MAX_CONCURRENCY",
         "RATE_LIMIT_RPS",
+        "RATE_LIMIT_SCOPE",
         "THROTTLE_KEY",
     ),
 }
