@@ -46,6 +46,7 @@ using the same workflow with real data.
 | Run section-scoped SDOH extraction and an explicitly anchored synthetic timeline with labels/offsets/states-only output | [`examples/v30_sdoh_timeline.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/v30_sdoh_timeline.py) |
 | Inspect development NLI verdicts, synthetic calibration and evidence-bound relation review bands offline | [`examples/v30_nli_relations.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/v30_nli_relations.py) |
 | Compare clinical and biomedical NER families | [`examples/clinical_ner_families.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/clinical_ner_families.py) |
+| Evaluate [spaCy clinical NER and ConText](./spacy-component.md) offline | [`examples/evaluate_spacy_ner.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/evaluate_spacy_ner.py) |
 | Redact, extract, and build a FHIR Bundle | [`examples/first_five_minutes_redact_extract_fhir.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/first_five_minutes_redact_extract_fhir.py) |
 | Export grounded spans for FHIR and OMOP workflows | [`examples/interop_fhir_export.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/interop_fhir_export.py) |
 | Run the v3 five-source synthetic Journey gate | [`examples/v3_golden_journey.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/v3_golden_journey.py) |
@@ -54,6 +55,14 @@ using the same workflow with real data.
 | Prepare a local OpenMRS de-identified handoff | [`examples/openmrs_deid_handoff.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/openmrs_deid_handoff.py) |
 | Build a de-identified DHIS2 district export | [`examples/dhis2_district_export.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/dhis2_district_export.py) |
 | Extend the SDOH status vocabulary with a local domain | [`examples/custom_status_vocabulary.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/custom_status_vocabulary.py) |
+
+To trace how the spaCy evaluator scores a mention, follow the
+[pipeline](https://github.com/maziyarpanahi/openmed/blob/master/examples/_spacy_evaluation.py)
+from [raw predictions](https://github.com/maziyarpanahi/openmed/blob/master/examples/_spacy_observations.py)
+through [threshold selection](https://github.com/maziyarpanahi/openmed/blob/master/examples/_spacy_operating_points.py)
+to [mention and context scores](https://github.com/maziyarpanahi/openmed/blob/master/examples/_spacy_scores.py).
+The separate [NCBI Disease loader](https://github.com/maziyarpanahi/openmed/blob/master/examples/_spacy_ncbi.py)
+checks a local test export for mention scoring only.
 
 ### Clinical workflow evidence
 
