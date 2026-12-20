@@ -29,6 +29,8 @@ remains a separate qualification check.
 
 ### Added
 
+- Serve the privacy-proxy model list at `GET /v1/models`, returning the declared ids in the OpenAI list shape and the Anthropic Messages list shape when the request carries an `anthropic-version` header, with `OPENMED_PRIVACY_PROXY_MODELS` and no transport or model call (#5174).
+
 - Draft multilingual lexical injection cue packs for Spanish, French, German,
   Portuguese, Chinese and Hindi, with offset-only findings, synthetic coverage
   budgets and explicit pending fluent contributor review (#3782).
@@ -761,7 +763,6 @@ remains a separate qualification check.
   `RecursionError` and the interpreter's integer digit limit (#3880).
 - Refuse NaN budget bounds in the committed `EpsilonPolicy` JSON Schema,
   which plain numeric bounds accepted (#3615).
-
 ## [4.1.0] - 2026-12-06
 
 This release brings shared task packs to the native kits, a local ONNX catalog
