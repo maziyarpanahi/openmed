@@ -430,7 +430,6 @@ classification:
     - configuration/precedence-audit.md
     - configuration/environment-variables.md
     - configuration/sdk-config.md
-    - configuration/environment-variables.md
     - profiles.md
     - plugin-sdk.md
     - skills/bundle-integrity.md
