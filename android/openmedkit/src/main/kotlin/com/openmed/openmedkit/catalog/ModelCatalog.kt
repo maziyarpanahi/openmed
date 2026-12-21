@@ -14,8 +14,18 @@ import java.io.InputStreamReader
 
 /**
  * Manifest-backed catalog entry for Android-runnable OpenMed models.
+ *
+ * @property family Model family from the manifest, such as `PII` or `NER`, or
+ *   null when the catalog asset predates the field.
+ * @property task Manifest task, such as `token-classification`, or null.
+ * @property canonicalLabels Canonical entity labels the model emits, in manifest
+ *   order; empty when the asset predates the field.
+ * @property regulatoryTier Intended-use regulatory tier (`non_clinical`,
+ *   `informational`, `assistive_review` or `restricted`), or null when the
+ *   asset predates the field or carries an unknown tier.
+ * @property capability Intended-use capability identifier, or null.
  */
-data class ModelCatalogEntry @JvmOverloads constructor(
+data class ModelCatalogEntry(
     val repoId: String,
     val formats: List<String>,
     val tier: String?,
@@ -23,9 +33,73 @@ data class ModelCatalogEntry @JvmOverloads constructor(
     val languages: List<String>,
     val license: String?,
     val reproducibilityHash: String,
+    val family: String? = null,
+    val task: String? = null,
+    val canonicalLabels: List<String> = emptyList(),
     val regulatoryTier: String? = null,
     val capability: String? = null,
 ) {
+    /** Builds an entry without family, task or labels, as catalogs before 4.1 did. */
+    constructor(
+        repoId: String,
+        formats: List<String>,
+        tier: String?,
+        paramCount: Long?,
+        languages: List<String>,
+        license: String?,
+        reproducibilityHash: String,
+    ) : this(repoId, formats, tier, paramCount, languages, license, reproducibilityHash, null, null, emptyList())
+
+    /** Builds an entry without intended-use fields, as catalogs before 4.3 did. */
+    constructor(
+        repoId: String,
+        formats: List<String>,
+        tier: String?,
+        paramCount: Long?,
+        languages: List<String>,
+        license: String?,
+        reproducibilityHash: String,
+        family: String? = null,
+        task: String? = null,
+        canonicalLabels: List<String> = emptyList(),
+    ) : this(
+        repoId, formats, tier, paramCount, languages, license, reproducibilityHash,
+        family, task, canonicalLabels, null, null,
+    )
+
+    /** Keeps the 4.0 `copy` signature for callers compiled against it. */
+    @Deprecated("Kept for binary compatibility.", level = DeprecationLevel.HIDDEN)
+    fun copy(
+        repoId: String = this.repoId,
+        formats: List<String> = this.formats,
+        tier: String? = this.tier,
+        paramCount: Long? = this.paramCount,
+        languages: List<String> = this.languages,
+        license: String? = this.license,
+        reproducibilityHash: String = this.reproducibilityHash,
+    ): ModelCatalogEntry = copy(
+        repoId, formats, tier, paramCount, languages, license, reproducibilityHash, family, task, canonicalLabels,
+        regulatoryTier, capability,
+    )
+
+    /** Keeps the 4.1 `copy` signature for callers compiled against it. */
+    @Deprecated("Kept for binary compatibility.", level = DeprecationLevel.HIDDEN)
+    fun copy(
+        repoId: String = this.repoId,
+        formats: List<String> = this.formats,
+        tier: String? = this.tier,
+        paramCount: Long? = this.paramCount,
+        languages: List<String> = this.languages,
+        license: String? = this.license,
+        reproducibilityHash: String = this.reproducibilityHash,
+        family: String? = this.family,
+        task: String? = this.task,
+        canonicalLabels: List<String> = this.canonicalLabels,
+    ): ModelCatalogEntry = copy(
+        repoId, formats, tier, paramCount, languages, license, reproducibilityHash, family, task, canonicalLabels,
+        regulatoryTier, capability,
+    )
+
     /** Safeguards required for this row, including forward-compatible tiers. */
     val regulatoryObligations: Set<String>
         get() = when (regulatoryTier) {
@@ -47,29 +121,52 @@ class ModelCatalog private constructor(
 ) {
     val entries: List<ModelCatalogEntry> = entries.toList()
 
+    /**
+     * Returns the entries that match every non-null predicate.
+     *
+     * Token predicates, including [family] and [regulatoryTier], compare
+     * case-insensitively. An entry without a family or regulatory tier never
+     * matches the corresponding predicate.
+     */
     fun filter(
         format: String? = null,
         tier: String? = null,
         maxParamCount: Long? = null,
         language: String? = null,
         license: String? = null,
-    ): List<ModelCatalogEntry> = filter(format, tier, maxParamCount, language, license, null)
-
-    fun filter(
-        format: String? = null,
-        tier: String? = null,
-        maxParamCount: Long? = null,
-        language: String? = null,
-        license: String? = null,
-        regulatoryTier: String?,
+        family: String? = null,
+        regulatoryTier: String? = null,
     ): List<ModelCatalogEntry> = entries.filter { entry ->
         matchesFormat(entry, format) &&
             matchesToken(entry.tier, tier) &&
             matchesMaxParamCount(entry.paramCount, maxParamCount) &&
             matchesLanguage(entry, language) &&
             matchesToken(entry.license, license) &&
+            matchesToken(entry.family, family) &&
             matchesToken(entry.regulatoryTier, regulatoryTier)
     }
+
+    /** Keeps the 4.1 `filter` signature for callers compiled against it. */
+    @Deprecated("Kept for binary compatibility.", level = DeprecationLevel.HIDDEN)
+    fun filter(
+        format: String? = null,
+        tier: String? = null,
+        maxParamCount: Long? = null,
+        language: String? = null,
+        license: String? = null,
+        family: String? = null,
+    ): List<ModelCatalogEntry> =
+        filter(format, tier, maxParamCount, language, license, family, regulatoryTier = null)
+
+    /** Keeps the 4.0 `filter` signature for callers compiled against it. */
+    @Deprecated("Kept for binary compatibility.", level = DeprecationLevel.HIDDEN)
+    fun filter(
+        format: String? = null,
+        tier: String? = null,
+        maxParamCount: Long? = null,
+        language: String? = null,
+        license: String? = null,
+    ): List<ModelCatalogEntry> = filter(format, tier, maxParamCount, language, license, family = null)
 
     fun byRepoId(repoId: String): ModelCatalogEntry? =
         entries.firstOrNull { it.repoId == repoId }
@@ -117,14 +214,20 @@ class ModelCatalog private constructor(
                 formats = jsonObject.stringList("formats"),
                 tier = jsonObject.stringValue("tier"),
                 paramCount = jsonObject.longValue("param_count"),
-                regulatoryTier = jsonObject.optionalString("regulatory_tier")?.takeIf { it in regulatoryTiers },
-                capability = jsonObject.optionalString("capability"),
                 languages = jsonObject.stringList("languages"),
                 license = jsonObject.stringValue("license"),
                 reproducibilityHash = jsonObject.stringValue("reproducibility_hash")
                     ?: throw IllegalArgumentException(
                         "Catalog entry missing reproducibility_hash on line $lineNumber",
                     ),
+                // Optional since 4.1; older assets omit them and still load.
+                family = jsonObject.stringValue("family"),
+                task = jsonObject.stringValue("task"),
+                canonicalLabels = jsonObject.stringList("canonical_labels"),
+                // Optional since 4.3; unknown tiers load as null so the
+                // strictest obligations apply.
+                regulatoryTier = jsonObject.optionalString("regulatory_tier")?.takeIf { it in regulatoryTiers },
+                capability = jsonObject.optionalString("capability"),
             )
         }
 
