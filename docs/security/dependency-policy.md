@@ -52,7 +52,7 @@ Tests reject both traversal forms across all three template paths while retainin
 variable interpolation. Downstream protocol checks occur too late to replace
 these fixes. The cloud lock pairs fsspec and s3fs 2026.6.0.
 
-Locking profiles use `filelock>=4.2.1`, which needs the
+Locking profiles use `filelock>=4.3.3`, which needs the
 [Python 3.11 floor](#python-311-floor-and-the-snowflake-filelock-override).
 Setuptools-backed profiles and container recipes require 84.1.0 for the
 namespace-file path fix.
@@ -145,7 +145,7 @@ fixes CVE-2026-112940, CVE-2026-112913 and CVE-2026-112907, require Python 3.11.
 Every `snowflake-snowpark-python` release requires
 `snowflake-connector-python<5`, and the connector's 4.x releases cap
 `filelock<4`. The universal lock therefore overrides that cap with
-`filelock>=4.2.1` rather than dropping the `snowflake` extra. The connector uses
+`filelock>=4.3.3` rather than dropping the `snowflake` extra. The connector uses
 only `FileLock`, `BaseFileLock` and `Timeout` for its OCSP and CRL caches.
 filelock 4's breaking change is limited to the `SoftReadWriteLock` on-disk
 protocol, which the connector does not use. Its cache save, lock-timeout,
