@@ -947,6 +947,9 @@ export type DeviceCapabilityReason = "profile_invalid" | "probe_invalid";
 export function disposeDefaultPipelines(): Promise<void>;
 
 // @public
+export function effectiveRegulatoryTier(value: unknown): RegulatoryTier;
+
+// @public
 export class EncoderDecisionRuntime {
     constructor(options: EncoderDecisionRuntimeOptions);
     decide(request: unknown): Promise<DecisionResult>;
@@ -1161,6 +1164,9 @@ export const FORMAT_PROVIDERS: Readonly<Record<string, readonly ExecutionProvide
 
 // @public
 export function formatGLiClassInput(text: string, labels: readonly string[], configuration?: GLiClassDecisionConfiguration): string;
+
+// @public
+export function getIntendedUse(capability: string): IntendedUse | undefined;
 
 // @public (undocumented)
 export const GLICLASS_DEFAULT_MAX_LENGTH = 2048;
@@ -1434,6 +1440,32 @@ export interface InferenceWorkerStats {
     suppressedLateResults: number;
     // (undocumented)
     workerStarts: number;
+}
+
+// @public (undocumented)
+export interface IntendedUse {
+    // (undocumented)
+    readonly autonomous_clinical_action: false;
+    // (undocumented)
+    readonly excluded_uses: readonly string[];
+    // (undocumented)
+    readonly human_oversight: string;
+    // (undocumented)
+    readonly input_modalities: readonly string[];
+    // (undocumented)
+    readonly intended_users: readonly string[];
+    // (undocumented)
+    readonly languages: readonly string[];
+    // (undocumented)
+    readonly obligations: readonly string[];
+    // (undocumented)
+    readonly purpose: string;
+    // (undocumented)
+    readonly regulatory_tier: RegulatoryTier;
+    // (undocumented)
+    readonly schema_version: string;
+    // (undocumented)
+    readonly summary?: string;
 }
 
 // @public (undocumented)
@@ -2672,6 +2704,12 @@ export function refinePrivacyFilterSpan(label: string, start: number, end: numbe
     start: number;
     end: number;
 };
+
+// @public (undocumented)
+export function regulatoryObligations(tier: unknown): readonly string[];
+
+// @public
+export type RegulatoryTier = "non_clinical" | "informational" | "assistive_review" | "restricted";
 
 // @public
 export function resolveDecisionCalibration(manifest: Uint8Array, verification: PortableBundleVerification, request: DecisionCalibrationRequest): Promise<DecisionCalibrationSelection>;
