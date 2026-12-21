@@ -151,6 +151,65 @@ print("accepted:", report.accepted)
 For offline or CI runs, pass a deterministic `runner` with the harness
 `ModelRunner` signature `(fixture, model_name, device) -> iterable of spans`.
 
+### From the command line
+
+`openmed eval study` wraps `run_validation_study` without changing the study
+logic. It reads a JSON study config, runs the study and writes the signed JSON
+report:
+
+```bash
+openmed eval study --config study.json --output validation-report.json \
+  [--signing-key-file signing.key] [--json]
+```
+
+The config holds the `StudyConfig` fields. `dataset_path`, `model_name`,
+`dataset_id` and `data_revision` are required; `device`, `study_id`,
+`subgroup_axes`, `threshold_overrides` and `signing_key_id` are optional. A
+relative `dataset_path` resolves against the directory of the config file.
+
+```json
+{
+  "dataset_path": "labeled_data.jsonl",
+  "model_name": "OpenMed/your-deid-model",
+  "dataset_id": "institution-deid-validation",
+  "data_revision": "git:abc1234",
+  "study_id": "deid-validation-2026q4",
+  "threshold_overrides": {"precision": {"threshold": 0.95, "primary": true}}
+}
+```
+
+The command checks the config before it runs anything. Each
+`threshold_overrides` entry names a protocol metric and gives either a number
+or an object with `threshold`, `direction`, `primary` and `description`.
+Unknown metrics or fields, non-finite or non-numeric thresholds and non-boolean
+`primary` values are rejected.
+
+`--signing-key-file` reads the HMAC key from a file of 1 to 4096 bytes and
+ignores trailing newlines; verify the report later with the same key through
+`ValidationReport.verify`. Without it the report is signed with the built-in
+local key, which detects accidental changes but does not prove who produced
+the report.
+
+The study runs under OpenMed's outbound socket guard with Hugging Face offline
+flags set, so the model must already be in the local cache or be a local path.
+Python integrations can inject a deterministic runner through
+`openmed.cli.eval_study.run_from_args(args, runner=...)`.
+
+| Exit | Meaning | Error codes |
+|---|---|---|
+| 0 | Study accepted; signed report written | – |
+| 1 | Study not accepted; signed report still written | – |
+| 1 | Study could not complete or the report could not be written | `study_failed`, `offline_unavailable`, `output_unwritable` |
+| 2 | Invalid config, dataset or signing key | `study_config_missing`, `invalid_study_config`, `study_dataset_missing`, `invalid_study_dataset`, `signing_key_unreadable`, `invalid_signing_key` |
+
+With `--json` the standard envelope is used. A completed study returns
+`"ok": true` with `"outcome": "completed"` when accepted or
+`"outcome": "check_failed"` when not. `data` carries the study and protocol
+identifiers, the acceptance results, `accepted`, `fixture_count`, `repro_hash`,
+the signature algorithm and key id, whether a caller key was used, and the
+disclaimer. Standard output and errors never contain document text, spans,
+exception details or file paths.
+
 ### Report shape
 
 The JSON report contains: `study_id`, `model_name`, `device`, `protocol_id`,
