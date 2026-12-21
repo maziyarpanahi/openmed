@@ -711,6 +711,41 @@ export interface LoadedModelsResponse {
 }
 
 /** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
+export interface CapabilityBackend {
+  name: string;
+  extra: string;
+  available: boolean;
+}
+
+/** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
+export interface CapabilitySurface {
+  name: "cli" | "graphql" | "grpc" | "mcp" | "python" | "rest";
+  available: boolean;
+}
+
+/** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
+export interface CapabilitySchemaVersion {
+  name: string;
+  version: number;
+}
+
+/**
+ * Value-free capability descriptor returned by GET /v1/capabilities.
+ *
+ * @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0.
+ */
+export interface CapabilityDescriptor {
+  schema: "openmed.capabilities";
+  schema_version: 1;
+  backends: CapabilityBackend[];
+  surfaces: CapabilitySurface[];
+  served_models: string[];
+  schema_versions: CapabilitySchemaVersion[];
+  policy_profiles: string[];
+  digest: string;
+}
+
+/** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
 export interface ModelUnloadResponse {
   unloaded?: boolean;
   model_name?: string;
@@ -1063,6 +1098,11 @@ export class OpenMedClient {
   /** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
   async loadedModels(): Promise<LoadedModelsResponse> {
     return this.get("/models/loaded");
+  }
+
+  /** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
+  async capabilities(): Promise<CapabilityDescriptor> {
+    return this.get("/v1/capabilities");
   }
 
   /** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
