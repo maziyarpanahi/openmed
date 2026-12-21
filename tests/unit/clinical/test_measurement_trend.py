@@ -15,6 +15,8 @@ from openmed.clinical import (
     serialize_measurement_trends,
 )
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 FIXTURE = (
     Path(__file__).resolve().parents[2]
     / "fixtures"
