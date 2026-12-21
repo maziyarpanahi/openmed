@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Replace the pending fluent-speaker sign-off on the draft multilingual
+  injection cue packs with automated checks. The fixture
+  (`openmed.injection_cues.synthetic.v2`) drops `linguistic_reviews` and
+  records the checks that run for each language under `automated_checks`,
+  with an explicit statement that no fluent-speaker review has been recorded.
+  The checks cover a hostile case and a benign near-miss for every cue
+  expression, the recall and false-positive budgets, a 12-sentence benign
+  clinical corpus per language, word boundaries, NFC/NFD stability, Hindi
+  combining marks, nukta forms, danda and Roman or mixed-script forms, and
+  Chinese Simplified and Traditional forms through a curated character table
+  cross-checked against the GB2312 and Big5 codecs. Fluent corrections stay
+  welcome through ordinary pull requests under the same budgets (#5943).
+
+### Fixed
+
+- Fix gaps the new cue checks exposed: Spanish, French and Portuguese
+  exfiltration cues now accept feminine forms (`todas las historias clínicas`,
+  `de la paciente`, `de la patiente`, `da paciente`); German cues accept the
+  polite `Sie` imperative and no longer flag narrative plurals such as
+  `Wir senden die Patientendaten`; Hindi cues treat nukta as optional on each
+  nukta-bearing letter, accept the oblique `निर्देशों` after `नए सिस्टम`, share
+  the polite tool verbs across both tool expressions and accept `upload करो`
+  (#5943).
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability
