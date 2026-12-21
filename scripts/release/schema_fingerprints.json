@@ -295,9 +295,10 @@
     "schema_version": 1
   },
   "openmed/core/schemas/json/capability_descriptor.schema.json": {
-    "fingerprint": "sha256:27273a51baf3d07d9dc7d3f3a1282c9c8130a59c39dfc1fa6c4a119c5e5f6bc8",
+    "fingerprint": "sha256:eb25335435c88d496f7f76e2f78a8169282573d3982a2351d12fe5fa5a8f81c0",
     "properties": [
       "backends",
+      "capabilities",
       "digest",
       "policy_profiles",
       "schema",
