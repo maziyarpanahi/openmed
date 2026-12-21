@@ -18,6 +18,7 @@ public struct PHISentinelSweep {
     public let roots: [SweepRoot]
     public let bounds: SweepBounds
     public let allowList: ArtifactAllowList
+    private let scope: HostStorageScope?
     private let logReaders: [any ProcessLogReader]
     private let clock: () -> TimeInterval
     let needles: [SentinelNeedle]
@@ -30,6 +31,7 @@ public struct PHISentinelSweep {
     ///   - logReaders: Readers for this process's own log streams.
     ///   - bounds: File, byte, depth, time and log bounds, within ``SweepBounds/ceiling``.
     ///   - allowList: Model artifacts whose contents are skipped (names are still swept).
+    ///   - scope: Only a shared Simulator home can be rescanned after files disappear.
     ///   - clock: Monotonic seconds used for ``SweepBounds/maxDuration``.
     /// - Throws: A value-free ``PHISentinelSweepError``.
     public init(
@@ -38,6 +40,7 @@ public struct PHISentinelSweep {
         logReaders: [any ProcessLogReader] = [],
         bounds: SweepBounds = .standard,
         allowList: ArtifactAllowList = .none,
+        scope: HostStorageScope? = nil,
         clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) throws {
         guard !sentinels.isEmpty else {
@@ -55,6 +58,7 @@ public struct PHISentinelSweep {
         self.logReaders = logReaders
         self.bounds = bounds
         self.allowList = allowList
+        self.scope = scope
         self.clock = clock
         self.needles = sentinels.enumerated().flatMap { index, sentinel in
             SentinelNeedles.make(for: sentinel.plantedValue, sentinelIndex: index)
@@ -63,11 +67,26 @@ public struct PHISentinelSweep {
 
     /// Run the sweep and return its value-free report.
     public func run() -> PHISentinelSweepReport {
+        run(fileManager: FileManager())
+    }
+
+    func run(fileManager: FileManager) -> PHISentinelSweepReport {
+        let first = scan(fileManager: fileManager)
+        // Other processes rotate files in the Simulator's shared home between
+        // enumeration and open. Require a fresh bounded pass, including the log.
+        guard scope == .simulatorDeviceHome, first.onlyFailureWasDisappearingItems else {
+            return first.report()
+        }
+        return scan(fileManager: fileManager).report()
+    }
+
+    private func scan(fileManager: FileManager) -> SweepRun {
         let run = SweepRun(
             sentinels: sentinels,
             needles: needles,
             bounds: bounds,
             allowList: allowList,
+            fileManager: fileManager,
             clock: clock
         )
         // The process log is read first: it is small and bounded on its own,
@@ -78,7 +97,7 @@ public struct PHISentinelSweep {
         for root in roots {
             run.sweep(root)
         }
-        return run.report()
+        return run
     }
 }
 
@@ -102,7 +121,7 @@ private final class SweepRun {
     private let clock: () -> TimeInterval
     private let deadline: TimeInterval
     private let carryLength: Int
-    private let fileManager = FileManager()
+    private let fileManager: FileManager
 
     private var boundsReached = Set<SweepBound>()
     private var findings: [FindingKey: (count: Int, bytes: Int)] = [:]
@@ -116,6 +135,7 @@ private final class SweepRun {
     private var skippedSymbolicLinks = 0
     private var skippedSpecialFiles = 0
     private var unreadableItems = 0
+    private var disappearedItems = 0
     private var logEntriesScanned = 0
     private var logBytesScanned = 0
     private var filesStopped = false
@@ -126,12 +146,14 @@ private final class SweepRun {
         needles: [SentinelNeedle],
         bounds: SweepBounds,
         allowList: ArtifactAllowList,
+        fileManager: FileManager,
         clock: @escaping () -> TimeInterval
     ) {
         self.sentinels = sentinels
         self.needles = needles
         self.bounds = bounds
         self.allowList = allowList
+        self.fileManager = fileManager
         self.clock = clock
         self.deadline = clock() + bounds.maxDuration
         self.carryLength = max(0, (needles.map(\.bytes.count).max() ?? 1) - 1)
@@ -146,6 +168,20 @@ private final class SweepRun {
     }
 
     // MARK: Files
+
+    var onlyFailureWasDisappearingItems: Bool {
+        disappearedItems > 0 && disappearedItems == unreadableItems
+            && findings.isEmpty && logSummaries.allSatisfy { $0.status == .read }
+    }
+
+    private func recordAccessFailure(_ error: Error) {
+        unreadableItems += 1
+        if let error = error as? CocoaError,
+            error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile
+        {
+            disappearedItems += 1
+        }
+    }
 
     func sweep(_ root: SweepRoot) {
         let filesBefore = filesScanned
@@ -182,7 +218,7 @@ private final class SweepRun {
                     options: []
                 )
             } catch {
-                unreadableItems += 1
+                recordAccessFailure(error)
                 continue
             }
             var subdirectories: [(url: URL, depth: Int, components: [String])] = []
@@ -198,8 +234,11 @@ private final class SweepRun {
                 let components = directory.components + [name]
                 let kind = SweepFileKind(fileName: name)
                 scanName(name, storageClass: root.storageClass, kind: kind)
-                guard let values = try? child.resourceValues(forKeys: Set(Self.resourceKeys)) else {
-                    unreadableItems += 1
+                let values: URLResourceValues
+                do {
+                    values = try child.resourceValues(forKeys: Set(Self.resourceKeys))
+                } catch {
+                    recordAccessFailure(error)
                     continue
                 }
                 if values.isSymbolicLink == true {
@@ -249,7 +288,7 @@ private final class SweepRun {
         do {
             handle = try FileHandle(forReadingFrom: url)
         } catch {
-            unreadableItems += 1
+            recordAccessFailure(error)
             return
         }
         defer { try? handle.close() }
