@@ -10,12 +10,13 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
+from openmed.core.errors import LegacyRootedError
 from openmed.eval.aggregate_report import project_aggregate_report
 from openmed.eval.datasets.i2b2 import I2B2_DUA_NAME, load_i2b2_deid
 from openmed.eval.harness import ModelRunner, run_benchmark
 
 
-class CredentialedEvalError(ValueError):
+class CredentialedEvalError(ValueError, LegacyRootedError):
     """A controlled reason code safe to print in a credentialed evaluation."""
 
 
