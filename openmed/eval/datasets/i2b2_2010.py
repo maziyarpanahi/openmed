@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from openmed.core.errors import LegacyRootedError
 from openmed.core.labels import PROBLEM, normalize_label
 from openmed.eval.metrics import EvalSpan
 from openmed.eval.relation_metrics import EvalRelation, normalize_relation_type
@@ -63,7 +64,7 @@ _RELATION_BY_KEY = {name.casefold(): name for name in I2B2_2010_RELATION_TYPES}
 _Offsets = tuple[int, int, int, int]
 
 
-class I2B22010FormatError(ValueError):
+class I2B22010FormatError(ValueError, LegacyRootedError):
     """A malformed i2b2 2010 annotation, located without echoing note text.
 
     Attributes:
