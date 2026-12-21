@@ -35,6 +35,7 @@ from functools import wraps
 from typing import Any, Callable, Literal
 
 from openmed.core.clinician_mode import require_clinician_mode, restricted_entry_point
+from openmed.core.errors import LegacyRootedError
 
 from .uncertainty_sources import UncertaintySources, coerce_uncertainty_sources
 
@@ -140,7 +141,7 @@ class SourceSpan:
         )
 
 
-class GuardrailValidationError(ValueError):
+class GuardrailValidationError(ValueError, LegacyRootedError):
     """Raised when a clinical suggestion fails a guardrail transparency check."""
 
 
