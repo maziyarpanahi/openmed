@@ -18,6 +18,8 @@ from openmed.structured.decision import (
     DecisionBackendOutput,
 )
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 PRIVATE = "SyntheticAlice"
 RAW_ID = "SyntheticAliceCase"
 BODY = {

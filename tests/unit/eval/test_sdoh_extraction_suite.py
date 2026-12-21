@@ -228,11 +228,14 @@ def test_reports_ignore_value_score_paths_ids_and_hide_text(capsys, tmp_path):
     assert "PRIVATE" not in report.to_json() + report.to_markdown()
     assert str(path) not in report.to_json()
     assert set(report.metadata) == {
+        "data_origin",
         "schema_version",
         "fixture_digest",
         "prediction_digest",
         "report_digest",
     }
+    # SHAC is a credentialed corpus; evidence lanes bind claims to this tag.
+    assert report.metadata["data_origin"] == "credentialed"
 
 
 @pytest.mark.parametrize(

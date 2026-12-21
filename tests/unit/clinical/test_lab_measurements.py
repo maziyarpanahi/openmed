@@ -14,6 +14,8 @@ from openmed.clinical import (
     normalize_lab_measurements,
 )
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 
 def test_parsed_range_has_a_distinct_public_type_name() -> None:
     assert is_typeddict(ParsedLabReferenceRange)
