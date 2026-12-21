@@ -55,7 +55,7 @@ RUN python -m pip install --no-cache-dir --upgrade \
         "setuptools==84.1.0" \
         "wheel==0.47.0" \
         "jaraco.context==6.1.2" \
-        "filelock==4.2.4" \
+        "filelock==4.3.3" \
     && pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch>=2.13.0,<3" \
     && pip install --no-cache-dir ".[hf,journey,mcp,service]" \
     && python -m pip check \
