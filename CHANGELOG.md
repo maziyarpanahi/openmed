@@ -9,6 +9,985 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add deprecation warnings for explicitly supplied parameters, instance
+  attribute aliases, legacy module exports and settings or response formats
+  with stable warning codes. Include Python helper markers in the static API
+  diff (#5260).
+
+## [4.2.0] - 2026-12-19
+
+This release adds private learning as an experimental, optional capability
+behind the `openmed[federated]` extra: federated and differentially private
+adapter training contracts, secure aggregation, federation identity and
+governance, sealed site evaluation and a signed release-gate packet. The
+private-learning packages stay experimental until the GA criteria tracked to
+7.0 are met, including the independent review of the threat model and
+protocol profile ([#3209](https://github.com/maziyarpanahi/openmed/issues/3209)).
+The release also adds an opt-in FHIR R4 reference-server suite and draft
+multilingual injection cue packs that await fluent-speaker review. See the
+[upgrade guide](docs/migration/4.1-to-4.2.md) for changes affecting existing
+clients.
+
+The SDK retains the 4.1 model pins. Both clinical summary backends still
+lack adjudicated citation evidence on the synthetic suite. The MLX run
+also missed generation and fact-retention thresholds. The
+[summary evidence](docs/eval-harness.md#clinical-summary-release-evidence)
+remains a separate qualification check.
+
+### Added
+
+- Draft multilingual lexical injection cue packs for Spanish, French, German,
+  Portuguese, Chinese and Hindi, with offset-only findings, synthetic coverage
+  budgets and explicit pending fluent contributor review (#3782).
+- Add a versioned FHIR R4 reference-server compatibility suite that reports only
+  server name, declared version, case, outcome and a fixed reason code, with an
+  opt-in local container profile (#3197).
+- Add the 4.2.0 release-notes draft (`docs/release/v4.2.0.md`): the
+  experimental `openmed[federated]` install lines, the experimental stability
+  level for the new private-learning packages, the stable metadata contracts,
+  supported surfaces, known gaps, the tag blockers and the three open GA
+  criteria tracked to 7.0. It states that the release provides no clinical
+  validation or compliance certification, and is linked from the feature map
+  and the docs navigation (#5315).
+- Add the multi-node synthetic federation acceptance and chaos suite
+  (`tests/integration/training/test_federated_round_chaos.py`,
+  `scripts/run_federated_acceptance.py`): six synthetic sites and the durable
+  round coordinator run one seeded round through the real site identity,
+  consent and training-use policy, compatibility matrix, local trainer,
+  fixed-point codec, distributed DP noise shares, pairwise masking, dropout
+  recovery, site budgets, Renyi accounting, aggregate commitments, sealed
+  evaluation with drift, signed round evidence and promotion review. Retries,
+  reordering, dropouts, a coordinator crash, malicious updates, consent
+  withdrawal, revocation, budget exhaustion, schema mismatches, unsafe
+  mechanism combinations and tampering all fail closed with value-free codes,
+  recovery never double-counts an update or a privacy charge, and the pinned
+  aggregate and evidence commitments are compared on every CI platform
+  (#3211).
+- Add the experimental `openmed.training.federated.metric_disclosure` release gate for cross-site evaluation metrics. `FederatedMetricDisclosureService` binds each query to the evaluated subject, site set, per-site population digests, slice, metric, mechanism and minimum group. Identical queries replay the stored release with no new noise or spend. A fresh release is refused when differencing it against earlier releases of the same subject, metric and slice would isolate fewer than the minimum sites or contributors. Laplace and Gaussian releases are charged to an injected accountant such as `PrivacyBudgetLedger`, and every release is recorded in a hash-chained ledger (`JsonLinesMetricDisclosureStore`). Budget exhaustion, a ledger that fails verification or misses its expected head after a restart, an accountant that disagrees with the ledger, missing clipping evidence and mixed privacy units fail closed with value-free reason codes. Receipts separate `private_aggregate_release` from `metadata_suppression`, and a formal differential-privacy claim is made only for accounted releases with `SystemRandom` noise (#3697).
+- Add experimental per-site privacy-budget allocation for private training:
+  `openmed.training.federated.site_budget.SiteBudgetAllocator` keeps one
+  epsilon/delta ceiling per opaque site reference (validated as a
+  `ReleaseContextPrivacyBudget`, with an optional last round), reserves a
+  round's cost for every participating site at once through a
+  `SiteRoundAccountant` protocol that projects pending and candidate rounds
+  jointly, refuses over-allocation, duplicate rounds and misbehaving
+  accountants, and commits, releases or charges expired reservations in full.
+  Every operation appends a hash-chained, value-free `SiteBudgetReceipt`, and
+  `to_budget_snapshot()` exports a `BudgetLedgerSnapshot` that
+  `verify_budget_migration` can check for decreased spend or grown ceilings
+  (#2827).
+- Add experimental consent-withdrawal records for private training:
+  `openmed.compliance.governance.consent_withdrawal.ConsentWithdrawalRegister`
+  records site or subject withdrawals as opaque, hash-chained tombstones that
+  keep only consent-cache fingerprints, optional deny-receipt digests and the
+  first blocked round, revokes a passed `ConsentCache` for the same scope, and
+  blocks later rounds through `check_participation` (a blocked site maps to the
+  `consent-withdrawn` data-use tag for training-use policies).
+  `assess_withdrawal_impact` walks checkpoint lineage by digest and classifies
+  remediation as `no_action`, `adapter_removal`, `retrain` or `unsupported`
+  with explicit evidence and limitation codes, always stating that contributed
+  aggregates are not unlearned (#2873).
+- Add experimental private-training data-use policies:
+  `openmed.compliance.governance.training_use_policy.compile_training_use_policy`
+  compiles a site's declarative `TrainingUseTerms` (data-use tags, permitted
+  stages, tasks, model families and derivative artifacts, a retention ceiling
+  and a round window) into a canonical, digest-identified
+  `CompiledTrainingUsePolicy` that preflights training, evaluation, retention,
+  aggregation and release steps. Tags are enforced through the shared
+  `DataUsePolicy` denied-action map, a federation charter can narrow tasks and
+  binds the policy to its digest, stored policies are refused when their digest
+  no longer matches, and every decision carries a fixed-order trace of check and
+  reason codes with policy, request and decision digests but no task names,
+  source records or agreement text (#2872).
+- Add an experimental durable federated round coordinator
+  (`openmed.training.federated.coordinator`): `FederatedRoundCoordinator`
+  drives one round from its verified manifest through the released lifecycle
+  and schedule windows, with an append-only, hash-chained, `fsync`-ed journal
+  in a caller-supplied directory, an atomically replaced `lifecycle.json`,
+  deterministic operation ids and fencing epochs for every port call,
+  restart reconciliation that replays unfinished calls before new work,
+  stale-writer fencing, bounded collection with one accepted contribution per
+  participant, deadline handling, and explicit operator hold, release, abort
+  and promote controls. Enrollment, transport, training dispatch, dropout
+  recovery, site budgets, privacy accounting, aggregation, commitments,
+  evaluation, evidence and promotion are injected `Protocol` ports; an
+  unknown committed outcome suspends the round and never refunds privacy
+  expenditure or promotes a model (#3685).
+- Add an experimental differential-privacy mechanism for federated model
+  updates (`openmed.training.federated.dp_mechanism`): a versioned
+  `FederatedDpDeclaration` states the privacy unit (client level only;
+  record level is refused), add-or-remove or replace-one adjacency, Poisson
+  or full-participation sampling and central or distributed placement, and
+  `FederatedDpMechanism.from_round_manifest()` calibrates Gaussian noise to
+  the manifest's clipping norm and noise multiplier, including fixed-point
+  rounding inflation, refusing rounds whose per-round targets do not hold
+  (checked with `gaussian_privacy_delta()` or, for summed discrete shares,
+  the Kairouz-Liu-Steinke bound, which covers add-or-remove adjacency only).
+  Central noise is added to the clipped sum and distributed discrete
+  Gaussian shares to encoded updates before masking; both charge a caller-supplied accountant with the Renyi
+  accountant's round fields before release, need clipping attestations, use
+  one-shot operating-system randomness (seeded sources are test-only and
+  never eligible) and emit value-free `FederatedDpEvidence` (#3686).
+- Add an experimental secure-aggregation mechanism compatibility check
+  (`openmed.training.federated.mechanism_compatibility`): a versioned,
+  digest-identified `FederatedMechanismMatrix` declares what each protocol
+  shows the coordinator, what each aggregation rule, contribution-scoring
+  mode, clipping placement and noise placement must observe, and which
+  combination families are reviewed. `check_mechanism_compatibility()` and
+  the fail-closed `require_mechanism_compatibility()` check a round's
+  `FederatedAggregationConfiguration` against the verified manifest and
+  protocol profile before it starts, rejecting per-client trimming, the
+  norm-clipped mean, per-client scoring or coordinator clipping under the pairwise masked
+  sum, distributed noise without masking, noise without a clipped sum, and a
+  threshold below the round's quorum, with controlled reason codes; the
+  decision binds the configuration, matrix, manifest and profile digests and
+  never downgrades a configuration (#3688).
+- Add an experimental bounded fixed-point codec for secure aggregation
+  (`openmed.training.federated.fixed_point`): a versioned `FixedPointCodec`
+  declares the ring, a power-of-two scale, a per-coordinate bound tied to the
+  round's L2 clipping norm, round-half-to-even or stochastic rounding (with an
+  injected random source), reject or saturate for out-of-range values, a
+  two's complement signed convention and the participant limit, and is
+  identified by a `sha256:` digest. It refuses any configuration where
+  `max_participants * ceil(bound * scale) + noise_headroom` reaches
+  `2**(modulus_bits - 1)`, encodes adapter deltas into ring residues for
+  `SecureAggregationClient.mask()`, and decodes a revealed aggregate with a
+  stated error bound, rejecting residues that the declared number of
+  contributors cannot produce; malformed shapes and non-finite values are
+  rejected with value-free codes (#3689).
+- Replay federated rounds with synthetic clients
+  (`openmed.training.federated.round_replay`): `record_round_transcript()`
+  derives every client seed and synthetic update from a verified round
+  manifest and one replay seed, drives the real secure-aggregation or
+  dropout-recovery coordinator through enrollment, sharing, submission,
+  unmasking, finalization and the aggregate commitment, and records a
+  non-sensitive `FederatedRoundTranscript` (lifecycle states, outcome and
+  abort code, roster, request, aggregate and commitment digests,
+  participation counts, privacy charge, per-client decisions and self-checks,
+  with only a digest of the seed). `replay_round()` reruns the transcript's
+  scenario and reports mismatched fields by name, reproducing the recorded
+  aggregate commitment exactly; golden transcripts guard coordinator changes
+  in the test suite (#2836).
+- Add experimental commitments for federated aggregates
+  (`openmed.training.federated.aggregate_commitment`):
+  `AggregateCommitmentTree` sorts the accepted masked-update digests under
+  blinded participant keys into an RFC 9162 style Merkle tree, and
+  `AggregateCommitment` binds its root to the secure-aggregation parameters,
+  the roster and the aggregate digest. `AggregateInclusionReceipt` and
+  `AggregateExclusionReceipt` let a participant confirm that its update is,
+  or is not, in the accepted set without revealing tensor values, pseudonyms
+  or site identity, and `verify_aggregate_commitment()` lets an auditor
+  recompute the whole commitment. It needs `hashlib` only (#2830).
+- Add experimental secure-aggregation dropout recovery
+  (`openmed.training.federated.dropout_recovery`):
+  `RecoverableSecureAggregationClient` Shamir-splits its masking and
+  self-mask seeds over GF(2^521 - 1) with the round threshold and seals one
+  share pair per member with ChaCha20-Poly1305 under X25519 share keys, and
+  `DropoutRecoveryCoordinator` closes a masking roster of complete sharers,
+  then reconstructs only the survivors' self-mask seeds and the dropped
+  members' masking seeds to reveal the survivors' sum. Clients answer at most
+  one unmask request and refuse to reveal both seeds of a member
+  (`double_reveal`), the threshold must exceed half the sharing roster, late
+  updates are rejected, and failed quorum or inconsistent shares abort
+  without revealing anything. `split_secret()` and `reconstruct_secret()`
+  expose the sharing for review (#2829).
+- Add experimental pairwise masked secure-aggregation shares
+  (`openmed.training.federated.secure_shares`): `SecureAggregationParameters`
+  declares the ring (integers modulo `2**modulus_bits`, 16 to 128 bits), the
+  vector length, the quorum threshold and the roster cap, and can be derived
+  from a verified round manifest. `SecureAggregationClient` masks an encoded
+  update with a self-mask and Bonawitz-style pairwise masks from X25519 key
+  agreement, HKDF-SHA256 and the ChaCha20 keystream, and
+  `SecureAggregationCoordinator` reveals only the sum, only once the declared
+  quorum submitted and every survivor's self-mask seed matches its
+  commitment. Messages are canonical and bound to the authenticated sender,
+  the parameters and the roster; dropouts abort unless recovered masking
+  seeds are supplied to `unmask_aggregate()`, and ephemeral seeds and
+  received updates are erased (best effort) after use (#2828).
+- Resume local federated training without exporting private state
+  (`openmed.training.federated.local_checkpoint`). A
+  `FederatedTrainingCheckpointer` passed to `FederatedLocalAdapterTrainer`
+  saves encrypted local checkpoints through injected
+  `FederatedCheckpointCipher` and `FederatedCheckpointStore` providers
+  (`AesGcmCheckpointCipher` and `LocalDirectoryCheckpointStore` are
+  included). Each checkpoint is bound to the base model, round manifest,
+  training-use policy, dataset snapshot, optimizer and plan, accountant and
+  private seed, and an incompatible one is refused before a session opens.
+  Resumed sessions must reconcile their completed steps. Releases are
+  checkpointed as pending and charged to a `FederatedPrivacyAccountant`
+  before noise is drawn, and a pending noised release found on resume either
+  aborts or is charged conservatively and released again under a new index.
+  Optimizer state, RNG material and step counts never enter the outbound
+  update (#3691).
+- Add the experimental local-only federated adapter trainer
+  (`openmed.training.federated.local_trainer`). `FederatedLocalAdapterTrainer`
+  verifies the round manifest, round state, protocol profile and client
+  capability envelope before reading any example, enforces local example and
+  step limits and the cohort's example-count band, binds the base model by
+  digest, derives a private per-round seed, orders examples deterministically
+  and runs a pluggable `FederatedAdapterTrainingBackend` with network egress
+  blocked. Only the allowlisted adapter delta (`FederatedAdapterTensor`
+  values in a canonical safetensors layout) and a value-free
+  `FederatedLocalUpdateReport` with the released update metadata leave the
+  site. Clipping and differential-privacy noise plug in as
+  `FederatedUpdateTransform` hooks, and backend or hook failures surface as
+  value-free `FederatedLocalTrainingError` codes (#2823).
+- Apply accepted federated adapters transactionally to local model
+  generations (`openmed.training.federated.adapter_materializer`).
+  `FederatedAdapterMaterializer.apply()` installs an adapter only when the
+  promotion decision's outcome is `promote` and its candidate digest matches
+  the exact adapter bytes, the round's base model matches the local one, and
+  the round's parameter allowlist accepts every decoded tensor. It writes an
+  inactive generation through a staging directory and atomic rename, runs
+  the site's local checks with network egress blocked, and then switches the
+  `ACTIVE` pointer atomically, keeping the previous generation for
+  `rollback()`. Wrong bases, tensor mismatches, partial writes, failed checks
+  and interrupted activations leave the previous generation active,
+  re-applying the same adapter is idempotent, and receipts are value-free and
+  record that nothing was uploaded or clinically qualified (#3690).
+- Score federated contributions without inspecting examples
+  (`openmed.training.federated.contribution_verifier`):
+  `FederatedContributionVerifier.score()` screens each received update
+  against the round allowlist and decides accept, review or quarantine from
+  declared metadata, norms against the clipping bound, alignment with the
+  other sites' aggregate, leave-one-out influence and leave-one-out deltas on
+  sealed, coordinator-owned synthetic challenge slices;
+  `score_secure_aggregate()` scores sites from declared evidence only and
+  checks the unmasked cohort aggregate, without leave-one-out. Clipping
+  evidence, robust aggregation rules and challenge evaluators plug in through
+  protocols, and `FederatedContributionReport` carries round-scoped site
+  pseudonyms, score bands, reason codes and counts only (#2831).
+- Enforce a federated update parameter allowlist
+  (`openmed.training.federated.update_allowlist`):
+  `FederatedUpdateAllowlist.from_manifest()` takes the parameter allowlist of
+  a verified round manifest, and `screen()` checks each received tensor's
+  name, exact shape, dtype, byte size and finite values through the
+  dependency-free `FederatedTensor` protocol, quarantining updates with
+  unexpected parameters, missing parameters, non-tensor attachments or too
+  many entries before aggregation. `FederatedUpdateScreening` records
+  reason codes, counts and allowlisted names only, never tensor values or
+  unexpected entry names (#2824).
+- Publish the experimental private-learning compatibility and schema-migration
+  matrix (`openmed.training.federated.compatibility`): a frozen,
+  digest-identified `FederatedCompatibilityMatrix` that declares the supported
+  protocol versions, the released and experimental record families with
+  pinned field sets and structure digests, the backend, adapter-format and
+  update-precision combinations, the pinned cryptographic primitives and the
+  accepted privacy accountant. `check_artifact_import()`,
+  `check_enrollment_compatibility()` and `negotiate_compatibility()` refuse
+  unknown or unsafe combinations with stable value-free reason codes,
+  `detect_schema_drift()` catches a schema that changes without a new
+  version, and `migrate_federated_record()` runs only declared migrations
+  through the stored-record migration registry, each version change backed by
+  an explicit major-version decision (#3215).
+- Add an experimental `federated_round_manifest` entry to the
+  private-training schema catalog: `build_federated_round_manifest_schema()`
+  binds the round manifest's field sets, version, digest pattern, enums and
+  bounds to the Python source and embeds the stable schedule and parameter
+  subschemas, with no external references. It is exposed through
+  `EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS`, `build_schema()` and
+  `include_experimental=True`, so the stable catalog render stays
+  byte-identical; cross-field and digest-drift checks stay in the Python
+  validator (#5318).
+- Add immutable federated round manifests
+  (`openmed.training.federated.round_manifest`): a frozen, versioned
+  `FederatedRoundManifest` that records the base model and adapter
+  allowlist (as the released `FederatedUpdatePolicy`), optimizer, privacy
+  settings, cohort policy, released schedule windows and expected metrics,
+  references the protocol profile, capability requirements and previous
+  round by digest, and serializes to canonical JSON with a `sha256:` digest.
+  `verify_round_manifest()` fails closed on unknown fields at any level,
+  digest drift or a profile that does not match, and
+  `check_round_executable()` allows local training only while the round is
+  collecting and inside its submission window (#2822).
+- Add experimental federated site identity and transport
+  (`openmed.training.federated.identity`, `openmed.training.federated.transport`):
+  participants hold local Ed25519 signing and X25519 agreement keys
+  (`FederatedKeyPair`) that are never serialized or logged; an
+  operator-controlled `FederatedIdentityAuthority` enrolls them from
+  proof-of-possession requests bound to their capability envelope and
+  protocol profile digests, and records renegotiation, rotation (signed by the
+  old and new key), revocation and offboarding in an append-only,
+  hash-chained `FederatedIdentityLedger` that keeps retired public keys as
+  audit evidence and never re-enrolls a key. Per-round
+  `FederatedRoundCredential`s give each participant an unlinkable `rp-`
+  pseudonym, and `FederatedEnvelopeVerifier` rejects unknown, revoked,
+  offboarded, rotated-out, expired, replayed and downgraded participants'
+  `FederatedEnvelope`s with value-free codes before update acceptance. The
+  injected `FederatedTransport` interface ships an in-memory
+  `LoopbackTransport` and a file-based `AirGapTransport` that carry identical
+  canonical bytes; there is no network transport, socket or TLS stack (#3210).
+- Add the experimental federated client capability envelope
+  (`openmed.training.federated.capabilities`): a frozen, versioned
+  `FederatedClientCapabilities` that reports supported protocol versions and
+  mechanisms, training backends, adapter formats, a coarse resource class, a
+  banded example count (`example_count_band()` runs on the site) and the
+  site's `FederatedPrivacyLimits`. It has a `sha256:` digest, rejects
+  missing, extra or identifying fields and self-contradicting privacy limits
+  with stable value-free error codes, and `require_profile_support()` checks
+  an envelope against a protocol profile (#2821).
+- Add the experimental federated protocol profile
+  (`openmed.training.federated.protocol`): a frozen, versioned
+  `FederatedProtocolProfile` that declares the protocol version, allowed
+  mechanisms, round phases, trust assumptions and threat identifiers, has a
+  domain-separated `sha256:` digest that later records reference, and is
+  checked with `verify_protocol_profile()`; downgraded, incomplete or tampered
+  profiles fail closed with value-free errors, and only the pinned `hashlib`
+  and `cryptography` primitives are approved. Publish the federated-learning
+  threat model as a draft for independent review, with a threat register
+  whose rows name assumptions, assets, residual risk and either a synthetic
+  test or the external review gate (#3209).
+- Add `openmed.eval.private_model_promotion`:
+  `decide_private_model_promotion()` combines sealed site results, the
+  cross-site drift report, the privacy account, memorization, device,
+  lineage, license, round-evidence, environment, consent and policy evidence
+  into a fail-closed `PrivateModelPromotionDecision` with separate privacy,
+  utility, language, device and assurance lanes and no aggregate score; a
+  failed lane rejects, missing or unverifiable evidence holds, and `promote`
+  additionally requires a verified approval of the exact gate digest. The
+  record is identified by `decision_id` and checked with
+  `verify_private_model_promotion_decision()`; it never publishes (#2880).
+- Add `openmed.eval.cross_site_drift`: `detect_cross_site_drift()` compares
+  each site's signed sealed-evaluation result for a candidate with that site's
+  signed baseline, metric by metric, honouring minimum-cell suppression and
+  the released noise-widened intervals, and returns a value-free report whose
+  action is proceed, review, hold or rollback; critical metrics escalate, the
+  participant summary attributes nothing to a site, and the report digest is
+  verifiable (#2877).
+- Add `openmed.eval.sealed_federated_client` for sealed evaluation at
+  independent sites: `SealedFederatedClient.evaluate()` checks the charter,
+  coordinator model signature, model, holdout-commitment, scorer and
+  environment-lock digests, admits the request through a replay and
+  query-budget ledger, runs the model under a socket guard, and releases only
+  signed `FederatedMetricEnvelope` aggregates with minimum-cell suppression,
+  coarse bands, count-free intervals, rounding and optional deterministic
+  Laplace noise; `verify_sealed_evaluation_result()` checks a received result
+  offline (#2876).
+- Refuse Hub publication of private-learning checkpoints without a verified
+  promotion decision: training provenance can carry a `private_learning` block
+  (round lineage digest, `experimental` stability, promotion decision digest),
+  and `publish_artifact()` refuses such a checkpoint before any Hub call unless
+  a caller-supplied decision matches the block and the checkpoint digest, has
+  outcome `promote` and passes the caller's verifier. Accepted rows record the
+  block and their model cards state that the checkpoint came from experimental
+  private learning; other checkpoints publish unchanged (#5314).
+- Pin the experimental `openmed training round` commands in the CLI machine
+  contract: success, `check_failed` and interrupted fixtures plus one fixture
+  per `federated_*` error code, each reproduced against the real command, and
+  a gate that fails when a private-learning leaf parser does not add `--json`
+  itself or a new `openmed training round` leaf has no fixtures (#5317).
+- Add experimental `openmed training round` operator commands
+  (`openmed.cli.training_rounds`): read-only `plan` and `inspect` over local
+  lifecycle and schedule records, `run-client` and `advance-coordinator`
+  through injected client and coordinator services, local or coordinated
+  `hold` and `abort`, and `evidence` through an injected exporter. Effects
+  require the inspected lifecycle digest, inputs are checked before any
+  service runs, interruptions are reported as resumable, and output is
+  value-free JSON with stable `federated_*` error codes (#3698).
+- Add experimental signed private-training environment locks in
+  `openmed.compliance.assurance.training_environment`.
+  `TrainingEnvironmentLock` records interpreter, platform, hardware class,
+  package, backend and kernel-determinism declarations plus model, adapter,
+  tokenizer and dependency-lock digests under one `lock_digest`;
+  `capture_training_environment` reads installed versions without importing
+  packages, and `verify_training_environment` classifies a candidate as
+  equivalent, tolerated or disallowed with value-free reason codes (#2878).
+- Add pre-registration tooling for the clinical differential-privacy utility
+  study in `openmed.eval.suites.private_learning` and register its protocol
+  in `docs/evaluation/private-learning-protocol.json`:
+  `load_registered_protocol()` validates the closed protocol schema and
+  refuses any content that no longer matches the registered digest,
+  `supersede_protocol()` records changes as a new version,
+  `plan_study_runs()` returns the reproducible local run matrix, and
+  `assess_private_learning_study()` reports the six endpoint families
+  separately and calls a privacy band usable only when every pre-registered
+  gate passes and no stopping rule fired. Rare-event rates are gated on exact
+  Clopper-Pearson bounds recomputed from their counts, non-inferiority uses a
+  paired document bootstrap of the candidate-minus-reference difference with a
+  registered seed, and the candidate bands of each paired gate are adjusted
+  with Holm's step-down procedure (#3212).
+- Add the experimental private-training artifact guard
+  `openmed.training.private_artifact_guard`. `audit_private_artifact` walks
+  JSON, JSONL and text artifacts against a closed schema catalog built from
+  the private-training schemas plus update-compatibility and evidence-bundle
+  envelopes, and reports client or site identifiers, patient counts, local
+  metrics, examples, tensors, gradients, tokens, paths, endpoints, credentials,
+  free text, unknown nested payloads, oversized collections and schema-version
+  drift as codes, redacted JSON pointers, record ordinals, text offsets and
+  artifact digests only. Unreadable, oversized, binary, malformed, too deep
+  and uncataloged artifacts fail closed (#3013).
+- Register the private-training schema catalog in a public schema contract
+  registry (`openmed.core.schemas.contract_registry`) with owner
+  `private-learning`, declared and semver versions and stability `stable`
+  (`experimental` for the v2 schedule, contribution floor and round-manifest
+  schemas added in v4.2, which are cataloged in
+  `EXPERIMENTAL_PRIVATE_TRAINING_SCHEMA_BUILDERS` outside the stable render),
+  and as stored-record families in the record migration registry. The
+  released `urn:openmed:training:` ids and `render_private_training_schemas()`
+  output are unchanged, and a stable or experimental builder without a
+  registration fails the agreement check (#5312).
+- Build signed private-round evidence on the canonical receipt contract: each
+  round is one `PolicyReceipt` (`private_learning.round_evidence`) whose six
+  evidence entries are digest-kind `EvidenceRef` values, `PrivateRoundEvidence`
+  is a read-only view over it, and verification keeps the key rotation,
+  revocation and manifest checks with the same reason codes (#5310).
+- Emit signed evidence for private training rounds in
+  `openmed.compliance.assurance.private_round_evidence`: one record binds
+  digest-only items for the round manifest, client quorum, privacy account,
+  aggregate commitment, test results and final checkpoint, is signed with
+  HMAC-SHA256 using a caller-supplied `KeyProvider` key, and verifies offline
+  with rotation, retired and revoked keys and a wrong manifest digest
+  reported as stable reason codes (#2875).
+- Separate tag readiness from GA in the private-learning release gate: the
+  `v4.2` catalog drops the items that shipped in v3.2, sealed site evaluation,
+  the protocol profile and the DP utility study are GA-only items targeted at
+  `7.0`, and separate `tag_decision` and `ga_decision` keep an `experimental`
+  stability label while any GA item is open. The exit gates (chaos suite,
+  forbidden-data audit, and the fixed-point encoding, Renyi accountant
+  composition (#5313), noise sampling and metadata-parser property tests)
+  block the tag and can never be moved; omitting or moving a GA item fails
+  with a stable reason code (#5306).
+- Reference private-learning release-gate evidence through digest-kind
+  `EvidenceRef` values: the packet decision is a signed `PolicyReceipt` bound
+  to the manifest and evaluated commits and the packet is a view over it;
+  `packet_to_json` / `packet_from_json` store and strictly parse packets, and
+  `upgrade_manifest_v1` converts v1 manifests (#5311).
+- Project private-learning receipts onto the canonical `PolicyReceipt`
+  envelope in `openmed.compliance.assurance.private_learning_receipts`:
+  `FederatedRoundStatus` and `FederatedMetricEnvelope` map to value-free
+  receipts that reference the record and its aggregates through digest-kind
+  `EvidenceRef` values, and a conformance check fails on any `*Receipt` class
+  in `openmed.training.federated` or `openmed.compliance.governance` without a
+  projection (#5309).
+- Add the canonical value-free `PolicyReceipt` envelope and `EvidenceRef`
+  record in `openmed.core.schemas`, with Draft 2020-12 schemas registered as
+  `policy_receipt` and `evidence_ref`: RFC 8785 canonical bytes and digests,
+  HMAC-SHA256 signing and offline verification with a caller-supplied key and
+  stable reason codes, value-free validation errors, and a projection registry
+  that bespoke receipt classes register with (refs #5309, #5310, #5311).
+- Add a `federated` profile to `scripts/install/smoke_check.py` that installs
+  the built wheel and sdist with only `[federated]`, then runs an offline,
+  metadata-only probe: it builds a synthetic round lifecycle, schedule, status
+  and aggregate metric envelope and validates each against
+  `openmed.training.private_training_schemas.build_schema`, and fails with the
+  stable reason `training_framework_present` when `torch`, `transformers` or
+  `flwr` resolves. A `training_framework_present` control plants an empty
+  `torch` stand-in in a disposable environment and must be rejected (#5316).
+- Add an experimental `openmed[federated]` install extra for the
+  private-learning surface. It installs only `cryptography` (for signed
+  transfers, site identity and authenticated pairwise masks) and no training
+  framework, Flower or model weights; local adapter training stacks it with
+  `hf` as `openmed[federated,hf]`. `openmed doctor` now reports a `federated`
+  check that warns with an install hint when `cryptography` is not importable
+  (#5307).
+- Added a private-learning stability page that states the experimental level,
+  names the sealed-evaluation, threat-model and DP utility study GA criteria
+  with their v7.0 tracking issues, separates the stable v2.3-v3.1 metadata
+  contracts from the experimental modules, and records the non-claims that keep
+  the label independent of the version tag (#5319).
+- Add an optional Flower strategy bridge and `flower` marker extra that validate every fit result against the trusted update policy, schema fingerprint and tensor digest before aggregation, failing the round closed, plus a client wrapper that refuses unclipped or non-allowlisted updates (#3877).
+- Evaluate the private-learning release definition of done in `openmed.eval.suites.private_learning_release`, the single private-learning release gate, into one signed, offline-verifiable packet with `v3.3` and `v4.2` catalogs, independent non-compensable item results, stable reason codes and moved-work rationale checks; a ready packet never grants release authority (#3852).
+- Generate deterministic, value-free private-learning threat reports that map a closed federated or synthetic-data deployment declaration to update-inversion, poisoning, collusion, membership, memorization, retention, transport, replay, and metric-disclosure findings with OpenMed control references and no certification claims (#2879).
+- Maintain a privacy-safe federated contribution ledger with keyed participant pseudonyms, per-field selective disclosure, and offline continuity verification with stable reason codes (#2874).
+- Checkpoint composed federated privacy-accountant state as versioned, HMAC-sealed, hash-chained canonical JSON; restore only compatible monotonic histories checked by the budget-migration verifier, retain uncertain round spend until reconciled, and fence concurrent writers by generation compare-and-swap (#3687).
+- Add poisoning-resistant federated adapter aggregation with deterministic
+  coordinate-wise trimmed mean and median-norm clipped mean strategies, strict
+  adapter compatibility checks, a declared suspected-adversary bound that fails
+  closed below `2f + 1` updates, stable reason codes and aggregate-only
+  diagnostics with banded norm quantiles and digests (#2832).
+- Add dropout-aware distributed discrete Gaussian noise shares for secure
+  aggregation, calibrated to the recovery threshold with exact CSPRNG sampling,
+  a below-quorum abort, a modulus wraparound check and a value-free mechanism
+  record (#3860).
+- Add a federated weighting-sensitivity guard that derives exact client-level
+  sensitivity from clip norm, capped band weights and a fixed denominator,
+  rejects count-proportional weights, exact count inputs, floors above the cap,
+  realized-sum normalization and under-calibrated mechanisms with stable reason
+  codes, and emits a value-free receipt binding the weighting-policy, mechanism
+  and accountant digests. See
+  [federated weighting sensitivity](docs/training/federated-weighting-sensitivity.md).
+- Add patient-level DP-SGD for single-site adapter fine-tuning in
+  `openmed.training.patient_dp_sgd`. The framework-neutral step Poisson-samples
+  patients with an injected CSPRNG, clips each patient's mean note gradient,
+  adds Gaussian noise scaled to the clip norm and normalizes by the expected
+  batch size. It refuses fixed-size or shuffled batches under an amplification
+  claim, missing noise, reused or deterministic operational randomness, and a
+  note-level unit when patient keys exist. It binds an injected accountant
+  through its inputs and adds an optional lazy torch adapter. See
+  [Patient-level DP-SGD](docs/training/patient-dp-sgd.md).
+- Add a fail-closed federated client round runner that verifies a round,
+  declines on manifest drift, capability, data-use or budget refusals before
+  training, binds each round to one sealed update digest, resends
+  byte-identical bytes on retry and refuses submission after hold, abort or
+  deadline. All ports are injected and status records are value-free. See
+  [federated client runner](docs/training/federated-client-runner.md)
+  (#3846).
+- Charge privacy budget for private hyperparameter and checkpoint selection.
+  `openmed.risk.private_selection.TuningLedger` records every candidate,
+  including abandoned ones, with mechanism parameters, a lineage digest and a
+  banded outcome, and charges the composition of all trials plus every private
+  selection evaluation (best-of-k, early stopping, checkpoint or round
+  selection) by default. Declared random-stopping schemes draw the trial count
+  with an injected CSPRNG and apply the Liu and Talwar (2019) and Papernot and
+  Steinke (2022) private-selection bounds; fixed trial counts are refused.
+  Promotion evidence citing only the selected trial is refused. Records hold
+  no metric values, seeds or site identities (#3853).
+- Select federated round participants by secret Poisson sampling with an
+  injected OS random source and exact integer inclusion, and emit a sampling
+  declaration for privacy accounting. Fixed-size, availability-driven and
+  operator-chosen rosters, seeded test selection and rounds whose ledger or
+  status records disclose participation are accounted at `q = 1` with stable
+  reason codes; accountant inputs whose rate differs from the declaration are
+  rejected. Records carry only rates, a population band and a keyed roster
+  commitment, never pseudonyms, rosters or seeds (#3848).
+- Added deterministic federated server optimizers that apply aggregated adapter
+  deltas through declared server SGD, heavy-ball or Nesterov momentum, FedAdagrad,
+  FedAdam, and FedYogi rules, with canonical hyperparameter codes, versioned
+  integrity-checked state checkpoints, digest-only lineage records, and
+  post-processing privacy accounting (#3876).
+- Aggregate federated LoRA updates in the low-rank product space with a
+  versioned paired-factor descriptor, round-declared frozen-A, product-space or
+  reject modes, exact digest-ordered summation and deterministic truncated
+  re-factorization. Naive per-factor averaging, unpaired factors, rank and
+  scaling mismatches fail closed with stable reason codes; evidence records only
+  the mode, rank, residual band and digests (#3847).
+- Require site approval of a byte-stable, value-free egress report before a
+  federated update is submitted. Reports carry only parameter names, shapes,
+  element counts, clipping and noise codes, privacy-spend bands and digests;
+  approvals bind the report, sealed update and round digests to an expiry,
+  and the guard refuses mismatched, unverified or expired approvals with
+  stable reason codes (#3874).
+- Add per-format quantized-deployment recall-delta evidence for private model
+  candidates. Each declared INT8 or INT4 format is judged separately against
+  the full-precision merge with the existing quant-delta limits, the base
+  precision used during training is recorded, and a quantized training base
+  deployed at another precision fails with `base_precision_incompatible`
+  unless an explicit compatibility declaration applies. Results bind the
+  candidate, base, format and harness digests and contain no text or spans
+  (#3859).
+- Added content-free per-site label coverage declarations for federated
+  training, validated against a coordinator-owned round label schema with a
+  guideline-version digest and text form; a framework-neutral BIO loss-mask
+  builder that removes each site's unannotated labels from the negative class;
+  a coordinator gate that blocks rounds where a critical direct-identifier
+  label has no annotating site; and band-only coverage evidence with stable
+  reason codes (#3851).
+- Added compromised site key holds for federated training. A signed incident
+  record resolves accepted updates inside the exposure window through injected
+  identity, commitment and lineage ports, holds the affected rounds and every
+  descendant checkpoint, refuses their promotion, classifies remediation, and
+  requires signed operator authority to lift a hold. Reports and audit records
+  are digest-only (#3861).
+- Verify a signed, consistent round roster before releasing secure-aggregation
+  shares: canonical roster commitments, threshold co-signatures through
+  injected signers, an operator-attested peer floor and a per-round client
+  guard that aborts on equivocation and refuses double mask reveals (#3854).
+- Purge per-client update payloads, masked inputs, share material, local caches
+  and resume checkpoints through `deletion_plan` once a federated round commits,
+  a client submits or a round aborts. Round policies declare retention classes,
+  commitments and evidence are preserved, finalization and evidence emission
+  wait for mandatory purges, restarts resume idempotently, and receipts carry
+  only digests and counts (#3858).
+- Commit patient-level federated site holdout splits before training with
+  keyed patient assignment, reused holdout-commitment primitives and a
+  digest-and-count-band-only export. The training port refuses batches with
+  committed holdout members, and a digest-only ledger refuses re-commitment
+  without a recorded rotation and invalidates evaluation evidence citing a
+  different or rotated-out commitment (#3857).
+- Bind declared federated `update_digest` values to a versioned canonical
+  tensor encoding: name-sorted entries with fixed name, dtype and shape
+  headers, contiguous little-endian payloads and exact lengths, hashed with
+  domain-separated SHA-256. Admission verifies the digest alongside the schema
+  fingerprint before aggregation and rejects padding, trailing bytes, metadata
+  sections, unsorted or duplicate entries and dtype or length mismatches with
+  stable, value-free reason codes (#3850).
+- Pool per-label federated evaluation counts through an injected secure-sum
+  port and release precision and recall with Wilson intervals only as
+  federated metric envelopes. Below-quorum and out-of-bound contributions fail
+  closed with stable codes, small label slices are suppressed, and
+  direct-identifier labels are reported in a separate, non-compensable
+  partition; no per-site counts or metrics reach the coordinator (#3856).
+- Render versioned differential-privacy and federation disclosures in
+  artifact-backed model cards, with byte-stable Markdown and JSON. DP claims
+  require a privacy unit, delta and accountant evidence whose digest matches
+  the disclosed epsilon; federated models without DP state that no formal
+  differential-privacy guarantee applies. Cards carry only codes, bands and
+  digests, and cards without a disclosure are unchanged (#3872).
+- Add federated round-contract floors for local examples, local steps and
+  effective batch size, with stricter defaults when no DP mechanism is declared
+  and an explicit policy field required to lower a floor. A client guard refuses
+  to seal updates below the floors and a coordinator check rejects declared
+  bands below them; records carry only power-of-two bands, digests and reason
+  codes, never exact local counts (#3873).
+- Add exact discrete Laplace and discrete Gaussian samplers that use only
+  integer and `Fraction` arithmetic, with integer count, histogram and
+  aggregate-ledger releases built on them. Add grid-snapped real-valued
+  releases that charge the documented adjusted epsilon. Operational sampling
+  uses `secrets`; seeded draws require `DPRandomSource.for_testing`. Spend
+  records now name their sampler, so ledgers built by `release_aggregate`
+  gain a `sampler` entry and a different digest; direct `spend()` records are
+  unchanged. Existing float helpers and their outputs are otherwise unchanged
+  (#3875).
+- Tolerate bounded clock skew between federated sites and the coordinator with
+  a v2 round schedule that declares `max_clock_skew_seconds` (0 to 900). Sites
+  start a phase only inside the skew-shrunk window, and the coordinator admits
+  arrivals by receipt time only, with stable reason codes. Admission evidence
+  is ordered by coordinator sequence and carries no site timestamps or clock
+  offsets; v1 schedules parse and serialize unchanged (#3878).
+- Add `openmed eval sealed`, an offline CLI binding that runs an injected
+  sealed-evaluation service on a signed candidate and writes only the
+  aggregate result envelope (#3879).
+- Add an offline private-learning metadata self-check library and CLI with
+  independently checked synthetic contracts and sanitized reports (#3057).
+- Simulate exact-quota non-IID synthetic federation partitions with recorded skews, seeds and achieved statistics (#2833).
+- Validate digest-addressed federated checkpoint ancestry with typed stages, cycle checks and content-free deterministic exports (#2835).
+- Declare exact bounded site weighting with caps, floors, protected-slice gates and uniform/volume counterfactual reports (#2834).
+- Verify signed bounded offline round and return transfers with independent code, model and update-policy allowlists (#2837).
+- Validate version-bound federation charters with retained amendments, anonymous round gates and controlled hold reasons (#2871).
+- Check anonymous federated-round quorum, recovery, dropout and aggregation
+  group relationships with bounded arithmetic and stable pre-enrollment
+  accept, review or reject metadata (#3098).
+- Generate bounded deterministic synthetic federation metadata fixtures with named corruption controls (#3102).
+- Added value-free telemetry for federated round phases: closed phase, status,
+  and reason-code vocabularies, banded update counts that refuse exact releases
+  below the minimum group size, and a federated phase-latency histogram on the
+  no-PHI exporter (#3883).
+- Add property-based contract tests for the experimental Renyi accountant in
+  `tests/unit/training/federated/test_rdp_accountant_properties.py`: Hypothesis
+  strategies over bounded sampling rates, noise multipliers, round counts,
+  orders and delta targets check that adding a round never lowers epsilon,
+  composition is order-independent, a smaller delta never lowers epsilon, full
+  participation matches the unsampled bound, outputs stay finite and an
+  over-budget projected round is always refused, under a fixed no-deadline
+  profile with pinned regression seeds and a negative control that drops the
+  last round. A full-domain property keeps every accepted round finite and
+  between zero and the unsampled Gaussian bound (#5313).
+- Added an experimental round-aware Renyi privacy accountant
+  (`openmed.training.federated.rdp_accountant`) that composes per-round
+  sampling, clipping and noise mechanics into canonical epsilon/delta reports,
+  rejects duplicate or out-of-range rounds, and blocks a federated round before
+  it can exceed the federation policy (#2826).
+- Added deterministic client-update clipping that scales dense adapter deltas to
+  a trusted global or per-layer L2 norm bound, with a policy allowlist, frozen
+  reason codes, content-free reports and canonical policy fingerprints (#2825).
+- Added immutable, versioned privacy budget policy contracts with bounded
+  numeric fields, closed accountant/composition/scope/exhaustion enums, and
+  value-free rejection reports (#3096).
+- Added an experimental capability-compatibility preflight
+  (`openmed.training.federated_compatibility`) that compares a round's
+  `FederatedRoundRequirement` with the v4.2 `FederatedClientCapabilities`
+  envelope and returns a value-free compatible / review-required /
+  incompatible report with field-level reason codes; extra client
+  capabilities are informational findings, and the requirement's digest is
+  bound by the round manifest's `capability_requirements_digest` and checked
+  with `verify_round_requirement()` (#2982).
+- Added a bounded, content-free federated update batch preflight that reuses the
+  per-envelope update contract, groups accepted schemas, suppresses groups below
+  the shared federated floor, withholds update digests unless disclosure is
+  explicitly permitted, and renders byte-stable JSON reports with offline golden
+  tests (#3056).
+- Added differential-privacy budget summaries that aggregate already-validated
+  consumption metadata by model family and composition method, with a
+  configurable minimum-cell floor, bucketized epsilon counts and byte-stable
+  JSON/Markdown rendering, plus offline golden tests (#3097).
+- Export a deterministic Draft 2020-12 JSON Schema for the committed
+  synthetic-release `EpsilonPolicy` budget ceilings in
+  `openmed.risk.privacy_budget_schema`, with finite numeric bounds, closed
+  composition and schema-version fields, and offline drift tests (#3615).
+- Added an experimental Draft 2020-12 JSON Schema export for `DPBudgetPolicy`
+  records (`openmed.training.dp_budget_schema`): closed, every field
+  required, finite bounds that also refuse NaN, closed
+  accountant/composition/scope/exhaustion enums, per-round bounds only with a
+  round cap, byte-stable output that resolves locally, and drift tests
+  against the runtime validator (#3121).
+- Mark the private-learning API experimental: `openmed.utils.stability` adds
+  `OpenMedExperimentalWarning` and an `@experimental(feature=..., since=...,
+  ga_target=...)` decorator for functions and classes (both also exported from
+  `openmed.utils`) that records read-only `__openmed_stability__` metadata and
+  warns once per feature per process, naming the feature and GA target but no
+  argument values. The new `openmed.training.federated` and
+  `openmed.compliance.governance` packages declare the module-level
+  `private_learning` marker with GA target 7.0, a structural test requires it
+  in every module under them, `openmed.training` exports
+  `PRIVATE_LEARNING_STABILITY`, and the API deprecation policy and SemVer pages
+  define the experimental level. Importing OpenMed or either package does not
+  warn, and the released `openmed/training/federated_*.py` contracts stay
+  stable (#5305).
+- Integrate the experimental v4.2 private-learning pieces: PolicyReceipt
+  projections for the site budget, metric disclosure, adapter materialization,
+  aggregate inclusion and exclusion, DP noise share and contribution ledger
+  receipts (epsilon and delta bound only by digest); experimental catalog
+  schemas for the site/coordinator wire records (capability envelopes,
+  protocol profiles, secure-aggregation and dropout-recovery messages,
+  aggregate commitments and receipts, fixed-point codecs, identity records
+  and credentials, transport envelopes, label coverage and holdout evidence);
+  one canonical stdlib-only `candidate_digest` used by promotion, adapter
+  materialization and Hub publication; `RobustAggregationFunction` for the
+  contribution verifier; Renyi accountant adapters for the site budget,
+  metric disclosure and accountant checkpoint ports; a coordinator accounting
+  port backed by a durable accountant checkpoint and a purge-gated promotion
+  port; roster-checked dropout recovery; `SiteHoldoutSplit.sealed_holdout()`
+  for sealed site evaluation; and an `openmed training round run-client`
+  service that holds the sealed update unless `--allow-egress` is given
+  (#4252).
+
+### Changed
+
+- `scripts/release/check_public_api.py` now tracks experimental members: it captures `openmed.training.federated` and `openmed.compliance.governance` with their exporting submodules, reads the module-level `__openmed_stability__` declaration and `@experimental` decorators from source with `ast`, records `"stability": "experimental"` on those members in the baseline, and lists their changes under a separate "Experimental changes" heading that never fails the run. Changes to stable members still fail, the released `openmed/training/federated_*.py` contracts stay stable, and re-marking a baselined stable member experimental fails unless the new `experimental_reclassifications` table of `public_api_allowlist.json` names it (#5308).
+- Tighten the experimental v4.2 private-learning integration: distributed DP
+  shares use the exact discrete Gaussian sampler by default and the noise
+  headroom follows its subgaussian tail bound at beta = 2**-64; fixed-point
+  stochastic rounding is exactly unbiased with an integer source; one
+  `FederatedDpPlacement` enum serves the mechanism check and the DP
+  mechanism; `FederatedClippingAttestation.from_clipping_reports()` attests
+  the whole-update clipping bound; central Poisson noise needs the secret
+  participant sampling declaration before amplification is credited; the
+  local trainer sends the canonical OMFU update encoding and lists noise left
+  to a later placement under `deferred_mechanisms`; the Hub publication gate
+  verifies promotion decisions with a required `promotion_authority` and
+  refuses unsigned, foreign-signed, self-built and tampered decisions; the
+  promotion gate holds a candidate whose DP evidence is not eligible; the
+  contribution verifier's protocol and input are renamed
+  `FederatedAggregationFunction` and `FederatedSiteContribution`, the
+  mechanism check offers only implemented aggregation rules, and the secure
+  aggregate's clipping-bound check allows a declared DP noise margin; the
+  private artifact guard also carries the experimental artifact schemas; the
+  metric disclosure start-up check reconciles composing accountants by their
+  charges; and charter amendments can no longer reopen a terminated
+  federation (#4252).
+
+### Fixed
+
+- Keep the `hf`, `mlx`, `onnx-runtime` and `edge-sbc` extras on `tokenizers`
+  0.x. tokenizers 1.0 removed the encoding, padding and truncation methods
+  that ONNX inference, zero-shot export and the GLiClass decision loader
+  call, so a fresh `openmed[onnx-runtime]` install could not load an ONNX
+  model.
+- Return the typed metadata errors for federated round and schedule JSON that is
+  deeply nested or carries an oversized integer literal, instead of leaking
+  `RecursionError` and the interpreter's integer digit limit (#3880).
+- Refuse NaN budget bounds in the committed `EpsilonPolicy` JSON Schema,
+  which plain numeric bounds accepted (#3615).
+
+## [4.1.0] - 2026-12-06
+
+This release brings shared task packs to the native kits, a local ONNX catalog
+to the web SDK, and one capability descriptor to REST, GraphQL, gRPC, MCP and
+the CLI. The new contract gate compares runtime results on 22 shared fixtures.
+The web offset reporter remains pending while [#5825](https://github.com/maziyarpanahi/openmed/issues/5825)
+tracks Unicode offset differences. See the [upgrade guide](docs/migration/4.0-to-4.1.md)
+for changes affecting existing clients.
+
+The SDK retains the 4.0 model pins. Both clinical summary backends still
+lack adjudicated citation evidence on the synthetic suite. The MLX run
+also missed generation and fact-retention thresholds. The
+[summary evidence](docs/eval-harness.md#clinical-summary-release-evidence)
+remains a separate qualification check.
+
+### Added
+
+- Add synthetic cross-runtime date-shift vectors for the patient-keyed and
+  seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
+  seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
+  dates, with a Python test that recomputes every vector and reports
+  mismatches by vector id only (#5413).
+- Export synthetic clinical assertion vectors (`tests/fixtures/parity/clinical_assertion_v1.json`) and the English ConText cue table (`context_cues_en_v1.json`) from the Python `assert_context` pipeline, with recorded sentence offsets, `reference_gap` codes for the missing conditional axis and the `and`/`or` negation-scope breaks, and `scripts/parity/export_context_cues.py --check` (#5448).
+- Ship a typed ONNX model catalog in the `openmed` web package under the `openmed/catalog` subpath: `listModels()` filters the bundled permissive ONNX rows by format, tier, parameter count, language and license with the Android catalog semantics, `getModel()` looks one up by repo id, and `scripts/web/build_web_catalog.py --check` keeps the generated rows in step with `models.jsonl` (#5384).
+- Add an offline example that signs a synthetic de-identification audit report,
+  verifies a received copy and shows verification failing after one span offset
+  changes; the key comes from `OPENMED_AUDIT_KEY` or is generated and is never
+  printed (#5424).
+- Document the shared parity fixtures in `tests/fixtures/parity/`: each
+  fixture's version, its Python, Swift and Android consumers, the workflow
+  path filters that run them and how to add a synthetic case, with a test that
+  every fixture has a README row (#5425).
+- Load the per-span audit event schema as `audit_event` and list schema-name
+  aliases with `schema_aliases()`; `audit` keeps working and
+  `load_all_schemas()` and the fingerprint snapshot are unchanged (#5390).
+- Add an EU evidence index page to the Compliance docs that links the existing
+  DPIA, DPA, GDPR DSAR export, EU AI Act model-card field, and ISO 27701
+  evidence pages, says what each is for and what it is not, and states that it
+  is an index and not legal advice (#5427).
+- Check the built wheel and sdist metadata against `pyproject.toml`
+  (`Requires-Python`, Python classifiers, `License-Expression` and shipped
+  `License-File` entries) and run `twine check --strict` in the CI build job.
+  The license metadata now uses the PEP 639 SPDX form (#5400).
+- Document which optional extras install on Python 3.14 on Linux and macOS,
+  with the date and commands used (#5426).
+- Add a PII task pack to the openmed web package: `piiPack.resolve()` returns the pack's web candidates in the Python resolver's order from the bundled task pack manifest joined with the web ONNX catalog, and `piiPack.load()` loads the first available candidate through the ONNX loader from local files only unless `allowRemoteModels: true`, failing with a coded `TaskPackError` instead of fetching (#5406).
+- Declare portable PII, clinical-entity and medication task packs in one generated manifest (`openmed/core/data/task_packs.json`) with a JSON Schema, an offline `scripts/manifest/build_task_packs.py --check` generator and a download-free `openmed.core.task_packs.resolve(pack_id, runtime)`; the medication pack carries an extraction-only notice (#5379).
+- Add a `MedicationPack` to the Android OpenMedKit that runs a prepared PharmaDetect model and returns `MedicationMention` values (`CHEMICAL` label, Unicode scalar offsets, confidence, source model id) with the pack's extraction-only notice on every result; it has no dose, interaction or action field and triggers no follow-up action (#5405).
+- Add a `PiiPack` to the Android OpenMedKit that resolves PII candidates from the bundled `task_packs.json`, prepares one from the cache or, only with `allowDownload`, a download, and runs `extract`/`deidentify` with typed fail-closed results and an opt-in local-recognizer fallback labelled by detector (#5383).
+- Add a `ClinicalEntityPack` to the Android OpenMedKit that runs a prepared DiseaseDetect model and returns `ClinicalEntity` values (category, Unicode scalar offsets, confidence, source model id) only for labels that map to the pack's canonical labels, with shared synthetic vectors in `tests/fixtures/parity/clinical_entity_pack_v1.json` (#5404).
+- Add ConText assertion axes (negation, uncertainty, temporality, experiencer) to Android `ClinicalEntityPack` results through a Kotlin port of the English `assert_context` path (`ClinicalContext`) with a bundled byte-identical cue table; it reproduces every case in `tests/fixtures/parity/clinical_assertion_v1.json`, including the recorded `and`/`or` negation-scope gaps, and returns no assertion with an `unsupported_language` reason for non-English input (#5450).
+- Add `MedicationPack` to OpenMedKit Swift: it resolves the `medication` task pack's Apple candidates from the bundled manifest, prepares one with explicit download consent, and returns `MedicationMention` values (scalar offsets, normalized `CHEMICAL` label, confidence, source model id) with the pack's extraction-only notice attached to every result; no result carries dosing, interaction or action fields (#5402).
+- Add `PIIPack` to OpenMedKit Swift: it resolves the `pii` task pack's Apple candidates from a bundled byte-identical `task_packs.json`, prepares the best cached one (downloading only with `allowDownload: true`), skips MLX candidates on the iOS Simulator with a typed `unsupportedOnSimulator` result, and returns offset-only spans and policy de-identification with the pack's review notice (#5380).
+- Add `ClinicalEntityPack` to OpenMedKit Swift: it resolves the `clinical_entity` task pack's Apple candidates from the bundled manifest, prepares one with explicit download consent, runs `analyzeText`, and returns `ClinicalEntity` values with a category from the pack's canonical labels, Unicode scalar offsets, confidence and source model id, dropping labels outside the pack (#5381).
+- Return advisory assertion status (negation, uncertainty, temporality, experiencer) on OpenMedKit Swift `ClinicalEntityPack` spans through `OpenMedClinicalContext`, a port of Python's English `assert_context` path that reads a bundled byte-identical copy of the shared cue table, reproduces `tests/fixtures/parity/clinical_assertion_v1.json` including its recorded `and`/`or` negation-scope gaps, and returns no assertion with `unsupportedLanguage` for non-English input (#5449).
+- Pin OpenMedKit Swift downloads of catalog entries to a commit: `OpenMedModelStore.downloadMLXModel(entry:)` recomputes the reproducibility hash from the Hub model info and refuses a mismatch before writing any file, fetches every file from the resolved commit sha, caches the snapshot under that sha, records it in the ready marker (`cachedMLXModelRevisionSHA`), and reuses a verified snapshot offline (#5378).
+- Bundle an `OpenMedModelCatalog` in OpenMedKit Swift, generated from `models.jsonl` by `scripts/swift/build_swift_catalog.py` with the Android row format, filter semantics and license allowlist but Apple MLX/Core ML formats only, so apps discover models offline by format, tier, size, language and license; a `--check` mode fails CI when the resource is stale (#5375).
+- Define shared model-catalog filter vectors in `tests/fixtures/parity/catalog_filters_v1.json` (synthetic rows, queries, expected repo ids and lookups covering format equality, mixed-case tokens, null tier, null parameter count and null license), run them against the Android `ModelCatalog` in `CatalogFilterParityTest`, and document the filter rules in the Swift-Kotlin parity guide (#5407).
+- Extend schema fingerprint drift detection to every bundled `*.schema.json` file: `scripts/release/check_schema_fingerprints.py --check` compares them with the committed `scripts/release/schema_fingerprints.json`, reads integer, semver and label versions, and fails on a removed field without a version bump, a removed schema or a schema without an entry (#5332).
+- Generate the TypeScript contract types for the eight core JSON Schemas (span, entity, action, audit event, attestation, relation, code, provenance) into `js/openmedkit-web/src/generated/contract-types.ts` with `scripts/codegen/emit_ts_types.py`; the web package exports the `OpenMedContract*` types, takes `CANONICAL_LABELS`, `POLICY_LABELS` and `SPAN_ACTIONS` from the schema (adding the missing `SENSITIVE_ATTRIBUTE` policy label), type-checks its `OpenMedSpan` against the generated span type, and CI fails when the generated file drifts from the schemas (#5356).
+- Generate Swift `Codable, Equatable, Sendable` contract types (`OpenMedContractSpan`, `OpenMedContractEntity`, `OpenMedContractAction`, `OpenMedContractAuditEvent`, `OpenMedContractDataResidencyAttestation`, `OpenMedContractRelation`, `OpenMedContractCode`, `OpenMedContractProvenance`, their nested records and enums, and `OpenMedContractJSONValue`) from the core JSON Schemas into `OpenMedKit/Generated/ContractTypes.swift` with `scripts/codegen/emit_swift_types.py`; decoding fails closed on missing keys, undeclared keys, unknown enum values and wrong constants without echoing values, and CI fails when the file drifts (#5357).
+- Generate Kotlin contract types for the core JSON Schemas into the new `com.openmed.openmedkit.contract` package with `scripts/codegen/emit_kotlin_types.py`: `OpenMedContract*` data classes and enums with `fromJson`/`toJson` on kotlinx `JsonObject` and no serialization plugin, where missing, undeclared, mistyped or unknown values fail closed with a value-free `OpenMedContractException`; CI fails when the file drifts (#5358).
+- Register the clinical review packet, review packet mapping, decision result and DP budget snapshot migrators in the stored-record migration registry, with a synthetic before/after fixture pair for every edge and the budget normalisation marked lossy (#5393).
+- Add `openmed migrate records <dir> --dry-run`, which runs every `.json` and `.jsonl` record under a directory through its registered migration chain in memory and prints only counts per schema id, version and outcome (`current`, `migratable`, `lossy`, `no_path`, `invalid`), with bounded walks and symlinks that leave the directory counted as invalid (#5394).
+- Add `openmed migrate check <file>`, a read-only dry run that identifies one stored JSON record's schema id and version, runs its registered migration chain in memory, and prints only the field paths, versions, counts and digests, with a usage exit code when no path exists (#5364).
+- Add a release gate that fails when a packaged JSON Schema version bump since the last release tag has neither a registered record migration chain nor a `no_record_migration` exemption with a reason, and when a registered migrator names a missing fixture pair (#5363).
+- Add `openmed.core.record_migrations`, a registry of stored-record migrators keyed by schema id and version that resolves unique chains, refuses duplicate, cyclic and ambiguous edges, and reports only the field paths a migration adds, moves, changes or drops (#5362).
+- Serve the canonical, value-free capability descriptor (backends, surfaces, served
+  models, schema versions, policy profiles and a digest) at `GET /v1/capabilities`,
+  built by `openmed.core.capabilities.capability_descriptor()` and typed in OpenAPI
+  by the bundled descriptor schema (#5343).
+- Add a GraphQL `capabilities` query that returns the canonical capability descriptor,
+  digest included, behind the same `models:read` scope as `GET /v1/capabilities` (#5344).
+- Add a `GetCapabilities` RPC to `OpenMedService` that returns the canonical capability
+  descriptor as typed fields with its digest, authorized like `GET /v1/capabilities` (#5345).
+- Add `openmed capabilities`, which prints the canonical capability descriptor and digest
+  in a stable order, or as the standard `--json` envelope, and always exits 0 (#5346).
+- Expose the canonical capability descriptor, digest included, as the MCP resource
+  `openmed://capabilities` (#5347).
+- Admit `openmed.multimodal.apple.v1` evidence packets in the Android OpenMedKit with the same canonical-form, digest, size, float-hex and refusal rules as Python and Swift, typed visual, transcript and clock projections, and the shared `AssetManifest` and `ProviderResultEnvelope` types, checked against every case in the shared fixture (#5369).
+- Commit API Extractor reports of the `openmed` web package's public declarations under `js/openmedkit-web/api/`, one per `exports` entry; `npm run api:check` fails in CI when the declarations differ from the reviewed baseline and `npm run api:update` refreshes it (#5361).
+- Publish every packaged JSON Schema whose `$id` is on `openmed.life` at its `$id` URL on the docs site, byte-identical to the packaged file, with `schemas/index.json` listing every packaged schema once (`$id`, `schema_version`, sha256, source path); off-host `$id`s fail staging and `openmed.dev` ids are listed as unpublished (#5334).
+- Load the portable SDK configuration in the openmed web package: `parseSdkConfig()` and `validateSdkConfig()` check a document against the shared vectors with the same ordered, value-free issue codes as Python, and `toLoadModelOptions()` / `toExtractPiiOptions()` map it onto the existing option types, with `local_only` (default `true`) becoming `localFilesOnly: true, allowRemoteModels: false` (#5389).
+- Define the portable SDK configuration subset (`local_only`, `model_id`, `model_revision`, `confidence_threshold`, `policy_profile`, `onnx_variant`) as `sdk_config.schema.json` with a fail-closed Python validator, `OpenMedConfig.to_sdk_config()`, a Swift/Kotlin/TypeScript spelling map and shared value-free vectors in `tests/fixtures/parity/sdk_config_v1.json` (#5342).
+- Load the portable SDK configuration in the Android OpenMedKit: `OpenMedSdkConfig.parse`/`validate` read the six portable keys with the shared bounds, defaults and ordered value-free issue codes, `OpenMed(backend, config)` applies the configured confidence threshold, and `ModelDownloader(cache, config)` fails closed before any network call when `local_only` is true (the portable default) and pins `model_revision` for `model_id`; the existing constructors are unchanged (#5388).
+- Load the portable SDK configuration in OpenMedKit Swift: `OpenMedSDKConfig` decodes `sdk_config.schema.json` documents strictly with the shared ordered issue codes, reading strict RFC 8259 JSON in which the last value of a repeated key wins, as in Python, Kotlin and the web kit, and `OpenMed(backend:config:)` and `OpenMed.load(backend:config:)` map it onto the existing initializers with `allowNetworkAccess = !localOnly`, so the default `local_only: true` makes no network request; every `sdk_config_v1.json` vector passes (#5387).
+- Port the streaming speech data contract to the Android OpenMedKit: `SpeechTokenTiming`, `SpeechRecognition` and `SpeechEngineProvenance` validate token order, millisecond bounds, `confidence_ppm` and provenance like Swift and Python, refuse with both the Swift code and the Python category, and are checked against the shared speech fixture (#5371).
+- Add `family`, `task` and `canonical_labels` to the bundled Android model catalog, expose them as optional `ModelCatalogEntry.family`, `task` and `canonicalLabels` (older assets still load), and add a `family` predicate to `ModelCatalog.filter`, keeping the previous constructor, `copy` and `filter` signatures binary-compatible (#5422).
+- Add `LegacyRootedError`, a compatibility root that lets existing builtin-based exceptions join `OpenMedError` with unchanged `args`, `str()`, MRO and transport mapping, plus a shrink-only gate for unrooted public exceptions (#5365).
+- List, measure and delete OpenMedKit Swift cached models through `OpenMedModelStore.listCachedModels`, `totalCacheSizeBytes` and `deleteModel`: the ready marker goes first so an interrupted delete is never reported ready, and symlinked or escaping cache paths are refused with a path-free error (#5376).
+- Define one session lifecycle vocabulary (`openmed.session.lifecycle.v1`: `open`, `cancelling`, `finalized`, `cancelled`, `failed`, `closed`) with `session_lifecycle.schema.json`, a `lifecycle_state` projection and `check_lifecycle_transition()` on the Python runtime and streaming ASR sessions, a documented mapping from each existing enum and shared vectors in `tests/fixtures/parity/session_lifecycle_v1.json`; existing state values and reports are unchanged (#5354).
+- Report OpenMedKit Swift speech session states in the shared lifecycle vocabulary: `SpeechSessionState.lifecycleState` maps `finished` to `finalized`, `StreamingSpeechSession.lifecycleState` and `snapshot().lifecycleState` keep the first terminal state, `checkLifecycleTransition(to:)` throws `OpenMedSessionLifecycleError` with the shared reason code, and `SessionLifecycleParityTests` replays `session_lifecycle_v1.json`; native raw values and errors are unchanged (#5355).
+- Generate the environment-variable reference page `docs/configuration/environment-variables.md` from the settings schema with `scripts/docs/render_settings_reference.py`, grouped by section with type, default, bounds, secret flag and owning module; secrets render as "secret, no default" and the docs publication tests run its `--check` drift mode (#5339).
+- Declare every `OPENMED_SERVICE_*` setting the service reads, plus the core `OpenMedConfig` environment variables, in a sectioned Draft 2020-12 `openmed/core/settings.schema.json` with type, default, bounds, secret flag and owning module, covered by the schema fingerprint snapshot and an AST scan of service environment reads; `openmed.core.settings_registry` returns the declarations without reading the environment (#5337).
+- Fail tests when code under `openmed/` reads an `OPENMED_*` environment variable, or carries an `OPENMED_*` identifier, that `settings.schema.json` does not declare; failures name the variable and its `path:line` only, runtime-built names need a reasoned allowlist entry, and the seeded allowlist for not-yet-declared sections only shrinks (#5340).
+- Declare the MCP, OpenHIM, Journey, evaluation-dataset, integration, runtime and release-evidence settings in `settings.schema.json`, with dataset paths marked user-supplied and without defaults, and list `OPENMED_*` constants that only look like settings in `x-excluded-identifiers` with a reason; the undeclared-read allowlist is now empty (#5386).
+- Report value-free configuration provenance for every declared service setting with `resolve_service_configuration()`: each `OPENMED_SERVICE_*` setting gets a `default`, `environment` or `secret_file` source class and a conflict category, secrets report presence only, and the report is identical for reordered environment snapshots (#5341).
+- Admit `openmed.multimodal.apple.v1` evidence packets in the `openmed` web package from the `openmed/multimodal` subpath: strict canonical parsing, the 64 KiB limit, WebCrypto SHA-256 evidence and clock-result digests, the shared refusal codes and typed, frozen asset, visual, transcript, provider and clock projections that keep values above 2^53 as `bigint`; validated against every case of the shared `multimodal_contract_v1.json` fixture (#5370).
+- Publish `audit_report.schema.json`, a JSON Schema for the signed de-identification `AuditReport` with closed span, context, detector and signature objects (raw-text keys, negative offsets and unknown signature algorithms fail), a `load_audit_report_schema()` loader and an entry in the schema fingerprint snapshot (#5348).
+- Document how OpenMed evidence maps to EHDS (Regulation (EU) 2025/327) secondary-use concepts, with article citations, the Article 105 application dates, and what OpenMed is not: a health data access body, a secure processing environment or a permit issuer (#5408).
+- Add `scripts/release/schema_release_diff.py`, which compares every packaged JSON Schema with the last `v*` release tag straight from Git, classifies it as added, removed, compatible, version bump or breaking, and fails the release gates on breaks or removals that lack a reviewed allowlist entry with a reason and target version (#5333).
+- Report byte progress and support cancellation for OpenMedKit Swift model downloads: `OpenMedModelStore.startMLXModelDownload` returns an `OpenMedModelDownloadTask` with a value-free `progress` stream and `cancel()`, files stream through a delegate-based `URLSessionDownloadTask`, and cancelling removes the files the download wrote without writing the ready marker (#5377).
+- Publish the TypeScript REST client `@openmed/rest-client` from the tag-driven release workflow: a `rest-client-verify` job checks the version, lockfile install, npm audit, build, tests and tarball on every release, and a `rest-client-publish` job uploads with npm provenance through OIDC trusted publishing only from tags or recovery dispatches and only once the `REST_CLIENT_NPM_TRUSTED_PUBLISHER` repository variable is `configured`, skipping an already-published version only after a gitHead, SHA-1 and content-digest match; the PyPI and `openmed` npm jobs are unchanged (#5360).
+- Commit a normalized `.d.ts` API baseline for the TypeScript REST client at `clients/typescript/api/rest-client.api.d.ts`, covering every emitted declaration file including the generated Journey workflow types; `npm run api:check` fails when an exported name or a request or response field type changes without `npm run api:update`, and a new CI job runs it with the client's typecheck, build and offline tests (#5392).
+- Map OpenMed evidence to every Annex IV technical-documentation section of the AI Act (Regulation (EU) 2024/1689), with the owner of each remainder, the consolidated Article 113 application dates and a checked-on date (#5409).
+- Port the streaming speech contract to the `openmed` web package under the `openmed/speech` subpath: token timings, recognition results, partial hypotheses, finalized segments and engine provenance with the Swift and Python bounds, code-point text lengths, coded `SpeechContractError`s that name the field but never the value, and text kept out of JSON, strings and inspection; checked against the shared `speech_contract_v1.json` fixture (#5372).
+- Export receipt verification vectors for the Swift, Kotlin and web verifiers: `tests/fixtures/parity/receipt_verification_v1.json` records the canonical payload bytes, expected `repro_hash`, expected HMAC and verdict for synthetic `AuditReport`s signed with published test-only HMAC material, covering tampering, an unknown algorithm, legacy span order, non-ASCII keys and float encodings, with a byte-stable generator in `scripts/parity/generate_receipt_vectors.py` (#5349).
+- Verify signed audit reports in the Android OpenMedKit: `ReceiptVerifier` reproduces Python canonical JSON (code-point member order, ASCII escaping, Python float formatting), checks `repro_hash` and HMAC-SHA256 with platform crypto and a constant-time compare, accepts the legacy stored span order, and returns a sealed `ReceiptVerification` with the `valid`, `hash_mismatch`, `signature_mismatch`, `unsupported_algorithm` and `malformed` codes, replayed against `receipt_verification_v1.json` (#5351).
+- Verify Python-signed audit reports in the openmed web package: `verifyAuditReport(json, key)` recomputes the `repro_hash` with a canonical encoder that matches Python (code-point key order, `\uXXXX` escaping, Python float formatting), checks the HMAC-SHA256 signature with `crypto.subtle.verify`, accepts the legacy span order, and returns `{ result, reason, spanOrder }` with the native verifiers' reason codes; every shared receipt vector passes byte for byte (#5352).
+- Verify Python-signed audit reports in OpenMedKit Swift: `OpenMedReceiptVerifier` recomputes `repro_hash` and the HMAC-SHA256 signature offline with a Python-compatible canonical JSON encoder (code-point key order, `\uXXXX` escapes, Python `repr` floats), accepts the legacy stored span order, compares in constant time with CryptoKit, refuses other algorithms and returns value-free reason codes (`valid`, `hash_mismatch`, `signature_mismatch`, `unsupported_algorithm`, `malformed`) checked against every shared vector (#5350).
+- Generate the protobuf `OpenMedSpan` message from `span.schema.json` with
+  `scripts/codegen/span_proto.py`, keep wire numbers stable through a committed field map
+  that reserves removed fields, and run its `--check` mode in `make grpc-proto-check` (#5335).
+- Define OpenMed de-identification terms against GDPR Article 4(5) and Recital 26, EDPB Guidelines 01/2025 on Pseudonymisation and Court of Justice case law, mapping every policy action and `deidentify()` method, plus k-anonymity and differential-privacy outputs, to its default GDPR category and the evidence an anonymisation claim would need (#5410).
+- Emit value-free `openmed.model.lifecycle.v1` events (`requested`, `fetching`, `verified`, `integrity_failed`, `ready`, `activated`, `rolled_back`, `evicted`, `failed`) from `prefetch_model` and `ModelCachePolicy` through an injectable `lifecycle_sink` whose default records nothing, with `model_lifecycle_event.schema.json`, activation and rollback hooks, a `reason` code on `DownloadIntegrityError`, and ordered vectors in `tests/fixtures/parity/model_lifecycle_v1.json` (#5353).
+- Report byte progress and shared lifecycle events from the Android `ModelDownloader`: a new constructor takes a `ModelLifecycleSink` (value-free `openmed.model.lifecycle.v1` bodies: `requested`, per-file `fetching`/`verified`/`integrity_failed`, `ready`, `failed` with a reason code) and a `ModelDownloadProgressListener` (monotonic per-file byte progress ending at the file size), a file that fails its size or digest check is fetched once more as in Python, `ModelDownloadStatus.lifecycleEvent` maps the legacy statuses, and `ModelDownloadLogger` is unchanged (#5391).
+- Download Core ML token-classification snapshots through `OpenMedModelStore.downloadCoreMLModel`: the store reads `openmed-coreml.json` and the package's provenance inventory, confines every declared path, compiles the `.mlpackage` into the cache only after every file has downloaded (keeping the source package), and reports `missing`, `partial` or `ready` until the label map and tokenizer are present (#5401).
+- Add CPython 3.14 to the supported interpreters: the `Programming Language :: Python :: 3.14` classifier, all three operating systems in the full `sdk-compatibility` matrix, and the newest-interpreter pull-request slots; `docs/testing.md` states which extras the lane covers (#5373).
+- Add CPython 3.15 to the supported interpreters: the `Programming Language :: Python :: 3.15` classifier, all three operating systems in the full `sdk-compatibility` matrix, and the newest-interpreter pull-request slots. Dependencies that publish no 3.15 wheels at their 3.11-3.14 versions get 3.15-only lower bounds, so only the 3.15 resolution moves (including `pandas` 3, `pyarrow` 26 and `duckdb` 2). `opencc` (`dev`, `zh`), `grpcio-tools` (`dev`), `apache-beam`, `nncf` and `scispacy` are excluded on 3.15, as documented in `docs/testing.md` (#5374).
+- Add an `OpenMedIntents` Swift library product with an on-device "Redact Text with OpenMed" App Intent (`RedactTextIntent`, `OpenMedIntentsPackage`) that redacts with an already cached model, never downloads or opens the app, logs nothing about its input, and returns only the redacted text (#5382).
+- Add an on-device `PIISummaryIntent` that returns per-label identifier counts with the redacted text and never the detected values or offsets, register both OpenMed intents as App Shortcuts in the Swift demo app, and document the App Intents boundary in `docs/runtimes/apple-app-intents.md` (#5403).
+- Add an experimental, core-only `free-threading-smoke` CI job and `scripts/release/free_threading_smoke.py`. On free-threaded CPython 3.14t the script reports GIL re-enablement at import and fails on a crash or on concurrent `safety_sweep()` results that differ from the single-threaded baseline (#5399).
+- Throw coded errors from the openmed web package: `OpenMedError` (an `Error`) carries the portable registry code in `errorCode` at every former plain `Error` site, `PortablePolicyError` and `OpenMedOfflineError` extend it and keep their reason codes in `code`, messages are unchanged and value-free, and the web runs every required scenario in `error_codes_v1.json` (#5368).
+- Publish cross-runtime error-code vectors (`tests/fixtures/parity/error_codes_v1.json`): every portable code with its HTTP status, CLI exit code and retryable flag, plus offline scenarios marked per runtime, with a Python test that runs the Python scenarios (#5331).
+- Run the shared error-code vectors in the Android OpenMedKit: Kotlin failures expose the portable registry code as `errorCode` through `OpenMedCodedError` next to their unchanged reason codes (`PolicyProfileException`, `InferenceError`, the downloader exceptions, `ArtifactAcquisitionResult`, and the new `OpenMedArgumentException`, still an `IllegalArgumentException`, for invalid `OpenMedSpan` fields and an empty `hashSalt`), and `ErrorCodeParityTest` runs every required Kotlin scenario offline (#5367).
+- Run the shared error-code vectors in OpenMedKit Swift: `PolicyError`, `OpenMedModelStoreError`, `OpenMedTokenizerError`, `OpenMedMLXRuntimeError` and MLX artifact load failures conform to the new `OpenMedCodedError` protocol and expose the portable `openMedErrorCode` next to their unchanged reason codes, and `ErrorCodeParityTests` runs every required Swift scenario in `error_codes_v1.json` (#5366).
+- Add the shared error-code registry (`openmed/core/error_codes.json`, loader `openmed.core.error_registry`): every stable code with its Python classes, REST, gRPC, GraphQL, MCP and CLI mappings, retryable flag and recorded cross-surface divergences, checked against each surface's real tables, plus generated Swift, Kotlin and TypeScript enums for the portable codes (#5331).
+- Port patient-keyed date-shift offsets to the Android OpenMedKit: `DateShift.stableOffset`, `stableOffsetFromSeed` (any-size seeds) and ISO `shift` match Python `openmed.core.date_shift` on every vector in `date_shift_v1.json`, with JDK crypto only and value-free errors (#5416).
+- Port patient-keyed date-shift offsets to the openmed web package: `stableDateShiftOffset()`, `stableDateShiftOffsetFromSeed()` and `shiftIsoDate()` match `openmed.core.date_shift` on every shared vector, with WebCrypto hashing, `BigInt` reduction, UTC proleptic-Gregorian date arithmetic and value-free `DateShiftError` codes (#5417).
+- Port patient-keyed date-shift offsets to OpenMedKit Swift: `OpenMedDateShift.stableOffset(patientKey:secret:maxDays:)` and `stableOffset(seed:maxDays:)` (plus `seedDecimal:` for seeds beyond `Int`) match `openmed.core.date_shift` with CryptoKit and a byte-wise modulo, `shift(isoDate:byDays:)` shifts `YYYY-MM-DD` dates in the proleptic Gregorian calendar, invalid input throws value-free `OpenMedDateShiftError` codes, and `DateShiftParityTests` replays every `date_shift_v1.json` vector (#5414).
+- Add the portable identifier validator subset to the Android OpenMedKit: `PiiValidators` gains IBAN, Aadhaar, UK NHS number, Dutch BSN, Spanish DNI, French NIR, Chinese resident ID and Canadian SIN checks that match the Python references on every vector in `identifier_validators_v1.json`, next to the existing SSN, Luhn, NPI and US phone validators (#5420).
+- Add the portable identifier validator subset to the openmed web package on the `openmed/validators` subpath: Luhn, SSN, NPI, IBAN, Canadian SIN, UK NHS number, Aadhaar, Chinese resident ID, Dutch BSN, French NIR and Spanish DNI ports that match the Python references on every shared vector, never throw, and leave the main entry's bundle unchanged (#5421).
+- Add the portable identifier validator subset to OpenMedKit Swift: `OpenMedIdentifierValidators` ports the Luhn, SSN, NPI, IBAN, Aadhaar, UK NHS, Dutch BSN, Spanish DNI, French NIR, Chinese resident ID and Canadian SIN validators from Python, returns value-free `Bool` verdicts, and `IdentifierValidatorParityTests` matches every `identifier_validators_v1.json` vector; detection patterns are unchanged (#5419).
+- Add runnable Go client examples for `New`, `Deidentify`, `DeidentifyStream`
+  and `AsAPIError` that run against an in-process test server with synthetic
+  responses and are checked by `go test` (#5428).
+- Add the cross-runtime contract gate: one manifest that pins every shared parity fixture's digest, version and case groups and declares which of Python, Swift, Kotlin and web must pass it (with reasons for `not_applicable` cells), a value-free per-runtime result schema, and `scripts/release/contract_gate.py` with `verify` and `run-python` (#5326).
+- Add one blocking `Contract gate` CI check: `contract_gate.py aggregate` applies the manifest's required-runtime matrix to every runtime's result file and fails on a missing, failed or digest-mismatched cell of an active reporter, and the new `contract-gate.yml` workflow publishes a value-free summary table (fixture, runtime, state and counts, with `not_applicable` reasons and pending reporters) as the job summary and an artifact (#5330).
+- Write contract-gate result files from the Android parity tests: a `ContractGateRule` JUnit rule in every Kotlin consumer records per-case outcomes and the digest of the fixture bytes it loaded into a value-free `kotlin.json` when `-PopenmedContractGateResultsDir` is set, the manifest marks the Kotlin reporter active, and the `Contract gate` workflow uploads `contract-gate-result-kotlin` (#5328).
+- Add the web contract-gate reporter: `npm --prefix js/openmedkit-web run contract-gate` checks every web-required parity fixture case against the web package and writes a schema-valid, value-free `web.json`; the `web-results` job uploads it to the gate, which shows the web package's current `offset_contract` failures (no grapheme snapping, UTF-16 offsets) as failed cases with reason codes. The web reporter stays pending, so those failures do not block the gate until the web offset fix tracked in #5825 (#5329).
+- Write contract-gate result files from the OpenMedKit Swift parity tests: a `ContractGateReporter` XCTest helper records the digest of each fixture the tests read and per-case outcomes as value-free case ids and reason codes, `scripts/release/contract_gate_swift.py` runs the Swift consumers and checks `swift.json`, the Swift reporter is active in the manifest, and the `Contract gate` workflow gains a macOS `swift-results` job (#5327).
+- Register the twelve parity fixtures that v4.1 added (catalog filters, clinical assertion and cues, clinical entity pack, date shift, error codes, identifier validators, model lifecycle and reproducibility hash, receipt verification, SDK config and session lifecycle) with the contract gate, report them from the Python, Swift and Kotlin consumers and the web reporter, and skip directory `README.md` files under the gate roots (#5836).
+
+### Changed
+
+- Root every public `openmed.multimodal` exception under `OpenMedError` through `LegacyRootedError`; builtin bases, `args`, `str()`, pickling and transport mapping are unchanged, and each class gains a stable `code` (#5395).
+- Root every public `openmed.clinical` and `openmed.interop` exception under `OpenMedError` through `LegacyRootedError`; builtin bases, `args`, `str()`, pickling and transport mapping are unchanged, and each class gains a stable `code` (#5396).
+- Root every public `openmed.service`, `openmed.structured` and `openmed.agent` exception under `OpenMedError` through `LegacyRootedError`; builtin bases, `args`, `str()`, pickling, and REST, MCP and agent error envelopes are unchanged, and each class gains a stable `code` (#5397).
+- The TypeScript REST client `@openmed/rest-client` is now a publishable package: it is no longer private, tracks the `openmed` release version (checked by the release preflight and `tests/unit/test_publish_workflow_version.py`), declares its Apache-2.0 license, repository, Node.js 20 engine, ESM `exports` map and public provenance `publishConfig`, ships a lockfile, and packs only `dist/`, `README.md` and `LICENSE` (#5359).
+- Generate the canonical fields of the GraphQL `OpenMedSpan` type from `span.schema.json`
+  and check the Strawberry type against the schema; `label` and `text` are now deprecated in
+  the SDL in favour of `canonicalLabel` and `textHash`, with unchanged values (#5336).
+- Three Python failures now carry a stable error code. They keep their builtin base and message: an empty `hmac_secret` raises `ConfigurationError` (a `ValueError`), invalid `OpenMedSpan` offsets raise `InputError` (a `ValueError`), and a model missing from the cache in offline mode raises `OfflineModelUnavailableError`, an `OfflineModeError` that is also a `ModelLoadError`. They also gain the taxonomy's extra builtin bases (`TypeError`; `KeyError` for `ConfigurationError`; `ImportError` and `ValueError` for the offline error), and REST, MCP and agent error envelopes now report their taxonomy codes (REST `400 configuration_error`/`input_error` instead of `400 bad_request`, and `503 model_load_error` instead of a generic 500 for the offline miss) (#5331).
+- Android OpenMedKit `PiiValidators.validateSSN`, `validateLuhn`, `validateNPI` and `validatePhoneUS` no longer accept non-ASCII digits. Like their Python references they read only the ASCII digits 0-9, so an Arabic-Indic or fullwidth number that passed in OpenMedKit Android 4.0 is now rejected (#5420).
+
+### Fixed
+
+- Generate explicit Python field declarations for the GraphQL span type so
+  static API tools can inspect its fields and constructor-facing class name.
+  The exported GraphQL schema and field deprecations are unchanged.
+- Update the web SDK API documentation tool's matcher to address the npm
+  advisories that blocked its release build.
+- Raise the filelock floor to 4.3.3 in the affected Python extras, universal
+  lock and container builds, and require semver 3.1.3 or later in the Prefect
+  extra to clear the release dependency audit.
+- Require Ray 2.57.0 or later in the optional `ray` extra to address
+  CVE-2026-126195.
+- Refresh the repository-backed claims and website exception reviews used
+  by the documentation build.
+
+- Make the Android `ModelIntegrity.reproducibilityHash` match Python and Swift byte for byte: escape every character outside printable ASCII as `\uXXXX` like Python's `json.dumps` and sort siblings by code point. Hashes change only for repository ids or file names outside printable ASCII. Move the shared vectors to `tests/fixtures/parity/model_repro_hash_v1.json`, add non-ASCII repository-id and supplementary-character ordering vectors, and recompute every vector in Python and Kotlin (#5398).
+
+## [4.0.0] - 2026-11-25
+
+OpenMed 4.0 adds recoverable service jobs and a common way to verify model bundles across OpenMedKit runtimes. This is a major upgrade for service operators and native app developers. Review the deployment, key management, and API changes below before moving from 3.3.
+
+### Service deployment and recovery
+
+Async de-identification jobs can resume from checkpoints after a restart. Clients can send an `Idempotency-Key` when retrying job submissions and FHIR bulk or SMART ingestion starts. Workers acquire expiring leases, and terminal jobs record their webhook intent with their final checkpoint. If an input is damaged or cannot be authenticated, the job can enter `quarantined`. Treat that status as pending operator action. Drain in-flight 3.3 jobs before upgrading because older in-flight records cannot resume under the new format. [Async jobs](https://github.com/maziyarpanahi/openmed/blob/master/docs/serving/async-jobs.md)
+
+The production profile checks authentication, storage, outbound access, and replica configuration. Remote gRPC binds require TLS. PostgreSQL Journey stores require certificate and hostname verification in production. GraphQL clients must use POST. Move version probes from `/health` to the authenticated `/service/metadata` endpoint. Operators can rehearse schema migrations, back up and restore encrypted service state, and inspect or plan recovery before applying it. [Security profile](https://github.com/maziyarpanahi/openmed/blob/master/docs/serving/security-profile.md) · [Recovery CLI](https://github.com/maziyarpanahi/openmed/blob/master/docs/cli/service-recovery.md)
+
+### Portable inference and document redaction
+
+Signed bundle manifests bind model assets, tokenizer inputs, and optional decision calibration profiles. Mobile and browser runtimes can verify assets before loading them. Swift and Android document intake share evidence coordinates for reviewing redactions before an explicit export. The browser kit adds cancellable workers with bounded queues. Packaged-consumer tests exercise native SDKs and bridges outside the source checkout.
+
+Platform coverage varies by model family, runtime, and device. The frozen matrix identifies the Python reference contract and Apple Silicon macOS Swift cells with supporting CI evidence. Android, browser, and bridge users should check their specific combination. Physical-device qualification and signed release evidence are recorded separately. [OpenMedKit support matrix](https://github.com/maziyarpanahi/openmed/blob/master/docs/openmedkit-support-matrix.md)
+
+### Upgrade from 3.3
+
+| If you use | Action for 4.0 |
+| --- | --- |
+| Python | Use Python 3.11.5 or newer. Update imports that previously came from service implementation modules. Supply a signing key when running relation or federated leakage evaluations. Load biomedical NER corpora from pinned, script-free data or a local export. |
+| Decisions API | Send either the OpenMed or OpenAI-compatible request shape to `/v1/decisions`. For OpenMed requests with local media, declare schema `1.2.0` or omit the version. Existing text-only 1.0 and 1.1 requests retain their result version. |
+| Swift | Bundle tokenizer assets locally or opt into acquisition with an explicit tokenizer pin. Update switches over policy and model-loading errors to use the documented codes or asset roles. |
+| Android | Supply a secret provider for keyed hashing. Add `openmedkit-mlkit` if using ML Kit OCR, pass an OCR adapter explicitly to document intake, and rebuild consumers against the new API. |
+
+The migration guide includes replacement imports, Swift case changes, and Kotlin and Java signatures. The changelog also covers model-cache invalidation, stable Maple response error codes, and synthetic gait fixtures. [3.3-to-4.0 migration guide](https://github.com/maziyarpanahi/openmed/blob/master/docs/migration/3.3-to-4.0.md)
+
+### Installation after publication
+
+| Surface | Coordinate |
+| --- | --- |
+| Python | `pip install "openmed==4.0.0"` |
+| JavaScript | `npm install openmed@4.0.0` |
+| Swift Package Manager | `.package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.0.0")` |
+| Android / JitPack | `com.github.maziyarpanahi:openmed:v4.0.0` |
+| Service image | `ghcr.io/maziyarpanahi/openmed:v4.0.0` |
+
+This candidate concerns the library and SDKs. Clinical use requires independent validation for the intended population, device, and workflow, with qualified human review.
+
+### Added
+
+- Add a standard-library synthetic side-view walker fixture for pose and gait
+  tests: seeded joint sequences with heel-strike, toe-off, cadence, step-time and
+  double-support truth, asymmetry, far-leg occlusion, joint jitter and a
+  second walker, plus seven curated scenarios with literature-grounded
+  parameters and pinned digests. The truth is checked against the generated
+  contact geometry and an independent pelvis-relative event detector (#4760).
 - Added a body-signal model license provenance page listing code, weight and
   training-data licenses, intended use and check dates for candidate pose,
   audio, sleep and chest X-ray models, and marking models with unstated weight
@@ -33,11 +1012,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add validated service security-policy generations: complete non-secret limit, authorization-policy and egress candidates activate atomically or are rejected with controlled findings, in-flight work stays pinned to one generation, and emergency tighten-only reloads apply at declared checkpoints (#3704).
 - Add service incident runbooks for leaked API keys, JWKS or webhook secrets, compromised client certificates, full disks and damaged job or Journey stores, with source-checked settings, commands and reason codes (#3926).
 - Make async `/jobs` work durable: workers claim jobs with expiring leases whose epoch fences every store write, coalesced checkpoints with chained output digests are the resume points, and the terminal state commits together with the final checkpoint and the webhook intent. Retryable failures back off within a bounded budget, poison or damaged work is quarantined until an authorized `DeidentifyJobQueue.replay()`, and a startup and periodic reconcile reclaims expired leases, resumes queued work, re-drives undelivered webhooks through the bounded dispatcher and fails corrupt recovery state closed. `POST /jobs` honours `Idempotency-Key` like the FHIR bulk starts, with keyed, owner-scoped digests (#3574).
-
-- Add deprecation warnings for explicitly supplied parameters, instance
-  attribute aliases, legacy module exports and settings or response formats
-  with stable warning codes. Include Python helper markers in the static API
-  diff (#5260).
 
 ### Changed
 
