@@ -22,7 +22,10 @@ from openmed.structured.decision import (
 )
 from tests.unit.eval import test_decision_qualification as fixtures
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.usefixtures("acknowledged_clinician_review"),
+]
 
 ENCODER = "tests.unit.eval.test_decision_qualification:synthetic_encoder_backend"
 SPY = "tests.unit.eval.test_decision_qualification:spy_encoder_backend"
