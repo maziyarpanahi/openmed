@@ -15,6 +15,8 @@ from openmed.clinical import (
     resolve_reference_range,
 )
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 
 def _range(*, source: str = "instrument-a", locale: str | None = "en-US"):
     return build_reference_range(
@@ -275,4 +277,5 @@ def test_lab_fingerprint_export_preserves_evidence_coverage_contract():
     )
 
     assert fingerprint_source is evidence_fingerprint
-    assert fingerprint_lab_reference_source is range_fingerprint
+    # The package export is the clinician-mode guard around this function.
+    assert fingerprint_lab_reference_source.__wrapped__ is range_fingerprint

@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from openmed.core.errors import LegacyRootedError
 from openmed.eval.datasets.dua_stubs import require_credentialed_path
 
 FOLD_VERSION = 1
@@ -37,7 +38,7 @@ EVENT_TYPES = {
 }
 
 
-class TemporalCorpusError(ValueError):
+class TemporalCorpusError(ValueError, LegacyRootedError):
     """Fixed-code refusal for malformed temporal annotations."""
 
 
