@@ -58,6 +58,8 @@ def test_training_package_and_lazy_export_do_not_load_heavy_packages():
     script = (
         "import openmed.training\n"
         "from openmed.training import FederatedRoundLifecycle\n"
+        "from openmed.training import PRIVATE_LEARNING_STABILITY\n"
+        "import openmed.training.federated\n"
     )
     assert _loaded_heavy_modules(script) == set()
 
