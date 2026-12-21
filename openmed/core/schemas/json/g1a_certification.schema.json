@@ -1,5 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openmed.life/schemas/g1a_certification.schema.json",
   "title": "G1a recall certification",
   "type": "object",
   "required": [
