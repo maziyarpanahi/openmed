@@ -10,6 +10,7 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from openmed.core.errors import LegacyRootedError
 from openmed.core.intended_use import IntendedUseError, load_intended_use_registry
 
 GENERIC_NOTICE = (
@@ -18,7 +19,7 @@ GENERIC_NOTICE = (
 _LOCALE = re.compile(r"([a-z]{2,3})(?:-([a-z]{4}))?(?:-([a-z]{2}|[0-9]{3}))?", re.I)
 
 
-class CrisisRoutingError(ValueError):
+class CrisisRoutingError(ValueError, LegacyRootedError):
     """Invalid routing configuration or a refused suppression, by reason code."""
 
 
