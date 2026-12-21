@@ -81,6 +81,7 @@ from .contract import (
 )
 from .gates import add_gates_command
 from .i18n_check import add_i18n_command
+from .private_learning_check import add_private_learning_check_command
 from .redact_files import add_redact_files_command
 from .registry import add_registry_command
 from .repro import add_repro_command
@@ -583,6 +584,7 @@ def build_parser() -> argparse.ArgumentParser:
     from .synthetic import add_synthetic_command
 
     add_synthetic_command(subparsers)
+    add_private_learning_check_command(subparsers)
     from .governed_workflows import add_governed_workflow_commands
 
     add_governed_workflow_commands(subparsers)
@@ -645,9 +647,15 @@ def build_parser() -> argparse.ArgumentParser:
     from .migrations import add_migrations_command
 
     add_migrations_command(subparsers)
+    from .migrate import add_migrate_command
+
+    add_migrate_command(subparsers)
     add_active_learning_command(subparsers)
     add_annotation_interchange_command(subparsers)
     _add_doctor_command(subparsers)
+    from .capabilities import add_capabilities_command
+
+    add_capabilities_command(subparsers)
     from .service_diagnostics import add_service_command
 
     add_service_command(subparsers)
@@ -659,6 +667,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_multimodal_notice_command(subparsers)
     add_i18n_command(subparsers)
+    from .training_rounds import add_training_round_commands
+
+    add_training_round_commands(subparsers)
     _finalize_parser(parser)
     return parser
 
@@ -3336,6 +3347,10 @@ def _add_eval_command(subparsers: argparse._SubParsersAction) -> None:
         help="Total number of requests to run (default: 20).",
     )
     load_parser.set_defaults(handler=_handle_eval_load_test)
+
+    from .sealed_eval import add_sealed_eval_command
+
+    add_sealed_eval_command(eval_sub)
 
 
 def main(
