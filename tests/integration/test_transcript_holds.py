@@ -13,6 +13,8 @@ from openmed.multimodal.transcript_holds import (
     check_transcript_doses,
 )
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 
 def test_every_dependent_statement_stays_held_until_each_correction_is_confirmed():
     refs = tuple(TokenIdentity(0, index) for index in range(4))
