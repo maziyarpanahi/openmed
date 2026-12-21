@@ -12,6 +12,7 @@ from functools import wraps
 from typing import ParamSpec, TypeVar
 
 from openmed.core.disclaimer import NoticeAcknowledgement, notice_catalog
+from openmed.core.errors import LegacyRootedError
 from openmed.core.intended_use import RegulatoryTier, load_intended_use_registry
 
 
@@ -23,7 +24,7 @@ class ClinicianPurpose(StrEnum):
     RESEARCH = "research"
 
 
-class ClinicianModeError(ValueError):
+class ClinicianModeError(ValueError, LegacyRootedError):
     """A restricted operation was refused with a value-free reason code."""
 
 
