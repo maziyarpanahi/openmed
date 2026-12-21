@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Read Apple Health Lead I ECG CSV exports offline in Python. The reader
+  normalizes samples to millivolts and reports the presence of withheld
+  identity and device classification fields
+  ([#4708](https://github.com/maziyarpanahi/openmed/issues/4708)).
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability
