@@ -12,11 +12,12 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from openmed.core.errors import LegacyRootedError
 from openmed.core.schemas import schema_fingerprint
 from openmed.eval.journey_release import _canonical_json, _reject_duplicate_keys
 
 
-class EvidencePackError(ValueError):
+class EvidencePackError(ValueError, LegacyRootedError):
     """A malformed pack, with a controlled reason code."""
 
 
