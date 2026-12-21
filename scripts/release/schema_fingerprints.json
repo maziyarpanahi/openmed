@@ -3341,6 +3341,20 @@
     ],
     "schema_version": "openmed.session.lifecycle.v1"
   },
+  "openmed/core/schemas/json/shadow_comparison.schema.json": {
+    "fingerprint": "sha256:484f9e34411b958c16de744e300224bbf543cb9d992f7fd10dac9458fe2b0038",
+    "properties": [
+      "by_canonical_label",
+      "by_policy_label",
+      "missed_direct_identifiers"
+    ],
+    "required": [
+      "by_canonical_label",
+      "by_policy_label",
+      "missed_direct_identifiers"
+    ],
+    "schema_version": "1.0.0"
+  },
   "openmed/core/schemas/json/span.schema.json": {
     "fingerprint": "sha256:c996e49b36c73a3f694cf307b8447535234331ff34624a1019f4f62ce0b056f2",
     "properties": [
