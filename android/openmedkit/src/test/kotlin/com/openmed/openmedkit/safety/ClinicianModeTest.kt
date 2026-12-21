@@ -39,7 +39,10 @@ class ClinicianModeTest {
                 return emptyList()
             }
         }
-        val entry = ModelCatalogEntry("synthetic", emptyList(), null, null, emptyList(), null, "test", "non_clinical", "decisions")
+        val entry = ModelCatalogEntry(
+            "synthetic", emptyList(), null, null, emptyList(), null, "test",
+            regulatoryTier = "non_clinical", capability = "decisions",
+        )
         OpenMedKit(classifier, entry, mode).use { kit ->
             assertFailsWith<ClinicianModeRequired> { kit.analyzeText("synthetic") }
             assertEquals(0, calls)
