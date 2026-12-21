@@ -10,6 +10,7 @@ from enum import Enum
 from types import MappingProxyType
 
 from openmed.core.clinician_mode import restricted_entry_point
+from openmed.core.errors import LegacyRootedError
 
 __all__ = [
     "NON_DIAGNOSTIC_NOTICE",
@@ -33,7 +34,7 @@ MAX_CHANNELS = 64
 MAX_SAMPLES = 1_000_000
 
 
-class WaveformContractError(ValueError):
+class WaveformContractError(ValueError, LegacyRootedError):
     """Controlled, payload-free rejection at the acquisition boundary."""
 
 
