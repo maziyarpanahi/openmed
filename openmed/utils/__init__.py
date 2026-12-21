@@ -29,10 +29,13 @@ from .profiling import (
     profile,
     timed,
 )
+from .stability import OpenMedExperimentalWarning, experimental
 from .validation import validate_input, validate_model_name
 
 __all__ = [
     "deprecated",
+    "experimental",
+    "OpenMedExperimentalWarning",
     "setup_logging",
     "get_logger",
     "validate_input",
