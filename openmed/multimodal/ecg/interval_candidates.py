@@ -11,6 +11,7 @@ from statistics import median
 from typing import ClassVar
 
 from openmed.core.clinician_mode import restricted_entry_point
+from openmed.core.errors import LegacyRootedError
 from openmed.multimodal.notices import NOTICE_CATALOG, MultimodalNotice, NoticeKind
 
 from .signal_quality import (
@@ -29,7 +30,7 @@ REVIEW_NOTICE = (
 )
 
 
-class IntervalCandidateError(ValueError):
+class IntervalCandidateError(ValueError, LegacyRootedError):
     """Fixed, value-free declaration error."""
 
 

@@ -87,6 +87,13 @@ missing or extra artifact is reported under `artifact_hash` without exposing a
 filesystem path. The report is deterministic for equivalent mappings and can
 be serialized with `report.to_dict()` for audit storage.
 
+## Private-training environments
+
+Private-training rounds pin their interpreter, packages, tokenizer, hardware
+class, backends, kernel flags and starting model in a signed lock built from
+the same dependency-lock and artifact digests; see
+[private-training environment locks](assurance/private-training-environments.md).
+
 ## Focused validation
 
 Run the focused regression test for this verifier:

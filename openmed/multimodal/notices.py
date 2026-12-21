@@ -14,6 +14,7 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Any, ClassVar, cast
 
+from openmed.core.errors import LegacyRootedError
 from openmed.core.no_phi_telemetry import record_use_error_if_enabled
 
 __all__ = [
@@ -32,7 +33,7 @@ __all__ = [
 MAX_NOTICE_RESULT_JSON_BYTES = 64 * 1024
 
 
-class MultimodalNoticeError(ValueError):
+class MultimodalNoticeError(ValueError, LegacyRootedError):
     """Value-free failure of the multimodal notice or review contract."""
 
 
