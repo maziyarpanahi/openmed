@@ -9483,9 +9483,34 @@ _CHINESE_NAME_LEFT_BOUNDARY = (
     rf"(?:(?<![{_HAN_CHARACTER_CLASS}])|(?<=患者)|(?<=病人)|(?<=病患)|"
     r"(?<=姓名为)|(?<=姓名是)|(?<=姓名：)|(?<=姓名:))"
 )
+_CHINESE_NAME_RIGHT_BOUNDARY_WORDS = r"今日|复诊|就诊|主诉|报告|表示|接受|返回"
 _CHINESE_NAME_RIGHT_BOUNDARY = (
-    rf"(?=$|[^{_HAN_CHARACTER_CLASS}]|今日|因|于|来|现|复诊|就诊|主诉|"
-    r"报告|表示|诉|接受|返回)"
+    rf"(?=$|[^{_HAN_CHARACTER_CLASS}]|{_CHINESE_NAME_RIGHT_BOUNDARY_WORDS}|"
+    r"因|于|来|现|诉)"
+)
+# Common clinical headers and function words that begin with a surname
+# character (e.g. ``查`` + ``体`` or ``于``) must never match as personal names.
+_CHINESE_PERSON_STOPWORDS = (
+    "查体",
+    "查房",
+    "复查",
+    "查阅",
+    "查看",
+    "查询",
+    "查明",
+    "查对",
+    "查清",
+    "初步",
+    "计划",
+    "麻醉",
+    "门诊",
+    "明日",
+    "原因",
+    "由于",
+    "关于",
+)
+_CHINESE_PERSON_STOPWORD_ALTERNATION = "|".join(
+    re.escape(word) for word in _CHINESE_PERSON_STOPWORDS
 )
 
 _CHINESE_IDENTIFIER_PII_PATTERNS: List[PIIPattern] = [
@@ -9563,8 +9588,9 @@ _CHINESE_PII_PATTERNS: List[PIIPattern] = [
     ),
     PIIPattern(
         _CHINESE_NAME_LEFT_BOUNDARY
+        + rf"(?!(?:{_CHINESE_PERSON_STOPWORD_ALTERNATION}))"
         + rf"(?:{_CHINESE_SURNAME_ALTERNATION})"
-        + rf"[{_HAN_CHARACTER_CLASS}]{{1,2}}"
+        + rf"(?:(?!(?:{_CHINESE_NAME_RIGHT_BOUNDARY_WORDS}))[{_HAN_CHARACTER_CLASS}]){{1,2}}?"
         + _CHINESE_NAME_RIGHT_BOUNDARY,
         "person",
         priority=12,

@@ -182,3 +182,31 @@ def test_replace_has_zero_source_character_leakage_and_consistent_mapping():
         for original in set(case["names"]):
             assert original not in result.deidentified_text
             assert set(original).isdisjoint(result.deidentified_text)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("查体：T 37.6℃", []),
+        ("查房记录", []),
+        ("复查：血常规", []),
+        ("查阅病历", []),
+        ("于今日复诊", []),
+        ("患者于今日就诊", []),
+        ("患者王伟于今日复诊", ["王伟"]),
+        ("患者张伟明，男", ["张伟明"]),
+    ],
+)
+def test_chinese_person_pattern_ignores_clinical_headers_and_boundary_words(
+    text: str,
+    expected: list[str],
+):
+    person = next(
+        p
+        for p in get_patterns_for_language("zh")
+        if getattr(p, "entity_type", None) == "person"
+    )
+    assert [m.group(0) for m in re.finditer(person.pattern, text)] == expected
+    assert [
+        s.text for s in safety_sweep(text, [], lang="zh") if s.label == "person"
+    ] == expected
