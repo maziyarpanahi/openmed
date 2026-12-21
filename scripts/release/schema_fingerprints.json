@@ -1981,6 +1981,33 @@
     ],
     "schema_version": 1
   },
+  "openmed/core/schemas/json/intended_use.schema.json": {
+    "fingerprint": "sha256:02e75cb58979f95a9f5bddd4b1537ee5018b73510fed64a4f2bf2420cf47949a",
+    "properties": [
+      "autonomous_clinical_action",
+      "excluded_uses",
+      "human_oversight",
+      "input_modalities",
+      "intended_users",
+      "languages",
+      "purpose",
+      "regulatory_tier",
+      "schema_version",
+      "summary"
+    ],
+    "required": [
+      "autonomous_clinical_action",
+      "excluded_uses",
+      "human_oversight",
+      "input_modalities",
+      "intended_users",
+      "languages",
+      "purpose",
+      "regulatory_tier",
+      "schema_version"
+    ],
+    "schema_version": "1.0.0"
+  },
   "openmed/core/schemas/json/journey_clinical_artifact.schema.json": {
     "fingerprint": "sha256:99003cbd987028d4e5c85379e6453a5ba39cdced3e4e2fc8ec85e51c3e8f27cc",
     "properties": [
