@@ -16,6 +16,7 @@ from functools import lru_cache
 from importlib.resources import files
 from typing import Any
 
+from openmed.core.errors import LegacyRootedError
 from openmed.core.schemas import schema_fingerprint
 
 
@@ -56,7 +57,7 @@ def _schema() -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-class IntendedUseError(ValueError):
+class IntendedUseError(ValueError, LegacyRootedError):
     """A declaration failed validation for the given value-free reason code."""
 
     def __init__(self, code: str) -> None:
