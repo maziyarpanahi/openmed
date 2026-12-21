@@ -220,6 +220,387 @@ PRIVACY_POLICY_FAILURE_FIXTURE = CliContractFixture(
     error_message=PRIVACY_POLICY_ERROR_MESSAGE,
 )
 
+TRAINING_ROUND_SCHEMA_VERSION = "openmed.cli.training_round.v1"
+_TRAINING_ROUND_SCHEDULE_DIGEST = (
+    "sha256:cf61c581ba0d5da891c0aed31d8a8c082158cfc7bf7a3a81fd18dbeae722b35a"
+)
+_TRAINING_ROUND_LIFECYCLE_DIGESTS = {
+    "planned": (
+        "sha256:8cab90c6b789293238a1b36d3c431128c58ac18d1d72a29863857a82621bae56"
+    ),
+    "collecting": (
+        "sha256:78ef4fbe0b64f376a20e3391920029cc018b8e427dbbc5f88792918ab95e0052"
+    ),
+    "aggregating": (
+        "sha256:e4749bf75697321e012d885ae8f906e28637989bf058add38bf8ac7e9802f849"
+    ),
+    "evaluating": (
+        "sha256:f21d23e5aa725e019ca8ad660985e1da771acffbce0fbb6df04160fac9658843"
+    ),
+    "held": "sha256:bc632781d3421096925b1b7c059b24c49d31cb595359dfb4371766940af05dac",
+    "aborted": (
+        "sha256:7afad142acfebbabe6359219e1203af85f5e09556d1347596cf3667bea84aed0"
+    ),
+}
+_TRAINING_ROUND_FORWARD_PATH = [
+    "planned",
+    "preflight",
+    "collecting",
+    "aggregating",
+    "evaluating",
+]
+
+PRIVATE_LEARNING_COMMAND_PATHS = (
+    "training round plan",
+    "training round inspect",
+    "training round run-client",
+    "training round advance-coordinator",
+    "training round hold",
+    "training round abort",
+    "training round evidence",
+)
+"""Every private-learning leaf command pinned by the contract."""
+
+PRIVATE_LEARNING_COMMAND_REGISTRARS = (
+    "openmed.cli.training_rounds:add_training_round_commands",
+)
+"""Registrars of private-learning commands; each must add ``--json`` itself."""
+
+
+def _training_round_state(
+    action: str, state: str, allowed: list[str], *, terminal: bool = False
+) -> dict[str, Any]:
+    return {
+        "schema_version": TRAINING_ROUND_SCHEMA_VERSION,
+        "action": action,
+        "state": state,
+        "terminal": terminal,
+        "resumable": not terminal,
+        "allowed_transitions": allowed,
+        "lifecycle_digest": _TRAINING_ROUND_LIFECYCLE_DIGESTS[state],
+    }
+
+
+def _training_round_effect(
+    action: str,
+    *,
+    before: str,
+    after: str,
+    allowed: list[str],
+    applied_by: str,
+    round_outcome: str = "completed",
+    confirmed: bool = True,
+    reason_code: str | None = None,
+    written: bool = True,
+) -> dict[str, Any]:
+    terminal = after == "aborted"
+    return {
+        **_training_round_state(action, after, allowed, terminal=terminal),
+        "state_before": before,
+        "lifecycle_digest_before": _TRAINING_ROUND_LIFECYCLE_DIGESTS[before],
+        "round_outcome": round_outcome,
+        "state_confirmed": confirmed,
+        "resumable": not terminal,
+        "applied_by": applied_by,
+        "reason_code": reason_code,
+        "egress_allowed": False,
+        "egress_count": 0,
+        "published": False,
+        "lifecycle_written": written,
+        "evidence_digests": [],
+    }
+
+
+def _training_round_plan(*, stale: bool) -> dict[str, Any]:
+    return {
+        **_training_round_state("plan", "planned", ["preflight", "aborted"]),
+        "schedule_digest": _TRAINING_ROUND_SCHEDULE_DIGEST,
+        "active_phase": None if stale else "enrollment",
+        "next_phase": None if stale else "update_submission",
+        "stale": stale,
+        "checks": [
+            {"name": "schedule_current", "passed": not stale},
+            {"name": "lifecycle_active", "passed": True},
+        ],
+        "lifecycle_path": list(_TRAINING_ROUND_FORWARD_PATH),
+        "lifecycle_written": False,
+    }
+
+
+_PRIVATE_LEARNING_ERRORS = (
+    (
+        "federated_input_unreadable",
+        "training round inspect",
+        EXIT_USAGE,
+        "A required local input could not be read.",
+    ),
+    (
+        "federated_lifecycle_invalid",
+        "training round inspect",
+        EXIT_USAGE,
+        "The round lifecycle record is invalid.",
+    ),
+    (
+        "federated_schedule_invalid",
+        "training round plan",
+        EXIT_USAGE,
+        "The round schedule is invalid.",
+    ),
+    (
+        "federated_update_policy_invalid",
+        "training round run-client",
+        EXIT_USAGE,
+        "The update policy is invalid.",
+    ),
+    (
+        "federated_update_invalid",
+        "training round run-client",
+        EXIT_USAGE,
+        "The update metadata does not satisfy the update policy.",
+    ),
+    (
+        "federated_timestamp_invalid",
+        "training round plan",
+        EXIT_USAGE,
+        "The --at value must be a canonical UTC timestamp.",
+    ),
+    (
+        "federated_status_invalid",
+        "training round inspect",
+        EXIT_USAGE,
+        "The aggregate round status inputs are invalid.",
+    ),
+    (
+        "federated_approval_required",
+        "training round hold",
+        EXIT_USAGE,
+        "Effects require --approve-lifecycle with the inspected lifecycle digest.",
+    ),
+    (
+        "federated_approval_mismatch",
+        "training round abort",
+        EXIT_ERROR,
+        "The approved lifecycle digest does not match the current record.",
+    ),
+    (
+        "federated_round_terminal",
+        "training round abort",
+        EXIT_ERROR,
+        "The round is in a terminal state.",
+    ),
+    (
+        "federated_transition_invalid",
+        "training round hold",
+        EXIT_ERROR,
+        "The requested lifecycle transition is not allowed.",
+    ),
+    (
+        "federated_promotion_unavailable",
+        "training round advance-coordinator",
+        EXIT_ERROR,
+        "Promotion needs a private-model promotion decision and is not available "
+        "from this command.",
+    ),
+    (
+        "federated_phase_mismatch",
+        "training round run-client",
+        EXIT_ERROR,
+        "The round is not in a phase that allows this action.",
+    ),
+    (
+        "federated_manifest_stale",
+        "training round advance-coordinator",
+        EXIT_ERROR,
+        "The round schedule has finished or the round record changed.",
+    ),
+    (
+        "federated_adapter_unavailable",
+        "training round run-client",
+        EXIT_ERROR,
+        "The local training adapter is unavailable.",
+    ),
+    (
+        "federated_budget_exhausted",
+        "training round run-client",
+        EXIT_ERROR,
+        "The privacy budget for this round is exhausted.",
+    ),
+    (
+        "federated_client_unavailable",
+        "training round run-client",
+        EXIT_ERROR,
+        "No federated client runner is configured.",
+    ),
+    (
+        "federated_coordinator_unavailable",
+        "training round advance-coordinator",
+        EXIT_ERROR,
+        "No federated round coordinator is configured.",
+    ),
+    (
+        "federated_evidence_unavailable",
+        "training round evidence",
+        EXIT_ERROR,
+        "Signed round evidence export is not configured.",
+    ),
+    (
+        "federated_service_failed",
+        "training round run-client",
+        EXIT_ERROR,
+        "The federated round service failed.",
+    ),
+    (
+        "federated_service_result_invalid",
+        "training round run-client",
+        EXIT_ERROR,
+        "The federated round service returned an invalid result.",
+    ),
+    (
+        "federated_output_exists",
+        "training round plan",
+        EXIT_ERROR,
+        "The output file already exists.",
+    ),
+    (
+        "federated_output_unwritable",
+        "training round plan",
+        EXIT_ERROR,
+        "The output file could not be written.",
+    ),
+)
+
+PRIVATE_LEARNING_CONTRACT_FIXTURES = (
+    CliContractFixture(
+        name="training_round_plan_completed",
+        command="training round plan",
+        expected_exit_code=EXIT_OK,
+        outcome="completed",
+        data=_training_round_plan(stale=False),
+    ),
+    CliContractFixture(
+        name="training_round_plan_check_failed",
+        command="training round plan",
+        expected_exit_code=EXIT_ERROR,
+        outcome="check_failed",
+        data=_training_round_plan(stale=True),
+    ),
+    CliContractFixture(
+        name="training_round_inspect_completed",
+        command="training round inspect",
+        expected_exit_code=EXIT_OK,
+        outcome="completed",
+        data={
+            **_training_round_state(
+                "inspect", "collecting", ["aggregating", "aborted"]
+            ),
+            "schedule_digest": _TRAINING_ROUND_SCHEDULE_DIGEST,
+            "active_phase": "update_submission",
+            "next_phase": "aggregation",
+            "stale": False,
+            "status": None,
+        },
+    ),
+    CliContractFixture(
+        name="training_round_run_client_completed",
+        command="training round run-client",
+        expected_exit_code=EXIT_OK,
+        outcome="completed",
+        data=_training_round_effect(
+            "run-client",
+            before="collecting",
+            after="collecting",
+            allowed=["aggregating", "aborted"],
+            applied_by="client",
+            written=False,
+        ),
+    ),
+    CliContractFixture(
+        name="training_round_run_client_interrupted",
+        command="training round run-client",
+        expected_exit_code=EXIT_ERROR,
+        outcome="refused",
+        data=_training_round_effect(
+            "run-client",
+            before="collecting",
+            after="collecting",
+            allowed=["aggregating", "aborted"],
+            applied_by="client",
+            round_outcome="interrupted",
+            confirmed=False,
+            written=False,
+        ),
+    ),
+    CliContractFixture(
+        name="training_round_advance_completed",
+        command="training round advance-coordinator",
+        expected_exit_code=EXIT_OK,
+        outcome="completed",
+        data=_training_round_effect(
+            "advance-coordinator",
+            before="collecting",
+            after="aggregating",
+            allowed=["evaluating", "aborted"],
+            applied_by="coordinator",
+        ),
+    ),
+    CliContractFixture(
+        name="training_round_hold_completed",
+        command="training round hold",
+        expected_exit_code=EXIT_OK,
+        outcome="completed",
+        data=_training_round_effect(
+            "hold",
+            before="evaluating",
+            after="held",
+            allowed=["evaluating", "aborted"],
+            applied_by="local_record",
+            reason_code="quality_review_required",
+        ),
+    ),
+    CliContractFixture(
+        name="training_round_abort_completed",
+        command="training round abort",
+        expected_exit_code=EXIT_OK,
+        outcome="completed",
+        data=_training_round_effect(
+            "abort",
+            before="collecting",
+            after="aborted",
+            allowed=[],
+            applied_by="local_record",
+            reason_code="operator_cancelled",
+        ),
+    ),
+    CliContractFixture(
+        name="training_round_evidence_completed",
+        command="training round evidence",
+        expected_exit_code=EXIT_OK,
+        outcome="completed",
+        data={
+            **_training_round_state("evidence", "aborted", [], terminal=True),
+            "evidence_digest": "sha256:" + "c" * 64,
+            "evidence_written": True,
+            "signed": True,
+        },
+    ),
+    *(
+        CliContractFixture(
+            name=code,
+            command=command,
+            expected_exit_code=exit_code,
+            error_code=code,
+            error_message=message,
+        )
+        for code, command, exit_code, message in _PRIVATE_LEARNING_ERRORS
+    ),
+)
+"""Pinned outcomes of the experimental ``training round`` commands.
+
+Success data comes from fixed synthetic lifecycle and schedule records; the
+digests are those records' digests. There is one error fixture per stable
+error code.
+"""
+
 CONTRACT_FIXTURES = (
     SUCCESS_FIXTURE,
     VALIDATION_FAILURE_FIXTURE,
@@ -271,6 +652,7 @@ CONTRACT_FIXTURES = (
         outcome="check_failed",
         data={"valid": False},
     ),
+    *PRIVATE_LEARNING_CONTRACT_FIXTURES,
 )
 
 
@@ -279,10 +661,14 @@ __all__ = [
     "OFFLINE_ERROR_CODE",
     "OFFLINE_ERROR_MESSAGE",
     "OFFLINE_FAILURE_FIXTURE",
+    "PRIVATE_LEARNING_COMMAND_PATHS",
+    "PRIVATE_LEARNING_COMMAND_REGISTRARS",
+    "PRIVATE_LEARNING_CONTRACT_FIXTURES",
     "PRIVACY_POLICY_ERROR_CODE",
     "PRIVACY_POLICY_ERROR_MESSAGE",
     "PRIVACY_POLICY_FAILURE_FIXTURE",
     "SUCCESS_FIXTURE",
+    "TRAINING_ROUND_SCHEMA_VERSION",
     "VALIDATION_ERROR_CODE",
     "VALIDATION_ERROR_MESSAGE",
     "VALIDATION_FAILURE_FIXTURE",
