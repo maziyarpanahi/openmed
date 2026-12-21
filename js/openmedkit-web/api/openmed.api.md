@@ -1974,7 +1974,7 @@ export interface OpenMedSpan {
     end: number;
     // (undocumented)
     entity_type: string;
-    // (undocumented)
+    // @deprecated (undocumented)
     evidence: Record<string, unknown>;
     // (undocumented)
     metadata: Record<string, unknown>;
