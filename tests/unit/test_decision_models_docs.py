@@ -10,6 +10,8 @@ from typing import Any
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE = ROOT / "docs" / "decision-models.md"
 LOCAL_BACKENDS = ROOT / "docs" / "clinical" / "local-backends.md"
