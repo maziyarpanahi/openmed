@@ -11,6 +11,16 @@ from typing import Any, Callable
 
 import pytest
 
+from openmed.training.federated.update_clipping import (
+    FederatedClippingPolicy,
+    FederatedUpdateClippingError,
+)
+from openmed.training.federated_contribution_floors import (
+    FederatedContributionDeclaration,
+    FederatedContributionError,
+    FederatedContributionFloorPolicy,
+    seal_federated_contribution,
+)
 from openmed.training.federated_metrics import (
     FederatedMetricEnvelope,
     FederatedMetricError,
@@ -24,6 +34,7 @@ from openmed.training.federated_round import (
     FederatedRoundStateError,
 )
 from openmed.training.federated_schedule import (
+    FEDERATED_SCHEDULE_V2_SCHEMA_VERSION,
     FederatedRoundSchedule,
     FederatedScheduleError,
 )
@@ -89,8 +100,41 @@ def _schedule_payload() -> dict[str, Any]:
     ).to_dict()
 
 
+def _schedule_v2_payload() -> dict[str, Any]:
+    return FederatedRoundSchedule(
+        enrollment_starts_at=_START,
+        update_submission_starts_at=_START + timedelta(hours=1),
+        aggregation_starts_at=_START + timedelta(hours=2),
+        evaluation_starts_at=_START + timedelta(hours=3),
+        finishes_at=_START + timedelta(hours=4),
+        schema_version=FEDERATED_SCHEDULE_V2_SCHEMA_VERSION,
+        max_clock_skew_seconds=120,
+    ).to_dict()
+
+
 def _round_payload() -> dict[str, Any]:
     return FederatedRoundLifecycle(state=FederatedRoundState.PLANNED).to_dict()
+
+
+def _clipping_policy_payload() -> dict[str, Any]:
+    return FederatedClippingPolicy(
+        global_norm_bound=1.0,
+        per_layer_bounds=(("adapter.lora_A.weight", 0.5),),
+    ).to_dict()
+
+
+def _contribution_policy_payload() -> dict[str, Any]:
+    return FederatedContributionFloorPolicy().to_dict()
+
+
+def _contribution_payload() -> dict[str, Any]:
+    return seal_federated_contribution(
+        FederatedContributionFloorPolicy(),
+        update_digest=_UPDATE,
+        local_examples=300,
+        local_steps=10,
+        effective_batch_size=40,
+    ).to_dict()
 
 
 def _as_json(parse: Callable[[str], object]) -> Callable[[Any], object]:
@@ -160,6 +204,18 @@ SURFACES: dict[str, Surface] = {
         "invalid federated schedule durations",
         ("maximum_duration_seconds",),
     ),
+    "schedule-v2-dict": Surface(
+        _schedule_v2_payload,
+        FederatedRoundSchedule.from_dict,
+        FederatedScheduleError,
+        "invalid federated schedule payload",
+    ),
+    "schedule-v2-json": Surface(
+        _schedule_v2_payload,
+        _as_json(FederatedRoundSchedule.from_json),
+        FederatedScheduleError,
+        "invalid federated schedule payload",
+    ),
     "round-lifecycle-dict": Surface(
         _round_payload,
         FederatedRoundLifecycle.from_dict,
@@ -171,6 +227,49 @@ SURFACES: dict[str, Surface] = {
         _as_json(FederatedRoundLifecycle.from_json),
         FederatedRoundStateError,
         "invalid federated round lifecycle payload",
+    ),
+    "clipping-policy-dict": Surface(
+        _clipping_policy_payload,
+        FederatedClippingPolicy.from_dict,
+        FederatedUpdateClippingError,
+        "invalid clipping policy fields",
+    ),
+    "clipping-policy-json": Surface(
+        _clipping_policy_payload,
+        _as_json(FederatedClippingPolicy.from_json),
+        FederatedUpdateClippingError,
+        "invalid clipping policy fields",
+    ),
+    "clipping-policy-bound": Surface(
+        _clipping_policy_payload,
+        FederatedClippingPolicy.from_dict,
+        FederatedUpdateClippingError,
+        "invalid clipping policy fields",
+        ("per_layer_bounds", 0),
+    ),
+    "contribution-floor-policy-dict": Surface(
+        _contribution_policy_payload,
+        FederatedContributionFloorPolicy.from_dict,
+        FederatedContributionError,
+        "invalid contribution fields",
+    ),
+    "contribution-floor-policy-json": Surface(
+        _contribution_policy_payload,
+        _as_json(FederatedContributionFloorPolicy.from_json),
+        FederatedContributionError,
+        "invalid contribution fields",
+    ),
+    "contribution-declaration-dict": Surface(
+        _contribution_payload,
+        FederatedContributionDeclaration.from_dict,
+        FederatedContributionError,
+        "invalid contribution fields",
+    ),
+    "contribution-declaration-json": Surface(
+        _contribution_payload,
+        _as_json(FederatedContributionDeclaration.from_json),
+        FederatedContributionError,
+        "invalid contribution fields",
     ),
 }
 
