@@ -136,3 +136,6 @@ The suite covers the three signals, fragment and n-gram fingerprints, policy and
 payload validation, canonical JSON plus round-trip, report invariants, the
 release gate, input bounds, and an offline check that fails the test if the
 audit opens a socket.
+
+Canary exposure is also a registered endpoint of the
+[pre-registered differential-privacy utility study](private-learning-study.md).
