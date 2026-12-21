@@ -1510,7 +1510,7 @@
     "schema_version": "1.0.0"
   },
   "openmed/core/schemas/json/g1a_certification.schema.json": {
-    "fingerprint": "sha256:c02ede8b6667e9db3f8b8e172cf0d43523a5fa032947e69370a08f139c7d2dee",
+    "fingerprint": "sha256:00b65986a925336301269ac1e0ea7ba9dbf67f47b2c781a66c7ccc8ea7e33067",
     "properties": [
       "certification",
       "digest",
