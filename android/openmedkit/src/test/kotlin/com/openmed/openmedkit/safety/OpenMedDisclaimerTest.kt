@@ -15,7 +15,7 @@ class OpenMedDisclaimerTest {
             val row = entry.jsonObject
             val tier = row.getValue("tier").jsonPrimitive.content
             assertEquals(row.getValue("notice_id").jsonPrimitive.content, OpenMedDisclaimer.forTier(tier).id)
-            val model = ModelCatalogEntry("test", emptyList(), null, null, emptyList(), null, "test", tier)
+            val model = ModelCatalogEntry("test", emptyList(), null, null, emptyList(), null, "test", regulatoryTier = tier)
             assertEquals(row.getValue("obligations").jsonArray.map { it.jsonPrimitive.content }.toSet(), model.regulatoryObligations)
         }
         val instant = Instant.parse(vectors.getValue("acknowledged_at").jsonPrimitive.content)
