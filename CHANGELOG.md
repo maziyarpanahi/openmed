@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Document the Aidbox configuration the FHIR reference-server profile needs:
+  `BOX_FHIR_COMPLIANT_MODE=true`, a loopback-only port, a disposable empty
+  database and a development license the operator supplies at run time and
+  never commits. Health Samurai's results for the `:edge` image are recorded
+  as vendor-reported and not reproduced; the Aidbox row stays pending a
+  licensed maintainer run (#5942).
+
+### Fixed
+
+- Accept any printable `CapabilityStatement.software.version` of up to 64
+  UTF-8 bytes in the FHIR reference-server profile, such as Aidbox's
+  `edge:e23f1d9689`, instead of refusing every character other than letters,
+  digits, `.`, `-` and `_` before the first probe. Results now carry a
+  deterministic, `%XX`-escaped form of the version
+  (`escape_reference_version`), and blank, overlong or control-character
+  versions are still refused without repeating the value (#5942).
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability
