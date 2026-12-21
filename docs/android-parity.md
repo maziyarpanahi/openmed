@@ -166,3 +166,18 @@ Regenerate with `python scripts/android/generate_parity_fixtures.py --safety-pri
 Add `--check` for a read-only byte comparison. Run
 `python -m pytest tests/unit/core/test_safety_primitive_vectors.py -q` to
 check the committed vectors against Python's public behavior offline.
+
+### Evidence packets
+
+`MultimodalPacket.fromJson(wire)` admits the `openmed.multimodal.apple.v1`
+evidence packets that Python and Swift produce, as described in
+[OpenMedKit multimodal evidence contracts](multimodal/openmedkit-contracts.md).
+It requires the exact canonical bytes, at most 64 KiB, and refuses anything
+else with one of five codes: `unsupported_multimodal_schema`,
+`unsupported_multimodal_capability`, `invalid_multimodal_transform`,
+`incomplete_multimodal_provenance` or `invalid_multimodal_contract`. The asset
+projection reuses `AssetManifest` and the provider projection reuses
+`ProviderResultEnvelope`. Visual, transcript and clock projections are typed
+values. `MultimodalContractParityTest` runs every positive and negative case of
+`tests/fixtures/parity/multimodal_contract_v1.json` and checks each
+`evidence_digest` and refusal code against the fixture.
