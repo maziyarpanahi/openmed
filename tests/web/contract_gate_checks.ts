@@ -11,6 +11,8 @@ import { isDeepStrictEqual } from "node:util";
 
 import { parseModelCatalogJsonl, type ModelCatalogFilter } from "../../js/openmedkit-web/src/catalog";
 import {
+  acknowledgeNotice,
+  disclaimerForCapability,
   DecisionRuntimeError,
   EncoderDecisionRuntime,
   KitParityError,
@@ -403,6 +405,16 @@ const portablePolicyVectors: FixtureChecker = (document: PortablePolicyVectors) 
   },
 });
 
+// The decision runtime returns results only to clinician mode with an
+// acknowledged notice; the gate replays the vectors as that reviewer.
+const reviewedDecision = {
+  clinicianMode: true,
+  acknowledgement: acknowledgeNotice(
+    disclaimerForCapability("decisions"),
+    new Date("2000-01-01T00:00:00Z"),
+  ),
+};
+
 const decisionEncoder: FixtureChecker = (document: DecisionFixture) => {
   const tokenizer = new WordLevelTokenizer(document.tokenizer);
   return {
@@ -423,7 +435,7 @@ const decisionEncoder: FixtureChecker = (document: DecisionFixture) => {
             ? {}
             : { calibrationProfiles: row.calibration_profiles }),
         });
-        const result = await runtime.decide(JSON.stringify(row.request));
+        const result = await runtime.decide(JSON.stringify(row.request), reviewedDecision);
         expectCase(
           closeEnough(result, row.expected.result, document.tolerance.scores),
           "result_mismatch",
