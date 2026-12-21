@@ -83,4 +83,6 @@ clinical operations. Each entry has a capability `code`, the bundled
 `intended_use_digest`, the `regulatory_tier`, its required `obligations` and
 the declaration's `excluded_uses`. For example, the decisions route advertises
 the clinician-mode obligation. The descriptor digest covers these entries.
+Only REST lists them: the GraphQL, gRPC and MCP descriptors carry the other
+fields unchanged, so their digest differs from the REST digest by these rows.
 Authorization and model readiness are evaluated when the operation is called.
