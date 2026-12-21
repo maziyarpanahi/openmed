@@ -35,6 +35,7 @@ from types import MappingProxyType
 from typing import Any, Final, Protocol, runtime_checkable
 
 from openmed.core.clinician_mode import ClinicianModeError, require_clinician_mode
+from openmed.core.errors import LegacyRootedError
 
 from .decision_media import (
     MAX_MEDIA_BYTES,
@@ -149,7 +150,7 @@ class DecisionBackendKind(str, Enum):
     SPECIALIST = "specialist"
 
 
-class DecisionError(ValueError):
+class DecisionError(ValueError, LegacyRootedError):
     """Base error for invalid decision contracts."""
 
 
