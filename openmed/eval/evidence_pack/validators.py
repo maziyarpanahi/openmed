@@ -11,9 +11,10 @@ from pathlib import Path
 from typing import Any
 
 from openmed.core.audit import stable_hash
+from openmed.core.errors import LegacyRootedError
 
 
-class JourneyReleaseError(ValueError):
+class JourneyReleaseError(ValueError, LegacyRootedError):
     """Raised when release evidence violates the strict input contract."""
 
 
