@@ -12,6 +12,8 @@ from openmed.clinical import (
     structure_vital_sign,
 )
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 
 def test_structure_blood_pressure_components():
     assert structure_vital_sign("120/80 mmHg") == {
