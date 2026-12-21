@@ -21,6 +21,7 @@ on:
       - 'scripts/parity/**'
       - 'tests/fixtures/parity/offset_contract.json'
       - 'tests/fixtures/parity/kit_parity_vectors.json'
+      - 'tests/fixtures/parity/catalog_filters_v1.json'
       - 'tests/fixtures/parity/portable_policy_vectors.json'
       - 'openmed/core/policies/**'
       - 'openmed/core/labels.py'
@@ -30,6 +31,8 @@ on:
       - 'tests/fixtures/parity/document_intake_v1.json'
       - 'tests/fixtures/multimodal/local_review_v1.json'
       - 'tests/fixtures/parity/speech_contract_v1.json'
+      - 'tests/fixtures/parity/clinical_assertion_v1.json'
+      - 'tests/fixtures/parity/context_cues_en_v1.json'
       - 'tests/fixtures/parity/tokenizer/**'
       - 'tests/fixtures/multimodal/ambient_session_transitions.json'
       - 'tests/fixtures/portable_bundle/**'
@@ -37,6 +40,9 @@ on:
       - 'tests/fixtures/bundle_cache/**'
       - 'tests/fixtures/managed_import/**'
       - 'tests/fixtures/portable_bundle_calibration/**'
+      - 'tests/fixtures/model_catalog/**'
+      - 'tests/fixtures/parity/model_repro_hash_v1.json'
+      - 'tests/fixtures/contracts/**'
   pull_request:
     branches: [main, master, 'release/v*' ]
     paths:
@@ -57,6 +63,7 @@ on:
       - 'scripts/parity/**'
       - 'tests/fixtures/parity/offset_contract.json'
       - 'tests/fixtures/parity/kit_parity_vectors.json'
+      - 'tests/fixtures/parity/catalog_filters_v1.json'
       - 'tests/fixtures/parity/portable_policy_vectors.json'
       - 'openmed/core/policies/**'
       - 'openmed/core/labels.py'
@@ -66,6 +73,8 @@ on:
       - 'tests/fixtures/parity/document_intake_v1.json'
       - 'tests/fixtures/multimodal/local_review_v1.json'
       - 'tests/fixtures/parity/speech_contract_v1.json'
+      - 'tests/fixtures/parity/clinical_assertion_v1.json'
+      - 'tests/fixtures/parity/context_cues_en_v1.json'
       - 'tests/fixtures/parity/tokenizer/**'
       - 'tests/fixtures/multimodal/ambient_session_transitions.json'
       - 'tests/fixtures/portable_bundle/**'
@@ -73,6 +82,9 @@ on:
       - 'tests/fixtures/bundle_cache/**'
       - 'tests/fixtures/managed_import/**'
       - 'tests/fixtures/portable_bundle_calibration/**'
+      - 'tests/fixtures/model_catalog/**'
+      - 'tests/fixtures/parity/model_repro_hash_v1.json'
+      - 'tests/fixtures/contracts/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -134,6 +146,9 @@ jobs:
 
     - name: Test portable tokenizer conformance vectors
       run: swift test --filter TokenizerConformanceTests
+
+    - name: Test clinical assertion parity vectors
+      run: swift test --filter ClinicalAssertionParityTests
 
     - name: Build versioned root-package consumer for macOS
       run: scripts/check_swift_root_consumer.sh macos
