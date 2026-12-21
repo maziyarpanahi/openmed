@@ -2144,6 +2144,14 @@
           "x-secret": true,
           "x-module": "openmed.eval.harness"
         },
+        "OPENMED_G1A_PUBLIC_KEY_FILE": {
+          "description": "Path to the trusted raw Ed25519 reviewer public key that verifies credentialed G1a recall certifications for the leaderboard.",
+          "type": "string",
+          "x-env-format": "path",
+          "x-user-supplied": true,
+          "x-secret": false,
+          "x-module": "openmed.eval.leaderboard"
+        },
         "OPENMED_JOURNEY_RELEASE_KEY": {
           "description": "HMAC key, at least 32 bytes, that signs Journey release packets.",
           "type": "string",
