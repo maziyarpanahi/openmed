@@ -3579,7 +3579,7 @@
     "schema_version": "1.0.0"
   },
   "openmed/core/schemas/json/validation_evidence_pack.schema.json": {
-    "fingerprint": "sha256:36cbf09cc5b404c3055266c229836dfca84d6f6c29ba27f55413c5619b54185c",
+    "fingerprint": "sha256:7c90ff0bf432e8595aa37f510b263000aeb159d51ce55f2a066b5bb9ed0980da",
     "properties": [
       "capability",
       "claims",
@@ -3587,6 +3587,7 @@
       "frozen_inputs",
       "generated_at",
       "intended_use_digest",
+      "journey_release",
       "lanes",
       "licenses",
       "limitations",
