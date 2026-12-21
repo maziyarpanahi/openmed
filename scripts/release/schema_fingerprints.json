@@ -1509,6 +1509,20 @@
     ],
     "schema_version": "1.0.0"
   },
+  "openmed/core/schemas/json/g1a_certification.schema.json": {
+    "fingerprint": "sha256:00b65986a925336301269ac1e0ea7ba9dbf67f47b2c781a66c7ccc8ea7e33067",
+    "properties": [
+      "certification",
+      "digest",
+      "signature"
+    ],
+    "required": [
+      "certification",
+      "digest",
+      "signature"
+    ],
+    "schema_version": null
+  },
   "openmed/core/schemas/json/golden_journey.schema.json": {
     "fingerprint": "sha256:5965ebcbd7e02e2e8653c93ba3d32264451e6ec60cd70c0c3322dc1d25afe2b6",
     "properties": [
@@ -3538,7 +3552,7 @@
     "schema_version": "1.0.0"
   },
   "openmed/core/settings.schema.json": {
-    "fingerprint": "sha256:d9d13645f50057066a5a5a62d23c38c7be3d12df1f9b41ccc837ed5e104719fd",
+    "fingerprint": "sha256:a9bf161e74b89249664c37aa4e387dacb403006422e6dd01888ede31d8ee0592",
     "properties": [
       "core",
       "eval_datasets",
