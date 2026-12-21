@@ -3564,6 +3564,40 @@
     ],
     "schema_version": "1.0.0"
   },
+  "openmed/core/schemas/json/validation_evidence_pack.schema.json": {
+    "fingerprint": "sha256:45e81615ecfc5f0ef06ce9c4eb6e61778a1b65ece2c996fad1c02d6206b3acef",
+    "properties": [
+      "capability",
+      "claims",
+      "exceptions",
+      "frozen_inputs",
+      "generated_at",
+      "intended_use_digest",
+      "lanes",
+      "licenses",
+      "limitations",
+      "regulatory_tier",
+      "schema_version",
+      "signature",
+      "version"
+    ],
+    "required": [
+      "capability",
+      "claims",
+      "exceptions",
+      "frozen_inputs",
+      "generated_at",
+      "intended_use_digest",
+      "lanes",
+      "licenses",
+      "limitations",
+      "regulatory_tier",
+      "schema_version",
+      "signature",
+      "version"
+    ],
+    "schema_version": "1.0.0"
+  },
   "openmed/core/settings.schema.json": {
     "fingerprint": "sha256:d9d13645f50057066a5a5a62d23c38c7be3d12df1f9b41ccc837ed5e104719fd",
     "properties": [
