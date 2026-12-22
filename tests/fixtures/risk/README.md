@@ -84,6 +84,11 @@ equivalence class, even though neither release isolates them by itself.
 `successive_releases_v1.jsonl` does not score composition; it only fixes the
 known example.
 
+`openmed.risk.release_composition.assess_release_composition` links releases
+only through keyed unit tokens, so composition tests first replace
+`privacy_unit_id` with an HMAC token. The readable ids return
+`missing_linking_key` and `not_assessed`, never a pass.
+
 The suites intentionally avoid gated corpus rows and controlled-vocabulary
 payloads. Future grounding/context work can extend negation-trap rows with
 condition assertions while keeping the existing leakage fields stable.
