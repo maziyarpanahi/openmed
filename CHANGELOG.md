@@ -108,6 +108,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   include rare clinical attributes (#5284) and attach the measurements to
   expert-review evidence (#5246).
 - Gate releases on aggregate fixture preservation rates (#5251).
+- Add an anchor-based reconstruction attack that recovers per-patient date
+  shifts from declared public dates and checks surrogates for kept check
+  digits and prefixes, with an opt-in `reconstruction_attack` release-gate
+  ceiling (#5251).
 - Document the 4.3 LTS backport policy (#5256) and security support window
   (#5201), cover `release/v4.3` in the release workflows (#5200) and check
   backports before local cherry-picks (#5257).
