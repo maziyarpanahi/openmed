@@ -43,7 +43,19 @@ def sign_evidence_pack(
     key: bytes,
     algorithm: str = "HMAC-SHA256",
 ) -> ValidationEvidencePack:
-    """Sign the canonical digest envelope with a caller-provided HMAC key or Ed25519 seed."""
+    """Sign the canonical digest envelope with a local HMAC key or Ed25519 seed.
+
+    Args:
+        pack: The validated pack; any existing signature is replaced.
+        key_id: Controlled identifier of the reviewer's key.
+        key: Secret HMAC key bytes, or the raw 32-byte Ed25519 seed, held
+            locally by the signer.
+        algorithm: ``"HMAC-SHA256"`` (default) or ``"Ed25519"``.
+
+    Returns:
+        A new pack whose signature binds ``key_id``, the algorithm and the
+        payload digest.
+    """
     envelope = _envelope(pack, key_id, algorithm)
     if algorithm == "HMAC-SHA256":
         value = _release_hmac(key, envelope)
@@ -81,7 +93,16 @@ def verify_evidence_pack(
 ) -> EvidenceVerification:
     """Verify JSON against the caller's trusted key, clock and freshness limit.
 
-    Returns exit code 0 for ready, 1 for failed checks or 2 for invalid input.
+    Args:
+        raw: The pack's JSON text or bytes.
+        key_id: Identifier the signature must name.
+        key: Trusted local HMAC key, at least 32 bytes.
+        as_of: Timezone-aware evaluation instant.
+        max_age: Maximum age of the pack's ``generated_at`` at ``as_of``.
+
+    Returns:
+        Exit code 0 for ready, 1 for failed checks or 2 for invalid input, with
+        sorted controlled reason codes and never any pack content.
     """
     try:
         pack = ValidationEvidencePack.from_json(raw)
@@ -174,7 +195,13 @@ def verify_evidence_pack(
                         for reason in journey_metric_blockers(name, lane["metrics"])
                     )
         else:
-            expected_lanes = required_lanes(code, tier=tier)
+            try:
+                expected_lanes = required_lanes(code, tier=tier)
+            except EvidencePackError as exc:
+                # A registered capability without a trusted lane table cannot
+                # be ready, and later lane checks would only repeat the lookup.
+                reasons.add(str(exc))
+                return EvidenceVerification(1, tuple(sorted(reasons)))
             if profile != "capability" or "journey_release" in data:
                 reasons.add("evidence_profile_mismatch")
         for name, metrics in expected_lanes.items():

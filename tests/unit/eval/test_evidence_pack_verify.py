@@ -229,3 +229,13 @@ def test_every_declared_capability_can_be_blocked_by_a_corrective_action():
     representable = set(schema["properties"]["capabilities"]["items"]["enum"])
     declared = set(load_intended_use_registry().declarations)
     assert declared <= representable
+
+
+def test_registered_capability_without_lane_table_fails_closed(monkeypatch):
+    from openmed.eval.evidence_pack import lanes
+
+    raw = signed(unsigned()).to_json()
+    tables = {k: v for k, v in lanes._CAPABILITIES.items() if k != "deidentify"}
+    monkeypatch.setattr(lanes, "_CAPABILITIES", tables)
+    result = verify(raw)
+    assert result.exit_code == 1 and "unknown_capability" in result.reasons
