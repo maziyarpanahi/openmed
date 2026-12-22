@@ -1,3 +1,4 @@
+import hashlib
 import json
 from dataclasses import asdict, replace
 from datetime import datetime
@@ -71,3 +72,14 @@ def test_generator_and_read_only_staleness_check(tmp_path, monkeypatch):
     )
     assert generator.main([*args, "--check"]) == 1
     assert out.read_bytes() == original
+
+
+def test_documented_digest_and_instant_rules_reproduce_every_vector():
+    vectors = json.loads(generator.SAFETY_FIXTURE.read_bytes())
+    for row in vectors["notices"]:
+        preimage = [row["id"], row["version"], row["locale"], row["text"], row["tier"]]
+        wire = json.dumps(preimage, ensure_ascii=False, separators=(",", ":"))
+        digest = "sha256:" + hashlib.sha256(wire.encode("utf-8")).hexdigest()
+        assert row["version_digest"] == digest
+        if row["acknowledgement"] is not None:
+            assert row["acknowledgement"]["acknowledged_at"].endswith("+00:00")
