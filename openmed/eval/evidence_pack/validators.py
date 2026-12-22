@@ -107,7 +107,10 @@ def evaluate_license_catalog(
     blockers: list[str] = []
     counts = {asset_type: 0 for asset_type in sorted(ASSET_TYPES)}
     for item in licenses:
-        counts[str(item["asset_type"])] += 1
+        asset_type = item["asset_type"]
+        if asset_type not in ASSET_TYPES:
+            raise JourneyReleaseError("unsupported asset_type")
+        counts[asset_type] += 1
         if item["redistributable"] is False and item["distribution"] == "bundled":
             blockers.append(f"restricted_asset_bundled:{item['asset_id']}")
         if item["use"] == "train" and item["redistributable"] is False:

@@ -54,6 +54,19 @@ def test_license_catalog():
     }
 
 
+def test_license_catalog_rejects_unknown_asset_type_without_echo():
+    asset = {
+        "asset_id": "fixture",
+        "asset_type": "private-fixture-kind",
+        "redistributable": True,
+        "distribution": "metadata_only",
+        "use": "eval",
+    }
+    with pytest.raises(JourneyReleaseError, match="unsupported asset_type") as caught:
+        evaluate_license_catalog([asset])
+    assert "private-fixture-kind" not in str(caught.value)
+
+
 def test_claims_and_limitations_follow_profile():
     assert claim_and_limitation_blockers(
         ["b"], [], required_claims={"b", "a"}, required_limitations={"x"}
