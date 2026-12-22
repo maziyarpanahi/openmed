@@ -362,3 +362,18 @@ direct identifiers, candidate failures, timeouts and busy skips. One candidate
 runs at a time. After a timeout its eventual result is discarded. An uncooperative
 candidate continues occupying its slot until it returns. Use local, non-logging
 candidate functions configured without result caching or persistence.
+
+
+## Comparing reviews of active and candidate outputs
+
+Pass `ModelReviewDecision` records to `model_review_disagreement_report`. Each
+record has a pseudonymous case and reviewer, a `ReviewedModel` role, a final
+`ModelReviewOutcome` and an optional typed disagreement reason. A reviewer may
+decide the same case once for each role. Each model rate uses all of its review
+decisions as the denominator. Each reason rate uses reviews within that model
+and reason. Unspecified reasons form their own group.
+
+Rejection and correction rates share a denominator. If an accepted, corrected
+or rejected count is positive and below the threshold, both rates are
+suppressed. A suppressed reason cell withholds the model's entire reason
+breakdown so totals cannot reveal a rare outcome by subtraction.
