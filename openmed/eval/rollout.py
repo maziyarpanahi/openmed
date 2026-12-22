@@ -1172,7 +1172,11 @@ class RolloutCoordinator:
                     gate_report,
                     detected_at=detected_at,
                     expired=expired,
-                    shadow_reason=reason,
+                    # A failed gate is the primary cause; the digest still binds
+                    # any shadow evidence supplied with it.
+                    shadow_reason=reason
+                    if gate_report.decision == RELEASABLE
+                    else None,
                     shadow_digest=digest,
                 )
 

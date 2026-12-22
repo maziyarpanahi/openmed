@@ -859,3 +859,25 @@ def test_shadow_thresholds_hold_promote_replay_and_bundle(tmp_path):
         bundle_gate_evidence(
             report, tmp_path / "invalid", extra_artifacts={"shadow_comparison": path}
         )
+
+
+def test_failed_canary_gate_is_not_attributed_to_missing_shadow_evidence():
+    from openmed.eval.rollout import ShadowThresholds
+
+    machine = _machine()
+    key = ("pii", "tiny", "mlx-fp")
+    machine.seed(*key, target="OpenMed/pii-v2", last_green="OpenMed/pii-v1")
+    coordinator = RolloutCoordinator(
+        machine,
+        canary_action=lambda state, _: state.target,
+        rollback_action=lambda state, _: state.last_green,
+    )
+    assert coordinator.apply_gate(*key, _gate_report(), now=_EPOCH).action == "canary"
+    rolled_back = coordinator.apply_gate(
+        *key,
+        _gate_report(decision=QUARANTINED, g7_regression=True),
+        now=_EPOCH + timedelta(seconds=10),
+        shadow_thresholds=ShadowThresholds(0),
+    )
+    assert rolled_back.action == "rolled_back"
+    assert rolled_back.audit_record.outcome == "canary_gate_regression_rollback"
