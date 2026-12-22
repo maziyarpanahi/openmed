@@ -68,8 +68,12 @@ def test_all_clinical_restricted_exports_reject_before_processing():
             module == "openmed.clinical"
             and registry.resolve(code).regulatory_tier == "restricted"
         ):
+            producer = getattr(clinical, name)
+            if name == "guarded_suggestion":
+                # A decorator factory: its products enforce the scope on call.
+                producer = producer(lambda: None)
             with pytest.raises(ClinicianModeError, match="^clinician_mode_required$"):
-                getattr(clinical, name)()
+                producer()
     with clinician_mode(purpose="quality_assurance", acknowledgement=ack()):
         assert clinical.parse_unit("mg") is not None
     assert require_clinician_mode("deidentify") is None
@@ -124,3 +128,55 @@ def test_async_task_cannot_reuse_expired_scope():
             await task
 
     asyncio.run(exercise())
+
+
+def _resolve_entry_point(path):
+    from importlib import import_module
+
+    parts = path.split(".")
+    for split in range(len(parts) - 1, 0, -1):
+        try:
+            target = import_module(".".join(parts[:split]))
+        except ImportError:
+            continue
+        for name in parts[split:]:
+            target = getattr(target, name)
+        return target
+    raise AssertionError(path)
+
+
+def test_every_registered_restricted_entry_point_refuses_outside_scope():
+    registry = load_intended_use_registry()
+    typed_denials = {
+        "openmed.structured.decide",
+        "openmed.structured.decide_batch",
+        "openmed.structured.decision.decide",
+        "openmed.structured.decision.decide_batch",
+    }
+    checked = 0
+    for path, code in registry.entry_points.items():
+        if registry.resolve(code).regulatory_tier != "restricted":
+            continue
+        if path in typed_denials:
+            continue
+        producer = _resolve_entry_point(path)
+        if path.endswith(".guarded_suggestion"):
+            producer = producer(lambda: None)
+        with pytest.raises(ClinicianModeError, match="^clinician_mode_required$"):
+            producer()
+        checked += 1
+    assert checked > 0
+
+
+def test_guarded_suggestion_decorates_at_import_and_refuses_at_call():
+    @clinical.guarded_suggestion
+    def suggest():
+        pytest.fail("the producer must not run outside the scope")
+
+    with pytest.raises(ClinicianModeError, match="^clinician_mode_required$"):
+        suggest()
+    assert clinical.build_guarded_suggestion.__wrapped__.__name__ == (
+        "build_guarded_suggestion"
+    )
+    assert not hasattr(clinical.build_guarded_suggestion.__wrapped__, "__wrapped__")
+

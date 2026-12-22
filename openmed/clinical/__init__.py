@@ -5,6 +5,9 @@ sdoh.py, and FHIR/OMOP exporters.
 """
 
 from openmed.core.clinician_mode import (
+    is_restricted_entry_point as _is_restricted_entry_point,
+)
+from openmed.core.clinician_mode import (
     restricted_entry_point as _restricted_entry_point,
 )
 from openmed.core.disclaimer import OPENMED_CLINICAL_DISCLAIMER
@@ -3589,6 +3592,11 @@ __all__ = [
 ]
 
 
+# Decorator factories whose returned wrapper enforces the scope at call time.
+# Guarding the factory itself would refuse module-level decoration at import.
+_SCOPE_ENFORCED_BY_PRODUCT = frozenset({"guarded_suggestion"})
+
+
 def _guard_registered_clinical_exports() -> None:
     registry = _load_intended_use_registry()
     for entry_point, code in registry.entry_points.items():
@@ -3596,6 +3604,8 @@ def _guard_registered_clinical_exports() -> None:
         if (
             module == __name__
             and registry.declarations[code].regulatory_tier == "restricted"
+            and name not in _SCOPE_ENFORCED_BY_PRODUCT
+            and not _is_restricted_entry_point(globals()[name])
         ):
             globals()[name] = _restricted_entry_point(code)(globals()[name])
 

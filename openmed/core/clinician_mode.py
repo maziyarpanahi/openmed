@@ -108,6 +108,7 @@ def require_clinician_mode(capability: str) -> ClinicianModeReceipt | None:
 
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
+_GUARD_ATTRIBUTE = "__openmed_restricted_capability__"
 
 
 def restricted_entry_point(
@@ -121,6 +122,19 @@ def restricted_entry_point(
             require_clinician_mode(capability)
             return func(*args, **kwargs)
 
+        setattr(guarded, _GUARD_ATTRIBUTE, capability)
         return guarded
 
     return decorate
+
+
+def is_restricted_entry_point(func: object) -> bool:
+    """Return whether ``func`` is a producer guarded by :func:`restricted_entry_point`.
+
+    Args:
+        func: Any callable or attribute value.
+
+    Returns:
+        ``True`` when the callable checks the clinician scope before running.
+    """
+    return isinstance(getattr(func, _GUARD_ATTRIBUTE, None), str)
