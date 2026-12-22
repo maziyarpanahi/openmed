@@ -1,3 +1,5 @@
+import type { ReviewOptions } from "./disclaimer";
+
 import {
   CANONICAL_LABELS,
   POLICY_LABELS,
@@ -90,6 +92,7 @@ export interface DecodedEntitySpan {
 }
 
 export interface ExtractPiiOptions {
+  review?: ReviewOptions;
   pipeline?: RawTokenClassificationPipeline;
   model?: string;
   modelLoader?: ModelLoader;

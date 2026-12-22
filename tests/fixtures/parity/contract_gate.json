@@ -858,8 +858,11 @@
           ]
         },
         "web": {
-          "status": "not_applicable",
-          "reason": "The web consumer test_disclaimer.spec.ts (#5222) is not on this branch yet."
+          "status": "required",
+          "consumers": [
+            "tests/web/test_disclaimer.spec.ts",
+            "tests/web/test_contract_gate.spec.ts"
+          ]
         }
       }
     },

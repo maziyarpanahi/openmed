@@ -11,6 +11,11 @@ import { isDeepStrictEqual } from "node:util";
 
 import { parseModelCatalogJsonl, type ModelCatalogFilter } from "../../js/openmedkit-web/src/catalog";
 import {
+  acknowledgeNotice,
+  disclaimerById,
+  disclaimerForCapability,
+  disclaimerForTier,
+  regulatoryObligations,
   DecisionRuntimeError,
   EncoderDecisionRuntime,
   KitParityError,
@@ -403,6 +408,16 @@ const portablePolicyVectors: FixtureChecker = (document: PortablePolicyVectors) 
   },
 });
 
+// The decision runtime returns results only to clinician mode with an
+// acknowledged notice; the gate replays the vectors as that reviewer.
+const reviewedDecision = {
+  clinicianMode: true,
+  acknowledgement: acknowledgeNotice(
+    disclaimerForCapability("decisions"),
+    new Date("2000-01-01T00:00:00Z"),
+  ),
+};
+
 const decisionEncoder: FixtureChecker = (document: DecisionFixture) => {
   const tokenizer = new WordLevelTokenizer(document.tokenizer);
   return {
@@ -423,7 +438,7 @@ const decisionEncoder: FixtureChecker = (document: DecisionFixture) => {
             ? {}
             : { calibrationProfiles: row.calibration_profiles }),
         });
-        const result = await runtime.decide(JSON.stringify(row.request));
+        const result = await runtime.decide(JSON.stringify(row.request), reviewedDecision);
         expectCase(
           closeEnough(result, row.expected.result, document.tolerance.scores),
           "result_mismatch",
@@ -849,6 +864,49 @@ const receiptVerification: FixtureChecker = async (
   };
 };
 
+interface SafetyPrimitiveVectors {
+  acknowledged_at: string;
+}
+
+/**
+ * safety_primitives_v1: each tier resolves to its notice and obligations,
+ * each bundled notice equals the Python catalog entry and acknowledges with
+ * the case's receipt, and every capability and entry-point alias resolves to
+ * its notice. Mirrors tests/web/test_disclaimer.spec.ts.
+ */
+const safetyPrimitives: FixtureChecker = (document: SafetyPrimitiveVectors) => {
+  const instant = new Date(document.acknowledged_at);
+  const aliases = (map: Record<string, string>) => {
+    for (const [capability, id] of Object.entries(map)) {
+      expectCase(disclaimerForCapability(capability).id === id, "capability_notice_mismatch");
+    }
+  };
+  return {
+    groups: {
+      tiers: (row) => {
+        expectCase(disclaimerForTier(row.tier).id === row.notice_id, "tier_notice_mismatch");
+        expectCase(
+          isDeepStrictEqual([...regulatoryObligations(row.tier)].sort(), row.obligations),
+          "obligations_mismatch",
+        );
+      },
+      notices: (row) => {
+        const notice = disclaimerById(row.id);
+        expectCase(notice !== undefined, "notice_missing");
+        const { acknowledgement, ...expected } = row;
+        expectCase(isDeepStrictEqual(notice, expected), "notice_mismatch");
+        expectCase(
+          isDeepStrictEqual(acknowledgeNotice(notice, instant), acknowledgement),
+          "acknowledgement_mismatch",
+        );
+        expectCase(Object.isFrozen(notice), "notice_not_frozen");
+      },
+      capability_notices: aliases,
+      entry_point_overrides: aliases,
+    },
+  };
+};
+
 /**
  * sdk_config_v1: a valid document parses to its resolved form, in field
  * order, frozen and stable under a second parse; an invalid one fails with
@@ -904,6 +962,7 @@ export const WEB_CONTRACT_CHECKERS: Readonly<Record<string, FixtureChecker>> = O
   offset_contract: offsetContract,
   portable_policy_vectors: portablePolicyVectors,
   receipt_verification_v1: receiptVerification,
+  safety_primitives_v1: safetyPrimitives,
   sdk_config_v1: sdkConfig,
   tokenizer_conformance_v1: tokenizerConformance,
 });

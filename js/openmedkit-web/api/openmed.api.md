@@ -11,6 +11,9 @@ export type AcceleratorKind = (typeof PROVIDER_ACCELERATORS)[ExecutionProvider];
 export function acceptKitParityResult(json: string | Uint8Array, bundle: KitParityBundleContract): KitParityResult;
 
 // @public
+export function acknowledgeNotice(notice: OpenMedDisclaimer, at: Date): NoticeAcknowledgement | null;
+
+// @public
 export function alignTokenOffsets(text: string, tokens: RawTokenClassificationEntity[]): TokenClassificationEntity[];
 
 // @public
@@ -409,6 +412,13 @@ export interface CapabilityDetectionOptions {
     globalScope?: OrtCapabilityGlobalScope;
     // (undocumented)
     overrides?: Partial<OrtWebCapabilityProfile>;
+}
+
+// @public (undocumented)
+export class CapabilityReviewError extends Error {
+    constructor(code: "clinician_mode_required" | "acknowledgement_required" | "invalid_acknowledgement");
+    // (undocumented)
+    readonly code: "clinician_mode_required" | "acknowledgement_required" | "invalid_acknowledgement";
 }
 
 // @public (undocumented)
@@ -867,7 +877,9 @@ export const DEFAULT_WEBGPU_LOGIT_TOLERANCE = 0.001;
 export const DEFAULT_WEBGPU_MAX_RECALL_DELTA = 0;
 
 // @public (undocumented)
-export function deidentify(text: string, options?: DeidentifyOptions): Promise<OpenMedDeidentifyResult>;
+export function deidentify(text: string, options?: DeidentifyOptions): Promise<OpenMedDeidentifyResult & {
+    readonly notice: OpenMedDisclaimer;
+}>;
 
 // @public (undocumented)
 export interface DeidentifyOptions extends ExtractPiiOptions {
@@ -943,6 +955,15 @@ export type DeviceCapabilityProfileInit = Omit<DeviceCapabilityProfile, "schema"
 // @public (undocumented)
 export type DeviceCapabilityReason = "profile_invalid" | "probe_invalid";
 
+// @public (undocumented)
+export function disclaimerById(id: string): OpenMedDisclaimer | undefined;
+
+// @public (undocumented)
+export function disclaimerForCapability(capability: string): OpenMedDisclaimer;
+
+// @public (undocumented)
+export function disclaimerForTier(tier: RegulatoryTier): OpenMedDisclaimer;
+
 // @public
 export function disposeDefaultPipelines(): Promise<void>;
 
@@ -952,7 +973,7 @@ export function effectiveRegulatoryTier(value: unknown): RegulatoryTier;
 // @public
 export class EncoderDecisionRuntime {
     constructor(options: EncoderDecisionRuntimeOptions);
-    decide(request: unknown): Promise<DecisionResult>;
+    decide(request: unknown, review?: ReviewOptions): Promise<DecisionResult>;
     // (undocumented)
     readonly identity: DecisionBackendIdentity;
 }
@@ -1147,6 +1168,8 @@ export interface ExtractPiiOptions {
     pipelineOptions?: TokenClassificationCallOptions;
     // (undocumented)
     regulatoryTags?: string[];
+    // (undocumented)
+    review?: ReviewOptions;
     // (undocumented)
     section?: string | null;
     // (undocumented)
@@ -1677,6 +1700,16 @@ export function normalizePortableLabel(taxonomy: PortablePolicyTaxonomy, label: 
     recognized: boolean;
 };
 
+// @public (undocumented)
+export interface NoticeAcknowledgement {
+    // (undocumented)
+    readonly acknowledged_at: string;
+    // (undocumented)
+    readonly notice_id: string;
+    // (undocumented)
+    readonly version_digest: string;
+}
+
 // @public
 export type OnnxWasmPaths = string | {
     mjs?: string;
@@ -1947,6 +1980,24 @@ export interface OpenMedDeidentifyResult {
     spans: OpenMedSpan[];
     // (undocumented)
     text: string;
+}
+
+// @public
+export interface OpenMedDisclaimer {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly locale: string;
+    // (undocumented)
+    readonly requires_acknowledgement: boolean;
+    // (undocumented)
+    readonly text: string;
+    // (undocumented)
+    readonly tier: RegulatoryTier;
+    // (undocumented)
+    readonly version: string;
+    // (undocumented)
+    readonly version_digest: string;
 }
 
 // @public
@@ -2711,6 +2762,9 @@ export function regulatoryObligations(tier: unknown): readonly string[];
 // @public
 export type RegulatoryTier = "non_clinical" | "informational" | "assistive_review" | "restricted";
 
+// @public (undocumented)
+export function requireCapabilityAccess(capability: string, review?: ReviewOptions): OpenMedDisclaimer;
+
 // @public
 export function resolveDecisionCalibration(manifest: Uint8Array, verification: PortableBundleVerification, request: DecisionCalibrationRequest): Promise<DecisionCalibrationSelection>;
 
@@ -2729,6 +2783,15 @@ export interface ResolveExecutionPlanInput {
 
 // @public
 export function resolvePortablePolicyName(name: string, manifest: PortablePolicyManifest): string;
+
+// @public (undocumented)
+export interface ReviewOptions {
+    // (undocumented)
+    readonly acknowledgement?: NoticeAcknowledgement | null;
+    // (undocumented)
+    readonly clinicianMode?: boolean;
+    readonly regulatoryTier?: RegulatoryTier;
+}
 
 // @public
 export function scalarLength(text: string): number;
