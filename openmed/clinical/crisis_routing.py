@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from datetime import date
 from importlib.resources import files
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from openmed.core.errors import LegacyRootedError
 from openmed.core.intended_use import IntendedUseError, load_intended_use_registry
+from openmed.core.iso_temporal import parse_iso_date
 
 GENERIC_NOTICE = (
     "If someone is in immediate danger, contact local emergency services now."
@@ -100,10 +100,17 @@ def _resource(row: dict) -> CrisisResource:
         and len(item.label) <= 160
         and _safe_link(item.url)
         and _safe_link(item.source_url)
-        and date.fromisoformat(item.verified_on).isoformat() == item.verified_on
+        and _iso_day(item.verified_on)
     ):
         raise CrisisRoutingError("invalid_crisis_resource")
     return item
+
+
+def _iso_day(value) -> bool:
+    try:
+        return isinstance(value, str) and parse_iso_date(value).isoformat() == value
+    except ValueError:
+        return False
 
 
 def _unique(pairs):
