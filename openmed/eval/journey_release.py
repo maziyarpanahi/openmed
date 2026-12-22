@@ -21,7 +21,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from importlib import resources
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from openmed.core.audit import AuditSignature, stable_hash
 from openmed.eval.evidence_pack import validators
@@ -32,6 +32,9 @@ _canonical_json = validators.canonical_json
 _parse_timestamp = validators.parse_timestamp
 _reject_duplicate_keys = validators.reject_duplicate_keys
 _resolve_beneath = validators.resolve_beneath
+
+if TYPE_CHECKING:
+    from openmed.eval.evidence_pack import ValidationEvidencePack
 
 JOURNEY_RELEASE_SCHEMA_VERSION: Final = "1.1.0"
 _SUPPORTED_SCHEMA_VERSIONS: Final = frozenset({"1.0.0", "1.1.0"})
@@ -502,12 +505,22 @@ def build_journey_release(
     repo_root: str | Path,
     signing_key: bytes | str,
     key_id: str = "journey-release",
-):
-    """Build a capability pack and its compatible signed packet from one v3 Journey release manifest.
+) -> tuple[ValidationEvidencePack, JourneyReleasePacket]:
+    """Build a Journey capability pack and its compatible signed packet.
 
     The repository must be checked out at the exact commit named by the
     manifest, and the named tag must resolve to that commit.  Inputs are read
     only from portable relative paths beneath ``repo_root``.
+
+    Args:
+        manifest: One v3 Journey release manifest.
+        repo_root: Source checkout at the manifest's commit.
+        signing_key: HMAC key of at least 32 bytes for the pack and packet.
+        key_id: Packet key identifier; the pack uses its code-safe form.
+
+    Returns:
+        The signed ten-lane evidence pack and the legacy signed packet whose
+        decision comes from verifying that pack with the Journey profile.
     """
 
     normalized = _validate_manifest(manifest)
@@ -604,9 +617,26 @@ def build_journey_release(
 
 
 def evaluate_journey_release(
-    manifest, *, repo_root, signing_key, key_id="journey-release"
+    manifest: Mapping[str, Any],
+    *,
+    repo_root: str | Path,
+    signing_key: bytes | str,
+    key_id: str = "journey-release",
 ) -> JourneyReleasePacket:
-    """Evaluate through the shared pack verifier and return the legacy wire view."""
+    """Evaluate and sign one v3 Journey release manifest.
+
+    The decision comes from the shared evidence-pack verifier; see
+    :func:`build_journey_release`.
+
+    Args:
+        manifest: One v3 Journey release manifest.
+        repo_root: Source checkout at the manifest's commit.
+        signing_key: HMAC key of at least 32 bytes.
+        key_id: Packet key identifier.
+
+    Returns:
+        The signed legacy Journey release packet.
+    """
     _, packet = build_journey_release(
         manifest, repo_root=repo_root, signing_key=signing_key, key_id=key_id
     )
