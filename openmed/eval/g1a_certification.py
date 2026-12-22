@@ -69,6 +69,9 @@ def certify_g1a(aggregate: dict, *, model_id: str, private_key: bytes) -> dict:
         aggregate: Aggregate projection produced by the offline credentialed runner.
         model_id: Expected model identifier bound to the aggregate.
         private_key: Raw 32-byte signing seed.
+
+    Raises:
+        ValueError: If the aggregate, its counts or the signing seed are invalid.
     """
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -105,7 +108,8 @@ def certify_g1a(aggregate: dict, *, model_id: str, private_key: bytes) -> dict:
         tp, fn = cell.get("tp"), cell.get("fn")
         if any(type(v) is not int or v < 0 for v in (tp, fn)) or tp + fn < threshold:
             raise ValueError("invalid_label_counts")
-        if cell.get("recall", {}).get("rate") != tp / (tp + fn):
+        recall = cell.get("recall")
+        if not isinstance(recall, dict) or recall.get("rate") != tp / (tp + fn):
             raise ValueError("inconsistent_aggregate_recall")
         fp = cell.get("fp")
         precision = _precision(tp, fp)

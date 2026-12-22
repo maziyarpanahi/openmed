@@ -74,6 +74,11 @@ def test_reject_inconsistent_inputs():
     data["model_id"] = "other/model"
     with pytest.raises(ValueError):
         sign(data)
+    for malformed in (0.996, None, [0.996]):
+        data = aggregate()
+        data["by_label"]["PERSON"]["recall"] = malformed
+        with pytest.raises(ValueError, match="^inconsistent_aggregate_recall$"):
+            sign(data)
 
 
 def test_certify_cli(tmp_path, capsys):
