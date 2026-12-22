@@ -28,7 +28,20 @@ _COLS = tuple(dict.fromkeys(_COLUMNS.values()))
 
 @dataclass(frozen=True)
 class TextQIPolicy:
-    """Age-band width and local surface-to-group lookups for region and occupation."""
+    """Age-band width and local surface-to-group lookups for region and occupation.
+
+    Attributes:
+        age_band_width: Width of the age bands, from 2 to 100 years.
+        regions: Local map from location surfaces to region codes.
+        occupation_groups: Local map from occupation or job-title surfaces to
+            group codes.
+        concept_frequencies: Optional local map from ``(canonical_label,
+            surface)`` pairs to population proportions. No vocabulary is
+            bundled; supply it together with ``rare_frequency_threshold``.
+        rare_frequency_threshold: Proportion strictly below which a known
+            concept sets the ``rare_attribute`` indicator. A concept missing
+            from the table is counted as unmapped, not as rare.
+    """
 
     age_band_width: int
     regions: Mapping[str, str] = field(default_factory=dict, repr=False)

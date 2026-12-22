@@ -997,4 +997,5 @@ Use proportions from the population relevant to the release. The extra
 `rare_attribute` column is 1 when any verified span for that unit has a
 known frequency strictly below the threshold, and 0 otherwise. The coverage
 profile counts unmatched surfaces of declared label types. A zero can
-therefore include unrecognized concepts. Only the indicator enters scoring.
+therefore include unrecognized concepts, and `text_qi_risk` then adds the
+`unmapped_spans_excluded` limitation. Only the indicator enters scoring.

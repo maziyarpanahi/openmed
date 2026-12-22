@@ -187,6 +187,8 @@ def test_local_concept_rates_lower_k_without_disclosing_concepts():
         assert raw not in repr(policy)
     unknown = bridge_text_qis([doc("c", "Unlisted")], policy)
     assert unknown.profile["columns"]["rare_attribute"]["unmapped_count"] == 1
+    unknown_risk = text_qi_risk([doc("c", "Unlisted")], policy, target_k=1)
+    assert "unmapped_spans_excluded" in unknown_risk["limitations"]
 
 
 @pytest.mark.parametrize(
