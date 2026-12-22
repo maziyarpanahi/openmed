@@ -44,6 +44,7 @@ import {
   type OpenMedErrorCode,
   type RawTokenClassificationPipeline,
 } from "../../js/openmedkit-web/src/index";
+import { CrisisRouting } from "../../js/openmedkit-web/src/crisis-routing";
 import { IDENTIFIER_VALIDATORS } from "../../js/openmedkit-web/src/validators";
 import {
   LARGE_MAX_DAYS,
@@ -580,6 +581,37 @@ const catalogFilters: FixtureChecker = (document: CatalogFilterVectors) => {
   };
 };
 
+interface CrisisRoutingVectors {
+  generic_notice: string;
+  cases: { locale: string; matched: string | null; ids: string[] }[];
+}
+
+/**
+ * crisis_routing_v1: a crisis signal in each case's locale returns the
+ * mandatory generic notice, the case's matched locale and its resource ids
+ * from the bundled table. Mirrors tests/web/test_crisis_routing.spec.ts.
+ */
+const crisisRouting: FixtureChecker = (document: CrisisRoutingVectors) => {
+  const router = new CrisisRouting();
+  return {
+    groups: {
+      cases: (row: CrisisRoutingVectors["cases"][number]) => {
+        const notice = router.route(row.locale, true);
+        expectCase(notice?.mandatory === true, "notice_missing");
+        expectCase(notice.text === document.generic_notice, "notice_text_mismatch");
+        expectCase(notice.matchedLocale === row.matched, "matched_locale_mismatch");
+        expectCase(
+          isDeepStrictEqual(
+            notice.resources.map((resource) => resource.id),
+            row.ids,
+          ),
+          "resource_ids_mismatch",
+        );
+      },
+    },
+  };
+};
+
 /**
  * date_shift_v1: every vector's recorded digest, then the web offset in every
  * input form a caller may use (secret text and bytes, patient key text and
@@ -896,6 +928,7 @@ const sdkConfig: FixtureChecker = () => ({
 /** The web package's checker for each web-required contract-gate fixture. */
 export const WEB_CONTRACT_CHECKERS: Readonly<Record<string, FixtureChecker>> = Object.freeze({
   catalog_filters_v1: catalogFilters,
+  crisis_routing_v1: crisisRouting,
   date_shift_v1: dateShift,
   decision_encoder_v1: decisionEncoder,
   error_codes_v1: errorCodes,
