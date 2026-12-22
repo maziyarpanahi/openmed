@@ -97,3 +97,21 @@ def test_preflight_refusals_precede_corpus_reads(tmp_path, monkeypatch):
     write_temporal_fixture(tmp_path / "private.xml")
     monkeypatch.setenv("OPENMED_I2B2_2012_PATH", str(tmp_path))
     assert main([*args, str(Path.cwd() / "credentialed-test-output.json")]) == 2
+
+
+def test_cli_reports_fixed_corpus_codes_without_content(tmp_path, monkeypatch, capsys):
+    args = ["eval", "credentialed", "--suite", "i2b2-2012-temporal", "--output"]
+    monkeypatch.delenv("OPENMED_I2B2_2012_PATH", raising=False)
+    assert main([*args, str(tmp_path / "missing.json")]) == 2
+    assert "corpus_unavailable" in capsys.readouterr().err
+    corpus = tmp_path / "authorized"
+    corpus.mkdir()
+    write_temporal_fixture(corpus / "private.xml")
+    source = corpus / "private.xml"
+    source.write_text(source.read_text().replace('text="rash"', 'text="private"'))
+    monkeypatch.setenv("OPENMED_I2B2_2012_PATH", str(corpus))
+    assert main([*args, str(tmp_path / "mismatch.json")]) == 2
+    diagnostic = capsys.readouterr().err
+    assert "temporal_span_mismatch" in diagnostic
+    assert "private" not in diagnostic and str(corpus) not in diagnostic
+    assert not list(tmp_path.glob("*.json"))

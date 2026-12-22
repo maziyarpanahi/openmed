@@ -281,7 +281,19 @@ def run_credentialed(
 
             if year not in (None, 2012) or model_id or revision != "main" or formats:
                 raise CredentialedEvalError("invalid_temporal_suite_options")
-            report = score_i2b2_2012(load_i2b2_2012())
+            try:
+                documents = load_i2b2_2012()
+            except (OSError, ValueError, RuntimeError) as exc:
+                from openmed.eval.datasets.i2b2_2012 import TemporalCorpusError
+
+                # Temporal corpus errors carry fixed, content-free reason codes.
+                code = (
+                    str(exc)
+                    if isinstance(exc, TemporalCorpusError)
+                    else "corpus_unavailable"
+                )
+                raise CredentialedEvalError(code) from None
+            report = score_i2b2_2012(documents)
             report.update(dua=I2B2_DUA_NAME, metadata={"data_origin": "credentialed"})
         else:
             if not model_id:
