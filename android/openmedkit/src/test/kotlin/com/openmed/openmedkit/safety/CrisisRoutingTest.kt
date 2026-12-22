@@ -1,7 +1,9 @@
 package com.openmed.openmedkit.safety
 
+import com.openmed.openmedkit.parity.ContractGateRule
 import java.io.File
 import kotlinx.serialization.json.*
+import org.junit.Rule
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -9,13 +11,17 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class CrisisRoutingTest {
+    @get:Rule
+    val contractGate = ContractGateRule("crisis_routing_v1")
+
     private fun text(name: String) = requireNotNull(javaClass.getResourceAsStream("/$name"))
         .bufferedReader().use { it.readText() }
 
     @Test fun sharedOfflineLocaleVectors() {
         val router = CrisisRouting()
-        val vectors = Json.parseToJsonElement(text("crisis_routing_v1.json")).jsonObject
-        for (item in vectors.getValue("cases").jsonArray) {
+        val vectors = Json.parseToJsonElement(contractGate.fixtureText()).jsonObject
+        // The cases have no id field, so their contract-gate ids are indexes.
+        contractGate.cases(vectors.getValue("cases").jsonArray.withIndex(), { "cases/${it.index}" }) { (_, item) ->
             val row = item.jsonObject
             val notice = assertNotNull(router.route(row.getValue("locale").jsonPrimitive.content, true))
             assertEquals(vectors.getValue("generic_notice").jsonPrimitive.content, notice.text)
