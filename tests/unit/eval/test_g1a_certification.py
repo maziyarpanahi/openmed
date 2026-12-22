@@ -161,7 +161,8 @@ def test_precision_is_descriptive_and_respects_suppression():
     data["by_label"]["PERSON"].update(fp=996, precision={"rate": 0.5})
     data["by_label"]["SSN"] = {"status": "suppressed"}
     payload = verify_g1a(sign(data), public_key=_public_key())
-    assert payload["state"] == "CERTIFIED"
+    assert payload["state"] == "NOT_CERTIFIED"
+    assert payload["not_assessed"] == ["SSN"] and not payload["failing_labels"]
     assert payload["postprocessing_profile"] == "transformers-simple-v1"
     cells = payload["precision_by_label"]
     assert cells["PERSON"] == {"fp": 996, "precision": 0.5}
@@ -187,3 +188,14 @@ def test_v1_recall_only_remains_verifiable():
     report["digest"] = hashlib.sha256(encoded).hexdigest()
     report["signature"] = Ed25519PrivateKey.from_private_bytes(SEED).sign(encoded).hex()
     assert verify_g1a(report, public_key=_public_key()) == payload
+
+
+def test_one_well_covered_label_cannot_certify_the_rest():
+    from openmed.eval.g1a_certification import verify_g1a
+
+    data = aggregate()
+    data["by_label"] = {"PERSON": data["by_label"]["PERSON"]}
+    payload = verify_g1a(sign(data), public_key=_public_key())
+    assert payload["state"] == "NOT_CERTIFIED"
+    assert "PERSON" not in payload["not_assessed"]
+    assert len(payload["not_assessed"]) == len(_G1A_LABELS) - 1

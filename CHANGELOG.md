@@ -98,7 +98,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sign corpus-scoped G1a recall certifications with `openmed eval
   certify-g1a` (#5237), verify them offline with `openmed eval verify-g1a`
   (#5238), report precision alongside recall (#5281) and render verified
-  results on the credentialed leaderboard (#5239).
+  results on the credentialed leaderboard (#5239). Certification requires
+  every G1a label to be assessed.
 - Keep a value-free local history of tabular releases (#5241), score composed
   k-anonymity across successive releases (#5240) and screen successive
   aggregate tables for small differences (#5242).

@@ -47,12 +47,16 @@ def _decision(counts: dict[str, tuple[int, int]]) -> dict:
     gate = _recall_floor_check(
         "G1a", _G1A_LABELS, recalls, totals, G1A_V20_RECALL_FLOOR
     )
+    not_assessed = sorted(_G1A_LABELS - counts.keys())
+    # Every G1a label must be assessed: a few well-covered labels cannot stand
+    # in for direct identifiers the corpus never measured.
+    certified = bool(counts) and gate.passed and not not_assessed
     return {
-        "state": "CERTIFIED" if counts and gate.passed else "NOT_CERTIFIED",
+        "state": "CERTIFIED" if certified else "NOT_CERTIFIED",
         "floor": G1A_V20_RECALL_FLOOR,
         "by_label": labels,
         "failing_labels": sorted(gate.details["violations"]),
-        "not_assessed": sorted(_G1A_LABELS - counts.keys()),
+        "not_assessed": not_assessed,
     }
 
 
