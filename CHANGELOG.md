@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Evaluate saved cohorts locally over Journey facts with assertion filters,
+  opaque evidence references and snapshot-bound reruns.
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability
