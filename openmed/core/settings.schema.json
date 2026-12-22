@@ -1245,6 +1245,23 @@
           "x-secret": false,
           "x-module": "openmed.service.runtime"
         },
+        "OPENMED_SERVICE_SHADOW_MODEL": {
+          "description": "Served candidate model that sampled de-identification requests also run against in memory for local shadow evaluation.",
+          "type": ["string", "null"],
+          "default": null,
+          "x-default-note": "unset disables shadow evaluation.",
+          "x-secret": false,
+          "x-module": "openmed.service.runtime"
+        },
+        "OPENMED_SERVICE_SHADOW_SAMPLE_RATE": {
+          "description": "Fraction of successful de-identification requests that also run against the shadow model; 0 disables sampling.",
+          "type": "number",
+          "default": 0.0,
+          "minimum": 0,
+          "maximum": 1,
+          "x-secret": false,
+          "x-module": "openmed.service.runtime"
+        },
         "OPENMED_SERVICE_SHUTDOWN_DRAIN_SECONDS": {
           "description": "Seconds accepted work may finish during graceful shutdown.",
           "type": "number",
