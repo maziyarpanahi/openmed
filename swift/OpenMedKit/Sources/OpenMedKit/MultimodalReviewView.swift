@@ -7,9 +7,18 @@ public struct MultimodalReviewView: View {
     private let source: any LocalMultimodalReviewSource
     private let onDecision: (MultimodalReviewDecision) -> Void
 
+    /// Present a review that reports use errors to the task-local recorder, if any.
     public init(
         review: MultimodalReviewCase, source: any LocalMultimodalReviewSource,
-        recorder: OpenMedUseErrorRecorder? = OpenMedUseErrorRecorder.current,
+        onDecision: @escaping (MultimodalReviewDecision) -> Void
+    ) {
+        self.init(review: review, source: source, recorder: OpenMedUseErrorRecorder.current, onDecision: onDecision)
+    }
+
+    /// Present a review whose decision callback reports use errors to `recorder`.
+    public init(
+        review: MultimodalReviewCase, source: any LocalMultimodalReviewSource,
+        recorder: OpenMedUseErrorRecorder?,
         onDecision: @escaping (MultimodalReviewDecision) -> Void
     ) {
         self.review = review
