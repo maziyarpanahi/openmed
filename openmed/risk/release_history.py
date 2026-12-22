@@ -36,7 +36,20 @@ class ReleaseHistory:
                 lineage TEXT PRIMARY KEY, entry_count INTEGER NOT NULL, head_hash TEXT NOT NULL)""")
 
     def append(self, release: AnonymizationResult, *, released_on: date) -> str:
-        """Append the safe fields of a release and return its new chain head."""
+        """Append the safe fields of a release and return its new chain head.
+
+        Args:
+            release: Validated result of ``anonymize_release``.
+            released_on: Caller-supplied release date.
+
+        Returns:
+            The new chain head hash. Retain it outside the ledger and pass it
+            to :meth:`entries` or :meth:`verify` as ``expected_head``.
+
+        Raises:
+            ValueError: If the inputs are invalid or the existing history
+                fails verification.
+        """
         if (
             not isinstance(release, AnonymizationResult)
             or type(released_on) is not date
@@ -81,17 +94,44 @@ class ReleaseHistory:
             )
         return entry.entry_hash
 
-    def entries(self) -> tuple[dict[str, Any], ...]:
-        """Load aggregate records in order, raising ValueError if verification fails."""
+    def entries(
+        self, *, expected_head: str | None = None
+    ) -> tuple[dict[str, Any], ...]:
+        """Load the aggregate records in order after verifying the ledger.
+
+        Args:
+            expected_head: Optional chain head retained outside the ledger,
+                such as the value returned by the latest :meth:`append`. A
+                ledger rewritten consistently in place, or truncated together
+                with its stored head, only fails against an external head.
+
+        Returns:
+            The value-free release records, oldest first.
+
+        Raises:
+            ValueError: If the stored head, a record digest, a chain link or
+                the expected head does not verify.
+        """
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN")
-            return self._read(db)[0]
+            records, chain = self._read(db)
+        if expected_head is not None and chain.head_hash != expected_head:
+            raise ValueError("release history head does not match the retained head")
+        return records
 
-    def verify(self) -> bool:
-        """Check the retained head, chain links and each record's digest."""
+    def verify(self, *, expected_head: str | None = None) -> bool:
+        """Check the stored head, chain links and each record's digest.
+
+        Args:
+            expected_head: Optional chain head retained outside the ledger.
+
+        Returns:
+            ``True`` only when the history verifies; ``False`` otherwise,
+            including when the ledger tables are missing or unreadable.
+        """
         try:
-            self.entries()
-        except (ValueError, TypeError, KeyError):
+            self.entries(expected_head=expected_head)
+        except (ValueError, TypeError, KeyError, sqlite3.DatabaseError):
             return False
         return True
 

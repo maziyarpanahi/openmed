@@ -910,7 +910,12 @@ successive releases in a local SQLite ledger. Pass the result of
 Each append returns a chain head that can be retained independently. The
 ledger records the dataset and schema digests, declared QI columns and levels,
 suppressed row count, achieved k and release date. `history.entries()` verifies
-the retained head, record digests and chain links before returning the history.
+the stored head, record digests and chain links before returning the history.
+The ledger is not keyed, so a file rewritten consistently in place, or truncated
+together with its stored head, still verifies on its own. Keep the head returned
+by the latest append outside the ledger and pass it as
+`history.entries(expected_head=head)` or `history.verify(expected_head=head)` to
+detect that.
 
 ## Current limitations
 

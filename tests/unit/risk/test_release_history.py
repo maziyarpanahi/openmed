@@ -66,3 +66,28 @@ def test_concurrent_appends_retain_every_release(tmp_path, release):
         )
     assert history.verify()
     assert len(history.entries()) == 4
+
+
+def test_retained_head_detects_consistent_truncation(tmp_path, release):
+    path = tmp_path / "history.db"
+    history = ReleaseHistory(path, "test")
+    first = history.append(release, released_on=date(2026, 1, 1))
+    second = history.append(release, released_on=date(2026, 2, 1))
+    assert history.verify(expected_head=second)
+    assert len(history.entries(expected_head=second)) == 2
+    with sqlite3.connect(path) as db:
+        db.execute("DELETE FROM release_entries WHERE sequence=1")
+        db.execute("UPDATE release_heads SET entry_count=1, head_hash=?", (first,))
+    assert history.verify()
+    assert not history.verify(expected_head=second)
+    with pytest.raises(ValueError):
+        history.entries(expected_head=second)
+
+
+def test_unreadable_ledger_fails_verification(tmp_path, release):
+    path = tmp_path / "history.db"
+    history = ReleaseHistory(path, "test")
+    history.append(release, released_on=date(2026, 1, 1))
+    with sqlite3.connect(path) as db:
+        db.execute("DROP TABLE release_entries")
+    assert not history.verify()
