@@ -203,6 +203,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   non-loopback listener. OpenMed 5.0 will refuse that bind. For remote access,
   place the loopback listener behind an authenticated reverse proxy (#5269).
 
+### Fixed
+
+- Report an unknown `openmed redact-files --encoding` name as a usage error
+  (`unknown_encoding`, exit status 2) before the input is opened, instead of
+  the generic `redaction_failed` (#6098).
+
 ### Security
 
 - Lock Transformers 5.27.1 (CVE-2026-145808), Docutils 0.23.2

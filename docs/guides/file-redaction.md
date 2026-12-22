@@ -33,6 +33,15 @@ openmed redact-files \
 The input and output paths must be different. Output is written atomically
 after processing succeeds.
 
+Files are read and written as UTF-8 unless `--encoding` names another Python
+codec, such as `utf-16` or `latin-1`. The name is checked before the input is
+opened:
+
+| Error code | Exit status | Meaning |
+| --- | --- | --- |
+| `unknown_encoding` | 2 | `--encoding` is not a known codec name. |
+| `encoding_error` | 1 | The input could not be decoded with the selected encoding. |
+
 ## Line-delimited files
 
 Use `--format lines` for newline-delimited text or `--format jsonl` (also
