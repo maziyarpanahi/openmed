@@ -21,6 +21,7 @@ DEFAULT_MAX_WAV_HEADER_BYTES: Final[int] = 64 * 1024
 WAVE_FORMAT_PCM: Final[int] = 0x0001
 WAVE_FORMAT_IEEE_FLOAT: Final[int] = 0x0003
 
+_MAX_PCM_BIT_DEPTH: Final[int] = 32
 _READ_CHUNK_BYTES: Final[int] = 8192
 _UINT16_MAX: Final[int] = (1 << 16) - 1
 _UINT32_MAX: Final[int] = (1 << 32) - 1
@@ -187,6 +188,8 @@ def _parse_format(payload: bytes) -> tuple[int, int, int, int, int]:
         raise WavMetadataError("wav_format_values_invalid")
     if format_code == WAVE_FORMAT_IEEE_FLOAT and bit_depth not in (32, 64):
         raise WavMetadataError("wav_float_bit_depth_invalid")
+    if format_code == WAVE_FORMAT_PCM and bit_depth > _MAX_PCM_BIT_DEPTH:
+        raise WavMetadataError("wav_pcm_bit_depth_invalid")
 
     bytes_per_sample = (bit_depth + 7) // 8
     expected_block_align = channels * bytes_per_sample

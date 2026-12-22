@@ -85,6 +85,22 @@ def test_reads_hand_checked_pcm_and_float_metadata(subtests):
             ) == expected
 
 
+def test_supported_pcm_bit_depths_are_accepted(subtests):
+    for bit_depth, sample_bytes in [(1, 1), (8, 1), (12, 2), (16, 2), (24, 3), (32, 4)]:
+        with subtests.test(bit_depth=bit_depth):
+            result = read_wav_metadata(
+                _wav(
+                    _chunk(b"fmt ", _fmt(bit_depth=bit_depth)),
+                    _chunk(b"data", b"\x00" * sample_bytes * 2),
+                )
+            )
+
+            assert result.format_code == WAVE_FORMAT_PCM
+            assert result.bit_depth == bit_depth
+            assert result.data_byte_count == sample_bytes * 2
+            assert result.frame_count == 2
+
+
 def test_skips_extra_chunks_and_their_odd_byte_padding() -> None:
     payload = _wav(
         _chunk(b"JUNK", b"abc"),
@@ -172,6 +188,25 @@ def test_malformed_or_unsupported_headers_fail_closed(subtests):
                 _chunk(b"data", b""),
             ),
             "wav_float_bit_depth_invalid",
+        ),
+        (
+            _wav(_chunk(b"fmt ", _fmt(bit_depth=40)), _chunk(b"data", b"")),
+            "wav_pcm_bit_depth_invalid",
+        ),
+        (
+            _wav(_chunk(b"fmt ", _fmt(bit_depth=64)), _chunk(b"data", b"")),
+            "wav_pcm_bit_depth_invalid",
+        ),
+        (
+            _wav(_chunk(b"fmt ", _fmt(bit_depth=200)), _chunk(b"data", b"")),
+            "wav_pcm_bit_depth_invalid",
+        ),
+        (
+            _wav(
+                _chunk(b"fmt ", _fmt(bit_depth=200, block_align=3)),
+                _chunk(b"data", b""),
+            ),
+            "wav_pcm_bit_depth_invalid",
         ),
         (
             _wav(
