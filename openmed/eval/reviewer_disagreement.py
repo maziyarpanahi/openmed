@@ -377,7 +377,30 @@ def model_review_disagreement_report(
     *,
     minimum_cell_size: int = DEFAULT_MINIMUM_CELL_SIZE,
 ) -> dict[str, Any]:
-    """Report rejection and correction rates per model and optional reason."""
+    """Report rejection and correction rates per model and optional reason.
+
+    Each model's rates use all of its review decisions as the denominator.
+    Both rates are suppressed together when any accepted, corrected or rejected
+    cell is positive and below ``minimum_cell_size``. A suppressed reason cell
+    withholds the model's whole reason breakdown so totals cannot reveal it by
+    subtraction.
+
+    Args:
+        decisions: Pseudonymous reviews of active or candidate model outputs.
+            A reviewer may decide each case once per model role.
+        minimum_cell_size: Smallest publishable nonzero aggregate cell. Must be
+            an integer of at least two.
+
+    Returns:
+        A deterministic mapping with the schema version, the threshold and, for
+        each model role, the published rates and the optional reason breakdown.
+        It contains no case, reviewer or decision identifiers.
+
+    Raises:
+        TypeError: If an input is not a ``ModelReviewDecision``.
+        ValueError: If a model, case and reviewer repeat, or the minimum cell
+            size is invalid.
+    """
     minimum = _validate_minimum_cell_size(minimum_cell_size)
     groups = defaultdict(lambda: defaultdict(Counter))
     seen = set()
