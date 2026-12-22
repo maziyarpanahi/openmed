@@ -184,6 +184,8 @@ class _DeprecatedAttribute:
         self.replacement = replacement
         self.since = since
         self.remove_in = remove_in
+        # Replaced with the owner-qualified name when assigned in a class body.
+        self.message = _message("This attribute alias", since, remove_in, replacement)
 
     def __set_name__(self, owner: type, name: str) -> None:
         if name == self.replacement:

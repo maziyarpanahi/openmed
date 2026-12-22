@@ -167,3 +167,14 @@ def test_warn_deprecated_attributes_library_warnings_to_the_application():
     with pytest.raises(ValueError, match="stacklevel"):
         warn_deprecated("old_config", "4.3", "5.0", stacklevel=0)
 
+
+def test_deprecated_attribute_assigned_after_class_creation_still_warns():
+    class Record:
+        pass
+
+    Record.old = deprecated_attribute("current", since="4.3", remove_in="5.0")
+    record = Record()
+    record.current = 1
+    with pytest.warns(DeprecationWarning, match="Use current instead") as caught:
+        assert record.old == 1
+    assert len(caught) == 1
