@@ -155,6 +155,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   zero API additions or breaks and no candidate changelog Added section
   (#5258), and limit `changelog.py --lts-line` releases to patch bumps
   (#5291).
+- Name the file line or row when a benchmark fixture row is malformed or is
+  not a JSON object, without repeating its content (#6074).
 - Document the planned LTS release channels (#5290).
 - Accept any printable `CapabilityStatement.software.version` of up to 64
   UTF-8 bytes in the FHIR reference-server profile, such as Aidbox's
