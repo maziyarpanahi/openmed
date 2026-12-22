@@ -55,6 +55,13 @@ or dependency version also belongs there.
 4. The maintainer reviews compatibility, evidence and CI before approving the
    backport for the next 4.3 patch release.
 
+A 4.3 patch tagged after a newer minor release keeps PyPI's ordering by version
+number, but npm would move `latest` to whatever is uploaded last. The release
+workflow therefore publishes an older line's npm packages under the
+`maintenance-4.3` dist-tag, so `npm install openmed` keeps resolving the newest
+line. LTS users install `npm install openmed@maintenance-4.3`, or pin
+`openmed@4.3`.
+
 Stream A model releases follow their own promotion gates and cadence.
 See [release streams and channels](semver-and-channels.md#channels) and the
 [release gates](semver-and-channels.md#release-gates).
