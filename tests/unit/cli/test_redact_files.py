@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from openmed.cli import main_module
+from openmed.cli import main_module, redact_files
 from openmed.core.pii import DeidentificationResult, PIIEntity
 
 SYNTHETIC_NAME = "Synthetic Rowan"
@@ -159,6 +159,104 @@ def test_file_redaction_errors_do_not_echo_raw_input(
     assert payload["error"]["code"] == "redaction_failed"
     assert SYNTHETIC_NAME not in captured.out
     assert captured.err == ""
+
+
+def test_unknown_encoding_option_is_a_usage_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    input_path = tmp_path / "input.txt"
+    input_path.write_text(SYNTHETIC_NAME, encoding="utf-8")
+    monkeypatch.setattr("openmed.core.pii.deidentify", _fake_deidentify)
+
+    with pytest.raises(SystemExit) as exc_info:
+        main_module.main(
+            [
+                "redact-files",
+                str(input_path),
+                str(tmp_path / "output.txt"),
+                "--encoding",
+                "utf-88",
+            ]
+        )
+
+    captured = capsys.readouterr()
+    assert exc_info.value.code == 2
+    assert "argument --encoding: unknown text encoding" in captured.err
+    assert SYNTHETIC_NAME not in captured.err
+    assert list(tmp_path.iterdir()) == [input_path]
+
+
+def test_unknown_encoding_from_library_has_its_own_error_code(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    input_path = tmp_path / "input.txt"
+    input_path.write_text(SYNTHETIC_NAME, encoding="utf-8")
+    # Skip the argparse check so the name reaches redact_file.
+    monkeypatch.setattr(redact_files, "_encoding_arg", str)
+
+    exit_code = main_module.main(
+        [
+            "redact-files",
+            str(input_path),
+            str(tmp_path / "output.txt"),
+            "--encoding",
+            "utf-88",
+            "--json",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    assert exit_code == 2
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "unknown_encoding"
+    assert "--encoding" in payload["error"]["message"]
+    assert SYNTHETIC_NAME not in captured.out
+    assert list(tmp_path.iterdir()) == [input_path]
+
+
+def test_redact_file_rejects_unknown_encoding_before_opening_input(
+    tmp_path: Path,
+) -> None:
+    # The input does not exist, so opening it first would raise FileNotFoundError.
+    with pytest.raises(redact_files.UnknownEncodingError):
+        redact_files.redact_file(
+            tmp_path / "missing.txt",
+            tmp_path / "output.txt",
+            encoding="utf-88",
+            deidentify_fn=_fake_deidentify,
+        )
+
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16", "latin-1"])
+def test_known_encodings_are_used_for_input_and_output(
+    encoding: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    input_path = tmp_path / "input.txt"
+    output_path = tmp_path / "output.txt"
+    input_path.write_text(f"Café caller {SYNTHETIC_NAME}", encoding=encoding)
+    monkeypatch.setattr("openmed.core.pii.deidentify", _fake_deidentify)
+
+    exit_code = main_module.main(
+        [
+            "redact-files",
+            str(input_path),
+            str(output_path),
+            "--encoding",
+            encoding,
+        ]
+    )
+
+    assert exit_code == 0
+    assert output_path.read_text(encoding=encoding) == "Café caller [NAME]"
 
 
 def _fake_deidentify(text: str, **kwargs: object) -> DeidentificationResult:
