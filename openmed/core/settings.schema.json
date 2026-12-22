@@ -1932,6 +1932,13 @@
           "x-secret": false,
           "x-module": "openmed.service.privacy_proxy.settings"
         },
+        "OPENMED_PRIVACY_PROXY_METRICS_ENABLED": {
+          "description": "Expose the privacy proxy's value-free Prometheus /metrics endpoint.",
+          "type": "boolean",
+          "default": false,
+          "x-secret": false,
+          "x-module": "openmed.service.privacy_proxy.settings"
+        },
         "OPENMED_PRIVACY_PROXY_TRUSTED_HOSTS": {
           "description": "Comma-separated allowed Host header values for the privacy proxy; the global '*' is rejected.",
           "type": "array",
