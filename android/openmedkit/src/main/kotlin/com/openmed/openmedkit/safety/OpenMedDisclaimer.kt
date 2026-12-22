@@ -1,6 +1,7 @@
 package com.openmed.openmedkit.safety
 
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
@@ -36,6 +37,7 @@ class OpenMedDisclaimer private constructor(row: JsonObject) {
     val text = row.getValue("text").jsonPrimitive.content
     val requiresAcknowledgement = row.getValue("requires_acknowledgement").jsonPrimitive.boolean
 
+    /** Record an explicit acknowledgement at [at], or return null when this tier needs none. */
     fun acknowledge(at: Instant): OpenMedNoticeAcknowledgement? {
         if (!requiresAcknowledgement) return null
         val micros = at.nano / 1_000
@@ -43,11 +45,14 @@ class OpenMedDisclaimer private constructor(row: JsonObject) {
         return OpenMedNoticeAcknowledgement(id, versionDigest, "${utcSeconds.format(at)}${fraction}+00:00")
     }
 
+    /** Accept only a receipt bound to this exact notice version with an offset timestamp. */
     fun permitsResults(receipt: OpenMedNoticeAcknowledgement?): Boolean {
         if (!requiresAcknowledgement) return true
         if (receipt == null || receipt.noticeId != id || receipt.versionDigest != versionDigest) return false
         return try {
-            Instant.parse(receipt.acknowledgedAt)
+            // Instant.parse accepts only a trailing Z before JDK 12, and so on
+            // Android before API 34; receipts end in +00:00 like Python's.
+            OffsetDateTime.parse(receipt.acknowledgedAt)
             true
         } catch (_: DateTimeParseException) {
             false
