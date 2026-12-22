@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with stable warning codes. Include Python helper markers in the static API
   diff (#5260).
 
+
+- The PHI-capable MCP server warns when Streamable HTTP starts on a
+  non-loopback listener. OpenMed 5.0 will refuse that bind. For remote access,
+  place the loopback listener behind an authenticated reverse proxy (#5269).
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability
