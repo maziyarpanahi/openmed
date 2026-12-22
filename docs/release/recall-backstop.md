@@ -60,7 +60,7 @@ details within the private incident process.
    ledger. The [evidence pack instructions](v3.0-journey-release-gate.md#capability-validation-evidence-packs)
    give the offline commands.
 
-6. **Decide whether a field-safety notice is needed.** Use the affected
+6. **Decide whether an operator safety notice is needed.** Use the affected
    versions, residual exposure and verified mitigation to determine whether
    operators must pin a model, install a patch or reprocess affected outputs.
    The responsible maintainer records the decision and rationale privately
