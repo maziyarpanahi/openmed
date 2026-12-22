@@ -103,9 +103,25 @@ def assess_release_composition(
     """Score the common cohort without exporting keys, cell values or class membership.
 
     Repeated rows form one order-independent multiset per unit per release.
-    Single-release and pairwise k use the same common cohort as composed k.
-    A drop pair shrinks at least one unit’s class below its size in both releases.
-    Higher-order intersections can reduce k even when no pair alone reduces it.
+    Single-release k counts every distinct unit in that release, so a class
+    that only shrinks because the other releases restrict it to the common
+    cohort is reported as an increase. Composed k uses the units present in
+    every release; a pair is scored over the units common to both of its
+    releases. A drop pair shrinks at least one unit’s class below its size in
+    both releases. Higher-order intersections can reduce k even when no pair
+    alone reduces it.
+
+    Args:
+        releases: Two or more released tables keyed by the same unit tokens.
+        target_k: Explicit k target for the composed classes.
+
+    Returns:
+        Aggregate scores and composition evidence. Unlinkable releases are
+        ``not_assessed``.
+
+    Raises:
+        ValueError: If fewer than two releases or a non-positive k are given,
+            or a release has invalid quasi-identifiers or generalization.
     """
     if len(releases) < 2 or type(target_k) is not int or target_k < 1:
         raise ValueError("composition requires two releases and a positive k")
@@ -126,7 +142,7 @@ def assess_release_composition(
     pairs = ()
     k = below = None
     if units:
-        singles = [Counter(table[u] for u in units) for table in tables]
+        singles = [Counter(table.values()) for table in tables]
         individual = tuple(min(census.values()) for census in singles)
         groups = Counter(tuple(table[u] for table in tables) for u in units)
         k = min(groups.values())
@@ -135,7 +151,10 @@ def assess_release_composition(
             (i + 1, j + 1)
             for i, j in combinations(range(len(tables)), 2)
             if _shrinks(
-                Counter((tables[i][u], tables[j][u]) for u in units),
+                Counter(
+                    (tables[i][u], tables[j][u])
+                    for u in tables[i].keys() & tables[j].keys()
+                ),
                 (singles[i], singles[j]),
             )
         )

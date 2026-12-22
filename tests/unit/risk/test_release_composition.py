@@ -70,3 +70,44 @@ def test_declared_age_generalization_is_applied():
         {"age": 1},
     )
     assert assess_release_composition([left, age], target_k=5).composed_k == 5
+
+
+def test_restriction_to_common_cohort_is_an_increase():
+    tokens = [
+        hmac.new(b"synthetic", str(i).encode(), hashlib.sha256).hexdigest()
+        for i in range(18)
+    ]
+    first = ReleasedTable(
+        [{"token": tokens[i], "region": "a"} for i in range(10)], ("region",), "token"
+    )
+    second = ReleasedTable(
+        [{"token": tokens[i], "region": "b"} for i in [0, 1, *range(10, 18)]],
+        ("region",),
+        "token",
+    )
+    result = assess_release_composition([first, second], target_k=5)
+    assert result.single_release_k == (10, 10)
+    assert result.composed_k == 2 and result.linked_units == 2
+    assert result.units_below_target == 2 and result.drop_pairs == ((1, 2),)
+    assert result.evidence.risk_status == "increase_observed"
+
+
+def test_drop_pair_is_scored_over_its_own_common_units():
+    tokens = [
+        hmac.new(b"synthetic", str(i).encode(), hashlib.sha256).hexdigest()
+        for i in range(10)
+    ]
+
+    def release(members):
+        return ReleasedTable(
+            [{"token": tokens[i], "region": "a"} for i in members],
+            ("region",),
+            "token",
+        )
+
+    result = assess_release_composition(
+        [release(range(6)), release(range(6)), release([0, 1, *range(6, 10)])],
+        target_k=2,
+    )
+    assert result.single_release_k == (6, 6, 6) and result.composed_k == 2
+    assert result.drop_pairs == ((1, 3), (2, 3))

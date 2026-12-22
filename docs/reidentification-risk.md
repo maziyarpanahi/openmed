@@ -123,12 +123,15 @@ privacy-unit column is removed before release output is written.
 `openmed.risk.release_composition.assess_release_composition` takes two or more
 `ReleasedTable` objects with keyed unit tokens, declared QIs and an optional
 generalization node and hierarchy. Supply level zero for values already
-generalized. The comparison uses distinct units present in every release.
+generalized. Composed k uses the distinct units present in every release.
+Each single-release k counts every distinct unit in that release, so a class
+that is large in each release but small among the units the releases share is
+reported as an increase.
 
 The result gives k for each individual release and for the joint intersection,
 the number of linked units below target and the one-based release pairs whose
-intersection shrinks a unit’s class below its size in both releases. Higher-order intersections can
-shrink classes further. Use `result.evidence` as the composition input to the
+intersection, over the units common to both, shrinks a unit’s class below its
+size in both releases. Higher-order intersections can shrink classes further. Use `result.evidence` as the composition input to the
 expert-review report. Missing keys or an empty common cohort yield an
 unassessed result.
 
