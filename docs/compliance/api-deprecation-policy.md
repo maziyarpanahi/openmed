@@ -123,6 +123,9 @@ where one exists.
   replacement="new_setting")` for an environment setting, response field or
   other behavior outside the Python symbol inventory. Use a fixed code and
   keep input values out of it. The warning starts with `[legacy_setting]`.
+  When OpenMed code warns on behalf of the application that called it, pass
+  `stacklevel=2`. Python hides a `DeprecationWarning` attributed to library
+  code under its default filters.
 
 The release API diff recognizes direct or module-qualified parameter
 decorators, attribute descriptor assignments, and `__getattr__` module aliases

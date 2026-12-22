@@ -153,3 +153,17 @@ def test_warn_deprecated_reports_a_stable_code():
         warn_deprecated("old_config", "4.3", "5.0", replacement="new_config")
     assert len(caught) == 1
     assert caught[0].filename == __file__
+
+
+def test_warn_deprecated_attributes_library_warnings_to_the_application():
+    def load_legacy_setting():
+        warn_deprecated("old_config", "4.3", "5.0", stacklevel=2)
+
+    with pytest.warns(DeprecationWarning, match=r"^\[old_config\]") as caught:
+        load_legacy_setting()
+    assert len(caught) == 1
+    assert caught[0].filename == __file__
+    assert caught[0].lineno == inspect.currentframe().f_lineno - 3
+    with pytest.raises(ValueError, match="stacklevel"):
+        warn_deprecated("old_config", "4.3", "5.0", stacklevel=0)
+

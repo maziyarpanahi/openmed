@@ -280,7 +280,12 @@ def deprecated_module(
 
 
 def warn_deprecated(
-    code: str, since: str, remove_in: str, *, replacement: str | None = None
+    code: str,
+    since: str,
+    remove_in: str,
+    *,
+    replacement: str | None = None,
+    stacklevel: int = 1,
 ) -> None:
     """Emit a coded warning for a setting, response shape or other non-symbol API.
 
@@ -289,15 +294,23 @@ def warn_deprecated(
         since: First OpenMed version that emits this warning.
         remove_in: Earliest release in which removal is planned.
         replacement: Optional replacement setting or API name.
+        stacklevel: Frame to attribute the warning to, counted from the caller
+            of this function as in :func:`warnings.warn`. The default names the
+            caller. Library code that warns on behalf of its own caller should
+            pass ``2`` so that the default warning filters show the warning in
+            application code.
 
     Raises:
-        ValueError: If the code or either version is empty.
+        ValueError: If the code or either version is empty, or ``stacklevel``
+            is less than 1.
     """
     _validate_versions(since, remove_in)
     if not code.strip():
         raise ValueError("code must not be empty")
+    if stacklevel < 1:
+        raise ValueError("stacklevel must be at least 1")
     warnings.warn(
         _message(f"[{code}] This behavior", since, remove_in, replacement),
         DeprecationWarning,
-        stacklevel=2,
+        stacklevel=stacklevel + 1,
     )
