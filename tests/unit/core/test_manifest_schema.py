@@ -688,3 +688,16 @@ def test_refresh_preserves_intended_use_only_for_same_model_and_task(tmp_path):
         "capability" not in entry and "regulatory_tier" not in entry
         for entry in (changed, derivative)
     )
+
+
+@pytest.mark.parametrize("tier", ["unknown", None, "future_tier", ["restricted"]])
+def test_unrecognized_model_tiers_fail_closed_to_restricted(tier):
+    from dataclasses import replace
+
+    from openmed.core.intended_use import RegulatoryTier
+
+    info = replace(
+        model_registry._model_info_from_row(_manifest_row_fixture()),
+        regulatory_tier=tier,
+    )
+    assert info.regulatory_obligations == RegulatoryTier.RESTRICTED.obligations

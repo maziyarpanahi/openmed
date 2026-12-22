@@ -64,10 +64,15 @@ class ModelInfo:
 
     @property
     def regulatory_obligations(self) -> frozenset[str]:
-        """Return the strictest safeguards when no tier has been declared."""
-        if self.regulatory_tier == "unknown":
+        """Return the tier's safeguards, or the strictest set for any other value.
+
+        ``"unknown"``, ``None`` and codes from a newer vocabulary resolve to the
+        restricted obligations, as the OpenMedKit catalogs do.
+        """
+        try:
+            return RegulatoryTier(self.regulatory_tier).obligations
+        except (TypeError, ValueError):
             return RegulatoryTier.RESTRICTED.obligations
-        return RegulatoryTier(self.regulatory_tier).obligations
 
     @property
     def size_mb(self) -> Optional[int]:
