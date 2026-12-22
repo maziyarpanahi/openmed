@@ -199,6 +199,15 @@ def human_factors_lane(capability: str, data: dict) -> tuple[str, dict, list[dic
     Args:
         capability: Declared capability for the measurement session.
         data: Local aggregate inputs and canonical snapshot digest.
+
+    Returns:
+        The lane state, its aggregate metrics and the source digests to bind.
+        Missing sources or a suppressed agreement rate give ``unknown``.
+
+    Raises:
+        EvidencePackError: With a controlled code for out-of-scope, malformed
+            or digest-inconsistent inputs, including snapshot rows whose tier
+            contradicts the capability's registered tier.
     """
     import json
     from importlib.resources import files
@@ -234,6 +243,8 @@ def human_factors_lane(capability: str, data: dict) -> tuple[str, dict, list[dic
         raise EvidencePackError("use_error_digest_mismatch")
     total = 0
     seen = set()
+    declared = load_intended_use_registry().declarations[capability]
+    declared_tier = declared.regulatory_tier.value
     if (
         not isinstance(snap["counts"], list)
         or len(snap["counts"]) > MAX_SNAPSHOT_SAMPLES
@@ -246,6 +257,7 @@ def human_factors_lane(capability: str, data: dict) -> tuple[str, dict, list[dic
             or row["capability"] not in (capability, "clinician_mode", "notice")
             or row["code"] not in tuple(UseErrorCode)
             or row["tier"] not in tuple(RegulatoryTier)
+            or (row["capability"] == capability and row["tier"] != declared_tier)
         ):
             raise EvidencePackError("invalid_use_error_snapshot")
         dimension = (row["code"], row["capability"], row["tier"])
