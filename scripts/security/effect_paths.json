@@ -11,6 +11,11 @@
       "classification": "governed"
     },
     {
+      "module": "openmed.structured.store.local",
+      "function": "JourneyWithdrawalParticipant._truncate_log",
+      "classification": "governed"
+    },
+    {
       "module": "openmed.service.job_payloads",
       "function": "JobPayloadStore.purge_job",
       "classification": "governed"
