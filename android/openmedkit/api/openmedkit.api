@@ -5596,6 +5596,41 @@ public final class com/openmed/openmedkit/receipt/ReceiptVerifier {
 	public final fun verify (Ljava/lang/String;[B)Lcom/openmed/openmedkit/receipt/ReceiptVerification;
 }
 
+public final class com/openmed/openmedkit/safety/OpenMedDisclaimer {
+	public static final field Companion Lcom/openmed/openmedkit/safety/OpenMedDisclaimer$Companion;
+	public final fun acknowledge (Ljava/time/Instant;)Lcom/openmed/openmedkit/safety/OpenMedNoticeAcknowledgement;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getLocale ()Ljava/lang/String;
+	public final fun getRequiresAcknowledgement ()Z
+	public final fun getText ()Ljava/lang/String;
+	public final fun getTier ()Ljava/lang/String;
+	public final fun getVersion ()Ljava/lang/String;
+	public final fun getVersionDigest ()Ljava/lang/String;
+	public final fun permitsResults (Lcom/openmed/openmedkit/safety/OpenMedNoticeAcknowledgement;)Z
+}
+
+public final class com/openmed/openmedkit/safety/OpenMedDisclaimer$Companion {
+	public final fun byId (Ljava/lang/String;)Lcom/openmed/openmedkit/safety/OpenMedDisclaimer;
+	public final fun forCapability (Ljava/lang/String;)Lcom/openmed/openmedkit/safety/OpenMedDisclaimer;
+	public final fun forTier (Ljava/lang/String;)Lcom/openmed/openmedkit/safety/OpenMedDisclaimer;
+}
+
+public final class com/openmed/openmedkit/safety/OpenMedNoticeAcknowledgement {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/openmed/openmedkit/safety/OpenMedNoticeAcknowledgement;
+	public static synthetic fun copy$default (Lcom/openmed/openmedkit/safety/OpenMedNoticeAcknowledgement;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openmed/openmedkit/safety/OpenMedNoticeAcknowledgement;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAcknowledgedAt ()Ljava/lang/String;
+	public final fun getNoticeId ()Ljava/lang/String;
+	public final fun getVersionDigest ()Ljava/lang/String;
+	public fun hashCode ()I
+	public final fun toJson ()Lkotlinx/serialization/json/JsonObject;
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/openmed/openmedkit/secrets/AndroidKeystore : com/openmed/openmedkit/secrets/OpenMedKeystore {
 	public static final field AES_GCM Ljava/lang/String;
 	public static final field AES_KEY_BITS I
