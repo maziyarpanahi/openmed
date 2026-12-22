@@ -2470,4 +2470,4 @@ The committed manifest contains 47 model rows with named benchmark evidence. Mis
 <!-- END MANIFEST BENCHMARK TABLE -->
 <!-- END MANIFEST CATALOG SURFACES -->
 
-The registry coherence workflow runs `python -m openmed.core.catalog_coherence`. Every manifest row must name a registered capability and its declared regulatory tier. Review missing declarations before updating the manifest.
+The registry coherence workflow runs `python -m openmed.core.catalog_coherence`. Every manifest row must name a registered capability and its declared regulatory tier. Review missing declarations before updating the manifest. The manual manifest refresh workflow applies the reviewed family/task rules from `scripts/manifest/backfill_regulatory_tier.py` before validation, so only rows with an unreviewed family/task pair still need an individual declaration.

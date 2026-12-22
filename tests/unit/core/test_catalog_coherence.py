@@ -215,3 +215,18 @@ def test_catalog_requires_reviewed_declaration(tmp_path, capsys, fields, error):
     assert "private-" not in output
     if error:
         assert "test/model" in output and error in output
+
+
+def test_manifest_refresh_applies_reviewed_rules_before_rebuilding_catalogs():
+    steps = (ROOT / ".github" / "workflows" / "manifest-refresh.yml").read_text(
+        encoding="utf-8"
+    )
+    order = [
+        "generate_manifest.py --output models.jsonl",
+        "python -m scripts.manifest.backfill_regulatory_tier\n",
+        "python -m scripts.manifest.validate_manifest",
+        "registry_ctl.py regenerate",
+        "build_swift_catalog.py",
+    ]
+    positions = [steps.index(command) for command in order]
+    assert positions == sorted(positions)
