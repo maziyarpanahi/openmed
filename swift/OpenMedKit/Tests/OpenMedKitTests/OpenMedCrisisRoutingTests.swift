@@ -2,7 +2,7 @@ import Foundation
 import OpenMedKit
 import XCTest
 
-final class OpenMedCrisisRoutingTests: XCTestCase {
+final class OpenMedCrisisRoutingTests: ContractGateTestCase {
     struct Vectors: Decodable {
         struct Case: Decodable {
             let locale: String
@@ -20,14 +20,17 @@ final class OpenMedCrisisRoutingTests: XCTestCase {
     func testSharedOfflineVectorsAndUserInitiatedLinks() throws {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        let vectors = try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: root.appending(path: "tests/fixtures/parity/crisis_routing_v1.json")))
+        let vectors = try JSONDecoder().decode(Vectors.self, from: ContractGateReporter.read(root.appending(path: "tests/fixtures/parity/crisis_routing_v1.json")))
         let router = try OpenMedCrisisRouting()
-        for row in vectors.cases {
-            let notice = try XCTUnwrap(router.route(capability: "mental_health", locale: row.locale, signal: true))
-            XCTAssertEqual(notice.text, vectors.genericNotice)
-            XCTAssertEqual(notice.matchedLocale, row.matched)
-            XCTAssertEqual(notice.resources.map(\.id), row.ids)
-            _ = OpenMedCrisisBanner(notice: notice)
+        // The cases have no id field, so their contract-gate ids are indexes.
+        for (index, row) in vectors.cases.enumerated() {
+            try contractCase("cases/\(index)", of: "crisis_routing_v1") {
+                let notice = try XCTUnwrap(router.route(capability: "mental_health", locale: row.locale, signal: true))
+                XCTAssertEqual(notice.text, vectors.genericNotice)
+                XCTAssertEqual(notice.matchedLocale, row.matched)
+                XCTAssertEqual(notice.resources.map(\.id), row.ids)
+                _ = OpenMedCrisisBanner(notice: notice)
+            }
         }
     }
 
