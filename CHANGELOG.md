@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-22
+
+OpenMed 4.3 is the long-term-support line for regulated deployments that pin
+4.x. Every capability now carries a reviewed intended-use declaration and
+regulatory tier, and validation evidence packs bind each capability to its
+evidence lanes, can be signed with Ed25519 and verify offline. Restricted
+capabilities need an explicit clinician scope in Python, Swift and Android,
+review content waits for an acknowledged notice, and hosts can show offline
+crisis guidance. The release also adds shadow-mode comparison, a
+corrective-action ledger, coordinated subject withdrawal, composed and
+free-text quasi-identifier risk scoring, EU evidence tooling and credentialed
+evaluation lanes that run on user-supplied corpora and report aggregates only.
+
+Every change planned for 5.0 now ships a deprecation, tracked in the
+[removals ledger](docs/migration/5.0-removals.json). See the
+[upgrade guide](docs/migration/4.2-to-4.3.md) for changes affecting existing
+clients. The 4.3 line receives security and recall-backstop fixes through
+February 2028 under the [backport policy](docs/release/lts-backport-policy.md).
+
+This release ships the G1a certification tooling but certifies no recall on
+credentialed data, and no independent review of the assurance documents has
+been recorded yet.
+
 ### Added
 
 - Define versioned intended-use declarations: four regulatory tiers, their
