@@ -104,6 +104,39 @@ def test_shadow_refuses_over_budget_and_invalid_sampling(monkeypatch):
         rt.ServiceRuntime.from_env()
 
 
+def test_shadow_comparison_runs_outside_the_request_context(monkeypatch):
+    from openmed.service.logging import current_request_id
+
+    configure(monkeypatch, 1)
+    seen = {}
+    active = {
+        "deidentified_text": "[NAME]",
+        "pii_entities": [{"label": "NAME", "start": 0, "end": 4}],
+    }
+
+    def predict(text, *, model_name, **kwargs):
+        seen[model_name] = current_request_id()
+        return active
+
+    monkeypatch.setattr(openmed, "deidentify", predict)
+    app = create_app()
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        response = client.post(
+            "/pii/deidentify", json={"text": NOTE, "model_name": ACTIVE}
+        )
+        assert response.status_code == 200
+
+        async def settle():
+            await asyncio.shield(app.state.shadow_task)
+
+        client.portal.call(settle)
+    assert seen[ACTIVE] is not None
+    assert seen[CANDIDATE] is None
+    assert 'openmed_service_shadow_total{outcome="compared"} 1' in (
+        app.state.metrics.render()
+    )
+
+
 @pytest.mark.parametrize("raw", ["", "  "])
 def test_blank_sample_rate_disables_shadowing(monkeypatch, raw):
     configure(monkeypatch, 0)

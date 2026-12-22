@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hashlib
 import json
 import os
@@ -3697,8 +3698,11 @@ async def _start_shadow_comparison(state, runtime, ticket, key, payload, active)
         if runtime.metrics is not None:
             runtime.metrics.record_shadow("busy")
         return
+    # A fresh context keeps the active request's trace, request ID and work
+    # tracking out of the comparison, so its spans never join that request.
     state.shadow_task = asyncio.create_task(
-        _shadow_comparison(state, runtime, ticket, key, payload, active)
+        _shadow_comparison(state, runtime, ticket, key, payload, active),
+        context=contextvars.Context(),
     )
 
 
