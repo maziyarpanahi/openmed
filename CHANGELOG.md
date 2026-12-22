@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Load user-supplied i2b2/VA 2010 concept, assertion and relation annotations
   for offline evaluation with `load_i2b2_2010` (#5293).
 
+### Changed
+
+- Check 4.3 LTS patch readiness against the immediately preceding tag, with
+  zero API additions or breaks and no candidate changelog Added section (#5258).
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability
