@@ -955,3 +955,36 @@ def test_empty_required_uid_is_refused_before_writing(tmp_path):
     ):
         deidentify_dicom_headers(source)
     assert source.read_bytes() == original
+
+
+
+def test_profile_skips_detector_for_text_without_letters_or_digits(tmp_path):
+    calls = []
+
+    def detector(text):
+        calls.append(text)
+        return []
+
+    for value in ("^", "^^^^", "  \t\n"):
+        assert dicom_module._clean_profile_text(value, detector) == value
+    assert dicom_module._clean_profile_text("Jane", detector) == "Jane"
+    assert calls == ["Jane"]
+
+    source = _write_synthetic_dicom(tmp_path / "separators.dcm")
+    dataset = pydicom.dcmread(source)
+    dataset.StudyDescription = "^^^^"
+    dataset.ContentSequence[0].TextValue = "^"
+    dataset.save_as(source, enforce_file_format=True)
+    deidentify_dicom_headers(
+        source,
+        policy={
+            "clean_descriptors": True,
+            "clean_structured_content": True,
+            "detector": detector,
+        },
+    )
+    cleaned = pydicom.dcmread(source)
+    assert cleaned.StudyDescription == "^^^^"
+    assert cleaned.ContentSequence[0].TextValue == "^"
+    assert "^" not in calls
+    assert "^^^^" not in calls
