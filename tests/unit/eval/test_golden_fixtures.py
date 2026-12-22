@@ -1520,6 +1520,7 @@ def test_malay_i18n_jsonl_fixture_offsets_and_checksum():
     assert gold_by_label["DATE"] == "17/08/1985"
     assert gold_by_label["PHONE"] == "+60 12-345 6789"
     assert gold_by_label["STREET_ADDRESS"] == "Jalan Merdeka 10"
+    assert gold_by_label["ZIPCODE"] == "50480"
     assert validate_malaysian_mykad(gold_by_label["ID_NUM"])
 
 
@@ -1592,6 +1593,7 @@ def test_tagalog_i18n_jsonl_fixture_offsets_and_ids():
         ("ID_NUM", 77, 91, "1234-5678-9012"),
         ("ID_NUM", 104, 118, "98-765432109-8"),
         ("STREET_ADDRESS", 128, 145, "Barangay Maligaya"),
+        ("ZIPCODE", 156, 161, "10012"),
     }
 
     ids_by_type = {
