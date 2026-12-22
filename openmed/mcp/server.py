@@ -577,6 +577,11 @@ def _structured_fastmcp(
                 _allow_non_loopback_bind()
             await super().run_streamable_http_async()
 
+        async def run_sse_async(self, mount_path: str | None = None) -> None:
+            if not _is_loopback_bind(self.settings.host):
+                _allow_non_loopback_bind()
+            await super().run_sse_async(mount_path)
+
         async def call_tool(
             self,
             name: str,
