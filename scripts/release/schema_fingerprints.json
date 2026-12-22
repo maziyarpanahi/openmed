@@ -2033,7 +2033,7 @@
     "schema_version": 1
   },
   "openmed/core/schemas/json/intended_use.schema.json": {
-    "fingerprint": "sha256:02e75cb58979f95a9f5bddd4b1537ee5018b73510fed64a4f2bf2420cf47949a",
+    "fingerprint": "sha256:d9d99357e226cff61e34dc99a6a704baeb00acc2a43591f04bd9a1a4f707e678",
     "properties": [
       "autonomous_clinical_action",
       "excluded_uses",

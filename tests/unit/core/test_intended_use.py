@@ -59,6 +59,13 @@ def test_round_trip():
         ("summary", "This diagnoses conditions.", "prohibited_summary_claim"),
         ("summary", "FDA-cleared.", "prohibited_summary_claim"),
         ("summary", "CE-marked.", "prohibited_summary_claim"),
+        ("summary", "Helps clinicians diagnose sepsis.", "prohibited_summary_claim"),
+        ("summary", "Diagnosed by the model.", "prohibited_summary_claim"),
+        ("summary", "Approved by the FDA.", "prohibited_summary_claim"),
+        ("summary", "FDA cleared for review.", "prohibited_summary_claim"),
+        ("summary", "fda—approved.", "prohibited_summary_claim"),
+        ("summary", "Carries the CE mark.", "prohibited_summary_claim"),
+        ("summary", "Clinically‐validated output.", "prohibited_summary_claim"),
     ],
 )
 def test_rejections(field, value, reason):
@@ -67,3 +74,17 @@ def test_rejections(field, value, reason):
         IntendedUse.from_dict(payload)
     assert str(failure.value) == failure.value.code == reason
     assert not jsonschema.Draft202012Validator(schema()).is_valid(payload)
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "Lists coded diagnosis mentions for review.",
+        "Once marked for review, spans stay local.",
+        "Not a medical device.",
+    ],
+)
+def test_neutral_summaries_are_accepted(summary):
+    payload = {**declaration(), "summary": summary}
+    assert IntendedUse.from_dict(payload).summary == summary
+    jsonschema.validate(payload, schema())
