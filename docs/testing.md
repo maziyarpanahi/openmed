@@ -357,3 +357,18 @@ For a locally authorized CEGS N-GRID 2016 de-identification export, set
 select `--suite cegs-ngrid-2016`. The suite fixes the edition to 2016. Its
 aggregate identifies the corpus as `cegs-n-grid` and records the DBMI /
 CEGS N-GRID access terms.
+
+
+For a paired comparison, repeat `--format` with `onnx-fp32`, `onnx-fp16`,
+`onnx-int8`, `mlx-fp`, `mlx-4bit`, or `mlx-8bit`. A bare format selects
+the cached reference snapshot. For a separate cached export, specify
+`--format onnx-int8=org/model-onnx@<40-character-commit>`. The export
+manifest must identify the same source repository and resolved reference
+commit. Pre-cache the appropriate tokenizer, weights, and runtime.
+
+The runner scores each variant on the same records and reports candidate
+recall minus reference recall for each unsuppressed label. A negative
+delta means measured recall loss. A skipped variant carries a reason
+(e.g. `model_not_cached`, `source_revision_unverified`, or
+`runtime_unavailable`), with no inferred delta. This command neither
+downloads nor exports models.
