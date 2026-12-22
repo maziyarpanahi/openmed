@@ -244,3 +244,15 @@ breach holds a shadow candidate, and the rollback decision for a live canary
 or stable candidate selects its last green version. Audit records bind the
 validated comparison digest. Keep the aggregate and the chosen limits with
 the release inputs to replay the decision.
+
+
+### Planning a 4.3 LTS backport
+
+In a full local clone with the source commits, maintenance branch and 4.3
+tags, run `python scripts/release/backport.py --target release/4.3 --pr 123`
+or pass commit IDs in pick order. The helper reads the merged PR's
+`backport-4.3` label, simulates the picks in a temporary clone, checks commit
+attribution and the Fixed/Security changelog entries, and compares the
+candidate's Python API with the latest reachable stable 4.3 tag. To apply a
+successful plan locally, check out the clean target branch and add `--apply`.
+Each commit carries its source SHA in the cherry-pick trailer.
