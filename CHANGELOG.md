@@ -30,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Load user-supplied i2b2/VA 2010 concept, assertion and relation annotations
   for offline evaluation with `load_i2b2_2010` (#5293).
 
+- Add `openmed eval study`, a CLI binding for the clinical-validation study
+  runner. It checks a JSON study config, runs the study offline, writes the
+  signed JSON report with an optional caller-held key, and exits 1 when the
+  study is not accepted or 2 for an invalid config, dataset or key, with
+  stable error codes and content-free output (#5298).
+
 ### Changed
 
 - Check 4.3 LTS patch readiness against the immediately preceding tag, with
