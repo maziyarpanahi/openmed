@@ -28,7 +28,18 @@ AXES = {
 
 
 def assertion_class(axes: dict) -> str:
-    """Map four validated ConText axes to an i2b2 assertion class."""
+    """Map four validated ConText axes to an i2b2 assertion class.
+
+    Args:
+        axes: ConText ``experiencer``, ``temporality``, ``negation`` and
+            ``uncertainty`` values for one span.
+
+    Returns:
+        The first class in mapping v1 precedence, or ``present``.
+
+    Raises:
+        ValueError: If an axis is missing or holds an unknown value.
+    """
     if any(axes.get(key) not in allowed for key, allowed in AXES.items()):
         raise ValueError("invalid_assertion_axes")
     for axis, values, label in PRECEDENCE:
@@ -40,7 +51,23 @@ def assertion_class(axes: dict) -> str:
 def score_i2b2_2010(
     fixtures, *, classifier=assert_context, minimum_gold_spans: int = 5
 ) -> dict:
-    """Evaluate in memory using only gold problem spans and native line boundaries."""
+    """Evaluate in memory using only gold problem spans and native line boundaries.
+
+    Args:
+        fixtures: i2b2 2010 fixtures from an authorized local corpus.
+        classifier: Callable with the ``assert_context`` signature.
+        minimum_gold_spans: Smallest gold support that releases a class row or
+            confusion cell.
+
+    Returns:
+        An aggregate-only report with per-class counts and rates, suppressed
+        small cells, micro and macro F1 and run provenance. It holds no concept
+        text, fixture identifiers or offsets.
+
+    Raises:
+        ValueError: If inputs are empty or invalid, or the classifier returns
+            spans that do not match the gold problems.
+    """
     if not fixtures or type(minimum_gold_spans) is not int or minimum_gold_spans < 1:
         raise ValueError("invalid_assertion_evaluation")
     counts = Counter()
