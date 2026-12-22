@@ -118,6 +118,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#5302).
 - Add `openmed config service-check` to report incompatible service settings
   before the 5.0 migration (#5265).
+- Pass typed evidence references with `OpenMedSpan(evidence=[EvidenceRef, ...])`
+  and read them back with `OpenMedSpan.evidence_refs`. The call keeps working
+  when 5.0 types the field as a list (#5261).
 - Cover unknown fields in Android model catalog rows (#5300).
 - Add stable-coded deprecation warnings for explicitly supplied parameters,
   instance attribute aliases, legacy module exports and settings or response
@@ -190,6 +193,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   MLX-named store APIs (#5266), the free-form span `evidence` object (#5261),
   direct `HashChainAuditLog` construction (#5262) and six service environment
   helpers (#5265) are scheduled for removal or replacement in 5.0.
+- The first span built with free-form evidence keys outside OpenMed's own
+  detectors emits one `DeprecationWarning` per process. Reading stored spans
+  does not warn (#5261).
 - Successful de-identification and decision responses announce the
   receipt-free response shape with `Deprecation` and `Link` headers (#5263).
 - The de-identification `shift_dates` boolean alias warns and is scheduled

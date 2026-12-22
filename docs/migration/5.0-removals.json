@@ -14,9 +14,11 @@
         "evidence"
       ]
     },
-    "replacement": "Typed EvidenceRef entries",
+    "replacement": "OpenMedSpan(evidence=[EvidenceRef, ...]) and OpenMedSpan.evidence_refs",
     "status": "deprecated",
-    "migration_anchor": "docs/migration/4.2-to-4.3.md#free-form-span-evidence"
+    "migration_anchor": "docs/migration/4.2-to-4.3.md#free-form-span-evidence",
+    "since": "4.3",
+    "remove_in": "5.0"
   },
   {
     "id": "P3",

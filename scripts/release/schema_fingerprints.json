@@ -3434,7 +3434,7 @@
     "schema_version": "1.0.0"
   },
   "openmed/core/schemas/json/span.schema.json": {
-    "fingerprint": "sha256:c6c3f3ffdf8fcb909b25a5a6085962cfaddfbfd8e15988a5240543f81f0e9999",
+    "fingerprint": "sha256:8a8dbf4cda1caaba56b90bd8817819fa4b16b08d0ab32c582c51081e36ced5e9",
     "properties": [
       "action",
       "canonical_label",
