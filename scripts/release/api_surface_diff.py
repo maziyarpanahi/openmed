@@ -55,6 +55,9 @@ class Symbol:
     fingerprint: str = ""
     source_target: str | None = None
     deprecated_parameters: tuple[str, ...] = ()
+    since: str | None = None
+    remove_in: str | None = None
+    replacement: str | None = None
 
     def public_dict(self) -> dict[str, object]:
         """Return the stable JSON representation without matching internals."""
@@ -63,6 +66,10 @@ class Symbol:
         payload.pop("fingerprint")
         if not self.deprecated_parameters:
             payload.pop("deprecated_parameters")
+        if not self.deprecated:
+            payload.pop("since", None)
+            payload.pop("remove_in", None)
+            payload.pop("replacement", None)
         return payload
 
 
@@ -454,6 +461,38 @@ def _deprecated_module_target(expression: ast.expr | None) -> str | None:
     return None
 
 
+def _extract_deprecation(
+    decorators: Iterable[ast.expr],
+) -> tuple[bool, str | None, str | None, str | None]:
+    for decorator in decorators:
+        is_call = isinstance(decorator, ast.Call)
+        target = decorator.func if is_call else decorator
+        is_deprecated_target = False
+        if isinstance(target, ast.Name) and target.id == "deprecated":
+            is_deprecated_target = True
+        elif isinstance(target, ast.Attribute) and target.attr == "deprecated":
+            is_deprecated_target = True
+
+        if is_deprecated_target:
+            since: str | None = None
+            remove_in: str | None = None
+            replacement: str | None = None
+            if is_call:
+                for kw in decorator.keywords:
+                    if kw.arg in ("since", "remove_in", "replacement"):
+                        if isinstance(kw.value, ast.Constant) and isinstance(
+                            kw.value.value, str
+                        ):
+                            if kw.arg == "since":
+                                since = kw.value.value
+                            elif kw.arg == "remove_in":
+                                remove_in = kw.value.value
+                            elif kw.arg == "replacement":
+                                replacement = kw.value.value
+            return True, since, remove_in, replacement
+    return False, None, None, None
+
+
 def _fingerprint(node: ast.AST, kind: str) -> str:
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         body = list(node.body)
@@ -493,6 +532,9 @@ def _function_symbol(
 ) -> Symbol:
     parameters = _parameters(node.args, drop_first=drop_first)
     kind = "async_function" if isinstance(node, ast.AsyncFunctionDef) else "function"
+    deprecated, since, remove_in, replacement = _extract_deprecation(
+        node.decorator_list
+    )
     return Symbol(
         name=f"{module}.{qualname}",
         module=module,
@@ -500,9 +542,12 @@ def _function_symbol(
         kind=kind,
         signature=_render_signature(parameters, node.returns),
         parameters=parameters,
-        deprecated=_is_deprecated(node.decorator_list),
+        deprecated=deprecated,
         fingerprint=_fingerprint(node, kind),
         deprecated_parameters=_deprecated_parameters(node.decorator_list, parameters),
+        since=since,
+        remove_in=remove_in,
+        replacement=replacement,
     )
 
 
@@ -555,6 +600,9 @@ def _class_symbols(node: ast.ClassDef, module: str) -> dict[str, Symbol]:
     if constructor is not None:
         parameters = _parameters(constructor.args, drop_first=True)
         signature = _render_signature(parameters, constructor.returns)
+    deprecated, since, remove_in, replacement = _extract_deprecation(
+        node.decorator_list
+    )
     class_name = f"{module}.{node.name}"
     symbols = {
         class_name: Symbol(
@@ -564,13 +612,16 @@ def _class_symbols(node: ast.ClassDef, module: str) -> dict[str, Symbol]:
             kind="class",
             signature=signature,
             parameters=parameters,
-            deprecated=_is_deprecated(node.decorator_list),
+            deprecated=deprecated,
             fingerprint=_fingerprint(node, "class"),
             deprecated_parameters=(
                 _deprecated_parameters(constructor.decorator_list, parameters)
                 if constructor is not None and parameters is not None
                 else ()
             ),
+            since=since,
+            remove_in=remove_in,
+            replacement=replacement,
         )
     }
     instance_attributes: set[str] = set()
@@ -863,6 +914,9 @@ def _resolve_imported_symbols(surface: Mapping[str, Symbol]) -> dict[str, Symbol
                 qualname=symbol.qualname,
                 deprecated=symbol.deprecated or target.deprecated,
                 source_target=symbol.source_target,
+                since=target.since,
+                remove_in=target.remove_in,
+                replacement=target.replacement,
             )
             if enriched != symbol:
                 updates[enriched.name] = enriched
@@ -882,6 +936,9 @@ def _resolve_imported_symbols(surface: Mapping[str, Symbol]) -> dict[str, Symbol
                         qualname=f"{symbol.qualname}.{suffix}",
                         deprecated=symbol.deprecated or member.deprecated,
                         source_target=member.name,
+                        since=member.since,
+                        remove_in=member.remove_in,
+                        replacement=member.replacement,
                     ),
                 )
         if not updates:
@@ -1039,6 +1096,7 @@ def diff_surfaces(
                     before=old,
                     after=new,
                     details=announced_parameters,
+                    replacement=new.replacement,
                 )
             )
         reasons = _narrowing_reasons(old, new)
@@ -1057,7 +1115,14 @@ def diff_surfaces(
     for name in sorted(added.keys() - renamed_new):
         symbol = added[name]
         if symbol.deprecated:
-            deprecated.append(Change(change="deprecated", symbol=name, after=symbol))
+            deprecated.append(
+                Change(
+                    change="deprecated",
+                    symbol=name,
+                    after=symbol,
+                    replacement=symbol.replacement,
+                )
+            )
         else:
             added_changes.append(Change(change="added", symbol=name, after=symbol))
             if symbol.deprecated_parameters:
