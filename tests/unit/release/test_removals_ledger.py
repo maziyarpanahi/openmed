@@ -26,6 +26,7 @@ def test_deprecated_entry_needs_the_named_marker_and_reverse_coverage(tmp_path):
         migration_anchor="docs/migration.md#test",
     )
     ledger.write_text(json.dumps([row]))
+    (tmp_path / "docs/migration.md").write_text("# Migration\n\n## Test\n")
     source = tmp_path / "openmed/test.py"
     source.parent.mkdir()
     source.write_text(
@@ -71,3 +72,49 @@ def test_parameter_marker_tracks_only_the_named_parameter(tmp_path):
         '@deprecated_parameter("old", since="4.3", remove_in="5.0", replacement="new")\ndef setup(*, old=None, new=None): pass'
     )
     assert _python_markers(source) == {"setup.old"}
+
+
+def test_entries_need_a_migration_heading_and_the_5_0_release(tmp_path):
+    ledger = tmp_path / LEDGER
+    ledger.parent.mkdir(parents=True)
+    (tmp_path / "openmed").mkdir()
+    (tmp_path / "openmed/old.py").write_text("class Old: pass\n")
+    guide = tmp_path / "docs/migration.md"
+    guide.write_text(
+        "# Migration\n\n```text\n## Fenced heading\n```\n\n"
+        "## `Old` API changes\n\n### Custom {#custom-id}\n"
+    )
+    row = dict(
+        id="test",
+        surfaces=["python"],
+        symbols={"openmed/old.py": ["Old"]},
+        status="planned",
+        replacement="New",
+    )
+    rows = [
+        {
+            **row,
+            "id": "heading",
+            "migration_anchor": "docs/migration.md#old-api-changes",
+        },
+        {**row, "id": "explicit", "migration_anchor": "docs/migration.md#custom-id"},
+        {**row, "id": "fenced", "migration_anchor": "docs/migration.md#fenced-heading"},
+        {**row, "id": "no-file", "migration_anchor": "docs/missing.md#old"},
+        {**row, "id": "outside", "migration_anchor": "../migration.md#old"},
+        {
+            **row,
+            "id": "release",
+            "since": "",
+            "remove_in": "6.0",
+            "migration_anchor": "docs/migration.md#old-api-changes",
+        },
+    ]
+    ledger.write_text(json.dumps(rows))
+
+    assert validate(tmp_path) == [
+        "fenced: missing migration anchor",
+        "no-file: invalid migration anchor",
+        "outside: invalid migration anchor",
+        "release: invalid since version",
+        "release: remove_in must be 5.0",
+    ]

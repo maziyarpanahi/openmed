@@ -6,9 +6,11 @@ import argparse
 import ast
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 LEDGER = Path("docs/migration/5.0-removals.json")
+REMOVAL_RELEASE = "5.0"
 
 
 def _python_markers(path: Path) -> set[str]:
@@ -113,6 +115,46 @@ def _has_marker(path: Path, symbol: str, source: str) -> bool:
     return False
 
 
+def _heading_anchor(text: str) -> str:
+    # Mirror the default Python-Markdown ``toc`` slug used by the MkDocs site.
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    text = re.sub(r"[^\w\s-]", "", text).strip().lower()
+    return re.sub(r"[-\s]+", "-", text)
+
+
+def _migration_anchor_issue(root: Path, anchor: object) -> str | None:
+    if not isinstance(anchor, str):
+        return "invalid migration anchor"
+    filename, _, fragment = anchor.partition("#")
+    path = (root / filename).resolve()
+    if (
+        not fragment
+        or path.suffix != ".md"
+        or not path.is_relative_to(root)
+        or not path.is_file()
+    ):
+        return "invalid migration anchor"
+    anchors = set()
+    fenced = False
+    for line in path.read_text().splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+            continue
+        heading = None if fenced else re.match(r"#{1,6}\s+(.+?)(?:\s+#+)?\s*$", line)
+        if heading is None:
+            continue
+        title = heading.group(1)
+        explicit = re.search(r"\{[^}]*#([\w-]+)[^}]*\}\s*$", title)
+        if explicit:
+            anchors.add(explicit.group(1))
+            title = title[: explicit.start()]
+        anchors.add(_heading_anchor(title))
+    if fragment not in anchors:
+        return "missing migration anchor"
+    return None
+
+
 def validate(root: Path) -> list[str]:
     """Return all missing markers, invalid entries and unlisted Python removals."""
     root = root.resolve()
@@ -145,6 +187,15 @@ def validate(root: Path) -> list[str]:
         if key in ids or row["status"] not in {"planned", "deprecated"}:
             issues.append(f"{key}: duplicate id or invalid status")
         ids.add(key)
+        if "since" in row and not (
+            isinstance(row["since"], str) and row["since"].strip()
+        ):
+            issues.append(f"{key}: invalid since version")
+        if row.get("remove_in", REMOVAL_RELEASE) != REMOVAL_RELEASE:
+            issues.append(f"{key}: remove_in must be {REMOVAL_RELEASE}")
+        anchor_issue = _migration_anchor_issue(root, row["migration_anchor"])
+        if anchor_issue:
+            issues.append(f"{key}: {anchor_issue}")
         if not isinstance(row["symbols"], dict):
             issues.append(f"{key}: invalid symbols")
             continue
