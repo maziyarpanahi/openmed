@@ -20,7 +20,7 @@ CORPUS = json.loads(
         encoding="utf-8"
     )
 )
-LANGUAGES = tuple(CORPUS["linguistic_reviews"])
+LANGUAGES = tuple(CORPUS["automated_checks"])
 
 
 class _FakeMCP:

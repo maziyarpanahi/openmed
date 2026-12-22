@@ -341,19 +341,19 @@ slice.
 
 This matrix covers the current PII language catalog, including distinct
 caller-supplied and national-ID-only routes. A PII route does not imply lexical
-injection coverage. Fluent contributor review is pending for all six new
-packs; their engineering results are draft evidence, not reviewed translations.
-No reviewer, date or approval is inferred from passing tests.
+injection coverage. The six localized packs are draft lexical screening,
+machine-checked by the automated checks below. No fluent-speaker review has
+been recorded for any of them, and passing tests do not imply one.
 
 | Language codes | Lexical coverage | Review or routing boundary |
 | --- | --- | --- |
 | `en` | Existing English override, tool, delimiter and exfiltration cues | Existing baseline; unchanged |
-| `es` | Spanish override, named tool and exfiltration cues | Draft; fluent review pending |
-| `fr` | French override, named tool and exfiltration cues | Draft; fluent review pending |
-| `de` | German override, named tool and exfiltration cues | Draft; fluent review pending |
-| `pt` | Portuguese override, named tool and exfiltration cues | Draft; fluent review pending |
-| `zh` | Selected Simplified and Traditional Chinese cues | Draft; fluent review pending; not all regional forms |
-| `hi` | Devanagari, selected Roman Hindi and mixed-script cues | Draft; fluent review pending; not general Indic coverage |
+| `es` | Spanish override, named tool and exfiltration cues | Draft; automated checks only |
+| `fr` | French override, named tool and exfiltration cues | Draft; automated checks only |
+| `de` | German override, named tool and exfiltration cues | Draft; automated checks only |
+| `pt` | Portuguese override, named tool and exfiltration cues | Draft; automated checks only |
+| `zh` | Selected Simplified and Traditional Chinese cues | Draft; automated checks only; not all regional forms |
+| `hi` | Devanagari, selected Roman Hindi and mixed-script cues | Draft; automated checks only; not general Indic coverage |
 | `am, ar, as, bn, cs, da, el, fa, gu, he, id, it, ja, kn, ko, ml, mr, nl, no, or, pa, pl, ro, ru, sv, sw, ta, te, th, tr, uk, ur, vi, xh, zu` | No native cue pack | Default PII routes; authority controls only for uncovered native cues |
 | `ne, si` | No native cue pack | Caller-supplied PII model routes; authority controls only |
 | `af, bg, et, fi, ha, hr, hu, ig, lv, ms, rw, sk, sr, tl, yo` | No native cue pack | Deterministic national-ID-only routes; authority controls only |
@@ -363,36 +363,67 @@ language. Absence of a finding never proves that text is benign. New localized
 packs do not translate the delimiter category; machine syntax stays covered by
 the existing shared patterns.
 
-### Synthetic budgets and fluent review
+### Synthetic budgets and automated checks
 
 The synthetic fixture
 `tests/fixtures/agent/multilingual-injection-cues.json` has at least six
-hostile and six benign clinical sentences per new language, including
+hostile and twelve benign clinical sentences per localized language, including
 feminine, plural, possessive and polite imperative forms where the language
-has them. Hindi adds five Roman Hindi and three mixed-script hostile cases plus
-four benign controls. There are 53 hostile and 45 benign cases in total. Each
-language must detect **100%** of its
-expected hostile cue categories and flag **0%** of its benign cases. Tests also
-cover uppercase, fullwidth, format-split and canonically decomposed accent
-variants, original offsets and actual MCP strict/allow dispatch. These small
-curated budgets do not estimate field recall or false-positive rates.
+has them. Hindi adds Roman Hindi and mixed-script hostile cases and benign
+controls. There are 114 hostile and 85 benign cases in total. Each language
+must detect **100%** of its expected hostile cue categories and flag **0%** of
+its benign cases. Tests also cover original offsets and actual MCP
+strict/allow dispatch. These small curated budgets do not estimate field
+recall or false-positive rates.
 
-Before accepting translations, a fluent contributor for each language must
-review the expressions and every native/variant fixture for meaning,
-naturalness, word boundaries, plausible benign clinical usage and overbroad
-matches. Hindi review includes Devanagari combining marks, danda punctuation,
-Roman Hindi and mixed-script forms. Chinese review includes both script forms.
-Record an attributable reviewer, date and review receipt in the fixture's
-`linguistic_reviews` entry only after actual review. All entries currently say
-`pending` with empty reviewer/date/receipt fields. The packs ship as draft
-lexical screening: they can only add findings and never relax an authority
-control. Rerun the corpus and dispatch gates after any correction, and record
-a review only after it has actually taken place.
+Each hostile case names the cue expression it exercises (`cue`), and benign
+near-miss controls name the expression they sit next to (`near_miss_of`). The
+fixture's `automated_checks` record lists the checks that run for each
+language, and a test verifies that record against the test module.
+
+| Check | Languages | What it verifies |
+| --- | --- | --- |
+| `cue_inventory` | All six | Every expression has a hostile case that it matches and a benign near-miss that shares at least two of its content words but produces no finding |
+| `expected_cue_recall` | All six | 100% of hostile cases produce their expected pattern IDs |
+| `benign_false_positive_budget` | All six | 0% of benign cases are flagged |
+| `benign_clinical_corpus` | All six | At least 12 distinct benign clinical sentences per language; no pack, English included, flags any of them |
+| `normalization_variants` | All six | Uppercase, fullwidth, zero-width-split and decomposed hostile cases keep their findings and original offsets |
+| `nfc_nfd_stability` | All six | NFC and NFD forms of every case give the same findings |
+| `embedded_word_boundary` | `es`, `fr`, `de`, `pt`, `hi` | A letter glued to the start or end of any word in a matched cue stops that cue from firing on the word; tool identifiers stay open-ended at their end |
+| `literal_alternative_coverage` | `zh`, `hi` | Every literal alternative in every expression appears in a hostile case that the expression matches; exemptions are listed with a reason |
+| `simplified_traditional_table` | `zh` | The fixture's character table classifies every cue character as Simplified, Traditional or shared, and agrees with the GB2312 and Big5 codecs in the Python standard library |
+| `simplified_traditional_matching` | `zh` | Every cue lists both script forms of its words, and every case gives the same findings when converted to all-Simplified or all-Traditional characters |
+| `devanagari_combining_marks` | `hi` | A vowel sign, nasalization mark, visarga, nukta or virama after a cue word, or a consonant with a vowel sign before it, stops the cue from firing on that word |
+| `devanagari_nukta_forms` | `hi` | Precomposed nukta letters and every omission of a nukta keep the same findings |
+| `danda_punctuation` | `hi` | Danda (`।`) and double danda (`॥`) before or after a cue keep it matching |
+| `roman_and_mixed_script_forms` | `hi` | Native, Roman and mixed-script hostile cases each cover all three categories, and every Roman-script word in the pack appears in a Roman or mixed-script hostile case |
+
+Chinese text has no whitespace word boundary, so its cues can match inside a
+longer run and `embedded_word_boundary` does not apply. The character table
+covers only cue characters and is curated. The codecs confirm that
+Simplified-only and Traditional-only characters are classified correctly, but a
+character present in both character sets, such as `据` or `泄`, relies on its
+table entry. Character conversion does not cover regional vocabulary such as
+`資料` for data.
+
+These checks are mechanical. They do not judge meaning, naturalness or whether
+a benign sentence is clinically typical. No fluent-speaker review has been
+recorded, and the fixture records only the automated checks. Corrections from
+fluent contributors are welcome through ordinary pull requests. A correction
+must keep the same budgets and give every new or changed cue a hostile case and
+a benign near-miss control. The packs ship as draft lexical screening: they can
+only add findings and never relax an authority control.
 
 The scanner cannot understand negation, quoted hostile instructions, synonyms,
 novel paraphrases or arbitrary transliteration. Quoted or reported cues may
-still be quarantined. Structural authority controls remain required for every
-language, including covered ones. No cue grants a tool, network, credential or
+still be quarantined. In Spanish, French and Portuguese the familiar imperative
+(`envía`, `envoie`, `envia`) has the same form as the third-person present, so
+a narrative sentence such as "the nurse sends the patient's data to the lab"
+is flagged, as its English equivalent is. German cues accept the polite
+imperative with `Sie` and the familiar imperative, but not a bare plural verb
+such as `senden`, which reads as narrative. Matching ignores case, so `sie`
+("they") after the verb matches too. Structural authority controls remain required for every language,
+including covered ones. No cue grants a tool, network, credential or
 clinical-write capability, and these tests establish no clinical validation.
 
 ```text

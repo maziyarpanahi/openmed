@@ -1,16 +1,19 @@
 """Privacy-safe result model for opt-in FHIR reference-server probes.
 
 The probe harness keeps URLs, credentials, and resources in memory. Only fixed
-case names and reason codes may cross into a report or test failure.
+case names and reason codes may cross into a report or test failure. The one
+free-form string in a report, the declared software version, appears only in
+the escaped form produced by :func:`escape_reference_version`.
 """
 
 from __future__ import annotations
 
 import re
+import string
 from dataclasses import dataclass
 from enum import Enum
 from itertools import islice
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
 from openmed.interop.fhir.concurrency_guard import (
@@ -43,6 +46,73 @@ SERVERS = ("hapi", "medplum", "aidbox")
 _STALE_VERSION = 'W/"openmed-stale"'
 _MARKER_SYSTEM = "urn:uuid"
 _SERVER_ID = re.compile(r"[A-Za-z0-9.-]{1,64}")
+# CapabilityStatement.software.version is an unconstrained FHIR string, so any
+# printable value up to this many UTF-8 bytes is accepted. Each byte becomes
+# one literal or one %XX token in the report form.
+_VERSION_MAX_BYTES = 64
+_VERSION_LITERAL = frozenset(string.ascii_letters + string.digits + ".-_")
+_REPORT_VERSION = re.compile(r"(?:[A-Za-z0-9._-]|%[0-9A-F]{2}){1,64}")
+
+
+def _is_reference_version(value: object) -> bool:
+    """Return whether ``value`` is a bounded, printable version string."""
+
+    return (
+        isinstance(value, str)
+        and 0 < len(value) <= _VERSION_MAX_BYTES
+        # Rejects control, format, and separator characters other than the
+        # ASCII space: newlines, tabs, NUL, escapes, and bidi overrides.
+        and value.isprintable()
+        and bool(value.strip())
+        and len(value.encode("utf-8")) <= _VERSION_MAX_BYTES
+    )
+
+
+def escape_reference_version(version: str) -> str:
+    """Return the deterministic report form of a declared server version.
+
+    FHIR R4 types ``CapabilityStatement.software.version`` as an unconstrained
+    ``string``, so a server may report a value such as ``edge:e23f1d9689``.
+    The raw value is only compared with the server's own CapabilityStatement.
+    Reports carry this form instead: ASCII letters, digits, ``.``, ``-``, and
+    ``_`` stay literal, and every other UTF-8 byte becomes an uppercase
+    ``%XX`` escape, including ``%`` itself. The mapping is injective, so two
+    versions never share a report form. The result uses only ASCII letters,
+    digits, ``.``, ``-``, ``_``, and ``%``, so it carries no whitespace,
+    quotes, path separators, or HTML and Markdown table syntax.
+
+    Args:
+        version: Declared version of 1 to 64 UTF-8 bytes with no control,
+            format, or separator characters other than the ASCII space.
+
+    Returns:
+        The escaped version, for example ``edge%3Ae23f1d9689``.
+
+    Raises:
+        ValueError: If ``version`` is not a valid declared version. The
+            message never repeats the value.
+    """
+
+    if not _is_reference_version(version):
+        raise ValueError("invalid reference server version")
+    return "".join(
+        character
+        if character in _VERSION_LITERAL
+        else "".join(f"%{byte:02X}" for byte in character.encode("utf-8"))
+        for character in version
+    )
+
+
+def _is_report_version(value: object) -> bool:
+    """Return whether ``value`` is the canonical report form of a version."""
+
+    if not isinstance(value, str) or _REPORT_VERSION.fullmatch(value) is None:
+        return False
+    try:
+        raw = unquote(value, errors="strict")
+    except UnicodeDecodeError:
+        return False
+    return _is_reference_version(raw) and escape_reference_version(raw) == value
 
 
 class Outcome(str, Enum):
@@ -56,7 +126,15 @@ class Outcome(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class ReferenceProfile:
-    """Declared software version and bounded test policy for one server."""
+    """Declared software version and bounded test policy for one server.
+
+    Attributes:
+        server: One of :data:`SERVERS`.
+        version: The exact ``CapabilityStatement.software.version`` the
+            server is expected to report. It is compared verbatim and never
+            copied into a result; see :attr:`report_version`.
+        base_url: Plain-HTTP loopback FHIR base URL without credentials.
+    """
 
     server: str
     version: str
@@ -65,14 +143,7 @@ class ReferenceProfile:
     def __post_init__(self) -> None:
         if self.server not in SERVERS:
             raise ValueError("unknown reference server")
-        if (
-            not isinstance(self.version, str)
-            or not self.version
-            or len(self.version) > 64
-            or not all(
-                character.isalnum() or character in ".-_" for character in self.version
-            )
-        ):
+        if not _is_reference_version(self.version):
             raise ValueError("invalid reference server version")
         parsed = urlsplit(self.base_url)
         if (
@@ -85,13 +156,25 @@ class ReferenceProfile:
         ):
             raise ValueError("reference server must use a local HTTP endpoint")
 
+    @property
+    def report_version(self) -> str:
+        """Return the escaped form of :attr:`version` used in results."""
+
+        return escape_reference_version(self.version)
+
     def __repr__(self) -> str:
-        return f"ReferenceProfile(server={self.server!r}, version={self.version!r})"
+        return (
+            f"ReferenceProfile(server={self.server!r}, version={self.report_version!r})"
+        )
 
 
 @dataclass(frozen=True, slots=True)
 class ConformanceResult:
-    """Result without endpoint, resource, identifier, or credential fields."""
+    """Result without endpoint, resource, identifier, or credential fields.
+
+    ``version`` holds the canonical report form from
+    :func:`escape_reference_version`, never a raw server string.
+    """
 
     server: str
     version: str
@@ -102,14 +185,8 @@ class ConformanceResult:
     def __post_init__(self) -> None:
         if self.server not in SERVERS or self.case not in CASES:
             raise ValueError("invalid conformance result")
-        if (
-            not isinstance(self.version, str)
-            or not self.version
-            or len(self.version) > 64
-            or not all(
-                character.isalnum() or character in ".-_" for character in self.version
-            )
-            or not isinstance(self.outcome, Outcome)
+        if not _is_report_version(self.version) or not isinstance(
+            self.outcome, Outcome
         ):
             raise ValueError("invalid conformance result")
         if self.reason_code not in {
@@ -146,8 +223,8 @@ def classify(
     """Classify a probe without copying its response or exception content.
 
     Args:
-        profile: Server profile whose name and declared version the result
-            carries.
+        profile: Server profile whose name and escaped declared version the
+            result carries.
         case: One of :data:`CASES`.
         supported: Whether the server advertised the probed interaction.
         passed: Whether the observed behavior matched the expectation.
@@ -163,28 +240,21 @@ def classify(
 
     if case not in CASES:
         raise ValueError("unknown conformance case")
+    version = profile.report_version
     if not supported:
         return ConformanceResult(
-            profile.server,
-            profile.version,
-            case,
-            Outcome.UNSUPPORTED,
-            "capability_absent",
+            profile.server, version, case, Outcome.UNSUPPORTED, "capability_absent"
         )
     if passed:
         return ConformanceResult(
-            profile.server, profile.version, case, Outcome.PASS, "observed"
+            profile.server, version, case, Outcome.PASS, "observed"
         )
     if not expected_variance:
         return ConformanceResult(
-            profile.server, profile.version, case, Outcome.FAIL, "unexpected_response"
+            profile.server, version, case, Outcome.FAIL, "unexpected_response"
         )
     return ConformanceResult(
-        profile.server,
-        profile.version,
-        case,
-        Outcome.EXPECTED_VARIANCE,
-        "server_variance",
+        profile.server, version, case, Outcome.EXPECTED_VARIANCE, "server_variance"
     )
 
 
@@ -270,8 +340,9 @@ def run_reference_server(
 
     Returns:
         One :class:`ConformanceResult` per entry in :data:`CASES`, in that
-        order. Any transport or parsing exception marks every case as
-        ``fail`` without copying the exception.
+        order. A CapabilityStatement whose ``software.version`` is absent or
+        differs from ``profile.version`` marks every case as ``fail``, as
+        does any transport or parsing exception; neither is copied.
 
     Raises:
         TypeError: If ``profile`` is not a :class:`ReferenceProfile`.
@@ -345,7 +416,7 @@ def run_reference_server(
             results.extend(
                 ConformanceResult(
                     profile.server,
-                    profile.version,
+                    profile.report_version,
                     case,
                     Outcome.UNSUPPORTED,
                     "profile_disabled",
@@ -548,7 +619,7 @@ def run_reference_server(
         results.append(
             ConformanceResult(
                 profile.server,
-                profile.version,
+                profile.report_version,
                 case,
                 Outcome.UNSUPPORTED,
                 "dependency_pending",

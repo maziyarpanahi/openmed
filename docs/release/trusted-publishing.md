@@ -85,6 +85,11 @@ under the existing unscoped npm name `openmed`.
   `npm publish --ignore-scripts --access public --provenance` uploads the package
   without running lifecycle hooks in the credential-bearing step. Provenance
   links the package to the tag workflow and source commit.
+- Before the upload, the job reads the package's current `latest` dist-tag and
+  passes `--tag` from `scripts/release/npm_dist_tag.py`. A version at or above
+  `latest` keeps `latest`. A patch for an older line, such as 4.3.5 after
+  4.4.0, publishes under `maintenance-4.3` so `latest` stays on the newest
+  line. The REST client job applies the same rule.
 - Recovery dispatches query an existing npm version before publishing.
   An existing package is skipped only when its registry `gitHead` matches the
   immutable tag and its downloaded tarball contents match a fresh tag build;
