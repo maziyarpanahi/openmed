@@ -266,7 +266,7 @@ the release inputs to replay the decision.
 ### Planning a 4.3 LTS backport
 
 In a full local clone with the source commits, maintenance branch and 4.3
-tags, run `python scripts/release/backport.py --target release/4.3 --pr 123`
+tags, run `python scripts/release/backport.py --target release/v4.3 --pr 123`
 or pass commit IDs in pick order. The helper reads the merged PR's
 `backport-4.3` label, simulates the picks in a temporary clone, checks commit
 attribution and the Fixed/Security changelog entries, and compares the

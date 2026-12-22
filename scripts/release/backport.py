@@ -17,6 +17,9 @@ else:
     import check_repo_policy
 
 
+LTS_BRANCH = "release/v4.3"
+
+
 class BackportError(ValueError):
     """Controlled policy or local Git refusal reason."""
 
@@ -87,7 +90,8 @@ def backport(
 
     Args:
         root: Local non-shallow repository with source commits and LTS tags.
-        target: Local LTS branch to use as the prospective base.
+        target: Local LTS branch to use as the prospective base. Only
+            ``release/v4.3``, the branch the release workflows cover, is accepted.
         commits: Explicit commits from merged, eligible pull requests in pick order.
         pr: Alternatively, one merged, eligible pull request number.
         apply: Cherry-pick only in a clean checkout already on the target.
@@ -95,9 +99,9 @@ def backport(
     """
     if bool(commits) == (pr is not None) or not target or target.startswith("-"):
         raise BackportError("invalid_inputs")
-    base = _sha(root, f"refs/heads/{target}")
-    if target in {"master", "main"}:
+    if target != LTS_BRANCH:
         raise BackportError("maintenance_branch_required")
+    base = _sha(root, f"refs/heads/{target}")
     tags = _git(root, "tag", "--merged", base, "--list", "v4.3.*").splitlines()
     versions = [t for t in tags if re.fullmatch(r"v4\.3\.(0|[1-9][0-9]*)", t)]
     if not versions:

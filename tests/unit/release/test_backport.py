@@ -27,7 +27,7 @@ def repo(tmp_path, monkeypatch):
     git(tmp_path, "add", ".")
     git(tmp_path, "commit", "-qm", "initial")
     git(tmp_path, "tag", "v4.3.0")
-    git(tmp_path, "branch", "release/4.3")
+    git(tmp_path, "branch", "release/v4.3")
     (package / "__init__.py").write_text("def existing():\n    return 2\n")
     with (tmp_path / "CHANGELOG.md").open("a") as f:
         f.write("- Fix observed value.\n")
@@ -41,19 +41,19 @@ def eligible(*args, **kwargs):
 
 def test_dry_run_and_local_apply(repo):
     head = git(repo, "rev-parse", "HEAD")
-    base = git(repo, "rev-parse", "release/4.3")
-    args = dict(target="release/4.3", commits=[head], lookup=eligible)
+    base = git(repo, "rev-parse", "release/v4.3")
+    args = dict(target="release/v4.3", commits=[head], lookup=eligible)
     plan = backport(repo, **args)
     assert plan == {
-        "target": "release/4.3",
+        "target": "release/v4.3",
         "base": base,
         "lts_tag": "v4.3.0",
         "commits": [head],
         "applied": False,
     }
-    assert git(repo, "rev-parse", "release/4.3") == base
+    assert git(repo, "rev-parse", "release/v4.3") == base
     assert git(repo, "branch", "--show-current") == "master"
-    git(repo, "checkout", "-q", "release/4.3")
+    git(repo, "checkout", "-q", "release/v4.3")
     assert backport(repo, apply=True, **args)["applied"]
     assert f"(cherry picked from commit {head})" in git(
         repo, "log", "-1", "--format=%B"
@@ -70,11 +70,13 @@ def test_pr_lookup_and_policy_refusals(repo):
         assert endpoint == "pulls/12/commits?per_page=100" and opts["paginate"]
         return [{"sha": head}]
 
-    assert backport(repo, target="release/4.3", pr=12, lookup=lookup)["commits"] == [
+    assert backport(repo, target="release/v4.3", pr=12, lookup=lookup)["commits"] == [
         head
     ]
     with pytest.raises(BackportError, match="eligible_merged_pr"):
-        backport(repo, target="release/4.3", commits=[head], lookup=lambda *a, **k: [])
+        backport(repo, target="release/v4.3", commits=[head], lookup=lambda *a, **k: [])
+    with pytest.raises(BackportError, match="maintenance_branch_required"):
+        backport(repo, target="release/4.3", commits=[head], lookup=eligible)
     for file, extra, reason in [
         ("openmed/__init__.py", "\ndef new_api():\n    pass\n", "public_api_added"),
         ("CHANGELOG.md", "\n### Added\n- Feature.\n", "changelog_section_refused"),
@@ -83,16 +85,16 @@ def test_pr_lookup_and_policy_refusals(repo):
             stream.write(extra)
         git(repo, "commit", "-qam", "amend candidate", "--amend")
         with pytest.raises(BackportError, match=reason):
-            backport(repo, target="release/4.3", commits=["HEAD"], lookup=eligible)
+            backport(repo, target="release/v4.3", commits=["HEAD"], lookup=eligible)
 
 
 def test_forbidden_attribution_and_dirty_checkout(repo):
     head = git(repo, "rev-parse", "HEAD")
-    git(repo, "checkout", "-q", "release/4.3")
+    git(repo, "checkout", "-q", "release/v4.3")
     (repo / "untracked.txt").write_text("local work")
     with pytest.raises(BackportError, match="clean_target_checkout"):
         backport(
-            repo, target="release/4.3", commits=[head], apply=True, lookup=eligible
+            repo, target="release/v4.3", commits=[head], apply=True, lookup=eligible
         )
     assert git(repo, "rev-parse", "HEAD") == git(repo, "rev-parse", "v4.3.0")
     git(repo, "checkout", "-q", "master")
@@ -104,4 +106,4 @@ def test_forbidden_attribution_and_dirty_checkout(repo):
         "fix\n\nCo-authored-by: Extra <extra@example.test>",
     )
     with pytest.raises(BackportError, match="attribution_refused"):
-        backport(repo, target="release/4.3", commits=["HEAD"], lookup=eligible)
+        backport(repo, target="release/v4.3", commits=["HEAD"], lookup=eligible)
