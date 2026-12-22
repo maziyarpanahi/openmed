@@ -985,7 +985,9 @@ counts, threshold decisions and coverage limitations leave the scorer.
 Pass a measured `text_qi_risk` result as `text_qi_report` to
 `build_release_expert_review_evidence` to attach its aggregate k, target,
 unit and span counts, limitations, and source report digest for qualified
-review. The reviewer must confirm that the supplied text cohort corresponds
+review. The structured release-risk gate fails when the attached k is below
+its target; unmapped spans are reported, not scored. The reviewer must confirm
+that the supplied text cohort corresponds
 to the release. Images and genomic data still require separate assessment.
 
 To include rare attributes in the joint QI profile, supply both

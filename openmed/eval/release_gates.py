@@ -5504,6 +5504,13 @@ def _structured_release_risk_check(
     }
     if any(post_violation_counts.values()):
         violations["post_transform_violations"] = post_violation_counts
+    if evidence.free_text is not None and evidence.free_text.k < (
+        evidence.free_text.target_k
+    ):
+        violations["free_text_k_anonymity"] = {
+            "configured": evidence.free_text.target_k,
+            "achieved": evidence.free_text.k,
+        }
     if evidence.composition.risk_status in {"increase_observed", "inconclusive"}:
         violations["composition_risk_status"] = "no_material_increase_observed_required"
     if evidence.composition.release_count == 1 and (
