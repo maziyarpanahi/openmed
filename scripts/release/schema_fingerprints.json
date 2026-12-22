@@ -3630,7 +3630,7 @@
     "schema_version": "1.0.0"
   },
   "openmed/core/schemas/json/validation_evidence_pack.schema.json": {
-    "fingerprint": "sha256:36cbf09cc5b404c3055266c229836dfca84d6f6c29ba27f55413c5619b54185c",
+    "fingerprint": "sha256:91c80ba119c252242644ff1d722114afea854dc8b8003616256c1f05f74b52f1",
     "properties": [
       "capability",
       "claims",
