@@ -34,7 +34,20 @@ class UseErrorRecorder:
     def record(
         self, code: UseErrorCode | str, capability: str, tier: RegulatoryTier | str
     ) -> None:
-        """Record one event using only registered codes and a known tier."""
+        """Record one event using only registered codes and a known tier.
+
+        Args:
+            code: A closed :class:`UseErrorCode` value.
+            capability: A registered capability code or entry point, or the
+                generic ``clinician_mode`` or ``notice`` check.
+            tier: The regulatory tier. For a registered capability it must
+                equal the declared tier.
+
+        Raises:
+            ValueError: With a controlled code when a dimension is unknown, the
+                tier contradicts the registry or a bound is reached. The
+                message never echoes the rejected value.
+        """
         try:
             code = UseErrorCode(code)
             tier = RegulatoryTier(tier)
@@ -44,11 +57,11 @@ class UseErrorRecorder:
         if type(capability) is not str:
             raise ValueError("unknown_use_error_capability")
         capability = registry.entry_points.get(capability, capability)
-        if capability not in registry.declarations and capability not in {
-            "clinician_mode",
-            "notice",
-        }:
+        declaration = registry.declarations.get(capability)
+        if declaration is None and capability not in {"clinician_mode", "notice"}:
             raise ValueError("unknown_use_error_capability")
+        if declaration is not None and declaration.regulatory_tier != tier:
+            raise ValueError("use_error_tier_mismatch")
         key = (code.value, capability, tier.value)
         with self._lock:
             if key not in self._counts and len(self._counts) >= MAX_SNAPSHOT_SAMPLES:
@@ -59,12 +72,23 @@ class UseErrorRecorder:
 
     @contextmanager
     def capture(self) -> Iterator[UseErrorRecorder]:
-        """Count primitive refusals in this context until the block exits."""
+        """Count primitive refusals in this context until the block exits.
+
+        Yields:
+            This recorder. Events reported by safety primitives in this
+            context, and in contexts copied from it, are counted until exit.
+        """
         active = True
 
         def record(code: str, capability: str, tier: str) -> None:
-            if active:
+            if not active:
+                return
+            try:
                 self.record(code, capability, tier)
+            except ValueError:
+                # Counting is best-effort: an unregistered host capability or
+                # a bound must never replace the primitive's own refusal code.
+                return
 
         token = _use_error_sink.set(record)
         try:
@@ -74,7 +98,12 @@ class UseErrorRecorder:
             _use_error_sink.reset(token)
 
     def snapshot(self) -> dict:
-        """Return a detached, sorted snapshot with counts and bounded dimensions."""
+        """Return a detached, sorted snapshot with counts and bounded dimensions.
+
+        Returns:
+            ``schema_version`` and a list of ``code``, ``capability``, ``tier``
+            and ``count`` entries; no timestamps, identifiers or content.
+        """
         with self._lock:
             return {
                 "schema_version": 1,

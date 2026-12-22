@@ -67,7 +67,18 @@ class OpenMedDisclaimer:
     def require_acknowledgement(
         self, receipt: NoticeAcknowledgement | None, *, capability: str = "notice"
     ) -> None:
-        """Reject an absent or unbound receipt when this tier requires one."""
+        """Reject an absent or unbound receipt when this tier requires one.
+
+        Args:
+            receipt: The receipt from :meth:`acknowledge`, or ``None``.
+            capability: Registered capability code reported to an active
+                use-error recorder; ``notice`` when none applies.
+
+        Raises:
+            ValueError: ``acknowledgement_required`` for a missing receipt and
+                ``invalid_acknowledgement`` for one bound to another notice,
+                version or a naive timestamp.
+        """
         if not self.requires_acknowledgement:
             return
         if receipt is None:

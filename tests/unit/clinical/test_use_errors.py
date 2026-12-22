@@ -121,3 +121,24 @@ def test_swift_shared_code_vector():
         (root / "tests/fixtures/parity/use_error_codes_v1.json").read_bytes()
     )
     assert sorted(code.value for code in UseErrorCode) == vector
+
+
+def test_recording_never_changes_a_primitive_refusal():
+    recorder = UseErrorRecorder()
+    notice = OpenMedDisclaimer.for_tier("restricted")
+    with recorder.capture():
+        with pytest.raises(ValueError, match="^acknowledgement_required$"):
+            notice.require_acknowledgement(None, capability="host-feature")
+        with pytest.raises(ValueError, match="^acknowledgement_required$"):
+            notice.require_acknowledgement(None, capability="deidentify")
+    assert recorder.snapshot()["counts"] == []
+
+
+def test_registered_capability_tier_must_match_the_registry():
+    recorder = UseErrorRecorder()
+    with pytest.raises(ValueError, match="^use_error_tier_mismatch$"):
+        recorder.record("export_before_review", "deidentify", "restricted")
+    recorder.record("export_before_review", "notice", "informational")
+    assert [entry["tier"] for entry in recorder.snapshot()["counts"]] == [
+        "informational"
+    ]
