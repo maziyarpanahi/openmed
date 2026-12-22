@@ -100,6 +100,8 @@ public struct OpenMedCrisisRouting: Sendable {
     }
 
     private static func keys(_ locale: String) -> [String] {
+        // ASCII only, as in Python and the web kit: lowercasing maps the Kelvin sign to "k".
+        guard locale.unicodeScalars.allSatisfy(\.isASCII) else { return [] }
         let tag = locale.replacingOccurrences(of: "_", with: "-").lowercased()
         guard tag.range(of: #"\A[a-z]{2,3}(?:-[a-z]{4})?(?:-[a-z]{2}|-[0-9]{3})?\z"#, options: .regularExpression) != nil else { return [] }
         let parts = tag.components(separatedBy: "-")

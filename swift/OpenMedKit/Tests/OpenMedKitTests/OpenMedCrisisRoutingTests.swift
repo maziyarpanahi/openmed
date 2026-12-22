@@ -59,4 +59,15 @@ final class OpenMedCrisisRoutingTests: ContractGateTestCase {
             XCTAssertThrowsError(try OpenMedCrisisRouting(overrideData: Data(invalid.utf8)))
         }
     }
+
+    func testNonASCIILocaleTagsGetOnlyTheGenericNotice() throws {
+        let row = #"{"id":"local","label":"Site resource","url":"https://example.org/info","source_url":"https://example.org/provenance","verified_on":"2025-04-02"}"#
+        let router = try OpenMedCrisisRouting(overrideData: Data(#"{"schema_version":1,"locales":{"kk":[\#(row)]}}"#.utf8))
+        XCTAssertEqual(try router.route(capability: "mental_health", locale: "kk", signal: true)?.matchedLocale, "kk")
+        for locale in ["\u{212A}\u{212A}", "en-\u{130}T", "e\u{17F}"] {
+            let notice = try XCTUnwrap(router.route(capability: "mental_health", locale: locale, signal: true))
+            XCTAssertNil(notice.matchedLocale, locale)
+            XCTAssertTrue(notice.resources.isEmpty, locale)
+        }
+    }
 }
