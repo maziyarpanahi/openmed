@@ -1,5 +1,6 @@
 """Check both import paths from a fresh module cache."""
 
+import os
 import subprocess
 import sys
 
@@ -35,3 +36,16 @@ def test_canonical_path_and_openmrs_import_without_alias():
         ],
         check=True,
     )
+
+
+def test_legacy_import_warning_names_the_importer_under_default_filters():
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONWARNINGS"}
+    completed = subprocess.run(
+        [sys.executable, "-c", "import openmed.interop.fhir_bulk"],
+        capture_output=True,
+        check=True,
+        env=env,
+        text=True,
+    )
+    assert "<string>:1: DeprecationWarning" in completed.stderr
+    assert "openmed.interop.fhir.bulk" in completed.stderr

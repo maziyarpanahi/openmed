@@ -263,7 +263,10 @@ def deprecated_module(
     message = _message(module, since, remove_in, replacement)
 
     if warn_on_import:
-        warnings.warn(message, DeprecationWarning, stacklevel=2)
+        # Frame 2 is the deprecated module body; frame 3 is the importer once
+        # the warnings machinery skips the importlib bootstrap frames. Naming
+        # the importer keeps the warning visible under the default filters.
+        warnings.warn(message, DeprecationWarning, stacklevel=3)
 
     def __getattr__(name: str) -> Any:
         if not name.startswith("__"):
