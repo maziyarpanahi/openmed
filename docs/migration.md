@@ -263,3 +263,10 @@ The boolean remains supported through 4.x. Python warns at the call site.
 REST exposes the fixed notice in the `OpenMed-Deprecation` response header
 and MCP in `metadata.deprecation_notice`. Use the existing method argument
 alone to select date shifting.
+
+`OpenMed-Deprecation` appears only when a request sends `shift_dates`. It is
+separate from the RFC 9745 `Deprecation` and `Link` headers that
+`/pii/deidentify` sends on every successful response for the receipt-free
+representation (see [Policy receipts](#policy-receipts)). RFC 9745 marks a
+whole resource as deprecated, so a request field that is deprecated uses the
+OpenMed header instead.
