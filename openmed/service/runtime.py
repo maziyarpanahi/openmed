@@ -60,6 +60,8 @@ _LOGGER = logging.getLogger(__name__)
 
 SERVICE_PRELOAD_ENV_VAR = "OPENMED_SERVICE_PRELOAD_MODELS"
 SERVICE_SERVED_MODELS_ENV_VAR = "OPENMED_SERVICE_SERVED_MODELS"
+SERVICE_SHADOW_MODEL_ENV_VAR = "OPENMED_SERVICE_SHADOW_MODEL"
+SERVICE_SHADOW_SAMPLE_RATE_ENV_VAR = "OPENMED_SERVICE_SHADOW_SAMPLE_RATE"
 DEFAULT_SERVED_MODELS = (
     "disease_detection_superclinical",
     "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1",
@@ -505,6 +507,32 @@ def parse_service_batch_max_queue_wait_ms(raw_value: Optional[str]) -> float:
     if parsed < 0:
         raise ValueError(
             f"{SERVICE_BATCH_MAX_QUEUE_WAIT_MS_ENV_VAR} must be greater than or equal to 0"
+        )
+    return parsed
+
+
+def parse_shadow_sample_rate(raw_value: Optional[str]) -> float:
+    """Parse the fraction of de-identification requests compared in shadow.
+
+    Args:
+        raw_value: Raw ``OPENMED_SERVICE_SHADOW_SAMPLE_RATE`` value.
+
+    Returns:
+        A finite fraction from 0 to 1. Unset or blank disables sampling.
+
+    Raises:
+        ValueError: If the value is not a number from 0 to 1. The message names
+            the variable and never repeats the value.
+    """
+    if raw_value is None or not raw_value.strip():
+        return 0.0
+    try:
+        parsed = float(raw_value)
+    except ValueError:
+        parsed = math.nan
+    if not math.isfinite(parsed) or not 0 <= parsed <= 1:
+        raise ValueError(
+            f"{SERVICE_SHADOW_SAMPLE_RATE_ENV_VAR} must be a number from 0 to 1"
         )
     return parsed
 
@@ -1062,9 +1090,19 @@ class ServiceRuntime:
                 "Served model configuration must contain public identifiers only"
             )
 
-        if not 0 <= self.shadow_sample_rate <= 1:
+        rate = self.shadow_sample_rate
+        if (
+            isinstance(rate, bool)
+            or not isinstance(rate, (int, float))
+            or not 0 <= rate <= 1
+        ):
             raise ValueError("Shadow sample rate must be between 0 and 1")
         if self.shadow_sample_rate:
+            if self.shadow_model is None:
+                raise ValueError(
+                    f"{SERVICE_SHADOW_MODEL_ENV_VAR} is required when "
+                    f"{SERVICE_SHADOW_SAMPLE_RATE_ENV_VAR} is above 0"
+                )
             self.validate_served_model(self.shadow_model)
             if not is_local_only(self.config):
                 raise ValueError("Shadow inference requires local-only model execution")
@@ -1106,9 +1144,10 @@ class ServiceRuntime:
             profile=profile,
             config=config,
             preload_models=preload_models,
-            shadow_model=os.getenv("OPENMED_SERVICE_SHADOW_MODEL") or None,
-            shadow_sample_rate=float(
-                os.getenv("OPENMED_SERVICE_SHADOW_SAMPLE_RATE", "0")
+            shadow_model=(os.getenv(SERVICE_SHADOW_MODEL_ENV_VAR) or "").strip()
+            or None,
+            shadow_sample_rate=parse_shadow_sample_rate(
+                os.getenv(SERVICE_SHADOW_SAMPLE_RATE_ENV_VAR)
             ),
             served_models=(
                 tuple(

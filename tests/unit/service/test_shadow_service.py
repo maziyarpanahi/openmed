@@ -100,5 +100,29 @@ def test_shadow_refuses_over_budget_and_invalid_sampling(monkeypatch):
     with pytest.raises(ValueError, match="warm-pool budget"):
         rt.ServiceRuntime.from_env()
     monkeypatch.setenv("OPENMED_SERVICE_SHADOW_SAMPLE_RATE", "nan")
-    with pytest.raises(ValueError, match="sample rate"):
+    with pytest.raises(ValueError, match="SHADOW_SAMPLE_RATE"):
+        rt.ServiceRuntime.from_env()
+
+
+@pytest.mark.parametrize("raw", ["", "  "])
+def test_blank_sample_rate_disables_shadowing(monkeypatch, raw):
+    configure(monkeypatch, 0)
+    monkeypatch.setenv("OPENMED_SERVICE_SHADOW_SAMPLE_RATE", raw)
+    assert rt.ServiceRuntime.from_env().shadow_sample_rate == 0.0
+
+
+@pytest.mark.parametrize("raw", ["private-rate", "1.5", "-0.1", "inf"])
+def test_invalid_sample_rate_names_the_setting_without_the_value(monkeypatch, raw):
+    configure(monkeypatch, 0)
+    monkeypatch.setenv("OPENMED_SERVICE_SHADOW_SAMPLE_RATE", raw)
+    with pytest.raises(ValueError) as caught:
+        rt.ServiceRuntime.from_env()
+    assert "OPENMED_SERVICE_SHADOW_SAMPLE_RATE" in str(caught.value)
+    assert raw not in str(caught.value)
+
+
+def test_sampling_requires_a_shadow_model(monkeypatch):
+    configure(monkeypatch, 1)
+    monkeypatch.setenv("OPENMED_SERVICE_SHADOW_MODEL", " ")
+    with pytest.raises(ValueError, match="OPENMED_SERVICE_SHADOW_MODEL is required"):
         rt.ServiceRuntime.from_env()
