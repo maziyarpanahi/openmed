@@ -566,6 +566,13 @@ with clinician_mode(purpose="review", acknowledgement=ack) as receipt:
     result = decide(request)
 ```
 
+The guard covers the entry points listed in the intended-use registry. The
+command line, the REST service and the MCP server cannot open a scope, so
+`openmed decision-qualify` fails with `clinician_mode_required` and their
+decision endpoints return a denied result. Decision calibration evaluation and
+qualification refuse outside a scope instead of reporting every example as
+denied.
+
 The accepted purposes are `review`, `research` and `quality_assurance`.
 The receipt carries the purpose, notice ID and version digest. Structured
 decisions return a denied result outside the scope. Other restricted entry

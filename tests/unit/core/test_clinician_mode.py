@@ -180,3 +180,58 @@ def test_guarded_suggestion_decorates_at_import_and_refuses_at_call():
     )
     assert not hasattr(clinical.build_guarded_suggestion.__wrapped__, "__wrapped__")
 
+
+def test_calibration_and_qualification_refuse_instead_of_reporting_denials():
+    from openmed.eval.decision_qualification import (
+        DecisionQualificationError,
+        fit_decision_thresholds,
+    )
+    from openmed.structured.decision import (
+        DecisionCalibrationExample,
+        DeterministicDecisionBackend,
+        evaluate_decision_calibration,
+    )
+
+    example = DecisionCalibrationExample(
+        slice_name="synthetic",
+        request=DecisionRequest(
+            mode=DecisionMode.FIXED_CHOICE,
+            input_text="Synthetic review priority is urgent.",
+            options=("urgent", "routine"),
+        ),
+        expected_choices=("urgent",),
+    )
+    with pytest.raises(ClinicianModeError, match="^clinician_mode_required$"):
+        evaluate_decision_calibration([example])
+    with pytest.raises(DecisionQualificationError, match="^clinician_mode_required$"):
+        fit_decision_thresholds([example], backend=DeterministicDecisionBackend())
+
+
+def test_decision_qualify_command_names_the_missing_scope(capsys):
+    import json
+
+    from openmed.cli.main import main
+    from tests.unit.eval import test_decision_qualification as fixtures
+
+    status = main(
+        [
+            "decision-qualify",
+            "--backend",
+            "deterministic",
+            "--development",
+            str(fixtures.DEVELOPMENT),
+            "--evaluation",
+            str(fixtures.EVALUATION),
+            "--calibration-id",
+            "site.triage",
+            "--min-examples-per-option",
+            "2",
+            "--json",
+        ]
+    )
+
+    assert status == 1
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["message"] == (
+        "Decision qualification failed: clinician_mode_required."
+    )

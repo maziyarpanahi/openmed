@@ -1560,7 +1560,8 @@ def decide(
         try:
             require_clinician_mode("decisions")
         except ClinicianModeError as exc:
-            access.update(allowed=False, code=str(exc))
+            # Copy: a caller-supplied policy may return a read-only mapping.
+            access = {**access, "allowed": False, "code": str(exc)}
     try:
         profile = _calibration_profile(normalized, calibration_profiles)
     except DecisionUnsupportedError:
@@ -1881,8 +1882,14 @@ def evaluate_decision_calibration(
     backend: DecisionBackend | None = None,
     profile: DecisionCalibrationProfile = DEFAULT_CALIBRATION_PROFILE,
 ) -> dict[str, Any]:
-    """Evaluate coverage, accuracy, and ECE on named frozen slices."""
+    """Evaluate coverage, accuracy, and ECE on named frozen slices.
 
+    Raises:
+        ClinicianModeError: Outside an acknowledged clinician review scope,
+            instead of reporting every example as denied and uncovered.
+    """
+
+    require_clinician_mode("decisions")
     if not examples:
         raise DecisionError("calibration evaluation requires examples")
     grouped: dict[str, list[tuple[DecisionResult, DecisionCalibrationExample]]] = {}
