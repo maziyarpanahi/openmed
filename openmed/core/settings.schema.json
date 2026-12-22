@@ -1716,7 +1716,7 @@
           "x-module": "openmed.eval.datasets.cmeee"
         },
         "OPENMED_I2B2_2010_PATH": {
-          "description": "Directory of i2b2 2010 assertion data (credentialed corpus under data-use terms).",
+          "description": "Directory of i2b2/VA 2010 concept, assertion and relation data (credentialed corpus under data-use terms).",
           "type": "string",
           "x-env-format": "path",
           "x-user-supplied": true,
