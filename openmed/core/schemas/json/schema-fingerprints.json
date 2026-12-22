@@ -363,7 +363,7 @@
     "schema_version": 1
   },
   "settings": {
-    "fingerprint": "sha256:ba1e2304be196bf5821ccdb8966430d3b35e3a77a85a91ce374a02c15ba6c332",
+    "fingerprint": "sha256:92ca3eecc62d24c511926769b370479becf9beda658512380260a25794bcfcca",
     "properties": [
       "core",
       "eval_datasets",

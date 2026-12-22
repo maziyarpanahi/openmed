@@ -361,13 +361,14 @@ Library runtime switches outside OpenMedConfig: caches, model loading and verifi
 
 Signing keys and thresholds for release, evaluation and audit evidence. Keys are secrets and declare no default.
 
-10 settings.
+11 settings.
 
 | Variable | Description | Type | Default | Bounds | Secret | Module |
 | --- | --- | --- | --- | --- | --- | --- |
 | `OPENMED_ANNOTATION_KEY` | HMAC key that hashes surfaces during annotation import. | string | secret, no default | - | yes | `openmed.cli.annotation_interchange` |
 | `OPENMED_AUDIT_KEY` | HMAC key that verifies signed audit reports. | string | secret, no default | - | yes | `openmed.cli.main` |
 | `OPENMED_FEDERATED_EVAL_KEY` | Key that signs federated leakage evaluation reports. | string | secret, no default | - | yes | `openmed.eval.harness` |
+| `OPENMED_G1A_PUBLIC_KEY_FILE` | Path to the trusted raw Ed25519 reviewer public key that verifies credentialed G1a recall certifications for the leaderboard. | string (path) | user-supplied, no default | - | no | `openmed.eval.leaderboard` |
 | `OPENMED_JOURNEY_RELEASE_KEY` | HMAC key, at least 32 bytes, that signs Journey release packets. | string | secret, no default | - | yes | `openmed.eval.journey_release` |
 | `OPENMED_KIT_RELEASE_KEY` | HMAC key, at least 32 bytes, that signs kit release packets. | string | secret, no default | - | yes | `openmed.eval.kit_release` |
 | `OPENMED_READINESS_KEY` | Key that signs release-readiness reports; unset uses a local development key that is not secret. | string | secret, no default | - | yes | `openmed.eval.release_readiness` |
