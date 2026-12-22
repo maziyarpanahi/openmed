@@ -579,7 +579,18 @@ __all__ = [
 
 
 def service_setting_findings(environ: Mapping[str, str]) -> list[dict[str, str]]:
-    """Check declared types and bounds offline, returning names and codes only."""
+    """Check declared types and bounds offline, returning names and codes only.
+
+    Args:
+        environ: Environment mapping to check. Only ``OPENMED_SERVICE_*`` keys
+            are inspected.
+
+    Returns:
+        Findings sorted by setting name, each ``{"name", "code"}`` with code
+        ``unknown_setting`` or ``invalid_value``. Values are never returned,
+        and an unknown name that is not a plain identifier is reported as
+        ``invalid_setting_name``.
+    """
     from jsonschema import Draft202012Validator
 
     declarations = {d.name: d for d in setting_declarations("service")}
