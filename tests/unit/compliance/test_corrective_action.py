@@ -68,6 +68,23 @@ def test_skip_and_duplicate_rejected_without_mutation():
 
 
 @pytest.mark.parametrize(
+    "capability",
+    [
+        "clinical_measurements",
+        "mental_health",
+        "review_evidence",
+        "structured_extraction",
+        "clinical.assertion",
+        "clinical.medication_relations",
+        "clinical.sdoh",
+        "clinical.temporal_relations",
+    ],
+)
+def test_declared_capabilities_can_carry_corrective_actions(capability):
+    assert action(capabilities=(capability,)).capabilities == (capability,)
+
+
+@pytest.mark.parametrize(
     "changes",
     [
         {"source": "private note"},

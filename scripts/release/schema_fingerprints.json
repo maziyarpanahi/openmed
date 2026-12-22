@@ -944,7 +944,7 @@
     "schema_version": "1.0.0"
   },
   "openmed/core/schemas/json/corrective_action.schema.json": {
-    "fingerprint": "sha256:4ae88112577ae556ed6537bc6cbb2c1574a9861250c20f00b917ebeebd49b8d9",
+    "fingerprint": "sha256:806749f1f426169c7840277f4faa643c0cf9a67a000eb8fc44ebc7708a8d6a24",
     "properties": [
       "after_evidence_digest",
       "artifact_digests",
