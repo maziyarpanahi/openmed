@@ -2829,6 +2829,7 @@ class JourneyWithdrawalParticipant:
                 self._compact_metadata(rows)
                 tx.mutated = True
         self.compact(subject_ref_digest)
+        self._truncate_log()
         return len(rows)
 
     def _compact_metadata(self, rows: list[_WithdrawalRow]) -> None:
@@ -2866,6 +2867,20 @@ class JourneyWithdrawalParticipant:
                     if row["blob_hash"]:
                         self.blobs.compact_withdrawn(row["blob_hash"])
 
+    def _truncate_log(self) -> bool:
+        # SQLite keeps the withdrawn rows' earlier page images in the
+        # write-ahead log until a checkpoint copies the compacted pages back
+        # (secure_delete zeroes the freed cells), so truncate the log now.
+        from .postgres import PostgresJourneyStore
+
+        if isinstance(self.store, PostgresJourneyStore):
+            return True
+        with self.store._lock:
+            row = self.store._connection.execute(
+                "PRAGMA wal_checkpoint(TRUNCATE)"
+            ).fetchone()
+        return row is not None and row[0] == 0
+
     def _manifest(self, ref: str):
         return self.store._connection.execute(
             "SELECT record_digest, payload_hash, blob_hash FROM journey_withdrawn_records WHERE subject_digest = ?",
@@ -2875,7 +2890,7 @@ class JourneyWithdrawalParticipant:
     def verify(self, subject_ref_digest: str) -> bool:
         """Re-select, verify the digest trail and check configured local blob storage."""
         tombstone = self.tombstone(subject_ref_digest)
-        if tombstone is None:
+        if tombstone is None or not self._truncate_log():
             return False
         with self._transaction(subject_ref_digest):
             rows = self._manifest(subject_ref_digest)

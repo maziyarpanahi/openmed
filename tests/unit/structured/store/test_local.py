@@ -688,3 +688,30 @@ def test_blob_reads_observe_committed_withdrawal_before_compaction(
         participant = JourneyWithdrawalParticipant(reopened)
         participant.compact(ref)
         assert participant.verify(ref)
+
+
+def test_subject_withdrawal_leaves_no_payload_in_the_write_ahead_log(tmp_path):
+    from openmed.structured.store import (
+        JourneyWithdrawalParticipant,
+        journey_subject_ref,
+    )
+
+    def on_disk() -> bytes:
+        return b"".join(
+            path.read_bytes()
+            for path in tmp_path.iterdir()
+            if path.name.startswith("journey.db")
+        )
+
+    store = SQLiteJourneyStore(tmp_path / "journey.db", encryption=PLAINTEXT_DEV)
+    participant = JourneyWithdrawalParticipant(store)
+    ref = journey_subject_ref(_fact().subject_id)
+    with store:
+        with store.transaction(committed_at=COMMITTED_1) as tx:
+            assert tx.put_artifact(_artifact()).ok
+            assert tx.put_evidence(_evidence()).ok
+            assert tx.put_fact(_fact()).ok
+        assert b"synthetic-condition" in on_disk()
+        assert participant.apply(ref, participant.plan(ref)) == 3
+        assert participant.verify(ref)
+        assert b"synthetic-condition" not in on_disk()

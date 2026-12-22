@@ -392,6 +392,10 @@ Pass the full `LocalJourneyStore` to compact its local blob directory as well.
 For a standalone metadata backend, pass `blobs=local_artifact_store` if it owns
 local blobs. The attached blob store checks committed metadata tombstones on
 reads and writes, including while an interrupted physical unlink awaits retry.
+For SQLite, withdrawal also checkpoints and truncates the write-ahead log, so
+earlier page images of the removed rows do not stay on disk, and verification
+fails while another connection blocks that checkpoint. On PostgreSQL, deleted
+rows stay in table and WAL storage until `VACUUM` and WAL recycling.
 External object stores, backups and database storage reclamation
 have independent retention policies. Retry interrupted blob removal with
 `participant.compact(ref)` and check `participant.verify(ref)`.
