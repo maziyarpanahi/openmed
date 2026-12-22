@@ -1,6 +1,7 @@
 """In-memory, hand-checkable EDF fixtures; never real recordings."""
 
 import struct
+from itertools import groupby
 
 
 def synthetic_edf(
@@ -93,6 +94,28 @@ def synthetic_edf(
             payload += (onset.encode() + b"\x14extra\x14\x00").ljust(256, b"\x00")
         records.append(payload)
     return header + b"".join(records)
+
+
+def synthetic_hypnogram_edf(stages, epoch_seconds=30):
+    """Generate an annotation-only EDF+C hypnogram, one annotation per stage run.
+
+    ``stages`` holds one Sleep-EDF stage string per epoch.
+    """
+
+    tals = [b"+0\x14\x14\x00"]
+    onset = 0
+    for stage, run in groupby(stages):
+        seconds = len(list(run)) * epoch_seconds
+        tals.append(f"+{onset}\x15{seconds}\x14{stage}\x14\x00".encode("ascii"))
+        onset += seconds
+    payload = b"".join(tals)
+    samples = (len(payload) + 1) // 2
+    source = synthetic_edf(
+        kind="EDF+C", annotation_only=True, duration="0", onsets=("+0",)
+    )
+    # One signal: 512 header bytes, samples-per-record field at byte 472.
+    header = replace_field(source[:512], 472, 8, samples)
+    return header + payload.ljust(samples * 2, b"\x00")
 
 
 def replace_field(payload, start, size, text):
