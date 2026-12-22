@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `scripts/docs/check_regulatory_claims.py`, a docs lint that fails on
+  unnegated FDA, CE, clinical-validation or clinical-use certification claims
+  in `README.md` and `docs/**/*.md` (#5299).
+
 - Add deprecation warnings for explicitly supplied parameters, instance
   attribute aliases, legacy module exports and settings or response formats
   with stable warning codes. Include Python helper markers in the static API
