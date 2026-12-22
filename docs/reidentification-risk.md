@@ -959,8 +959,12 @@ For the broader legal and operational boundary, see
 `openmed.risk.text_qi_bridge.bridge_text_qis` accepts local documents with
 detected spans and a `TextQIPolicy`. It verifies offsets and surfaces, then
 groups exact ages into bands, full dates into years, US ZIP codes into
-three-digit prefixes and location or occupation labels into caller-supplied
-group codes. Unmapped values are counted in the column profile.
+three-digit prefixes and location, occupation or job-title labels into
+caller-supplied group codes. A surface the policy cannot generalize is counted
+as unmapped in the column profile and left out of the row, so the row looks the
+same as one with no detection for that column. Treat any k computed while
+unmapped counts are non-zero as an upper bound, and extend the policy until
+they reach zero.
 
 Feed `result.rows` directly to `kanon_report` and specify the relevant column
 names from `result.profile["columns"]`. Rows stay local. To treat multiple

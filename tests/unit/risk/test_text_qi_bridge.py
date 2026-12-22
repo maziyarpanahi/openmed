@@ -40,6 +40,15 @@ def test_all_columns_and_direct_tabular_input():
         assert value not in json.dumps([result.rows, result.profile])
 
 
+def test_job_title_spans_use_the_occupation_lookup():
+    doc = TextQIDocument(
+        "weld artist", [EntityPrediction("weld artist", "JOB_TITLE", 1.0, 0, 11)]
+    )
+    result = bridge_text_qis([doc], POLICY)
+    assert result.rows[0]["occupation_group"] == "trade"
+    assert result.profile["columns"]["occupation_group"]["span_count"] == 1
+
+
 def test_keyed_hash_binding_and_grouping():
     token = hmac_text_hash("subject", KEY)
 

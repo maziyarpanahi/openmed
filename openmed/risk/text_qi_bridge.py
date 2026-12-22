@@ -21,6 +21,7 @@ _COLUMNS = {
     "ZIPCODE": "zip3",
     "LOCATION": "region",
     "OCCUPATION": "occupation_group",
+    "JOB_TITLE": "occupation_group",
 }
 _COLS = tuple(dict.fromkeys(_COLUMNS.values()))
 
