@@ -813,7 +813,7 @@ classification:
     - compliance/separated-projections.md
     - compliance/breach-notification-runbook.md
     - compliance/templates/breach-report-template.md
-    - compliance/templates/field-safety-notice.md
+    - compliance/templates/operator-safety-notice.md
     - compliance/privacy-release-gate.md
     - guides/fhir-omop-interoperability.md
     - interop/archive-safety.md

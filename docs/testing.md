@@ -303,6 +303,10 @@ Following this checklist keeps the docs accurate and the automation pipelines gr
 
 ### Offline credentialed de-identification evaluation
 
+The user guide for this runner is
+[Run the credentialed i2b2 de-identification benchmark](evaluation/credentialed-i2b2.md). This section
+covers the contributor workflow.
+
 Point `OPENMED_I2B2_PATH` at your authorized local i2b2 de-identification XML
 directory (2006 or 2014). Pre-cache the fast tokenizer, configuration and
 safetensors weights for the token classifier before entering the offline

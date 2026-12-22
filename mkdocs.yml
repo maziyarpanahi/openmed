@@ -759,7 +759,7 @@ nav:
       - Separated Projection Boundaries: compliance/separated-projections.md
       - Breach Notification Runbook: compliance/breach-notification-runbook.md
       - Breach Report Template: compliance/templates/breach-report-template.md
-      - Field-Safety Notice Template: compliance/templates/field-safety-notice.md
+      - Operator Safety Notice Template: compliance/templates/operator-safety-notice.md
       - Privacy Release-Gate Aggregator: compliance/privacy-release-gate.md
       - FHIR and OMOP Interoperability: guides/fhir-omop-interoperability.md
       - Archive Extraction Safety: interop/archive-safety.md

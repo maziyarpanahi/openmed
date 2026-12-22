@@ -37,7 +37,7 @@ details within the private incident process.
    add a synthetic regression for the failing label or affected redaction
    path. Prepare the smallest eligible change for `release/v4.3`, run the
    regression there and add an entry to `CHANGELOG.md`. Follow the
-   [4.3 LTS backport policy](https://github.com/maziyarpanahi/openmed/blob/358357b53998dd79a84bfd7172034a6008458aef/docs/release/lts-backport-policy.md).
+   [4.3 LTS backport policy](lts-backport-policy.md).
    For a shared defect the policy lands the fix on `master` first and
    backports the reviewed commit. A defect confined to 4.3 can be fixed
    directly on the LTS branch. Record whether model containment alone
@@ -64,7 +64,9 @@ details within the private incident process.
    versions, residual exposure and verified mitigation to determine whether
    operators must pin a model, install a patch or reprocess affected outputs.
    The responsible maintainer records the decision and rationale privately
-   against the CAPA ID. Follow the [incident notification runbook](../compliance/breach-notification-runbook.md)
+   against the CAPA ID. Draft any notice from the
+   [operator safety notice template](../compliance/templates/operator-safety-notice.md).
+   Follow the [incident notification runbook](../compliance/breach-notification-runbook.md)
    with the site's incident owner when privacy exposure is suspected.
 
 7. **Coordinate the advisory.** Follow the private reporting and disclosure

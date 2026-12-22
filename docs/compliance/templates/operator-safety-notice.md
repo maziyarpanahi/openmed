@@ -1,4 +1,4 @@
-# Field-Safety Notice Template
+# Operator Safety Notice Template
 
 Use this template to tell deployers about a safety-relevant defect in a
 released OpenMed version or artifact. Replace every bracketed placeholder

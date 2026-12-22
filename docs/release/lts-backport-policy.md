@@ -29,7 +29,9 @@ Report security defects privately under the
 [security reporting policy](https://github.com/maziyarpanahi/openmed/blob/master/SECURITY.md).
 For a recall regression, record the affected label or gate and the aggregate
 before-and-after result using the [validation procedure](../clinical-validation-protocol.md#running-a-study).
-Use synthetic examples in public PRs.
+The [recall backstop runbook](recall-backstop.md) covers containment, the
+library patch and the advisory for a recall regression. Use synthetic examples
+in public PRs.
 
 Features, public API additions and changes to defaults belong on the current
 development line. A dependency update that raises a minimum supported runtime
@@ -46,7 +48,9 @@ or dependency version also belongs there.
 3. Open a focused PR against the 4.3 maintenance branch. Preserve the original
    commit reference when cherry-picking and adapt it to the supported 4.3 API.
    Record the fix in the patch changelog and run the affected regression checks
-   and normal release gates on that branch.
+   and normal release gates on that branch. `python scripts/release/changelog.py
+   --lts-line 4.3` drafts the patch notes from the latest 4.3 tag and refuses
+   anything other than a patch bump.
 4. The maintainer reviews compatibility, evidence and CI before approving the
    backport for the next 4.3 patch release.
 
