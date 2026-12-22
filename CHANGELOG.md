@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A JSON Schema for `MapleTaskResult.to_dict()` and
+  `validate_maple_task_result` to check saved Maple output
+  ([#5081](https://github.com/maziyarpanahi/openmed/issues/5081)).
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability
