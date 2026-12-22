@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   non-loopback listener. OpenMed 5.0 will refuse that bind. For remote access,
   place the loopback listener behind an authenticated reverse proxy (#5269).
 
+- Load user-supplied i2b2/VA 2010 concept, assertion and relation annotations
+  for offline evaluation with `load_i2b2_2010` (#5293).
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability
