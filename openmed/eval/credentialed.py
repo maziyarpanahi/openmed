@@ -273,7 +273,11 @@ def run_credentialed(
 
             if year not in (None, 2010) or model_id or revision != "main" or formats:
                 raise CredentialedEvalError("invalid_assertion_suite_options")
-            report = score_i2b2_2010(load_i2b2_2010())
+            try:
+                fixtures = load_i2b2_2010()
+            except (OSError, ValueError, RuntimeError):
+                raise CredentialedEvalError("corpus_unavailable") from None
+            report = score_i2b2_2010(fixtures)
             report.update(dua=I2B2_2010_DUA, metadata={"data_origin": "credentialed"})
         elif suite == "i2b2-2012-temporal":
             from openmed.eval.datasets.i2b2_2012 import load_i2b2_2012

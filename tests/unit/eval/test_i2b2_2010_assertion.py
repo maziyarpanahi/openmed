@@ -102,3 +102,19 @@ def test_cli_preflight_and_offline_output(tmp_path, monkeypatch):
     assert result["mapping_version"] == 1
     assert result["cue_lexicon_digest"].startswith("sha256:")
     assert all(v["status"] == "suppressed" for v in result["by_class"].values())
+
+
+def test_cli_reports_unavailable_corpus_without_content(tmp_path, monkeypatch, capsys):
+    corpus = write_i2b2_2010_corpus(tmp_path / "private-input")
+    next(corpus.rglob("*.con")).write_text("not an annotation line\n")
+    args = ["eval", "credentialed", "--suite", "i2b2-2010-assertion", "--output"]
+    for value in (None, str(corpus)):
+        if value is None:
+            monkeypatch.delenv("OPENMED_I2B2_2010_PATH", raising=False)
+        else:
+            monkeypatch.setenv("OPENMED_I2B2_2010_PATH", value)
+        assert main([*args, str(tmp_path / "report.json")]) == 2
+        diagnostic = capsys.readouterr().err
+        assert "corpus_unavailable" in diagnostic
+        assert "private-input" not in diagnostic
+    assert not (tmp_path / "report.json").exists()
