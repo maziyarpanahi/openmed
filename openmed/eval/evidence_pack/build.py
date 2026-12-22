@@ -97,7 +97,22 @@ def build_evidence_pack(
     version: str = __version__,
     site_validation_key: bytes | None = None,
 ) -> ValidationEvidencePack:
-    """Assemble only indexed report files, retaining numeric metrics and digests."""
+    """Assemble only indexed report files, retaining numeric metrics and digests.
+
+    Args:
+        capability: Registered capability code with a trusted lane table.
+        inputs: Directory holding ``reports.json`` and ``<sha256>.json`` reports.
+        generated_at: Timezone-aware generation instant recorded in the pack.
+        version: Version string recorded in the pack.
+
+    Returns:
+        An unsigned pack. Lanes without a readable indexed report stay
+        ``unknown`` with no metrics, so ``lane_blockers()`` reports them.
+
+    Raises:
+        EvidencePackError: With a controlled code for an invalid index, a
+            digest mismatch or a malformed report; never with report content.
+    """
     profile = required_lanes(capability)
     optional, optional_metrics = CLINICAL_CREDENTIALED.get(capability, (None, ()))
     if optional:
@@ -268,7 +283,20 @@ def build_evidence_pack(
 def write_evidence_pack(
     pack: ValidationEvidencePack, output: Path, *, overwrite: bool = False
 ) -> Path:
-    """Publish one complete JSON file, refusing existing destinations by default."""
+    """Publish one complete JSON file, refusing existing destinations by default.
+
+    Args:
+        pack: The pack to write.
+        output: Destination file path.
+        overwrite: Atomically replace an existing destination when true.
+
+    Returns:
+        The destination path.
+
+    Raises:
+        EvidencePackError: ``output_exists`` without ``overwrite``, or
+            ``pack_write_failed`` for any other filesystem error.
+    """
     try:
         output.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
