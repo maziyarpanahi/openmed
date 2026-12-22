@@ -735,7 +735,16 @@ def test_capabilities_query_returns_the_python_descriptor_digest(
     projected = _graphql_descriptor(payload["data"]["capabilities"])
     expected = capability_descriptor(served_models=served)
     assert projected == expected
-    assert projected["digest"] == expected["digest"] == rest["digest"]
+    assert projected["digest"] == expected["digest"]
+    # REST also lists intended-use rows for its mounted clinical routes, so its
+    # digest covers them too; every other field matches the shared descriptor.
+    rest_codes = [row["code"] for row in rest["capabilities"]]
+    assert rest == capability_descriptor(
+        served_models=served, enabled_capabilities=rest_codes
+    )
+    assert {k: v for k, v in rest.items() if k not in {"capabilities", "digest"}} == {
+        k: v for k, v in expected.items() if k != "digest"
+    }
     assert capability_descriptor_digest(projected) == projected["digest"]
     validate_capability_descriptor(projected)
     assert projected["served_models"] == [

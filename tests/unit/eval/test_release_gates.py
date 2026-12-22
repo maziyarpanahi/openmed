@@ -214,6 +214,7 @@ def _check(report, gate_name: str):
 def _structured_release_evidence(
     *,
     composition: CompositionEvidence | None = None,
+    text_qi_report: dict | None = None,
 ):
     rows = [
         {
@@ -253,6 +254,7 @@ def _structured_release_evidence(
             ),
         ),
         composition=composition,
+        text_qi_report=text_qi_report,
     )
 
 
@@ -1836,6 +1838,38 @@ def test_structured_release_risk_gate_rejects_missing_sensitive_models() -> None
 
     assert check.passed is False
     assert check.details == {"integrity_verified": False}
+
+
+def test_structured_release_risk_gate_fails_measured_free_text_k() -> None:
+    from openmed.core.schemas.span import hmac_text_hash
+    from openmed.processing.outputs import EntityPrediction
+    from openmed.risk.text_qi_bridge import TextQIDocument, TextQIPolicy, text_qi_risk
+
+    def documents(count):
+        return [
+            TextQIDocument(
+                "10001",
+                [EntityPrediction("10001", "ZIPCODE", 1.0, 0, 5)],
+                hmac_text_hash(f"unit-{index}", b"synthetic"),
+            )
+            for index in range(count)
+        ]
+
+    passing = _structured_release_evidence(
+        text_qi_report=text_qi_risk(documents(2), TextQIPolicy(10), target_k=2)
+    )
+    failing = _structured_release_evidence(
+        text_qi_report=text_qi_risk(documents(1), TextQIPolicy(10), target_k=2)
+    )
+
+    assert release_gates.evaluate_release_risk_evidence(passing).passed is True
+    check = release_gates.evaluate_release_risk_evidence(failing)
+    assert check.passed is False
+    assert check.details["violations"]["free_text_k_anonymity"] == {
+        "configured": 2,
+        "achieved": 1,
+    }
+    assert "10001" not in json.dumps(check.to_dict(), sort_keys=True)
 
 
 def test_structured_release_risk_gate_rejects_nonzero_pruned_proof() -> None:

@@ -380,3 +380,23 @@ Repository secrets required only for Central Portal publication:
 - `ANDROID_SIGNING_KEY_PASSWORD`: passphrase for the signing key.
 - `SONATYPE_USERNAME`: Central Portal user-token username.
 - `SONATYPE_PASSWORD`: Central Portal user-token password.
+
+The offline model catalog exposes `regulatoryTier`, `capability` and
+`regulatoryObligations` on each entry. Use
+`catalog.filter(regulatoryTier = "assistive_review")` to select matching rows.
+Older entries and unknown tier codes require the full restricted safeguards.
+
+The scan demo uses an assistive-review notice for its human review screen.
+It displays result text and span counts after the current notice is acknowledged.
+The kit loads reviewed notices from the local catalog. Use
+`OpenMedDisclaimer.forTier(tier)` or `forCapability(code)` and call
+`acknowledge(instant)` after acceptance. The receipt contains a notice ID,
+version digest and UTC instant. The demo keeps it only in memory.
+
+Create a host-owned `ClinicianMode` for restricted Android requests. After
+the reviewer accepts the restricted notice, call
+`mode.enable(ClinicianPurpose.REVIEW, acknowledgement)` and pass the mode to
+`EncoderDecisionRuntime.decide(request, mode)`. For a catalog-backed
+classifier, construct `OpenMedKit(classifier, entry, mode)` to check both
+the model tier and the capability before inference. Call `mode.disable()`
+when the review ends. Each new instance starts disabled.

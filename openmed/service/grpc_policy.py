@@ -59,7 +59,7 @@ from .mtls import (
     verify_client_certificate_chain,
 )
 from .proto.generated import openmed_pb2
-from .request_limits import request_limits_from_env
+from .request_limits import _request_limits_from_env
 from .runtime import (
     ServiceRuntime,
     ServiceThrottleConfig,
@@ -353,7 +353,7 @@ class GrpcLimits:
             if type(raw_timeout) in {int, float}:
                 timeout = float(raw_timeout)
         return cls(
-            max_receive_message_bytes=request_limits_from_env().max_request_bytes,
+            max_receive_message_bytes=_request_limits_from_env().max_request_bytes,
             max_text_chars=get_max_text_length(),
             max_rpc_seconds=(
                 timeout

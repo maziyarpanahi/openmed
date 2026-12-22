@@ -1,6 +1,31 @@
 {
   "paths": [
     {
+      "module": "openmed.structured.store.local",
+      "function": "JourneyWithdrawalParticipant._compact_metadata",
+      "classification": "governed"
+    },
+    {
+      "module": "openmed.structured.store.local",
+      "function": "JourneyWithdrawalParticipant.apply",
+      "classification": "governed"
+    },
+    {
+      "module": "openmed.structured.store.local",
+      "function": "JourneyWithdrawalParticipant._truncate_log",
+      "classification": "governed"
+    },
+    {
+      "module": "openmed.service.job_payloads",
+      "function": "JobPayloadStore.purge_job",
+      "classification": "governed"
+    },
+    {
+      "module": "openmed.compliance.withdrawal",
+      "function": "AmbientWithdrawalParticipant.apply",
+      "classification": "governed"
+    },
+    {
       "module": "openmed.agent.admission",
       "function": "SQLiteAdmissionStore._append",
       "classification": "operational"
@@ -484,6 +509,21 @@
       "classification": "operational",
       "function": "SparkShardExecutor.execute",
       "module": "openmed.processing.spark_executor"
+    },
+    {
+      "module": "openmed.risk.release_history",
+      "function": "ReleaseHistory.__init__",
+      "classification": "operational"
+    },
+    {
+      "module": "openmed.risk.release_history",
+      "function": "ReleaseHistory.append",
+      "classification": "operational"
+    },
+    {
+      "module": "openmed.risk.release_history",
+      "function": "ReleaseHistory.entries",
+      "classification": "operational"
     },
     {
       "classification": "operational",

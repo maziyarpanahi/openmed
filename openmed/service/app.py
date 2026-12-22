@@ -3,16 +3,26 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hashlib
 import json
 import os
+import random
 import time
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
@@ -55,9 +65,10 @@ from openmed.structured.decision_interop import (
     openai_decisions_response_schema,
     to_openai_decisions_response,
 )
+from openmed.utils.deprecation import SHIFT_DATES_NOTICE
 from openmed.utils.validation import validate_model_name
 
-from .admission import HttpAdmission
+from .admission import AUTH_SCOPE_KEY, AdmissionRejected, AdmissionTicket, HttpAdmission
 from .auth import (
     DEVELOPMENT_DOCS_EXEMPT_PATHS,
     ROUTE_POLICIES,
@@ -148,9 +159,9 @@ from .journey_resources import (
 from .limits import get_max_text_length
 from .logging import (
     CorrelationIdMiddleware,
+    _service_log_config_from_env,
     current_request_id,
     request_scope_path,
-    service_log_config_from_env,
     set_access_log_brief,
     set_access_log_grounding,
     set_access_log_model_name,
@@ -200,9 +211,9 @@ from .request_limits import (
     REQUEST_BODY_TIMEOUT,
     REQUEST_SIZE_INVALID,
     BoundedRequestBodyMiddleware,
+    _request_body_read_limits_from_env,
+    _request_limits_from_env,
     connection_rejection_count,
-    request_body_read_limits_from_env,
-    request_limits_from_env,
 )
 from .request_signing import install_request_signing
 from .resilience import CircuitBreakerOpenError, circuit_breaker_details
@@ -264,14 +275,15 @@ from .streaming import (
 from .throttle import (
     ServiceBusyError,
     ServiceThrottle,
+    client_identity,
     current_request_work,
     format_retry_after,
 )
 from .tracing import (
     OpenTelemetryMiddleware,
+    _service_tracing_from_env,
     operational_trace_attributes,
     result_summary_attributes,
-    service_tracing_from_env,
     set_current_span_attributes,
     trace_service_stage,
 )
@@ -352,6 +364,31 @@ _IDEMPOTENT_JOB_RESPONSES: Dict[int | str, Dict[str, Any]] = {
     },
 }
 _DECISION_PATH = "/v1/decisions"
+# Timestamp of the public P5 migration announcement in issue 5263.
+_RECEIPT_DEPRECATION = "@1794069192"
+_RECEIPT_MIGRATION_LINK = (
+    '<https://openmed.life/docs/migration/#policy-receipts>; rel="deprecation"'
+)
+_RECEIPT_NOTICE_HEADERS = {
+    "Deprecation": {
+        "description": "Announcement date for the legacy receipt-free representation.",
+        "schema": {"type": "string"},
+        "example": _RECEIPT_DEPRECATION,
+    },
+    "Link": {
+        "description": "Migration guide for the receipt-free representation.",
+        "schema": {"type": "string"},
+        "example": _RECEIPT_MIGRATION_LINK,
+    },
+}
+
+
+def _receipt_migration_notice(response: Response) -> None:
+    """Announce the legacy representation on successful responses."""
+    response.headers["Deprecation"] = _RECEIPT_DEPRECATION
+    response.headers.append("Link", _RECEIPT_MIGRATION_LINK)
+
+
 _MULTIMODAL_PREFLIGHT_PATH = "/experimental/multimodal/preflight"
 _MULTIMODAL_PREFLIGHT_ENV = "OPENMED_SERVICE_EXPERIMENTAL_MULTIMODAL_PREFLIGHT"
 _MANIFEST_HEADER = "X-OpenMed-Manifest"
@@ -359,6 +396,17 @@ _MAX_MANIFEST_HEADER_BYTES = 8192
 _SYSTEM_ONE_PATH = "/v1/systemone"
 _COMPATIBILITY_PATH = "/v1/compatibility"
 CAPABILITIES_PATH = "/v1/capabilities"
+_REST_CLINICAL_ROUTES = {
+    "/analyze": "analyze_text",
+    "/brief": "brief",
+    "/ground": "ground",
+    "/pii/deidentify": "deidentify",
+    "/pii/extract": "extract_pii",
+    "/pii/extract/stream": "extract_pii",
+    "/pii/deidentify/stream": "deidentify",
+    "/v1/decisions": "decisions",
+    "/v1/journey/resources": "journey",
+}
 _MODEL_BACKED_PATHS = frozenset(
     path
     for (_, path), policy in ROUTE_POLICIES.items()
@@ -756,6 +804,7 @@ def _format_validation_details(exc: RequestValidationError) -> list[Dict[str, st
 
 def _attach_runtime(app: FastAPI, runtime: ServiceRuntime) -> None:
     """Persist runtime state on the FastAPI application object."""
+    app.state.shadow_task = None
     app.state.runtime = runtime
     app.state.profile = runtime.profile
     app.state.config = runtime.config
@@ -1336,6 +1385,19 @@ def _install_drain_coordinator(
     state.drain = coordinator
     state.drain_streams = streams
     state.drain_report = None
+    if runtime.shadow_sample_rate:
+        coordinator.register(
+            CallbackDrainParticipant(
+                "shadow_evaluation",
+                priority=20,
+                finish_in_flight=lambda ctx: ctx.wait_until(
+                    lambda: state.shadow_task is None or state.shadow_task.done()
+                ),
+                outstanding=lambda: int(
+                    state.shadow_task is not None and not state.shadow_task.done()
+                ),
+            )
+        )
     for participant in (
         HTTPRequestDrainParticipant(state),
         CallbackDrainParticipant(
@@ -1452,6 +1514,14 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI):
+        import logging
+
+        from openmed.core.settings_registry import service_setting_findings
+
+        for finding in service_setting_findings(os.environ):
+            logging.getLogger(__name__).warning(
+                "Service setting %s: %s", finding["name"], finding["code"]
+            )
         validate_route_policies(fastapi_app)
         validate_egress_configuration()
         runtime = ServiceRuntime.from_env(
@@ -1545,7 +1615,7 @@ def create_app(
     app.state.metrics = (
         PrometheusMetricsRegistry() if metrics_enabled_from_env() else None
     )
-    app.state.tracing = service_tracing_from_env()
+    app.state.tracing = _service_tracing_from_env()
     install_response_headers(app)
     app.state.openhim_settings = openhim_settings
     app.state.openhim_deidentifier = None
@@ -1554,8 +1624,8 @@ def create_app(
     app.state.journey_access = JourneyAccessGate.from_env(
         provider=journey_access_context_provider
     )
-    app.state.operational_limits = request_limits_from_env()
-    app.state.request_body_read_limits = request_body_read_limits_from_env()
+    app.state.operational_limits = _request_limits_from_env()
+    app.state.request_body_read_limits = _request_body_read_limits_from_env()
     app.state.replica_state = ReplicaStatePolicy.from_env()
     app.state.system_one_enabled = os.getenv(
         "OPENMED_SERVICE_SYSTEM_ONE", ""
@@ -2180,7 +2250,10 @@ def create_app(
         _DECISION_PATH,
         response_model=None,
         tags=["decision"],
-        dependencies=[Depends(_negotiate_decision_body)],
+        dependencies=[
+            Depends(_negotiate_decision_body),
+            Depends(_receipt_migration_notice),
+        ],
         responses={
             200: {
                 "description": (
@@ -2188,6 +2261,7 @@ def create_app(
                     "OpenMed result for an OpenMed request, or an "
                     "OpenAI-compatible Decisions response for that body."
                 ),
+                "headers": _RECEIPT_NOTICE_HEADERS,
                 "content": {
                     "application/json": {
                         "schema": {
@@ -2430,7 +2504,13 @@ def create_app(
         """Return the capability descriptor without paths or settings."""
         runtime = _get_service_runtime(request)
         return await run_in_threadpool(
-            capability_descriptor, served_models=runtime.served_model_ids()
+            capability_descriptor,
+            served_models=runtime.served_model_ids(),
+            enabled_capabilities={
+                _REST_CLINICAL_ROUTES[route.path]
+                for route in app.routes
+                if getattr(route, "path", None) in _REST_CLINICAL_ROUTES
+            },
         )
 
     @app.post("/models/unload")
@@ -2558,11 +2638,19 @@ def create_app(
             )
         )
 
-    @app.post("/pii/deidentify")
+    @app.post(
+        "/pii/deidentify",
+        dependencies=[Depends(_receipt_migration_notice)],
+        responses={200: {"headers": _RECEIPT_NOTICE_HEADERS}},
+    )
     async def pii_deidentify(
         payload: PIIDeidentifyRequest,
         request: Request,
+        background_tasks: BackgroundTasks,
+        response: Response,
     ) -> Dict[str, Any]:
+        if payload.shift_dates is not None:
+            response.headers["OpenMed-Deprecation"] = SHIFT_DATES_NOTICE
         set_access_log_model_name(request, payload.model_name)
         runtime = _get_service_runtime(request)
         priority = _request_priority(request)
@@ -2585,13 +2673,35 @@ def create_app(
             ):
                 return await _run_with_timeout(runtime, _model_operation)
 
-        return await _run_maybe_coalesced(
+        active = await _run_maybe_coalesced(
             request,
             "/pii/deidentify",
             payload,
             _operation,
             priority=priority,
         )
+        if (
+            runtime.shadow_sample_rate
+            and runtime.shadow_model != payload.model_name
+            and random.random() < runtime.shadow_sample_rate
+        ):
+            throttle = request.app.state.throttle
+            ticket = runtime.admission_controller.ticket(
+                request.scope.get(AUTH_SCOPE_KEY), transport="rest"
+            )
+            key = client_identity(
+                request, throttle.config.key_by, throttle.config.proxies
+            )
+            background_tasks.add_task(
+                _start_shadow_comparison,
+                request.app.state,
+                runtime,
+                ticket,
+                key,
+                payload,
+                active,
+            )
+        return active
 
     @app.post("/pii/deidentify/stream")
     async def pii_deidentify_stream(
@@ -2602,9 +2712,12 @@ def create_app(
         runtime = _get_service_runtime(request)
         events = deidentify_ndjson_stream(payload, runtime)
         controls = NDJSONStreamControls.for_request(request.scope, runtime)
-        return controls.response(
+        response = controls.response(
             _drain_aware_stream(request, events, retain=controls.retain)
         )
+        if payload.shift_dates is not None:
+            response.headers["OpenMed-Deprecation"] = SHIFT_DATES_NOTICE
+        return response
 
     @app.post(_PRIVACY_GATEWAY_PATH)
     async def privacy_gateway_complete(
@@ -3049,6 +3162,8 @@ def create_app(
                 request.headers.getlist(IDEMPOTENCY_KEY_HEADER)
             ),
         )
+        if payload.shift_dates is not None:
+            response.headers["OpenMed-Deprecation"] = SHIFT_DATES_NOTICE
         record = submission.record
         if not submission.created:
             response.headers[IDEMPOTENCY_REPLAYED_HEADER] = "true"
@@ -3122,7 +3237,7 @@ def create_app(
     )
     app.add_middleware(
         CorrelationIdMiddleware,
-        log_config=service_log_config_from_env(),
+        log_config=_service_log_config_from_env(),
         minimal_log_paths=(_MULTIMODAL_PREFLIGHT_PATH,),
     )
     app.add_middleware(
@@ -3575,6 +3690,89 @@ def _pii_extract_payload(
         return response
 
 
+async def _start_shadow_comparison(state, runtime, ticket, key, payload, active):
+    """Retain at most one background task, after the response has been sent."""
+    if (state.shadow_task and not state.shadow_task.done()) or getattr(
+        state, "shutting_down", False
+    ):
+        if runtime.metrics is not None:
+            runtime.metrics.record_shadow("busy")
+        return
+    # A fresh context keeps the active request's trace, request ID and work
+    # tracking out of the comparison, so its spans never join that request.
+    state.shadow_task = asyncio.create_task(
+        _shadow_comparison(state, runtime, ticket, key, payload, active),
+        context=contextvars.Context(),
+    )
+
+
+async def _shadow_comparison(
+    state, runtime, ticket: AdmissionTicket, key, payload, active
+):
+    """After the response body, attempt one local comparison without queuing notes."""
+    from types import SimpleNamespace
+
+    from openmed.core.labels import normalize_label
+    from openmed.eval.shadow_compare import compare_shadow_spans
+
+    def record(code, count=1):
+        if runtime.metrics is not None:
+            runtime.metrics.record_shadow(code, count)
+
+    def spans(result):
+        return [
+            SimpleNamespace(
+                doc_id="current",
+                start=e["start"],
+                end=e["end"],
+                canonical_label=normalize_label(e.get("canonical_label") or e["label"]),
+            )
+            for e in result["pii_entities"]
+        ]
+
+    def compare():
+        if not runtime.get_loader().shadow_models_fit(
+            {payload.model_name, runtime.shadow_model}
+        ):
+            record("budget")
+            return
+        candidate = (
+            payload.model_copy(update={"model_name": runtime.shadow_model})
+            if hasattr(payload, "model_copy")
+            else payload.copy(update={"model_name": runtime.shadow_model})
+        )
+        result = runtime.run_model_request(
+            candidate.model_name,
+            None,
+            lambda: _pii_deidentify_payload(candidate, runtime),
+        )
+        counts = compare_shadow_spans(spans(active), spans(result))
+        record("compared")
+        record("missed_direct_identifiers", counts["missed_direct_identifiers"])
+        for group in counts["by_policy_label"].values():
+            for code, value in group.items():
+                record(code, value)
+
+    permit = slot = None
+    try:
+        permit = await runtime.admission_controller.acquire(ticket, timeout=0)
+        gate = state.throttle.concurrency_gate
+        slot = await gate.acquire(key)
+        if gate.enabled and slot is None:
+            record("busy")
+            return
+        await run_in_threadpool(compare)
+    except AdmissionRejected:
+        record("busy")
+    except Exception:
+        record("error")
+    finally:
+        if slot is not None:
+            slot.release()
+        if permit is not None:
+            permit.release()
+
+
 def _pii_deidentify_payload(
     payload: PIIDeidentifyRequest,
     runtime: ServiceRuntime,
@@ -3598,7 +3796,11 @@ def _pii_deidentify_payload(
             model_name=payload.model_name,
             confidence_threshold=payload.confidence_threshold,
             keep_year=payload.keep_year,
-            shift_dates=payload.shift_dates,
+            **(
+                {"shift_dates": payload.shift_dates}
+                if payload.shift_dates is not None
+                else {}
+            ),
             date_shift_days=payload.date_shift_days,
             keep_mapping=payload.keep_mapping,
             config=runtime.config,
