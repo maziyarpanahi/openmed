@@ -50,6 +50,8 @@ final class OpenMedDisclaimerTests: ContractGateTestCase {
     func testRequiredGateRejectsUnboundOrMalformedReceipts() throws {
         let notice = try OpenMedDisclaimer.forTier(.restricted)
         XCTAssertEqual(try OpenMedDisclaimer.forTier(.unknown), notice)
+        XCTAssertEqual(try OpenMedDisclaimer.forCapability("future_capability"), notice)
+        XCTAssertNil(try OpenMedDisclaimer.notice(id: "openmed.future"))
         let foreign = try OpenMedDisclaimer.forTier(.assistiveReview).acknowledge(at: Date())
         XCTAssertFalse(notice.permitsResults(with: foreign))
         let receipt = try XCTUnwrap(notice.acknowledge(at: Date(timeIntervalSince1970: 0.001234)))

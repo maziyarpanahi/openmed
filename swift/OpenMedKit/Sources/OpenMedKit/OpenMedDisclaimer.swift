@@ -51,6 +51,7 @@ public struct OpenMedDisclaimer: Decodable, Equatable, Sendable {
         return try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url))
     }
 
+    /// Return the notice for a tier. A future tier receives the restricted notice.
     public static func forTier(_ tier: OpenMedRegulatoryTier) throws -> Self {
         let data = try catalog.get()
         let key = tier == .unknown ? OpenMedRegulatoryTier.restricted.rawValue : tier.rawValue
@@ -60,11 +61,17 @@ public struct OpenMedDisclaimer: Decodable, Equatable, Sendable {
         return notice
     }
 
+    /// Return the notice for a capability code or a mapped Python entry point.
+    ///
+    /// An unregistered code receives the restricted notice, as in the web kit,
+    /// so a host never shows results for an unknown capability without review.
     public static func forCapability(_ code: String) throws -> Self? {
         let data = try catalog.get()
-        return (data.overrides[code] ?? data.capabilities[code]).flatMap { data.notices[$0] }
+        guard let id = data.overrides[code] ?? data.capabilities[code] else { return try forTier(.unknown) }
+        return data.notices[id]
     }
 
+    /// Return a published notice by its identifier, or nil for an unknown identifier.
     public static func notice(id: String) throws -> Self? {
         try catalog.get().notices[id]
     }
@@ -75,6 +82,10 @@ public struct OpenMedDisclaimer: Decodable, Equatable, Sendable {
 
     static let mapleReasoningLimitation = "For clinician review — not a diagnosis or treatment recommendation."
 
+    /// Record an explicit acknowledgement at the given instant.
+    ///
+    /// Returns nil when this tier needs no acknowledgement or the instant is
+    /// outside the years 1 to 9999.
     public func acknowledge(at instant: Date) -> OpenMedNoticeAcknowledgement? {
         guard requiresAcknowledgement, (-62_135_596_800..<253_402_300_800).contains(instant.timeIntervalSince1970) else { return nil }
         // Python's aware UTC datetime uses six fractional digits only when nonzero.

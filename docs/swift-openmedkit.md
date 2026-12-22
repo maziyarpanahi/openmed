@@ -1557,7 +1557,8 @@ Refresh the Swift resource with `python3 scripts/manifest/export_intended_use.py
 and verify it with the same command plus `--check`.
 
 Use `try OpenMedDisclaimer.forTier(.restricted)` or
-`try OpenMedDisclaimer.forCapability("ecg")` to load a bundled notice.
+`try OpenMedDisclaimer.forCapability("ecg")` to load a bundled notice. An
+unregistered capability code receives the restricted notice.
 Pass the notice to `OpenMedDisclaimerView(notice:onAcknowledged:content:)`.
 The view constructs result content after acknowledgement for assistive and
 restricted tiers. The callback receives only the notice ID, version digest
