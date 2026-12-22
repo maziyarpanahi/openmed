@@ -274,6 +274,7 @@ Besides the shared codes above (`consumer_error` for an unexpected exception,
 | `identifier_validators_v1` | `valid_value_rejected`, `invalid_value_accepted`, `validator_missing`; a web validator with no vector is the fixture-level error `validator_not_in_fixture` |
 | `receipt_verification_v1` | `repro_payload_mismatch`, `signing_payload_mismatch`, `repro_hash_mismatch`, `hmac_mismatch`, `repro_hash_match_mismatch`, `span_order_mismatch`, `verdict_mismatch`, `wrong_key_verdict_mismatch`, `payloads_rejected`, `canonical_json_rejected`, `verifier_rejected`, `report_text_mismatch`, `expected_reason_missing`, `test_key_missing` |
 | `sdk_config_v1` | `issues_mismatch`, `resolved_mismatch`, `field_order_mismatch`, `config_not_frozen`, `issues_not_frozen`, `round_trip_mismatch`, `policy_profile_mismatch`, `policy_profile_rejected`, `unexpected_rejection`, `message_leaks_value`, plus the rejection codes above |
+| `safety_primitives_v1` | `capability_notice_mismatch`, `tier_notice_mismatch`, `obligations_mismatch`, `notice_missing`, `notice_mismatch`, `acknowledgement_mismatch`, `notice_not_frozen` |
 
 The receipt checker reads each report from the fixture text as the generator
 wrote it, because Python's float literals (`1.0`, `1e-07`) are part of the
