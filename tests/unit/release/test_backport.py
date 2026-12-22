@@ -78,6 +78,11 @@ def test_pr_lookup_and_policy_refusals(repo):
     with pytest.raises(BackportError, match="maintenance_branch_required"):
         backport(repo, target="release/4.3", commits=[head], lookup=eligible)
     for file, extra, reason in [
+        (
+            "openmed/__init__.py",
+            "\n@deprecated(since='4.3', remove_in='5.0')\ndef new_api():\n    pass\n",
+            "public_api_added",
+        ),
         ("openmed/__init__.py", "\ndef new_api():\n    pass\n", "public_api_added"),
         ("CHANGELOG.md", "\n### Added\n- Feature.\n", "changelog_section_refused"),
     ]:
@@ -106,4 +111,13 @@ def test_forbidden_attribution_and_dirty_checkout(repo):
         "fix\n\nCo-authored-by: Extra <extra@example.test>",
     )
     with pytest.raises(BackportError, match="attribution_refused"):
+        backport(repo, target="release/v4.3", commits=["HEAD"], lookup=eligible)
+
+
+def test_backport_that_removes_public_api_is_refused(repo):
+    (repo / "openmed" / "__init__.py").write_text(
+        "def existing(required):\n    return 2\n"
+    )
+    git(repo, "commit", "-qam", "fix observed value", "--amend")
+    with pytest.raises(BackportError, match="public_api_broken"):
         backport(repo, target="release/v4.3", commits=["HEAD"], lookup=eligible)

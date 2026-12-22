@@ -154,8 +154,13 @@ def backport(
         )
         if check_repo_policy.check_commit_range(base, "HEAD", repo_root=scratch):
             raise BackportError("attribution_refused")
-        if api_surface_diff.compare_refs(scratch, tag, "HEAD").added:
+        api_diff = api_surface_diff.compare_refs(scratch, tag, "HEAD")
+        # A new symbol that is already deprecated is listed under deprecations,
+        # so the symbol totals also count as additions.
+        if api_diff.added or api_diff.after_symbol_count > api_diff.before_symbol_count:
             raise BackportError("public_api_added")
+        if api_diff.breaking:
+            raise BackportError("public_api_broken")
     if apply:
         if (
             _git(root, "symbolic-ref", "--short", "HEAD") != target
