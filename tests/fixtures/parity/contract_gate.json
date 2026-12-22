@@ -212,8 +212,10 @@
           ]
         },
         "kotlin": {
-          "status": "not_applicable",
-          "reason": "The Kotlin consumer CrisisRoutingTest.kt (#5221) is not on this branch yet."
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/safety/CrisisRoutingTest.kt"
+          ]
         },
         "web": {
           "status": "not_applicable",
