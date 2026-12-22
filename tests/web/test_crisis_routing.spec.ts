@@ -33,3 +33,14 @@ test("host overrides apply by locale and retain verified source metadata", () =>
     assert.throws(() => new CrisisRouting({schema_version:1,locales:{en:[{...row,...change}]}}), /^Error: invalid_crisis_table$/);
   }
 });
+
+test("non-ASCII locale tags get only the generic notice, as in the other kits", () => {
+  const row = {id:"site", label:"Site resource", url:"https://example.org/info", source_url:"https://example.org/source", verified_on:"2025-01-12"};
+  const router = new CrisisRouting({schema_version:1, locales:{kk:[row]}});
+  assert.equal(router.route("kk", true)?.matchedLocale, "kk");
+  for (const locale of ["KK", "en-İT", "eſ"]) {
+    const notice = router.route(locale, true);
+    assert.equal(notice?.matchedLocale, null, locale);
+    assert.deepEqual(notice?.resources, [], locale);
+  }
+});
