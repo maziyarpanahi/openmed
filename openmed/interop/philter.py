@@ -15,6 +15,7 @@ from ._pii import (
     make_entity,
     merge_with_openmed_entities,
     surface_text,
+    validate_span,
     value,
 )
 
@@ -120,6 +121,7 @@ def _record_to_entity(
 ) -> PIIEntity:
     start = coerce_int(value(record, ("start", "begin", "start_char")), field="start")
     end = coerce_int(value(record, ("stop", "end", "end_char")), field="end")
+    validate_span(start, end, text=text, source="philter")
     source_label = str(
         value(record, ("phi_type", "TYPE", "type", "label", "entity_type"), "OTHER")
     )
