@@ -797,7 +797,7 @@ export interface SMARTBackendJobStatus {
 }
 
 /** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
-export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
+export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled" | "withdrawn";
 
 /** Keyed, domain-separated digest; values compare only within one key_id.
  * @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0.

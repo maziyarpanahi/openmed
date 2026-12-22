@@ -245,6 +245,7 @@ const (
 	JobDone      JobStatus = "done"
 	JobFailed    JobStatus = "failed"
 	JobCancelled JobStatus = "cancelled"
+	JobWithdrawn JobStatus = "withdrawn"
 )
 
 // JSONObject is an untyped JSON object, used for open-ended metadata fields.

@@ -552,7 +552,7 @@ export interface SMARTBackendJobStatus {
     summary: SMARTBackendIngestionSummary | null;
     error: string | null;
 }
-export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
+export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled" | "withdrawn";
 export interface KeyedDigest {
     alg: "hmac-sha256";
     key_id: string;
