@@ -553,6 +553,9 @@ type DeidentifyJobRequest struct {
 	// PayloadRetentionSeconds requests a retention period for the job's
 	// protected payloads; it may not exceed the service maximum.
 	PayloadRetentionSeconds *int `json:"payload_retention_seconds,omitempty"`
+	// SubjectRefDigest tags the whole job with an opaque sha256: or
+	// hmac-sha256: subject reference digest for subject withdrawal.
+	SubjectRefDigest *string `json:"subject_ref_digest,omitempty"`
 }
 
 // SMARTBackendIngestionRequest is the request body for

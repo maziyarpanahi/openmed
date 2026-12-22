@@ -463,6 +463,8 @@ export interface DeidentifyJobRequest {
   keep_alive?: KeepAliveValue | null;
   /** Requested payload retention; may not exceed the service maximum. */
   payload_retention_seconds?: number | null;
+  /** Opaque `sha256:` or `hmac-sha256:` subject digest for subject withdrawal. */
+  subject_ref_digest?: string | null;
 }
 
 /** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
