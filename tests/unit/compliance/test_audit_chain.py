@@ -105,3 +105,13 @@ def test_core_sink_and_legacy_log_commit_same_events():
     ]
     core.records[0].payload = {"changed": True}
     assert not core.verify()
+
+
+def test_internal_ledgers_do_not_emit_the_deprecation_warning():
+    import warnings
+
+    from openmed.compliance.governance.contribution_ledger import ContributionLedger
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        ContributionLedger("fed-synthetic-01", b"k" * 32)
