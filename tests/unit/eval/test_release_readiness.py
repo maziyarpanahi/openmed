@@ -712,11 +712,10 @@ def test_lts_patch_rejects_an_export_in_the_generated_api_diff(lts_repository):
     assert report.failing_checks()[0].details["reason_code"] == "lts_api_addition"
 
 
-def test_lts_patch_rejects_added_changelog_section(lts_repository):
+@pytest.mark.parametrize("heading", ["### Added", "### Added (SDK)", "### added ##"])
+def test_lts_patch_rejects_added_changelog_section(lts_repository, heading):
     path = lts_repository / "CHANGELOG.md"
-    path.write_text(
-        path.read_text().replace("### Fixed", "### Added"), encoding="utf-8"
-    )
+    path.write_text(path.read_text().replace("### Fixed", heading), encoding="utf-8")
 
     report = evaluate_readiness(
         repo_root=lts_repository, version="4.3.1", sdk_baseline="v4.3.0", lts=True

@@ -427,7 +427,8 @@ def _check_lts_patch(repo_root: Path, version: str, baseline: str | None) -> Gat
             reason="CHANGELOG.md needs exactly one entry for the LTS patch candidate",
             details={"reason_code": "lts_invalid_changelog_section"},
         )
-    if re.search(r"^###[ \t]+Added(?:[ \t]+#+)?[ \t]*$", sections[0], re.M | re.I):
+    # Any heading that starts with "Added", such as "Added (SDK)", is a feature.
+    if re.search(r"^###[ \t]+Added\b", sections[0], re.M | re.I):
         return GateCheck(
             gate,
             False,
