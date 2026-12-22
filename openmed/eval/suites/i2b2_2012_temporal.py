@@ -26,7 +26,19 @@ from openmed.eval.metrics import (
 def score_i2b2_2012(
     documents: tuple[TemporalDocument, ...], *, minimum_gold_spans: int = 5
 ) -> dict:
-    """Score gold span normalization, assertion polarity and temporal links locally."""
+    """Score gold span normalization, assertion polarity and temporal links locally.
+
+    Args:
+        documents: Temporal documents loaded from an authorized local corpus.
+        minimum_gold_spans: Smallest gold support that releases a cell.
+
+    Returns:
+        An aggregate-only report with suppressed small cells, a whole-set
+        digest and the TLINK fold version. It holds no text or offsets.
+
+    Raises:
+        ValueError: If no documents are given or the threshold is invalid.
+    """
     if not documents or type(minimum_gold_spans) is not int or minimum_gold_spans < 1:
         raise ValueError("invalid_temporal_evaluation")
     counts = Counter()

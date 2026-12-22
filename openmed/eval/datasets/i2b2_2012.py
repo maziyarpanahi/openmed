@@ -125,7 +125,20 @@ def _parse(path: Path) -> TemporalDocument:
 
 
 def load_i2b2_2012(path: str | Path | None = None) -> tuple[TemporalDocument, ...]:
-    """Read temporal XML beneath the caller's authorized corpus directory."""
+    """Read temporal XML beneath the caller's authorized corpus directory.
+
+    Args:
+        path: Authorized local corpus directory outside the repository. When
+            omitted, ``OPENMED_I2B2_2012_PATH`` supplies it.
+
+    Returns:
+        One in-memory document per XML file, in sorted path order.
+
+    Raises:
+        DUACredentialRequired: If no usable credentialed path is configured.
+        TemporalCorpusError: If the corpus or any annotation is malformed. The
+            message is a fixed reason code without note text.
+    """
     root = require_credentialed_path(
         path, dataset="i2b2-2012", authority="i2b2", env_var="OPENMED_I2B2_2012_PATH"
     )
