@@ -216,8 +216,11 @@
           "reason": "The Kotlin consumer CrisisRoutingTest.kt (#5221) is not on this branch yet."
         },
         "web": {
-          "status": "not_applicable",
-          "reason": "The web consumer test_crisis_routing.spec.ts (#5271) is not on this branch yet."
+          "status": "required",
+          "consumers": [
+            "tests/web/test_crisis_routing.spec.ts",
+            "tests/web/test_contract_gate.spec.ts"
+          ]
         }
       }
     },
