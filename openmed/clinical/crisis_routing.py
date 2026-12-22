@@ -45,8 +45,12 @@ class CrisisNotice:
 
 
 def _locale_keys(value: str) -> tuple[str, ...]:
-    if not isinstance(value, str) or not (
-        match := _LOCALE.fullmatch(value.replace("_", "-"))
+    # ASCII only: re.I lets [a-z] match the Kelvin sign and other non-ASCII
+    # letters, which the native and web kits reject.
+    if (
+        not isinstance(value, str)
+        or not value.isascii()
+        or not (match := _LOCALE.fullmatch(value.replace("_", "-")))
     ):
         return ()
     language, script, region = match.groups()

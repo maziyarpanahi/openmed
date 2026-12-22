@@ -84,3 +84,15 @@ def test_invalid_override_redacts_diagnostic(tmp_path, bad):
     with pytest.raises(CrisisRoutingError) as exc:
         CrisisRouting(override_file=p)
     assert "private_marker" not in str(exc.value)
+
+
+def test_non_ascii_locale_tags_get_only_the_generic_notice(tmp_path):
+    resource = asdict(route(CrisisRouting(), "en-GB").resources[0])
+    p = tmp_path / "override.json"
+    p.write_text(json.dumps({"schema_version": 1, "locales": {"kk": [resource]}}))
+    router = CrisisRouting(override_file=p)
+    assert route(router, "kk").matched_locale == "kk"
+    for locale in ["\u212a\u212a", "en-\u0130T", "e\u017f"]:
+        notice = route(router, locale)
+        assert notice.matched_locale is None and notice.resources == ()
+        assert notice.text == GENERIC_NOTICE
