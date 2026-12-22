@@ -591,3 +591,16 @@ Lookup tries the exact tag, then language-region and language-script for a
 three-part tag, then an explicit language-only entry. Unmatched locales get
 the generic message. The router refuses suppression for required or unknown
 capabilities when a signal is present.
+
+
+## Local use-error counts
+
+Create a `UseErrorRecorder` from `openmed.clinical.use_errors` to collect
+counts in memory. Inside `with recorder.capture():`, clinician-mode refusals
+and skipped required acknowledgements increment the corresponding count.
+Use `notice.require_acknowledgement(receipt, capability="decisions")` when a
+host enforces a displayed notice. A host can also explicitly call
+`recorder.record("export_before_review", "decisions", "restricted")` when it
+refuses that action. Each `snapshot()` contains a schema version and sorted
+counts by event code, registered capability and tier. The generic `notice`
+and `clinician_mode` codes identify checks made before choosing a capability.
