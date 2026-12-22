@@ -810,8 +810,10 @@
           ]
         },
         "swift": {
-          "status": "not_applicable",
-          "reason": "The Swift consumer OpenMedDisclaimerTests.swift (#5216) is not on this branch yet."
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/OpenMedDisclaimerTests.swift"
+          ]
         },
         "kotlin": {
           "status": "not_applicable",
