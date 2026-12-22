@@ -68,3 +68,49 @@ def test_negation_does_not_cover_a_separate_claim(
 def test_current_repository_docs_pass(capsys: pytest.CaptureFixture[str]) -> None:
     assert lint.main(["--root", str(ROOT)]) == 0
     assert "OK" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "OpenMed has not been clinically validated.\n",
+        "OpenMed is not FDA-cleared, CE-marked, or clinically validated.\n",
+        "OpenMed is neither FDA-cleared nor CE-marked.\n",
+        "No OpenMed release is FDA approved or certified for clinical use.\n",
+        "It is **not** FDA-cleared.\n",
+        "OpenMed is not, and does not claim to be, CE marked.\n",
+        "Maple is a general model, not a released clinical SLM or\n"
+        "clinically validated summarizer.\n",
+        "Quote phrases such as `FDA-cleared` only when rejecting them.\n",
+        "```text\nOpenMed is FDA-cleared\n```\n",
+    ],
+)
+def test_common_disclaimer_forms_pass(tmp_path: Path, text: str) -> None:
+    assert _lint_page(tmp_path, text) == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "location"),
+    [
+        ("OpenMed was clinically-validated at three sites.\n", "page.md:1:"),
+        ("OpenMed is not slow.\nIt is FDA approved.\n", "page.md:2:"),
+        ("It is not FDA-cleared; it is clinically validated.\n", "page.md:1:"),
+        ("OpenMed is fast, however it is CE-marked.\n", "page.md:1:"),
+        ("- Not a medical device\n- FDA-cleared for triage\n", "page.md:2:"),
+        ("Wrapped prose that\nis certified for clinical use.\n", "page.md:2:"),
+    ],
+)
+def test_claims_fail_with_the_line_of_the_phrase(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str, location: str
+) -> None:
+    assert _lint_page(tmp_path, text) == 1
+    assert f"docs/{location}" in capsys.readouterr().out
+
+
+def test_allowlisted_line_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    line = "OpenMed is FDA-cleared in this quoted counterexample."
+    monkeypatch.setattr(lint, "ALLOWED_LINES", (("docs/page.md", line),))
+
+    assert _lint_page(tmp_path, f"{line}\n") == 0
