@@ -151,6 +151,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#5207).
 - Share the frozen-input and release-evidence validators between the Journey
   and capability gates (#5223).
+- Reject invalid `max_tokens`, `temp` and `top_p` values in
+  `MapleClinicalAssistant` before the model runs. `max_tokens=0` was replaced
+  by 1024 before (#6077).
 - Check 4.3 LTS patch readiness against the immediately preceding tag, with
   zero API additions or breaks and no candidate changelog Added section
   (#5258), and limit `changelog.py --lts-line` releases to patch bumps
