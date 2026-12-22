@@ -64,12 +64,14 @@ therefore shown separately.
 
 ## Committed price snapshot
 
-The bundled USD table was captured on 2026-08-21:
+The bundled USD table was captured on 2026-12-22:
 
 | Provider | Meter | Published unit | Normalized paid tiers | Source |
 |---|---|---|---|---|
 | AWS | Amazon Comprehend Medical NERe | 100 characters, 100-character request minimum | $0.10, $0.05, and $0.01 per 1,000 characters | [AWS pricing](https://aws.amazon.com/comprehend/medical/pricing/) |
 | Azure | Azure Language Text Analytics for health, East US | 1,000 text records; each record covers up to 1,000 characters | $0.020, $0.015, $0.006, and $0.005 per 1,000 characters | [Azure Retail Prices API](https://prices.azure.com/api/retail/prices?currencyCode=%27USD%27&%24filter=meterId%20eq%20%27379462cb-a6d6-5bda-b9cb-67f00929c795%27%20and%20armRegionName%20eq%20%27eastus%27) |
+| AWS | Amazon Comprehend Medical DetectPHI, us-east-1 | 100 characters | $0.014, $0.005, and $0.0025 per 1,000 characters | [AWS Price List API](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/comprehendmedical/current/us-east-1/index.json) |
+| Google Cloud | Sensitive Data Protection content inspection | bytes; 1 character assumed to be 1 byte | about $0.0000028 (1 GiB to 1 TiB) and $0.0000019 (above) per 1,000 characters | [Google Cloud pricing](https://cloud.google.com/sensitive-data-protection/pricing) |
 
 AWS's page states that requests use 100-character units and its worked
 production example publishes the three NERe prices. Microsoft's retail meter
