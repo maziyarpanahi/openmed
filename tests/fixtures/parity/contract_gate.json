@@ -822,7 +822,7 @@
     {
       "id": "safety_primitives_v1",
       "path": "tests/fixtures/parity/safety_primitives_v1.json",
-      "sha256": "67c41afa3bbb0595e10eee6a53ef745ae6a2b3dd3c7b7957bb118205b52efc75",
+      "sha256": "177d081c2a3556ae9097a441abab304720b7698933e60932d52e9652b54da342",
       "version": 1,
       "case_groups": [
         {

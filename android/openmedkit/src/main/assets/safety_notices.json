@@ -2,6 +2,10 @@
   "capabilities": {
     "analyze_text": "openmed.clinical",
     "brief": "openmed.clinical",
+    "clinical.assertion": "openmed.clinical",
+    "clinical.medication_relations": "openmed.clinical",
+    "clinical.sdoh": "openmed.clinical",
+    "clinical.temporal_relations": "openmed.clinical",
     "clinical_measurements": "openmed.restricted",
     "decisions": "openmed.restricted",
     "deidentify": "openmed.non_clinical",
@@ -14,6 +18,7 @@
     "nli": "openmed.clinical",
     "review_evidence": "openmed.clinical",
     "structured_extraction": "openmed.clinical",
+    "structured_release": "openmed.non_clinical",
     "summarize": "openmed.clinical",
     "transcribe": "openmed.clinical",
     "visual_qa": "openmed.multimodal.visual_description.v1",

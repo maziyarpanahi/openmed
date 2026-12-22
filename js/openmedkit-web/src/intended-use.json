@@ -46,6 +46,98 @@
     "regulatory_tier": "assistive_review",
     "schema_version": "1.0.0"
   },
+  "clinical.assertion": {
+    "autonomous_clinical_action": false,
+    "excluded_uses": [
+      "autonomous_action",
+      "diagnosis",
+      "emergency_detection",
+      "treatment_selection",
+      "triage_without_review"
+    ],
+    "human_oversight": "human_review",
+    "input_modalities": [
+      "text"
+    ],
+    "intended_users": [
+      "reviewer"
+    ],
+    "languages": [
+      "und"
+    ],
+    "purpose": "extraction",
+    "regulatory_tier": "assistive_review",
+    "schema_version": "1.0.0"
+  },
+  "clinical.medication_relations": {
+    "autonomous_clinical_action": false,
+    "excluded_uses": [
+      "autonomous_action",
+      "diagnosis",
+      "emergency_detection",
+      "treatment_selection",
+      "triage_without_review"
+    ],
+    "human_oversight": "human_review",
+    "input_modalities": [
+      "text"
+    ],
+    "intended_users": [
+      "reviewer"
+    ],
+    "languages": [
+      "und"
+    ],
+    "purpose": "extraction",
+    "regulatory_tier": "assistive_review",
+    "schema_version": "1.0.0"
+  },
+  "clinical.sdoh": {
+    "autonomous_clinical_action": false,
+    "excluded_uses": [
+      "autonomous_action",
+      "diagnosis",
+      "emergency_detection",
+      "treatment_selection",
+      "triage_without_review"
+    ],
+    "human_oversight": "human_review",
+    "input_modalities": [
+      "text"
+    ],
+    "intended_users": [
+      "reviewer"
+    ],
+    "languages": [
+      "und"
+    ],
+    "purpose": "extraction",
+    "regulatory_tier": "assistive_review",
+    "schema_version": "1.0.0"
+  },
+  "clinical.temporal_relations": {
+    "autonomous_clinical_action": false,
+    "excluded_uses": [
+      "autonomous_action",
+      "diagnosis",
+      "emergency_detection",
+      "treatment_selection",
+      "triage_without_review"
+    ],
+    "human_oversight": "human_review",
+    "input_modalities": [
+      "text"
+    ],
+    "intended_users": [
+      "reviewer"
+    ],
+    "languages": [
+      "und"
+    ],
+    "purpose": "extraction",
+    "regulatory_tier": "assistive_review",
+    "schema_version": "1.0.0"
+  },
   "clinical_measurements": {
     "autonomous_clinical_action": false,
     "excluded_uses": [
@@ -326,6 +418,29 @@
     ],
     "purpose": "extraction",
     "regulatory_tier": "assistive_review",
+    "schema_version": "1.0.0"
+  },
+  "structured_release": {
+    "autonomous_clinical_action": false,
+    "excluded_uses": [
+      "autonomous_action",
+      "diagnosis",
+      "emergency_detection",
+      "treatment_selection",
+      "triage_without_review"
+    ],
+    "human_oversight": "operator_review",
+    "input_modalities": [
+      "structured"
+    ],
+    "intended_users": [
+      "operator"
+    ],
+    "languages": [
+      "und"
+    ],
+    "purpose": "privacy",
+    "regulatory_tier": "non_clinical",
     "schema_version": "1.0.0"
   },
   "summarize": {

@@ -88,7 +88,11 @@ def test_sdk_resolver_on_lts(tmp_path, version, expected_code):
     metadata = tmp_path / "openmed/__about__.py"
     metadata.parent.mkdir()
     metadata.write_text(f'__version__ = "{version}"\n')
-    git("add", "openmed/__about__.py")
+    # A real 4.3 checkout carries the guide that opens the series.
+    guide = tmp_path / "docs/migration/4.2-to-4.3.md"
+    guide.parent.mkdir(parents=True)
+    guide.write_text("# Migrating from 4.2 to 4.3\n")
+    git("add", "openmed/__about__.py", "docs/migration/4.2-to-4.3.md")
     git(
         "-c",
         "user.name=Release fixture",

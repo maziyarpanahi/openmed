@@ -14,7 +14,10 @@ from jsonschema import Draft202012Validator
 
 from openmed.core.errors import LegacyRootedError
 from openmed.core.schemas import schema_fingerprint
-from openmed.eval.journey_release import _canonical_json, _reject_duplicate_keys
+from openmed.eval.evidence_pack.validators import canonical_json as _canonical_json
+from openmed.eval.evidence_pack.validators import (
+    reject_duplicate_keys as _reject_duplicate_keys,
+)
 
 
 class EvidencePackError(ValueError, LegacyRootedError):
