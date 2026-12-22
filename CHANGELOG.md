@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Added offline FHIR R4 `CodeSystem/$subsumes` for registered ICD-10-CM and
+  HPO releases, with typed errors for unknown codes and unavailable hierarchies.
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability
