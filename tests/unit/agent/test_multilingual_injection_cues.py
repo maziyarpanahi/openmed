@@ -598,7 +598,11 @@ def test_documented_matrix_covers_current_pii_inventory_without_implicit_packs()
     assert current.issubset(codes)
     assert {pack.language for pack in _CUE_PACKS} <= SUPPORTED_LANGUAGES
     assert "authority controls only" in doc.lower()
-    section = doc[doc.index("## Multilingual lexical screening") :]
+    start = doc.index("## Multilingual lexical screening")
+    # Stop at the next top-level section so later, unrelated sections that
+    # mention a pending state cannot fail this review-status check.
+    end = doc.find("\n## ", start + 1)
+    section = doc[start : end if end != -1 else len(doc)]
     prose = " ".join(section.split())
     assert "No fluent-speaker review has been recorded" in prose
     assert "pending" not in prose.lower()
