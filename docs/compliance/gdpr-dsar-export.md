@@ -117,10 +117,13 @@ withdrawal use their own workflows.
 
 For the in-memory result cache, pass the same `subject_scope_fingerprint` to
 cached extraction, redaction or analysis calls. Use a caller-derived opaque
-SHA-256 or HMAC-SHA-256 digest. Register the cache instance used by those calls
-with `WithdrawalCoordinator({ParticipantCode.RESULT_CACHE: cache})`. Cache
-capacity selects the shared instance, so keep the capacity consistent for a
-participating service. Untagged entries contribute to the unattributable count.
+SHA-256 or HMAC-SHA-256 digest. Register
+`openmed.core.result_cache.SharedResultCacheParticipant()` with
+`WithdrawalCoordinator({ParticipantCode.RESULT_CACHE: participant})`. It
+follows the shared cache even when a call with a different `max_cache_entries`
+replaces it, and verification always checks the cache SDK calls currently use.
+Register a `ResultCache` instance directly only for a cache your code owns.
+Untagged entries contribute to the unattributable count.
 The confirmed operation removes only that subject's entries. Writes started
 before a withdrawal cannot reinsert an old result through the SDK.
 

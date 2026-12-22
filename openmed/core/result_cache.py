@@ -128,6 +128,52 @@ class ResultCache:
         return self.plan(subject_ref_digest).count == 0
 
 
+class SharedResultCacheParticipant:
+    """Withdrawal participant that follows the SDK's shared result cache.
+
+    ``get_result_cache`` replaces the shared cache when a call asks for a
+    different ``max_cache_entries``. A participant bound to one ``ResultCache``
+    instance would then plan, erase and verify a cache that SDK calls no longer
+    use. This participant resolves the shared cache on every step. Each plan
+    binds that cache's identity, so a replacement between plan and apply fails
+    the confirmation, and verification always checks the live shared cache.
+    """
+
+    @staticmethod
+    def _shared():
+        with _CACHE_LOCK:
+            return RESULT_CACHE
+
+    def plan(self, subject_ref_digest):
+        """Select the subject's entries in the current shared cache."""
+        from openmed.compliance.withdrawal import ParticipantPlan
+        from openmed.core.audit import stable_hash
+
+        cache = self._shared()
+        if cache is not None:
+            return cache.plan(subject_ref_digest)
+        if subject_ref_digest is None:
+            raise ValueError("missing subject scope fingerprint")
+        _scoped_key(None, subject_ref_digest)
+        return ParticipantPlan(
+            count=0,
+            selection_digest=stable_hash(["no-shared-cache", subject_ref_digest]),
+        )
+
+    def apply(self, subject_ref_digest, plan):
+        """Erase the confirmed selection from the current shared cache."""
+        cache = self._shared()
+        if cache is not None:
+            return cache.apply(subject_ref_digest, plan)
+        if self.plan(subject_ref_digest) != plan:
+            raise ValueError("result cache selection changed")
+        return 0
+
+    def verify(self, subject_ref_digest):
+        """Re-select the subject in whichever cache SDK calls now share."""
+        return self.plan(subject_ref_digest).count == 0
+
+
 def get_result_cache(max_entries=128):
     """Return the shared cache selected for this call's requested capacity."""
     global RESULT_CACHE

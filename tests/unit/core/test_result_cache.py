@@ -323,3 +323,32 @@ def test_extract_pii_cache_subject_isolation(monkeypatch):
     assert result_cache.get_result_cache().plan(scope).count == 1
     with pytest.raises(ValueError, match="^invalid subject scope fingerprint$"):
         pii.extract_pii("synthetic", subject_scope_fingerprint="patient-name", **args)
+
+
+def test_shared_participant_follows_a_replaced_shared_cache():
+    from openmed.compliance.withdrawal import ParticipantCode, WithdrawalCoordinator
+
+    reset_cache()
+    subject = "hmac-sha256:" + "d" * 64
+    participant = result_cache.SharedResultCacheParticipant()
+    coordinator = WithdrawalCoordinator({ParticipantCode.RESULT_CACHE: participant})
+    empty = coordinator.plan(subject)
+    assert empty.participants[0][1].count == 0
+    first = result_cache.get_result_cache(max_entries=4)
+    first.set("private-key", "private-first", subject_scope_fingerprint=subject)
+    with pytest.raises(ValueError, match="confirmation"):
+        coordinator.withdraw(subject, confirmation=empty.confirmation_token)
+    stale = coordinator.plan(subject)
+    # A call with another capacity replaces the shared cache the SDK uses.
+    second = result_cache.get_result_cache(max_entries=8)
+    assert second is not first
+    second.set("private-key", "private-second", subject_scope_fingerprint=subject)
+    with pytest.raises(ValueError, match="confirmation"):
+        coordinator.withdraw(subject, confirmation=stale.confirmation_token)
+    assert second.get("private-key", subject_scope_fingerprint=subject)
+    plan = coordinator.plan(subject)
+    receipt = coordinator.withdraw(subject, confirmation=plan.confirmation_token)
+    assert receipt.state == "success"
+    assert second.get("private-key", subject_scope_fingerprint=subject) is None
+    assert participant.verify(subject)
+    reset_cache()
