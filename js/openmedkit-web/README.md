@@ -670,3 +670,12 @@ The kit rejects missing or stale acknowledgements before inference. The host
 controls the review lifetime. The kit keeps notices and receipts in memory.
 De-identification results include their notice. A deployment can strengthen
 the local PII gate with `options.review.regulatoryTier`.
+
+
+### Offline crisis guidance
+
+Call `new CrisisRouting().route(locale, signal)` with an explicit host-supplied
+boolean. Display the returned notice before results. A positive signal yields
+the generic guidance even when there are no local entries. The constructor
+accepts an optional resource-table object with the Python schema to override
+individual locales. The helper returns labels and URLs for the host to render.

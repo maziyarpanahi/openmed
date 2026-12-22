@@ -466,6 +466,39 @@ export function createOrtDecisionEncoder(options: OrtDecisionEncoderOptions): De
 // @public (undocumented)
 export function createWebGpuClassificationHead(device: unknown, config: WebGpuClassificationHeadConfig): Promise<WebGpuClassificationHead>;
 
+// @public (undocumented)
+export interface CrisisNotice {
+    // (undocumented)
+    readonly mandatory: true;
+    // (undocumented)
+    readonly matchedLocale: string | null;
+    // (undocumented)
+    readonly resources: readonly CrisisResource[];
+    // (undocumented)
+    readonly text: string;
+}
+
+// @public (undocumented)
+export interface CrisisResource {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly label: string;
+    // (undocumented)
+    readonly source_url: string;
+    // (undocumented)
+    readonly url: string;
+    // (undocumented)
+    readonly verified_on: string;
+}
+
+// @public
+export class CrisisRouting {
+    constructor(override?: unknown);
+    // (undocumented)
+    route(locale: string, signal: boolean): CrisisNotice | null;
+}
+
 // @public
 export class DateShiftError extends Error {
     constructor(code: DateShiftErrorCode);
