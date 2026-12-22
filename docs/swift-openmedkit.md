@@ -1595,6 +1595,17 @@ Supply local resource-table JSON as `overrideData` to replace specific locales.
 Each entry carries a source URL and verification date. Displaying the banner
 performs no network request. Tapping a resource link opens its HTTPS page.
 
+### Count use errors locally
+
+Create an `OpenMedUseErrorRecorder` for a review session. Pass it to
+`OpenMedDisclaimerView` or `MultimodalReviewView`. For calls to a restricted
+runtime or a reviewed export, wrap the operation in
+`OpenMedUseErrorRecorder.$current.withValue(recorder) { ... }`. A required
+notice dismissed without acknowledgement, a restricted-capability refusal and
+an attempted export before review each have their own code. A snapshot is a
+detached dictionary of codes and counts held in memory. The recorder performs
+no logging, persistence or network I/O.
+
 ## Verifying signed audit reports
 
 `OpenMedReceiptVerifier` checks, on device and offline, an `AuditReport` that

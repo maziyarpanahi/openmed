@@ -840,18 +840,25 @@
           "key": "entry_point_overrides"
         }
       ],
-      "companions": [],
+      "companions": [
+        {
+          "path": "tests/fixtures/parity/use_error_codes_v1.json",
+          "sha256": "57b03100175ca38ad97357c1e6930fccc976b41f719ac243b2a20ee666918302"
+        }
+      ],
       "runtimes": {
         "python": {
           "status": "required",
           "consumers": [
-            "tests/unit/core/test_safety_primitive_vectors.py"
+            "tests/unit/core/test_safety_primitive_vectors.py",
+            "tests/unit/clinical/test_use_errors.py"
           ]
         },
         "swift": {
           "status": "required",
           "consumers": [
-            "swift/OpenMedKit/Tests/OpenMedKitTests/OpenMedDisclaimerTests.swift"
+            "swift/OpenMedKit/Tests/OpenMedKitTests/OpenMedDisclaimerTests.swift",
+            "swift/OpenMedKit/Tests/OpenMedKitTests/OpenMedUseErrorTests.swift"
           ]
         },
         "kotlin": {
