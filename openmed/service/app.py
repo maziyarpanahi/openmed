@@ -159,9 +159,9 @@ from .journey_resources import (
 from .limits import get_max_text_length
 from .logging import (
     CorrelationIdMiddleware,
+    _service_log_config_from_env,
     current_request_id,
     request_scope_path,
-    service_log_config_from_env,
     set_access_log_brief,
     set_access_log_grounding,
     set_access_log_model_name,
@@ -211,9 +211,9 @@ from .request_limits import (
     REQUEST_BODY_TIMEOUT,
     REQUEST_SIZE_INVALID,
     BoundedRequestBodyMiddleware,
+    _request_body_read_limits_from_env,
+    _request_limits_from_env,
     connection_rejection_count,
-    request_body_read_limits_from_env,
-    request_limits_from_env,
 )
 from .request_signing import install_request_signing
 from .resilience import CircuitBreakerOpenError, circuit_breaker_details
@@ -281,9 +281,9 @@ from .throttle import (
 )
 from .tracing import (
     OpenTelemetryMiddleware,
+    _service_tracing_from_env,
     operational_trace_attributes,
     result_summary_attributes,
-    service_tracing_from_env,
     set_current_span_attributes,
     trace_service_stage,
 )
@@ -1615,7 +1615,7 @@ def create_app(
     app.state.metrics = (
         PrometheusMetricsRegistry() if metrics_enabled_from_env() else None
     )
-    app.state.tracing = service_tracing_from_env()
+    app.state.tracing = _service_tracing_from_env()
     install_response_headers(app)
     app.state.openhim_settings = openhim_settings
     app.state.openhim_deidentifier = None
@@ -1624,8 +1624,8 @@ def create_app(
     app.state.journey_access = JourneyAccessGate.from_env(
         provider=journey_access_context_provider
     )
-    app.state.operational_limits = request_limits_from_env()
-    app.state.request_body_read_limits = request_body_read_limits_from_env()
+    app.state.operational_limits = _request_limits_from_env()
+    app.state.request_body_read_limits = _request_body_read_limits_from_env()
     app.state.replica_state = ReplicaStatePolicy.from_env()
     app.state.system_one_enabled = os.getenv(
         "OPENMED_SERVICE_SYSTEM_ONE", ""
@@ -3237,7 +3237,7 @@ def create_app(
     )
     app.add_middleware(
         CorrelationIdMiddleware,
-        log_config=service_log_config_from_env(),
+        log_config=_service_log_config_from_env(),
         minimal_log_paths=(_MULTIMODAL_PREFLIGHT_PATH,),
     )
     app.add_middleware(

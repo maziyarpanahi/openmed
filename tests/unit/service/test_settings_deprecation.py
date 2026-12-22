@@ -74,3 +74,29 @@ with warnings.catch_warnings(record=True) as seen:
         ],
         check=True,
     )
+
+
+def test_service_startup_does_not_consume_the_legacy_warning():
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OPENMED_SERVICE_")}
+    env["OPENMED_PROFILE"] = "test"
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import warnings
+from openmed.service.app import create_app
+from openmed.service.tracing import service_tracing_from_env
+def legacy(seen):
+    return [w for w in seen if "_from_env is deprecated" in str(w.message)]
+with warnings.catch_warnings(record=True) as seen:
+    warnings.simplefilter("always", DeprecationWarning)
+    create_app()
+    assert legacy(seen) == [], [str(w.message) for w in legacy(seen)]
+    service_tracing_from_env()
+    assert len(legacy(seen)) == 1
+""",
+        ],
+        check=True,
+        env=env,
+    )
