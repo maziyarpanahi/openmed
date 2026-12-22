@@ -68,11 +68,13 @@ def write_i2b2_2010_corpus(root: Path) -> Path:
         (root / folder).mkdir(parents=True, exist_ok=True)
     for stem, lines in NOTES.items():
         (root / "txt" / f"{stem}.txt").write_text(
-            "\n".join(lines) + "\n", encoding="utf-8"
+            "\n".join(lines) + "\n", encoding="utf-8", newline="\n"
         )
         indexes = [i for i, concept in enumerate(CONCEPTS) if concept[0] == stem]
         (root / "concept" / f"{stem}.con").write_text(
-            "".join(concept_line(i) + "\n" for i in indexes), encoding="utf-8"
+            "".join(concept_line(i) + "\n" for i in indexes),
+            encoding="utf-8",
+            newline="\n",
         )
         assertions = [
             f'{concept_line(i)}||a="{CONCEPTS[i][5]}"\n'
@@ -86,11 +88,11 @@ def write_i2b2_2010_corpus(root: Path) -> Path:
         ]
         if assertions:
             (root / "ast" / f"{stem}.ast").write_text(
-                "".join(assertions), encoding="utf-8"
+                "".join(assertions), encoding="utf-8", newline="\n"
             )
         if relations:
             (root / "rel" / f"{stem}.rel").write_text(
-                "".join(relations), encoding="utf-8"
+                "".join(relations), encoding="utf-8", newline="\n"
             )
     return root
 

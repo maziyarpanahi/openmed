@@ -28,7 +28,7 @@ def schema():
     return json.loads(
         files("openmed.core.schemas.json")
         .joinpath("intended_use.schema.json")
-        .read_text()
+        .read_text(encoding="utf-8")
     )
 
 

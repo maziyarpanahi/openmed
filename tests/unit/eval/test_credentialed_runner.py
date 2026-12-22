@@ -1,6 +1,7 @@
 """Exercise the public credentialed command using synthetic records."""
 
 import json
+import os
 import socket
 
 from openmed.cli.main import main
@@ -46,7 +47,8 @@ def test_offline_aggregate_only(tmp_path, monkeypatch):
     output = tmp_path / "result.json"
     assert _run(output) == 0
     assert set(tmp_path.rglob("*")) - before == {output}
-    assert output.stat().st_mode & 0o077 == 0
+    if os.name == "posix":  # Windows has no owner-only POSIX mode bits
+        assert output.stat().st_mode & 0o077 == 0
     raw = output.read_text()
     assert not any(
         v in raw

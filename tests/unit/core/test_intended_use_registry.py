@@ -11,7 +11,7 @@ from openmed.core.intended_use import IntendedUseError, load_intended_use_regist
 
 
 def _exports(package):
-    source = files(package).joinpath("__init__.py").read_text()
+    source = files(package).joinpath("__init__.py").read_text(encoding="utf-8")
     return next(
         ast.literal_eval(node.value)
         for node in ast.parse(source).body
@@ -36,7 +36,7 @@ def test_all_declarations_match_schema_and_aliases():
     schema = json.loads(
         files("openmed.core.schemas.json")
         .joinpath("intended_use.schema.json")
-        .read_text()
+        .read_text(encoding="utf-8")
     )
     validator = jsonschema.Draft202012Validator(schema)
     for code, declaration in registry.declarations.items():
