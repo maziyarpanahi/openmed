@@ -363,6 +363,14 @@ runs at a time. After a timeout its eventual result is discarded. An uncooperati
 candidate continues occupying its slot until it returns. Use local, non-logging
 candidate functions configured without result caching or persistence.
 
+The comparison is synchronous. A call that starts a comparison returns the
+active result only after the candidate finishes or `timeout` elapses, so its
+latency can grow by up to `timeout` seconds. A call that finds the candidate
+busy returns at once. Choose a short timeout for latency-sensitive callers, or
+use the REST service's background shadow mode. Only results that expose
+`entities` (extraction) or `pii_entities` (redaction) are compared. Other
+result types, such as an audit report, are returned unchanged and counted as
+candidate errors.
 
 ## Comparing reviews of active and candidate outputs
 

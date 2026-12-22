@@ -45,6 +45,10 @@ def _pipeline(provider, operation):
 class ShadowRunner:
     """Compare local candidates and return active pipeline results unchanged.
 
+    A call that starts a comparison waits for the candidate, at most
+    ``timeout`` seconds, before returning the active result. A call made while
+    the candidate is busy returns immediately and counts a busy skip.
+
     Args:
         active: Bound active callable or provider exposing the two operations.
         candidate: Local candidate callable or provider accepting only the input.
