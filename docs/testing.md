@@ -368,7 +368,11 @@ commit. Pre-cache the appropriate tokenizer, weights, and runtime.
 
 The runner scores each variant on the same records and reports candidate
 recall minus reference recall for each unsuppressed label. A negative
-delta means measured recall loss. A skipped variant carries a reason
-(e.g. `model_not_cached`, `source_revision_unverified`, or
-`runtime_unavailable`), with no inferred delta. This command neither
-downloads nor exports models.
+delta means measured recall loss. The reference uses the transformers
+`simple` aggregation, while ONNX and MLX variants use OpenMed's runtime
+decoders, so a delta covers the whole runtime path, not numeric precision
+alone. To isolate quantization, compare a quantized variant with its
+full-precision export, such as `onnx-int8` with `onnx-fp32`. A skipped
+variant carries a reason (e.g. `model_not_cached`,
+`source_revision_unverified`, or `runtime_unavailable`), with no inferred
+delta. This command neither downloads nor exports models.
