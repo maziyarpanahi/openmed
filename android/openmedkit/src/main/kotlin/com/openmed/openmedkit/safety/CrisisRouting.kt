@@ -34,6 +34,10 @@ class CrisisRouting(overrideJson: String? = null) {
         throw IllegalArgumentException("invalid_crisis_table")
     }
 
+    /**
+     * Return the mandatory notice for a positive [signal], or null without one.
+     * An unmatched [locale] still receives the generic emergency guidance.
+     */
     fun route(locale: String, signal: Boolean): CrisisNotice? {
         if (!signal) return null
         for (key in localeKeys(locale)) {
@@ -81,6 +85,8 @@ class CrisisRouting(overrideJson: String? = null) {
     }
 
     private fun localeKeys(tag: String): List<String> {
+        // ASCII only, as in Python and the web kit: lowercase() maps the Kelvin sign to "k".
+        if (tag.any { it.code > 0x7F }) return emptyList()
         val match = LOCALE.matchEntire(tag.replace('_', '-').lowercase(Locale.ROOT)) ?: return emptyList()
         val (language, rawScript, rawRegion) = match.destructured
         val script = rawScript.takeIf { it.isNotEmpty() }?.replaceFirstChar { it.uppercaseChar() }

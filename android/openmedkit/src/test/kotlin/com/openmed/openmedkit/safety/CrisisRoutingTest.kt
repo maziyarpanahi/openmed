@@ -44,4 +44,15 @@ class CrisisRoutingTest {
             assertEquals("invalid_crisis_table", assertFailsWith<IllegalArgumentException> { CrisisRouting(bad) }.message)
         }
     }
+
+    @Test fun nonAsciiLocaleTagsGetOnlyTheGenericNotice() {
+        val row = """{"id":"local","label":"Site resource","url":"https://example.org/info","source_url":"https://example.org/source","verified_on":"2025-01-12"}"""
+        val router = CrisisRouting("""{"schema_version":1,"locales":{"kk":[$row]}}""")
+        assertEquals("kk", router.route("kk", true)?.matchedLocale)
+        for (locale in listOf("\u212A\u212A", "en-\u0130T", "e\u017F")) {
+            val notice = assertNotNull(router.route(locale, true))
+            assertNull(notice.matchedLocale, locale)
+            assertEquals(emptyList(), notice.resources, locale)
+        }
+    }
 }
