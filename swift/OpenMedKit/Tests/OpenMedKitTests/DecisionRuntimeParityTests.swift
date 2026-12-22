@@ -132,6 +132,28 @@ final class DecisionRuntimeParityTests: ContractGateTestCase {
         }
     }
 
+    func testDecisionsOutsideClinicianReviewRefuseBeforeInference() throws {
+        let corpus = try fixture()
+        let model = TinyCoreMLModel(spec: try TinyEncoderSpec(corpus["encoder"]), fault: nil)
+        let runtime = try OpenMedEncoderDecisionRuntime(
+            encoder: OpenMedCoreMLDecisionEncoder(model: model),
+            tokenizer: WordLevelTokenizer(corpus["tokenizer"]),
+            identity: OpenMedDecisionBackendIdentity(
+                backendID: "openmed.tests.tiny", runtime: "coreml", modelID: "openmed/tiny", revision: "1.0.0",
+                licenseID: "Apache-2.0"))
+        let request = try OpenMedDecisionRequest(
+            mode: .fixedChoice, inputText: "Synthetic urgent note.", options: ["urgent", "routine"])
+        let result = runtime.decide(request)
+        XCTAssertEqual(result.state, .denied)
+        XCTAssertEqual(result.code, "clinician_mode_required")
+        XCTAssertTrue(result.optionScores.isEmpty)
+        XCTAssertNil(result.choice)
+        XCTAssertThrowsError(try runtime.decide(json: Data("{}".utf8))) {
+            XCTAssertEqual($0 as? OpenMedClinicianModeError, .clinicianModeRequired)
+        }
+        XCTAssertTrue(model.calls.isEmpty)
+    }
+
     func testCoreMLAdapterRejectsUnexpectedOutputs() throws {
         let corpus = try fixture()
         let spec = try TinyEncoderSpec(corpus["encoder"])
