@@ -61,3 +61,17 @@ def test_checkout_path_refused_before_writes(tmp_path, capsys):
     assert status == 2 and result["error"]["code"] == "capa_repository_path"
     assert not directory.exists()
     assert call(capsys, directory, "new", "--allow-repo", *NEW)[0] == 0
+
+
+def test_ledger_writes_need_no_optional_lock_package(tmp_path, capsys, monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "filelock", None)
+    assert call(capsys, tmp_path, "new", *NEW)[0] == 0
+    assert (
+        call(
+            capsys, tmp_path, "transition", "--id", NEW[1], "--state", "investigating"
+        )[0]
+        == 0
+    )
+    assert call(capsys, tmp_path, "verify")[1]["data"]["record_count"] == 1

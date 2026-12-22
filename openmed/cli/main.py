@@ -4498,8 +4498,6 @@ def _handle_ai_act_docs(args: argparse.Namespace) -> int:
 
 def _handle_capa(args: argparse.Namespace) -> int:
     """Read or atomically update the explicitly selected local action ledger."""
-    from filelock import FileLock
-
     from ..compliance.corrective_action import CorrectiveAction, CorrectiveActionLedger
     from ..core.audit_chain import _atomic_write_text
 
@@ -4541,7 +4539,7 @@ def _handle_capa(args: argparse.Namespace) -> int:
             data = {"verified": True, "record_count": len(ledger.records())}
     else:
         root.mkdir(parents=True, exist_ok=True)
-        with FileLock(str(lock_path)):
+        with _capa_ledger_lock(lock_path):
             ledger = (
                 CorrectiveActionLedger()
                 if args.capa_action == "new" and not path.exists()
@@ -4590,6 +4588,49 @@ def _handle_capa(args: argparse.Namespace) -> int:
             )
             data = record.to_dict()
     return emit(args, data, human=json.dumps(data, indent=2))
+
+
+def _capa_ledger_lock(lock_path: Path):
+    """Return a stdlib-only exclusive lock that serializes ledger writers."""
+    import contextlib
+
+    @contextlib.contextmanager
+    def lock():
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            descriptor = os.open(lock_path, flags, 0o600)
+        except OSError:
+            raise CliError(
+                "Invalid ledger location.",
+                code="invalid_capa_location",
+                exit_code=EXIT_USAGE,
+            ) from None
+        try:
+            try:
+                if sys.platform == "win32":
+                    import msvcrt
+
+                    if os.fstat(descriptor).st_size == 0:
+                        os.write(descriptor, b"0")
+                    os.lseek(descriptor, 0, os.SEEK_SET)
+                    msvcrt.locking(descriptor, msvcrt.LK_LOCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(descriptor, fcntl.LOCK_EX)
+            except OSError:
+                raise CliError(
+                    "Corrective-action ledger is unavailable.",
+                    code="capa_lock_failed",
+                    exit_code=EXIT_ERROR,
+                ) from None
+            yield
+        finally:
+            # Closing the descriptor releases the lock; the file is kept so
+            # every writer shares one lock domain.
+            os.close(descriptor)
+
+    return lock()
 
 
 def _handle_compliance_safe_harbor(args: argparse.Namespace) -> int:
