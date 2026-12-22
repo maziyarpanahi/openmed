@@ -537,3 +537,12 @@ Resolve the versioned notice with `OpenMedDisclaimer.for_capability(code)` from
 acknowledgement when `requires_acknowledgement` is true. After acknowledgement,
 pass an application-supplied timezone-aware `datetime` to `acknowledge(at=...)`.
 The resulting receipt contains the notice ID, version digest and UTC instant.
+
+
+From the command line, list capabilities by tier or inspect the full declaration
+for a single capability. Both commands accept `--json` for machine-readable output.
+
+```console
+openmed intended-use list --tier restricted
+openmed intended-use show deidentify --json
+```
