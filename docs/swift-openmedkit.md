@@ -1578,6 +1578,23 @@ The throwing decision JSON, waveform evaluation and image-conditioned Compass
 entry points enforce this scope. The existing nonthrowing typed decision API
 expresses refusal as a denied result with code `clinician_mode_required`.
 
+### Display an offline crisis notice
+
+Pass an explicit signal and the configured locale to the local router. Present
+the returned banner before showing results. A signal in a restricted flow
+requires a notice even when the locale has no bundled resource.
+
+```swift
+let router = try OpenMedCrisisRouting()
+if let notice = try router.route(capability: "mental_health", locale: locale, signal: crisisSignal) {
+    OpenMedCrisisBanner(notice: notice)
+}
+```
+
+Supply local resource-table JSON as `overrideData` to replace specific locales.
+Each entry carries a source URL and verification date. Displaying the banner
+performs no network request. Tapping a resource link opens its HTTPS page.
+
 ## Verifying signed audit reports
 
 `OpenMedReceiptVerifier` checks, on device and offline, an `AuditReport` that

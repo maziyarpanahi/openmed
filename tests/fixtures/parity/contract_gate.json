@@ -188,6 +188,40 @@
       }
     },
     {
+      "id": "crisis_routing_v1",
+      "path": "tests/fixtures/parity/crisis_routing_v1.json",
+      "sha256": "9432da87d6b9128ca13d7efeb49c20c696a0fbb752dea08dc8c59dd442311b98",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "cases"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/clinical/test_crisis_routing.py"
+          ]
+        },
+        "swift": {
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/OpenMedCrisisRoutingTests.swift"
+          ]
+        },
+        "kotlin": {
+          "status": "not_applicable",
+          "reason": "The Kotlin consumer CrisisRoutingTest.kt (#5221) is not on this branch yet."
+        },
+        "web": {
+          "status": "not_applicable",
+          "reason": "The web consumer test_crisis_routing.spec.ts (#5271) is not on this branch yet."
+        }
+      }
+    },
+    {
       "id": "date_shift_v1",
       "path": "tests/fixtures/parity/date_shift_v1.json",
       "sha256": "10cba3879707ebd05bafe32120f6184fb67dee5dc4d93360986f2c8f3feeae1a",
