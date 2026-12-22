@@ -639,6 +639,9 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="Local corrective-action ledger snapshot.",
     )
+    verify.add_argument(
+        "--profile", choices=("capability", "journey"), default="capability"
+    )
     add_json_flag(verify)
     verify.set_defaults(handler=_handle_evidence_verify)
     sign = evidence_sub.add_parser(
@@ -3872,6 +3875,7 @@ def _handle_evidence_verify(args: argparse.Namespace) -> int:
         as_of=as_of,
         max_age=max_age,
         corrective_action_ledger=ledger,
+        profile=args.profile,
     )
     payload = {"ready": result.exit_code == 0, "reasons": list(result.reasons)}
     if result.corrective_action_ids:
