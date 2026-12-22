@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add deprecation warnings for explicitly supplied parameters, instance
+  attribute aliases, legacy module exports and settings or response formats
+  with stable warning codes. Include Python helper markers in the static API
+  diff (#5260).
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability
