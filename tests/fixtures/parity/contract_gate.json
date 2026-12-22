@@ -816,8 +816,10 @@
           ]
         },
         "kotlin": {
-          "status": "not_applicable",
-          "reason": "The Kotlin consumer OpenMedDisclaimerTest.kt (#5219) is not on this branch yet."
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/safety/OpenMedDisclaimerTest.kt"
+          ]
         },
         "web": {
           "status": "not_applicable",
