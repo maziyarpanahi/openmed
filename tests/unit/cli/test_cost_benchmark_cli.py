@@ -48,6 +48,6 @@ def test_cost_command_writes_json_and_markdown(tmp_path, capsys):
     assert result == 0
     payload = json.loads((output_dir / "cost-vs-cloud.json").read_text())
     assert payload["model_name"] == "synthetic-model"
-    assert len(payload["comparisons"]) == 7
+    assert len(payload["comparisons"]) == 12
     assert (output_dir / "cost-vs-cloud.md").is_file()
     assert "Cost benchmark reports written" in capsys.readouterr().out
