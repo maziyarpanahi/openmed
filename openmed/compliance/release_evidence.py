@@ -76,7 +76,10 @@ def build_release_expert_review_evidence(
     ``AnonymizationResult`` cross this boundary.
 
     Caller-supplied limitation and unsupported-modality codes extend the
-    mandatory baseline caveats; they cannot remove them.
+    mandatory baseline caveats; they cannot remove them. A ``text_qi_report``
+    from ``openmed.risk.text_qi_bridge.text_qi_risk`` moves ``free_text`` from
+    unsupported to assessed and records its aggregate k, span coverage and
+    report digest. Images and genomic data stay unsupported.
     """
 
     from openmed.risk.release import AnonymizationResult, ReleasedOutputValidation
@@ -283,11 +286,15 @@ def _text_qi_evidence(report: Mapping[str, Any]) -> FreeTextQIEvidence:
         ):
             raise ValueError
         profile, kanon = report["profile"], report["kanon"]
-        if not set(_COLS).issubset(profile["columns"]) or report["limitations"] != [
+        base_limitations = [
             "detected_spans_only",
             "caller_defined_generalization",
             "qualified_expert_review_required",
-        ]:
+        ]
+        if not set(_COLS).issubset(profile["columns"]) or report["limitations"] not in (
+            base_limitations,
+            [*base_limitations, "unmapped_spans_excluded"],
+        ):
             raise ValueError
         detected = unmapped = 0
         for cell in profile["columns"].values():
@@ -300,6 +307,8 @@ def _text_qi_evidence(report: Mapping[str, Any]) -> FreeTextQIEvidence:
                 raise ValueError
             detected += total
             unmapped += missed
+        if unmapped and "unmapped_spans_excluded" not in report["limitations"]:
+            raise ValueError
         item = FreeTextQIEvidence(
             profile["row_count"],
             kanon["k"],

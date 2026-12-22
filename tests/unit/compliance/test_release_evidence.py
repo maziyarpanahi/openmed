@@ -560,3 +560,23 @@ def test_measured_text_qis_are_bound_to_expert_review():
     risk["kanon"]["meets_k"] = True
     with pytest.raises(ValueError):
         build_release_expert_review_evidence(result, **args, text_qi_report=risk)
+
+    unmapped_doc = TextQIDocument(
+        "unknown place",
+        [EntityPrediction("unknown place", "LOCATION", 1, 0, 13)],
+        hmac_text_hash("sample", b"test"),
+    )
+    unmapped = text_qi_risk([unmapped_doc], TextQIPolicy(10), target_k=1)
+    assert "unmapped_spans_excluded" in unmapped["limitations"]
+    bundle = build_release_expert_review_evidence(
+        result, **args, text_qi_report=unmapped
+    )
+    free_text = bundle.to_dict()["assessed_modalities"]["free_text"]
+    assert free_text["unmapped_span_count"] == 1
+    assert "unmapped_spans_excluded" in free_text["limitations"]
+    assert "unmapped and left out of k: 1" in bundle.to_markdown()
+    assert "unknown place" not in bundle.to_json()
+    assert ExpertReviewEvidenceReport.from_json(bundle.to_json()).verify()
+    unmapped["limitations"].remove("unmapped_spans_excluded")
+    with pytest.raises(ValueError):
+        build_release_expert_review_evidence(result, **args, text_qi_report=unmapped)

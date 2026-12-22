@@ -872,6 +872,7 @@ class FreeTextQIEvidence:
                 "caller_defined_generalization",
                 "caller_supplied_cohort",
                 "qualified_expert_review_required",
+                *(["unmapped_spans_excluded"] if self.unmapped_span_count else []),
             ],
         }
 
@@ -1365,6 +1366,8 @@ class ExpertReviewEvidenceReport:
                         "",
                         f"Observed k {self.free_text.k} across {self.free_text.unit_count} keyed units "
                         f"(target {self.free_text.target_k}).",
+                        f"Detected spans: {self.free_text.detected_span_count}; "
+                        f"unmapped and left out of k: {self.free_text.unmapped_span_count}.",
                         "Coverage is limited to detected spans, caller-defined generalizations and the caller-supplied cohort.",
                         "",
                     ]
