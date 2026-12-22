@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add opt-in Prometheus metrics to the local privacy proxy. With
+  `OPENMED_PRIVACY_PROXY_METRICS_ENABLED=true`, `GET /metrics` exports
+  `openmed_proxy_requests_total{api_shape,outcome,reason}` and
+  `openmed_proxy_placeholders_total{direction}`. Every label value comes from
+  a closed list, unknown reason codes are exported as `other`, and no label
+  carries request ids, model names, hashes or text (#5130).
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability
