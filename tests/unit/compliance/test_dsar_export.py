@@ -278,3 +278,29 @@ def test_dsar_export_and_erasure_emit_core_receipts():
     plan_erasure(package, vault, audit_sink=sink)
     assert len(chain.entries) == 2 and sink.verify()
     assert "John Smith" not in chain.to_json()
+
+
+def test_vault_withdrawal_stays_partial_while_a_legacy_key_resolves():
+    from openmed.compliance.dsar import VaultWithdrawalParticipant
+    from openmed.compliance.withdrawal import ParticipantCode, WithdrawalCoordinator
+    from openmed.core.surrogate_vault import _source
+
+    vault = SurrogateVault.in_memory(hmac_secret=SECRET)
+    ids = [SubjectIdentifier("John Smith", "PERSON")]
+    epoch = vault._epoch_manager.current_key
+    legacy = vault._normalized_legacy_key_for_epoch(
+        _source(source_text="John Smith", label="PERSON"), epoch
+    )
+    assert legacy != vault.key_for("John Smith", label="PERSON")
+    vault.store.set(legacy, "synthetic-legacy")
+    assert vault.get("John Smith", label="PERSON") is not None
+    package = assemble_dsar_package(ids, vault)
+    coordinator = WithdrawalCoordinator(
+        {ParticipantCode.SURROGATE_VAULT: VaultWithdrawalParticipant(vault, ids)}
+    )
+    plan = coordinator.plan(package.subject_ref)
+    receipt = coordinator.withdraw(
+        package.subject_ref, confirmation=plan.confirmation_token
+    )
+    assert receipt.state == "partial"
+    assert "synthetic-legacy" not in str(receipt.to_dict())

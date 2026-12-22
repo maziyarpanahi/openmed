@@ -133,6 +133,9 @@ Register `VaultWithdrawalParticipant(vault, identifiers)` from
 DSAR package's `subject_ref` for preview and confirmation. Selection matches
 the full label, language and keyed identifier used by the export. The adapter
 persists a file-backed vault even when automatic saves are disabled.
+Verification also requires the vault lookup to find no surrogate for each
+identifier. A holding stored under an older key derivation, which the export
+does not list, therefore keeps the receipt partial instead of reporting success.
 
 For an associated AES-SIV reversible mapping, pass
 `encrypted_mapping=(path, crypto)` with the controller's `SurrogateVaultCrypto`

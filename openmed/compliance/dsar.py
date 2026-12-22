@@ -314,6 +314,14 @@ class VaultWithdrawalParticipant:
         current, keys, _, _, _ = self._select(subject_ref_digest)
         if current.count:
             return False
+        # Selection uses the current key derivation. The vault still resolves
+        # holdings stored under older derivations, so check the lookup too.
+        if any(
+            self._vault.get(ident.surface, label=ident.label, lang=ident.lang)
+            is not None
+            for ident in self._identifiers
+        ):
+            return False
         store = self._vault.store
         if isinstance(store, JsonFileSurrogateStore) and store.path.exists():
             disk = JsonFileSurrogateStore.load(
