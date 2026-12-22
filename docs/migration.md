@@ -217,6 +217,13 @@ bounds and never opens configured files. The six legacy request-limit, logging
 and tracing environment helpers are deprecated for 5.0. Read the declared
 contract with `openmed.core.settings_registry.setting_declarations("service")`.
 
+### MCP authorization parameter
+
+Pass `authorization_config=` to `create_mcp_server`. The `auth_config=` alias
+warns in 4.3, configures authorization exactly as before, and is scheduled for
+removal in 5.0.
+[Python authorization configuration](mcp-clients.md#python-authorization-configuration)
+
 ### Android model acquisition
 
 The Android MLX-named cache state and four model-store helpers emit compiler
