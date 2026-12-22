@@ -203,6 +203,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   non-loopback listener. OpenMed 5.0 will refuse that bind. For remote access,
   place the loopback listener behind an authenticated reverse proxy (#5269).
 
+### Security
+
+- Lock Transformers 5.27.1 (CVE-2026-145808), Docutils 0.23.2
+  (CVE-2026-144963) and Snowflake Connector 4.8.1 (CVE-2026-123859). The
+  Transformers upgrade moves the locked huggingface-hub to 2.8.0. The `awq`
+  extra now pins Transformers 5.27.1.
+- Waive the unfixed orjson advisories CVE-2026-120506 and CVE-2026-111182 and
+  the Pillow `ImageMath` advisory CVE-2026-137940 until 2027-01-31. orjson is
+  installed only by optional extras, and OpenMed calls neither affected API.
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability

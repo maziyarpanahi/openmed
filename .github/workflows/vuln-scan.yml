@@ -158,6 +158,7 @@ jobs:
             --lock-report vulnerability-reports/trivy-lockfile.json \
             --lockfile uv.lock \
             --review-extra-only nltk=nltk \
+            --review-extra-only orjson=orjson \
             --allowlist deploy/security/cve-allowlist.yaml \
             --output vulnerability-reports/vulnerability-scan-summary.json
 
