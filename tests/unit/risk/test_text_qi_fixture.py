@@ -135,3 +135,46 @@ def test_seeded_generalization_mismatch_fails() -> None:
     span["generalized"] = "not-a-band"
     with pytest.raises(AssertionError, match="generalized"):
         _check_span(note["text"], span, note["expected"], meta)
+
+
+def test_fixture_feeds_the_text_qi_bridge() -> None:
+    bridge = pytest.importorskip("openmed.risk.text_qi_bridge")
+    from openmed.processing.outputs import EntityPrediction
+
+    meta, notes = _load()
+    regions = {
+        span["text"]: span["generalized"].casefold()
+        for note in notes
+        for span in note["spans"]
+        if span["label"] == "LOCATION"
+    }
+    policy = bridge.TextQIPolicy(10, regions, meta["occupation_categories"])
+    documents = [
+        bridge.TextQIDocument(
+            note["text"],
+            [
+                EntityPrediction(
+                    span["text"], span["label"], 1.0, span["start"], span["end"]
+                )
+                for span in note["spans"]
+            ],
+        )
+        for note in notes
+    ]
+
+    result = bridge.bridge_text_qis(documents, policy)
+
+    assert len(result.rows) == len(notes)
+    for row, note in zip(result.rows, notes, strict=True):
+        expected = note["expected"]
+        assert row["year"] == expected["date"]
+        assert row["zip3"] == expected["zipcode"].removesuffix("**")
+        assert row["region"] == expected["location"].casefold()
+        assert row["occupation_group"] == expected["occupation"]
+        if expected["age"] == "90+":
+            # The bridge bands ages by width; the fixture top-codes at 90.
+            assert int(row["age_band"].split("-")[0].rstrip("+")) >= 90
+        else:
+            assert row["age_band"] == expected["age"]
+    for column in result.profile["columns"].values():
+        assert column == {"span_count": len(notes), "unmapped_count": 0}

@@ -53,7 +53,12 @@ that span's `generalized` value.
   generalized value is the matching `occupation_categories` entry on the meta
   row, compared with `str.casefold`.
 
-Loading this fixture records those rows for a future note-to-table bridge.
+`openmed.risk.text_qi_bridge` maps these spans to matching values under its
+own column names (`age_band`, `year`, `zip3`, `region`, `occupation_group`):
+ZIP3 without the `**` suffix, and lower-case region and occupation codes from
+its policy lookups. It bands ages of 90 and above by width rather than
+top-coding them. `test_fixture_feeds_the_text_qi_bridge` checks that
+agreement whenever the bridge is installed.
 
 The suites intentionally avoid gated corpus rows and controlled-vocabulary
 payloads. Future grounding/context work can extend negation-trap rows with
