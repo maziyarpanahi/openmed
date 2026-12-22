@@ -238,7 +238,10 @@ index the serialized report by its file SHA-256 in `reports.json` using lane
 `--site-validation-key-file /private/keys/site-study` to `openmed evidence build`.
 The builder verifies the study's reproducibility hash and HMAC before retaining
 its acceptance outcome, aggregate rates, fixture count and hashed provenance.
-A failed study carries a failure reason. The optional lane describes the named
+A failed study carries a failure reason. An indexed study that is missing, has
+no site key or fails verification blocks the pack as `NOT_READY`. A verified
+study that did not meet its acceptance criteria stays a `failure` lane for
+reviewers. The optional lane describes the named
 local study and confers no clinical validation on other sites or populations.
 
 Restricted capability packs require a `human_factors_report` for the

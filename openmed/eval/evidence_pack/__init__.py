@@ -24,6 +24,11 @@ class EvidencePackError(ValueError, LegacyRootedError):
     """A malformed pack, with a controlled reason code."""
 
 
+# Lane reason codes describing a verified study's own outcome. Every other
+# reason code means attached evidence could not be verified, which blocks.
+_OUTCOME_REASON_CODES = frozenset({"site_validation_not_accepted"})
+
+
 @lru_cache(maxsize=1)
 def _validator() -> Draft202012Validator:
     path = files("openmed.core.schemas.json").joinpath(
@@ -100,9 +105,17 @@ class ValidationEvidencePack:
         return schema_fingerprint(self.signing_payload())
 
     def lane_blockers(self) -> tuple[str, ...]:
-        """Report missing metrics or evidence and non-success states for mandatory lanes."""
+        """Report missing metrics or evidence and non-success states for mandatory lanes.
+
+        Any lane, mandatory or not, whose ``reason_code`` records evidence that
+        could not be verified also blocks: attached evidence must not be
+        silently ignored when its signature, digest or key is missing or bad.
+        """
         blockers = []
         for lane in self.to_dict()["lanes"]:
+            reason = lane.get("reason_code")
+            if reason is not None and reason not in _OUTCOME_REASON_CODES:
+                blockers.append(f"unverified:{lane['id']}:{reason}")
             if not lane["mandatory"]:
                 continue
             code = lane["id"]

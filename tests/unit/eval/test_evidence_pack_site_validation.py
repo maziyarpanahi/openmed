@@ -80,3 +80,46 @@ def test_unaccepted_and_untrusted_reports():
     report["metrics"]["overall"]["precision"] = 0.314
     lane, refs = site_validation_lane(report, KEY)
     assert lane["reason_code"] == "site_validation_unverified" and not refs
+
+
+def test_unverifiable_attached_study_blocks_but_unaccepted_study_does_not(tmp_path):
+    from datetime import timedelta
+
+    from openmed.eval.evidence_pack.verify import (
+        sign_evidence_pack,
+        verify_evidence_pack,
+    )
+    from tests.unit.eval.test_evidence_pack_fixture import CLOCK, rebuild
+
+    rebuild(tmp_path)
+    base = json.loads((tmp_path / "reports.json").read_text())
+
+    def pack_with(report, key=KEY):
+        raw = json.dumps(report).encode()
+        digest = hashlib.sha256(raw).hexdigest()
+        (tmp_path / (digest + ".json")).write_bytes(raw)
+        row = {"lane": "site_validation", "type": "validation_report", "sha256": digest}
+        (tmp_path / "reports.json").write_text(json.dumps([*base, row]))
+        return build_evidence_pack(
+            "deidentify", tmp_path, generated_at=CLOCK, site_validation_key=key
+        )
+
+    tampered = study()
+    tampered["metrics"]["overall"]["precision"] = 0.314
+    blocked = pack_with(tampered)
+    assert blocked.lane_blockers() == (
+        "unverified:site_validation:site_validation_unverified",
+    )
+    signed = sign_evidence_pack(blocked, key_id="review", key=b"k" * 32)
+    result = verify_evidence_pack(
+        signed.to_json(),
+        key_id="review",
+        key=b"k" * 32,
+        as_of=CLOCK,
+        max_age=timedelta(days=1),
+    )
+    assert result.exit_code == 1 and "incomplete_lane" in result.reasons
+    assert pack_with(study(), key=None).lane_blockers() == (
+        "unverified:site_validation:site_validation_key_required",
+    )
+    assert pack_with(study(False)).lane_blockers() == ()
