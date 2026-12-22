@@ -32,6 +32,8 @@ break every downstream install, so it follows SemVer and moves more slowly.
 
 The planned LTS lines are 4.3 and 6.2, each supported for 12 months with
 security and recall-backstop fixes only. See the
+[4.3 LTS backport policy](lts-backport-policy.md) for eligibility and the
+maintenance branch, and the
 [security policy](https://github.com/maziyarpanahi/openmed/blob/master/SECURITY.md)
 for security reporting and supported-version guidance.
 
