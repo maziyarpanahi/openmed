@@ -104,7 +104,7 @@ def write_i2b2_synthetic_corpus(
     """
     base = Path(root).expanduser()
     if base.exists() and not base.is_dir():
-        raise ValueError(f"synthetic i2b2 corpus root must be a directory: {base}")
+        raise ValueError("synthetic i2b2 corpus root must be a directory")
 
     written: dict[int, list[Path]] = {}
     for year, notes in _CORPUS.items():
