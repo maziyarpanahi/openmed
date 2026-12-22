@@ -156,6 +156,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#5258), and limit `changelog.py --lts-line` releases to patch bumps
   (#5291).
 - Document the planned LTS release channels (#5290).
+- Reject Maple responses that repeat a JSON object key or contain `NaN` or
+  `Infinity`. The last value of a repeated key was used before, so a response
+  could drop its own spans and return unredacted text (#6075).
 - Accept any printable `CapabilityStatement.software.version` of up to 64
   UTF-8 bytes in the FHIR reference-server profile, such as Aidbox's
   `edge:e23f1d9689`, instead of refusing every character other than letters,
