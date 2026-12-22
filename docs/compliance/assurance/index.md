@@ -33,6 +33,8 @@ change and mark the item unavailable until it is present in the candidate.
 
 For a supported release with a G1a regression or leakage bypass, use the [LTS recall-backstop procedure](../../release/recall-backstop.md).
 
+Follow the [offline build, signing and verification example](../../release/validation-evidence-packs.md) to reproduce the complete pack workflow on synthetic inputs.
+
 ## Recording the review
 
 Keep the marked checklist with the candidate's evidence digests, typed failure
