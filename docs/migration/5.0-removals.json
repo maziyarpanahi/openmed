@@ -47,9 +47,11 @@
         "POST /v1/decisions"
       ]
     },
-    "replacement": "Policy receipts attached to de-identification and decision responses",
+    "replacement": "Policy receipts attached to de-identification and decision responses (opt in with Prefer: return=receipt)",
     "status": "deprecated",
-    "migration_anchor": "docs/migration.md#policy-receipts"
+    "migration_anchor": "docs/migration.md#policy-receipts",
+    "since": "4.3",
+    "remove_in": "5.0"
   },
   {
     "id": "G2",

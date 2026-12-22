@@ -118,6 +118,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#5302).
 - Add `openmed config service-check` to report incompatible service settings
   before the 5.0 migration (#5265).
+- Opt in to policy receipts on `POST /pii/deidentify` and `POST /v1/decisions`
+  with `Prefer: return=receipt` or `include_receipt=true`. Receipts are signed
+  when `OPENMED_SERVICE_RECEIPT_SIGNING_*` or
+  `create_app(receipt_signing_keyring=...)` provides a key, and they verify
+  with `verify_policy_receipt` (#5263).
 - Pass typed evidence references with `OpenMedSpan(evidence=[EvidenceRef, ...])`
   and read them back with `OpenMedSpan.evidence_refs`. The call keeps working
   when 5.0 types the field as a list (#5261).
@@ -196,8 +201,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The first span built with free-form evidence keys outside OpenMed's own
   detectors emits one `DeprecationWarning` per process. Reading stored spans
   does not warn (#5261).
-- Successful de-identification and decision responses announce the
-  receipt-free response shape with `Deprecation` and `Link` headers (#5263).
+- Successful de-identification and decision responses that do not opt in to
+  a receipt announce the receipt-free response shape with `Deprecation` and
+  `Link` headers (#5263).
 - The de-identification `shift_dates` boolean alias warns and is scheduled
   for removal in 5.0. Use `method="shift_dates"` (#5267).
 - Import FHIR Bulk helpers from `openmed.interop.fhir.bulk`. The legacy

@@ -190,14 +190,48 @@ verification with `openmed audit verify`.
 
 ### Policy receipts
 
-Successful `POST /pii/deidentify` and `POST /v1/decisions` responses now include
-a `Deprecation` header and a `Link` to this entry. The notice applies to the
-receipt-free response representation. Existing clients can continue parsing
-the same JSON. The date records the November 7, 2026 public migration announcement.
+In 5.0, every successful `POST /pii/deidentify` and `POST /v1/decisions`
+response carries a `receipt` member holding a
+[policy receipt](api/policy-receipts.md#policyreceipt). In 4.3, opt in early
+with either of:
 
-The planned 5.0 representation adds a verified policy receipt. The canonical
-v4.0 envelope and opt-in are pending. Clients should continue to treat
-the absence of a verified receipt as absence of policy evidence.
+- the request header `Prefer: return=receipt` (RFC 7240); the response then
+  sends `Preference-Applied: return=receipt`;
+- the query flag `include_receipt=true`.
+
+An opted-in response keeps every 4.x member and adds `receipt`. A response
+that did not opt in keeps its 4.x body unchanged and sends a `Deprecation`
+header with a `Link` to this entry; the date records the November 7, 2026
+public migration announcement. Both shapes send `Vary: Prefer`, and both are
+documented in the [OpenAPI contract](api/openapi.json).
+
+Receipts are value-free. A de-identification receipt records the method, the
+entity count in total and by canonical label, the policy when the request named
+one, and whether a mapping was returned. A decision receipt records the result
+state and reason codes, mode, backend kind, schema version, the access and
+review flags and the number of options. Neither carries text, replacements,
+identifiers or scores.
+
+To make receipts verifiable, give the service a receipt signing key, kept
+apart from webhook keys: `OPENMED_SERVICE_RECEIPT_SIGNING_SECRET` (or its
+`_FILE` form, with an optional `OPENMED_SERVICE_RECEIPT_SIGNING_KEY_ID`), or a
+rotating keyring file in `OPENMED_SERVICE_RECEIPT_SIGNING_KEYRING_FILE`. An
+embedding application can pass `create_app(receipt_signing_keyring=...)`
+instead. Signed de-identification receipts also hold keyed `input_text` and
+`output_text` digests, which a key holder recomputes with
+`openmed.service.receipts.receipt_content_digest` to tie a receipt to one
+request and response. Verify a receipt offline:
+
+```python
+from openmed.core.schemas import verify_policy_receipt
+
+result = verify_policy_receipt(response.json()["receipt"], key)
+assert result.valid
+```
+
+Without a key, receipts are unsigned (`"signature": null`) and carry no
+digests, so verification reports `receipt_unsigned`. Treat an unsigned or
+missing receipt as absence of policy evidence.
 
 ### Generated clients
 
