@@ -942,6 +942,42 @@
     ],
     "schema_version": "1.0.0"
   },
+  "openmed/core/schemas/json/corrective_action.schema.json": {
+    "fingerprint": "sha256:4ae88112577ae556ed6537bc6cbb2c1574a9861250c20f00b917ebeebd49b8d9",
+    "properties": [
+      "after_evidence_digest",
+      "artifact_digests",
+      "before_evidence_digest",
+      "capabilities",
+      "corrections",
+      "preventive_actions",
+      "record_id",
+      "release_tags",
+      "root_cause",
+      "schema_version",
+      "severity",
+      "source",
+      "state",
+      "versions"
+    ],
+    "required": [
+      "after_evidence_digest",
+      "artifact_digests",
+      "before_evidence_digest",
+      "capabilities",
+      "corrections",
+      "preventive_actions",
+      "record_id",
+      "release_tags",
+      "root_cause",
+      "schema_version",
+      "severity",
+      "source",
+      "state",
+      "versions"
+    ],
+    "schema_version": "1.0.0"
+  },
   "openmed/core/schemas/json/decision_openai_request.schema.json": {
     "fingerprint": "sha256:6165dfef9aab5f3d0c26a6255a047e2cd83670751dfaee371b755c7b23165279",
     "properties": [
