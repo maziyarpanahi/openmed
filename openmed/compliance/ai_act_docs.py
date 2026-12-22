@@ -122,11 +122,37 @@ def build_draft(
     gate_key=None,
     audit_key=None,
 ):
-    """Project reviewed declarations and caller-selected local artifacts onto every template field.
+    """Project declarations and selected local artifacts onto every template field.
 
     File arguments identify local evidence. Signed sources require their matching
     key file. Source digests bind the unchanged input bytes; private paths and
     unselected source properties are omitted from both output formats.
+
+    Args:
+        capability: Intended-use registry capability code.
+        model: Exact manifest repository ID; required with ``manifest``,
+            ``benchmark`` and ``gate``.
+        manifest: Optional local manifest JSONL path; the packaged manifest is
+            used when omitted.
+        benchmark: Local benchmark report for ``model``.
+        gate: Signed release-gate report for ``model``.
+        evidence_pack: HMAC-signed validation evidence pack for ``capability``.
+        capa: Corrective-action ledger snapshot; its chain is verified.
+        audit: Signed audit report.
+        pack_key: HMAC key file for ``evidence_pack``.
+        gate_key: Key file for ``gate``.
+        audit_key: Key file for ``audit``.
+
+    Returns:
+        A draft with the legal-review notice, ``status`` ``"draft"``, source
+        digests and every template field. Missing values read
+        ``"Not provided"``; deployer-owned fields name an accountable person.
+
+    Raises:
+        KeyError: If the capability is not declared.
+        ValueError: If a source is malformed, unsigned, mismatched or fails
+            verification.
+        OSError: If a selected file cannot be read.
     """
     registry = load_intended_use_registry()
     declaration = registry.declarations[capability]
@@ -337,7 +363,15 @@ def build_draft(
 
 
 def render_markdown(draft: dict) -> str:
-    """Render the same fields, source bindings and accountability notes as JSON."""
+    """Render a draft as Markdown with the same fields as its JSON form.
+
+    Args:
+        draft: Output of :func:`build_draft`.
+
+    Returns:
+        Markdown that starts with the legal-review notice and lists every
+        field, its accountability note and the source digests.
+    """
     lines = [
         f"> **{NOTICE}**",
         "",
