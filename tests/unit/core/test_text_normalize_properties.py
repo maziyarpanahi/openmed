@@ -69,6 +69,15 @@ def test_offset_map_spans_stay_inside_source_and_cover_all_of_it(text):
     [
         ("̧̀", ((0, 2), (0, 2))),
         ("ȩ́x", ((0, 3), (0, 3), (3, 4))),
+        # Leading mark with no starter before it: it is its own run and must
+        # not shift the runs that follow (review of #5938).
+        ("\u0301a", ((0, 1), (1, 2))),
+        ("\u0301\u0301a", ((0, 1), (1, 2), (2, 3))),
+        # Canonical decomposition grows the run (U+0344 -> U+0308 U+0301):
+        # later runs must stay aligned after the expansion.
+        ("\u0344a", ((0, 1), (0, 1), (1, 2))),
+        # Leading orphan mark followed by a Hangul jamo pair that composes.
+        ("\u0301\u1100\u1161", ((0, 1), (1, 3))),
     ],
 )
 def test_offset_map_covers_reordered_combining_marks(text, expected_spans):
@@ -76,3 +85,19 @@ def test_offset_map_covers_reordered_combining_marks(text, expected_spans):
 
     assert offset_map.source_spans == expected_spans
     assert offset_map.to_original_span(0, len(normalized)) == (0, len(text))
+
+
+# No code point normalizes to nothing under NFC/NFKC, so a run cannot shrink to
+# empty; this sweeps single marks and orphan-mark prefixes to keep the
+# per-run cursor aligned if that ever changes.
+@pytest.mark.parametrize("form", ["NFC", "NFKC"])
+def test_offset_map_stays_aligned_for_leading_and_shrinking_marks(form):
+    import unicodedata
+
+    marks = [chr(cp) for cp in range(0x300, 0x370)] + ["\u0f73", "\u0f75", "\u0f81"]
+    for mark in marks:
+        for text in (mark, mark + "a", mark + "a" + mark, "a" + mark + "\u1100\u1161"):
+            normalized, offset_map = normalize_unicode_with_offsets(text, form=form)
+            assert normalized == unicodedata.normalize(form, text)
+            assert len(offset_map.source_spans) == len(normalized)
+            assert offset_map.to_original_span(0, len(normalized)) == (0, len(text))
