@@ -5,6 +5,14 @@ evidence lanes and aggregate measurements to a digest. A reviewer can check
 that the measurements survived transport, the signer used the expected key,
 the required lanes are present and the pack falls within the site's age limit.
 
+Verification does not judge the measured values. A `ready` pack confirms that
+the evidence is complete, authenticated and current, not that any metric meets
+a threshold. Lane states come from the indexed reports: a gate report carries
+its own pass or fail, a benchmark report with at least one fixture counts as
+`success`, and a review-metrics report supplies the state its producer
+recorded. Compare each value with the site's own acceptance criteria before
+relying on it.
+
 Every pack carries these mandatory limitation codes verbatim:
 
 - `not_clinically_validated`
