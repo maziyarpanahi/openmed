@@ -247,8 +247,10 @@ publication policy](../security/hf-token-policy.md).
 
 ### Shadow comparisons during model rollout
 
-Use the aggregate returned by `compare_shadow_spans(active, candidate)` as the
-`shadow_comparison` artifact for G1a, G2 and G7. Pass it to `advance`,
+Build the `shadow_comparison` artifact for G1a, G2 and G7 from
+`compare_shadow_spans(active, candidate)`. Each call compares one document, so
+sum the per-document counts over the shadow evaluation set and keep the three
+top-level fields. The policy totals must still equal the canonical-label sums. Pass it to `advance`,
 `RolloutCoordinator.apply_gate` or `decide_rollback` together with
 `ShadowThresholds(max_missed_direct_identifiers=limit)`. The deploying team
 chooses the limit and can also cap total active-only spans with
