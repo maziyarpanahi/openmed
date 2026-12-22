@@ -49,6 +49,33 @@ directory, and choose new report and log filenames. The loader refuses a
 missing, empty, or repository-local corpus directory. If the private log shows
 a loader error, check your local path, XML layout, and year before retrying.
 
+## Aggregate-only alternative
+
+When you only need shareable aggregates, `openmed eval credentialed` scores a
+locally cached token classifier on the same corpus. Its JSON holds suppressed
+per-label aggregate metrics with the DUA name, corpus edition, dataset digest,
+model ID and a SHA-256 of the resolved model commit; predictions stay in
+memory.
+
+```bash
+(
+  umask 077
+  export OPENMED_I2B2_PATH="/path/to/approved/i2b2/2014-xml"
+
+  openmed eval credentialed \
+    --suite i2b2 \
+    --year 2014 \
+    --model "org/approved-pii-model" \
+    --revision main \
+    --output "/path/to/private/benchmark-output/i2b2-2014-aggregate.json"
+)
+```
+
+Cache the model's tokenizer, configuration and safetensors weights before the
+environment gains corpus access; a cache miss exits with `model_not_cached`.
+The [offline credentialed evaluation guide](../testing.md#offline-credentialed-de-identification-evaluation)
+also covers signing a G1a recall decision for the aggregate.
+
 ## Keep results private
 
 Keep the source corpus, report, and captured output in approved storage outside
