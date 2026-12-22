@@ -123,3 +123,17 @@ capacity selects the shared instance, so keep the capacity consistent for a
 participating service. Untagged entries contribute to the unattributable count.
 The confirmed operation removes only that subject's entries. Writes started
 before a withdrawal cannot reinsert an old result through the SDK.
+
+
+Register `VaultWithdrawalParticipant(vault, identifiers)` from
+`openmed.compliance.dsar` under `ParticipantCode.SURROGATE_VAULT`. Use the
+DSAR package's `subject_ref` for preview and confirmation. Selection matches
+the full label, language and keyed identifier used by the export. The adapter
+persists a file-backed vault even when automatic saves are disabled.
+
+For an associated AES-SIV reversible mapping, pass
+`encrypted_mapping=(path, crypto)` with the controller's `SurrogateVaultCrypto`
+instance. Only exact surrogate/source pairs belonging to selected vault
+holdings are removed. Mirrored copies count once with their vault holdings.
+Keep the file-backed vault under a single writer during withdrawal, as for
+other mutations of a live vault object.
