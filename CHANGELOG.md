@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Reject duplicate or unexpected keys, trailing text, non-object values and
+  unrepairable offsets in structured Swift Maple responses (#5090).
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability

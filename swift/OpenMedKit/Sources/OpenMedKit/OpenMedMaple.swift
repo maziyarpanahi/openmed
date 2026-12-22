@@ -338,9 +338,12 @@ public enum OpenMedMapleOutputParser {
         guard let completedText = completedFinalText(from: generatedText) else {
             throw Error.missingJSONObject
         }
-        let finalText = completedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        var finalText = completedText.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        guard let json = firstJSONObject(in: finalText) else {
+        if finalText.hasPrefix("```json"), finalText.hasSuffix("```") {
+            finalText = finalText.dropFirst(7).dropLast(3).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard finalText.hasPrefix("{") else {
             if task == .reasoning || task == .chat, !finalText.isEmpty {
                 return OpenMedMapleResponse(answer: finalText)
             }
@@ -348,10 +351,12 @@ public enum OpenMedMapleOutputParser {
         }
 
         do {
-            let wire = try JSONDecoder().decode(WireResponse.self, from: Data(json.utf8))
+            let data = Data(finalText.utf8)
+            try validateKeys(in: data, task: task)
+            let wire = try JSONDecoder().decode(WireResponse.self, from: data)
             let entityLabels = normalizedLabelSet(allowedEntityLabels)
             let relationLabels = normalizedLabelSet(allowedRelationLabels)
-            let entities = validatedEntities(
+            let entities = try validatedEntities(
                 wire.entities ?? [],
                 in: sourceDocument,
                 allowedLabels: entityLabels
@@ -390,6 +395,8 @@ public enum OpenMedMapleOutputParser {
                     answer: answer?.isEmpty == true ? nil : answer
                 )
             }
+        } catch is AgentGovernanceError {
+            throw Error.invalidJSONObject("data_corrupted")
         } catch let error as DecodingError {
             throw Error.invalidJSONObject(decodingReasonCode(error))
         }
@@ -442,11 +449,11 @@ public enum OpenMedMapleOutputParser {
         _ entities: [WireEntity],
         in source: String,
         allowedLabels: Set<String>
-    ) -> [OpenMedMapleEntity] {
+    ) throws -> [OpenMedMapleEntity] {
         let sourceScalars = Array(source.unicodeScalars)
         var claimedRanges: [Range<Int>] = []
 
-        return entities.compactMap { entity in
+        return try entities.compactMap { entity in
             let label = entity.label.trimmingCharacters(in: .whitespacesAndNewlines)
             let text = entity.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard
@@ -457,10 +464,13 @@ public enum OpenMedMapleOutputParser {
                 return nil
             }
 
-            if let start = entity.start, let end = entity.end,
+            if var start = entity.start, var end = entity.end,
                 start >= 0, end > start, end <= sourceScalars.count,
                 scalarSubstring(sourceScalars, start: start, end: end) == text
+                    || sourceScalars[start..<end].elementsEqual(entity.text.unicodeScalars)
             {
+                while CharacterSet.whitespacesAndNewlines.contains(sourceScalars[start]) { start += 1 }
+                while CharacterSet.whitespacesAndNewlines.contains(sourceScalars[end - 1]) { end -= 1 }
                 let range = start..<end
                 guard !claimedRanges.contains(where: { $0.overlaps(range) }) else { return nil }
                 claimedRanges.append(range)
@@ -468,17 +478,23 @@ public enum OpenMedMapleOutputParser {
             }
 
             let needle = Array(text.unicodeScalars)
-            guard !needle.isEmpty, needle.count <= sourceScalars.count else { return nil }
-            for start in 0...(sourceScalars.count - needle.count) {
-                let end = start + needle.count
-                let range = start..<end
-                guard !claimedRanges.contains(where: { $0.overlaps(range) }) else { continue }
-                if Array(sourceScalars[range]) == needle {
-                    claimedRanges.append(range)
-                    return OpenMedMapleEntity(label: label, text: text, start: start, end: end)
-                }
+            let hasOffsets = entity.start != nil || entity.end != nil
+            var match: Range<Int>?
+            for start in sourceScalars.indices where start + needle.count <= sourceScalars.count {
+                let range = start..<(start + needle.count)
+                guard !claimedRanges.contains(where: { $0.overlaps(range) }),
+                    sourceScalars[range].elementsEqual(needle)
+                else { continue }
+                guard match == nil else { throw Error.invalidJSONObject("data_corrupted") }
+                match = range
+                if !hasOffsets { break }
             }
-            return nil
+            guard let match else {
+                if hasOffsets { throw Error.invalidJSONObject("data_corrupted") }
+                return nil
+            }
+            claimedRanges.append(match)
+            return OpenMedMapleEntity(label: label, text: text, start: match.lowerBound, end: match.upperBound)
         }
     }
 
@@ -543,37 +559,28 @@ public enum OpenMedMapleOutputParser {
         return trimmed
     }
 
-    private static func firstJSONObject(in text: String) -> String? {
-        var start: String.Index?
-        var depth = 0
-        var isInString = false
-        var isEscaped = false
-
-        for index in text.indices {
-            let character = text[index]
-            if isInString {
-                if isEscaped {
-                    isEscaped = false
-                } else if character == "\\" {
-                    isEscaped = true
-                } else if character == "\"" {
-                    isInString = false
-                }
-                continue
-            }
-
-            if character == "\"" {
-                isInString = true
-            } else if character == "{" {
-                if depth == 0 { start = index }
-                depth += 1
-            } else if character == "}", depth > 0 {
-                depth -= 1
-                if depth == 0, let start {
-                    return String(text[start...index])
-                }
+    /// JSONDecoder discards duplicate and unknown keys before decoding the wire types.
+    private static func validateKeys(in data: Data, task: OpenMedMapleTask) throws {
+        let allowed: Set<String>
+        switch task {
+        case .entityExtraction:
+            allowed = ["entities"]
+        case .deidentify, .relationExtraction:
+            // These tasks tolerate unused fields from the shared response schema.
+            allowed = ["entities", "relations", "redacted_text", "answer"]
+        case .brief, .chat, .reasoning:
+            allowed = ["answer"]
+        }
+        let fields = try AgentJSON.parse(data, maximum: data.count).object(fields: [], optional: allowed)
+        if case .array(let entities) = fields["entities"] {
+            for entity in entities {
+                _ = try entity.object(fields: [], optional: ["label", "text", "start", "end"])
             }
         }
-        return nil
+        if case .array(let relations) = fields["relations"] {
+            for relation in relations {
+                _ = try relation.object(fields: [], optional: ["label", "head", "tail"])
+            }
+        }
     }
 }
