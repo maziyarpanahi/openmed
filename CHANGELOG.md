@@ -7,8 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-19
+
+This release adds private learning as an experimental, optional capability
+behind the `openmed[federated]` extra: federated and differentially private
+adapter training contracts, secure aggregation, federation identity and
+governance, sealed site evaluation and a signed release-gate packet. The
+private-learning packages stay experimental until the GA criteria tracked to
+7.0 are met, including the independent review of the threat model and
+protocol profile ([#3209](https://github.com/maziyarpanahi/openmed/issues/3209)).
+The release also adds an opt-in FHIR R4 reference-server suite and draft
+multilingual injection cue packs that await fluent-speaker review. See the
+[upgrade guide](docs/migration/4.1-to-4.2.md) for changes affecting existing
+clients.
+
+The SDK retains the 4.1 model pins. Both clinical summary backends still
+lack adjudicated citation evidence on the synthetic suite. The MLX run
+also missed generation and fact-retention thresholds. The
+[summary evidence](docs/eval-harness.md#clinical-summary-release-evidence)
+remains a separate qualification check.
+
 ### Added
 
+- Draft multilingual lexical injection cue packs for Spanish, French, German,
+  Portuguese, Chinese and Hindi, with offset-only findings, synthetic coverage
+  budgets and explicit pending fluent contributor review (#3782).
+- Add a versioned FHIR R4 reference-server compatibility suite that reports only
+  server name, declared version, case, outcome and a fixed reason code, with an
+  opt-in local container profile (#3197).
 - Add the 4.2.0 release-notes draft (`docs/release/v4.2.0.md`): the
   experimental `openmed[federated]` install lines, the experimental stability
   level for the new private-learning packages, the stable metadata contracts,
@@ -725,6 +751,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep the `hf`, `mlx`, `onnx-runtime` and `edge-sbc` extras on `tokenizers`
+  0.x. tokenizers 1.0 removed the encoding, padding and truncation methods
+  that ONNX inference, zero-shot export and the GLiClass decision loader
+  call, so a fresh `openmed[onnx-runtime]` install could not load an ONNX
+  model.
 - Fix `structure_vital_sign` cutting a decimal reading down to its integer part
   when an unrecognized suffix followed it (`Temp 38.5°C` returned 38). The whole
   number must now match, and body temperature units written with a degree sign
