@@ -39,6 +39,7 @@ on:
       - 'tests/fixtures/parity/error_codes_v1.json'
       - 'tests/fixtures/parity/date_shift_v1.json'
       - 'tests/fixtures/parity/identifier_validators_v1.json'
+      - 'tests/fixtures/parity/safety_primitives_v1.json'
       - 'tests/fixtures/parity/tokenizer/**'
       - 'tests/fixtures/processing/zh_segmentation_gold.json'
       - 'tests/fixtures/portable_bundle/**'
@@ -85,6 +86,7 @@ on:
       - 'tests/fixtures/parity/error_codes_v1.json'
       - 'tests/fixtures/parity/date_shift_v1.json'
       - 'tests/fixtures/parity/identifier_validators_v1.json'
+      - 'tests/fixtures/parity/safety_primitives_v1.json'
       - 'tests/fixtures/parity/tokenizer/**'
       - 'tests/fixtures/processing/zh_segmentation_gold.json'
       - 'tests/fixtures/portable_bundle/**'
@@ -224,6 +226,7 @@ jobs:
         --tests '*ErrorCodeParityTest'
         --tests '*DateShiftParityTest'
         --tests '*IdentifierValidatorParityTest'
+        --tests '*OpenMedDisclaimerTest'
         --stacktrace
 
     - name: Verify Android library budgets

@@ -1,17 +1,22 @@
 package com.openmed.openmedkit.safety
 
 import com.openmed.openmedkit.catalog.ModelCatalogEntry
+import com.openmed.openmedkit.parity.ContractGateRule
 import java.time.Instant
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 
 class OpenMedDisclaimerTest {
-    private val vectors = requireNotNull(javaClass.getResourceAsStream("/safety_primitives_v1.json"))
-        .bufferedReader().use { Json.parseToJsonElement(it.readText()).jsonObject }
+    @get:Rule
+    val contractGate = ContractGateRule("safety_primitives_v1")
+
+    private val vectors = Json.parseToJsonElement(contractGate.fixtureText()).jsonObject
 
     @Test fun matchesEverySharedVector() {
-        for (entry in vectors.getValue("tiers").jsonArray) {
+        val tiers = vectors.getValue("tiers").jsonArray
+        contractGate.cases(tiers, { "tiers/${it.jsonObject.getValue("tier").jsonPrimitive.content}" }) { entry ->
             val row = entry.jsonObject
             val tier = row.getValue("tier").jsonPrimitive.content
             assertEquals(row.getValue("notice_id").jsonPrimitive.content, OpenMedDisclaimer.forTier(tier).id)
@@ -19,7 +24,8 @@ class OpenMedDisclaimerTest {
             assertEquals(row.getValue("obligations").jsonArray.map { it.jsonPrimitive.content }.toSet(), model.regulatoryObligations)
         }
         val instant = Instant.parse(vectors.getValue("acknowledged_at").jsonPrimitive.content)
-        for (entry in vectors.getValue("notices").jsonArray) {
+        val notices = vectors.getValue("notices").jsonArray
+        contractGate.cases(notices, { "notices/${it.jsonObject.getValue("id").jsonPrimitive.content}" }) { entry ->
             val row = entry.jsonObject
             val notice = requireNotNull(OpenMedDisclaimer.byId(row.getValue("id").jsonPrimitive.content))
             assertEquals(row.getValue("version").jsonPrimitive.content, notice.version)
@@ -33,7 +39,7 @@ class OpenMedDisclaimerTest {
             assertEquals(row.getValue("acknowledgement"), receipt?.toJson() ?: JsonNull)
             assertTrue(notice.permitsResults(receipt))
         }
-        for (key in listOf("capability_notices", "entry_point_overrides")) {
+        contractGate.cases(listOf("capability_notices", "entry_point_overrides"), { it }) { key ->
             vectors.getValue(key).jsonObject.forEach { (code, id) ->
                 assertEquals(id.jsonPrimitive.content, OpenMedDisclaimer.forCapability(code)?.id)
             }
