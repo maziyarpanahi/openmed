@@ -784,6 +784,7 @@ classification:
     - interop/x12-837-redaction.md
     - interop/artifact-inventory.md
     - compliance.md
+    - compliance/assurance/index.md
     - compliance/eu-evidence.md
     - compliance/governance/federation-charters.md
     - compliance/audit-envelopes.md
