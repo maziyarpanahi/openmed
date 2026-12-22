@@ -214,3 +214,18 @@ def test_corrective_action_ledger_on_signed_pack(tmp_path, capsys):
     assert main(args) == 2
     out = capsys.readouterr()
     assert "invalid_corrective_action_ledger" in out.out + out.err
+
+
+def test_every_declared_capability_can_be_blocked_by_a_corrective_action():
+    from importlib.resources import files
+
+    from openmed.core.intended_use import load_intended_use_registry
+
+    schema = json.loads(
+        files("openmed.core.schemas.json")
+        .joinpath("corrective_action.schema.json")
+        .read_text(encoding="utf-8")
+    )
+    representable = set(schema["properties"]["capabilities"]["items"]["enum"])
+    declared = set(load_intended_use_registry().declarations)
+    assert declared <= representable
