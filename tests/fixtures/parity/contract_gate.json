@@ -188,6 +188,45 @@
       }
     },
     {
+      "id": "crisis_routing_v1",
+      "path": "tests/fixtures/parity/crisis_routing_v1.json",
+      "sha256": "9432da87d6b9128ca13d7efeb49c20c696a0fbb752dea08dc8c59dd442311b98",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "cases"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/clinical/test_crisis_routing.py"
+          ]
+        },
+        "swift": {
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/OpenMedCrisisRoutingTests.swift"
+          ]
+        },
+        "kotlin": {
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/safety/CrisisRoutingTest.kt"
+          ]
+        },
+        "web": {
+          "status": "required",
+          "consumers": [
+            "tests/web/test_crisis_routing.spec.ts",
+            "tests/web/test_contract_gate.spec.ts"
+          ]
+        }
+      }
+    },
+    {
       "id": "date_shift_v1",
       "path": "tests/fixtures/parity/date_shift_v1.json",
       "sha256": "10cba3879707ebd05bafe32120f6184fb67dee5dc4d93360986f2c8f3feeae1a",
@@ -775,6 +814,63 @@
           "status": "required",
           "consumers": [
             "tests/web/test_receipt_verification.spec.ts",
+            "tests/web/test_contract_gate.spec.ts"
+          ]
+        }
+      }
+    },
+    {
+      "id": "safety_primitives_v1",
+      "path": "tests/fixtures/parity/safety_primitives_v1.json",
+      "sha256": "177d081c2a3556ae9097a441abab304720b7698933e60932d52e9652b54da342",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "tiers",
+          "id_field": "tier"
+        },
+        {
+          "key": "notices",
+          "id_field": "id"
+        },
+        {
+          "key": "capability_notices"
+        },
+        {
+          "key": "entry_point_overrides"
+        }
+      ],
+      "companions": [
+        {
+          "path": "tests/fixtures/parity/use_error_codes_v1.json",
+          "sha256": "57b03100175ca38ad97357c1e6930fccc976b41f719ac243b2a20ee666918302"
+        }
+      ],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/core/test_safety_primitive_vectors.py",
+            "tests/unit/clinical/test_use_errors.py"
+          ]
+        },
+        "swift": {
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/OpenMedDisclaimerTests.swift",
+            "swift/OpenMedKit/Tests/OpenMedKitTests/OpenMedUseErrorTests.swift"
+          ]
+        },
+        "kotlin": {
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/safety/OpenMedDisclaimerTest.kt"
+          ]
+        },
+        "web": {
+          "status": "required",
+          "consumers": [
+            "tests/web/test_disclaimer.spec.ts",
             "tests/web/test_contract_gate.spec.ts"
           ]
         }

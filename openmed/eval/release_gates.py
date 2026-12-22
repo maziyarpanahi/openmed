@@ -97,7 +97,9 @@ G9_STRICT_RE_F1_FLOOR = 0.850
 G9_RELAXED_RE_F1_FLOOR = 0.900
 G9_DUA_PROMOTION_CADENCE = "human-run"
 G9_DUA_PROMOTION_TIER = "promotion"
-_DUA_RELATION_PROMOTION_CORPORA = frozenset({"biored", "n2c2-2018", "n2c2-2022"})
+_DUA_RELATION_PROMOTION_CORPORA = frozenset(
+    {"biored", "n2c2-2018", "n2c2-2018-track2", "n2c2-2022"}
+)
 RELATION_GOLDEN_REGRESSION_GATE = "relation_golden_regression"
 RELATION_GOLDEN_TRAP_KINDS = ("assertion", "temporal")
 G13_STRICT_ENTITY_F1_FLOOR = 0.900
@@ -643,6 +645,7 @@ class ReleaseGate:
         thresholds_matrix: Mapping[str, Any] | None = None,
         thresholds_matrix_path: str | Path | None = None,
         model_steward_config: Mapping[str, Any] | ModelStewardConfig | None = None,
+        fixture_preservation_ceiling: float | None = None,
         cross_document_linkage_ceiling: float = (
             DEFAULT_CROSS_DOCUMENT_LINKAGE_CEILING
         ),
@@ -658,6 +661,13 @@ class ReleaseGate:
         )
         self.model_steward_config = ModelStewardConfig.from_mapping(
             model_steward_config
+        )
+        self.fixture_preservation_ceiling = (
+            None
+            if fixture_preservation_ceiling is None
+            else _probability_ceiling(
+                fixture_preservation_ceiling, name="fixture_preservation_ceiling"
+            )
         )
         self.cross_document_linkage_ceiling = _probability_ceiling(
             cross_document_linkage_ceiling,
@@ -821,6 +831,13 @@ class ReleaseGate:
         )
         checks.append(_per_language_residual_leakage_check(metrics, metadata))
         checks.append(_membership_leakage_check(metrics, metadata))
+        if self.fixture_preservation_ceiling is not None:
+            checks.append(
+                evaluate_fixture_preservation_gate(
+                    metrics.get("fixture_preservation"),
+                    ceiling=self.fixture_preservation_ceiling,
+                )
+            )
         checks.append(_g8_check(metadata))
         checks.append(_surrogate_quality_release_check(metrics, metadata))
         checks.append(_live_surrogate_quality_release_check(metrics, metadata))
@@ -3461,6 +3478,53 @@ def _per_language_residual_leakage_check(
     )
 
 
+def evaluate_fixture_preservation_gate(counts: Any, *, ceiling: float) -> GateCheck:
+    """Quarantine on missing evidence or a paired-fixture rate over the ceiling.
+
+    Args:
+        counts: Counters from ``assess_fixture_preservation``.
+        ceiling: Highest allowed rate for each preservation metric. Set it
+            above the chance rate of the identifier format; see the privacy
+            release gate guide.
+
+    Returns:
+        A gate check with counts and rates only. Missing, malformed or
+        single-category evidence fails closed.
+    """
+    ceiling = _probability_ceiling(ceiling, name="fixture_preservation_ceiling")
+    gate = "fixture_preservation"
+    denominators = {
+        "unchanged_dates": "date_pairs",
+        "preserved_prefixes": "surrogate_pairs",
+        "preserved_check_digits": "surrogate_pairs",
+    }
+    fields = set(denominators) | set(denominators.values())
+    if counts is None:
+        return GateCheck(gate, False, "not_assessed")
+    if (
+        not isinstance(counts, Mapping)
+        or set(counts) != fields
+        or any(_strict_nonnegative_int(counts[key]) is None for key in fields)
+    ):
+        return GateCheck(gate, False, "invalid_evidence")
+    details = dict(counts)
+    rates = []
+    for key, denominator in denominators.items():
+        n, total = counts[key], counts[denominator]
+        if n > total:
+            return GateCheck(gate, False, "invalid_evidence")
+        if total:
+            rate = n / total
+            details[key + "_rate"] = rate
+            rates.append(rate)
+    details["ceiling"] = ceiling
+    if any(rate > ceiling for rate in rates):
+        return GateCheck(gate, False, "preservation_above_ceiling", details)
+    if len(rates) != len(denominators):
+        return GateCheck(gate, False, "not_assessed", details)
+    return GateCheck(gate, True, "ok", details)
+
+
 def _membership_leakage_check(
     metrics: Mapping[str, Any],
     metadata: Mapping[str, Any],
@@ -5451,6 +5515,13 @@ def _structured_release_risk_check(
     }
     if any(post_violation_counts.values()):
         violations["post_transform_violations"] = post_violation_counts
+    if evidence.free_text is not None and evidence.free_text.k < (
+        evidence.free_text.target_k
+    ):
+        violations["free_text_k_anonymity"] = {
+            "configured": evidence.free_text.target_k,
+            "achieved": evidence.free_text.k,
+        }
     if evidence.composition.risk_status in {"increase_observed", "inconclusive"}:
         violations["composition_risk_status"] = "no_material_increase_observed_required"
     if evidence.composition.release_count == 1 and (

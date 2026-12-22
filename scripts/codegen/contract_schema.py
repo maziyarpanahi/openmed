@@ -11,7 +11,8 @@ Lowering is strict. A schema construct an emitter cannot represent exactly
 (``$ref``, ``oneOf``, open records, multi-type unions, non-string enums, and so
 on) raises :class:`ContractSchemaError` with a controlled reason code and the
 property path, never a schema value, so a schema change can never silently
-produce a lossy type.
+produce a lossy type. ``description`` and the boolean ``deprecated``
+annotation do not change a type, so the lowering accepts and drops them.
 
 Every emitter shares :func:`run_emitter`: without flags it rewrites its target
 file; ``--check`` regenerates in memory and exits non-zero when the committed
@@ -54,6 +55,7 @@ _SUPPORTED_KEYWORDS = frozenset(
     {
         "additionalProperties",
         "const",
+        "deprecated",
         "description",
         "enum",
         "format",
@@ -420,6 +422,8 @@ class _Lowering:
         if not isinstance(node, Mapping):
             raise ContractSchemaError("property_schema_not_object", location)
         _reject_unknown_keywords(node, _SUPPORTED_KEYWORDS, location)
+        if not isinstance(node.get("deprecated", False), bool):
+            raise ContractSchemaError("deprecated_not_boolean", location)
         kind, nullable = _json_type(node.get("type"), location)
         if kind == "object":
             if nullable:
@@ -434,7 +438,9 @@ class _Lowering:
                     schema_version=None,
                 )
                 return TypeRef(kind="record", record=record.name)
-            _reject_unknown_keywords(node, {"type", "description"}, location)
+            _reject_unknown_keywords(
+                node, {"type", "description", "deprecated"}, location
+            )
             return TypeRef(kind="json_object")
 
         for keyword in ("properties", "required", "additionalProperties"):
