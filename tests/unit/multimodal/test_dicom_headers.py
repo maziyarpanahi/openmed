@@ -957,7 +957,6 @@ def test_empty_required_uid_is_refused_before_writing(tmp_path):
     assert source.read_bytes() == original
 
 
-
 def test_profile_skips_detector_for_text_without_letters_or_digits(tmp_path):
     calls = []
 
@@ -973,7 +972,10 @@ def test_profile_skips_detector_for_text_without_letters_or_digits(tmp_path):
     source = _write_synthetic_dicom(tmp_path / "separators.dcm")
     dataset = pydicom.dcmread(source)
     dataset.StudyDescription = "^^^^"
-    dataset.ContentSequence[0].TextValue = "^"
+    item = Dataset()
+    item.ValueType = "TEXT"
+    item.TextValue = "^"
+    dataset.ContentSequence = Sequence([item])
     dataset.save_as(source, enforce_file_format=True)
     deidentify_dicom_headers(
         source,
