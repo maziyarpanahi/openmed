@@ -60,7 +60,6 @@ and supervisory-authority guidance:
 - [Field-safety notice template](compliance/templates/field-safety-notice.md)
   communicates affected releases, immediate actions, and verification steps
   after human approval.
-
 - [Data Protection Impact Assessment template](compliance/dpia-template.md)
   connects a deployment's processing description, policy profile, audit
   residual-risk score, validation evidence, safeguards, and approval decision.

@@ -20,6 +20,7 @@ private paths, or unreviewed reproduction details.
 - Subject: [short description of the confirmed defect]
 - Intended recipients: [affected deployment roles]
 - Previous notice: [public reference or not applicable]
+- Corrective action reference: [opaque CAPA identifier or not applicable]
 - Human approval: [approving role, approval reference, and date]
 
 ## Affected Versions And Artifacts

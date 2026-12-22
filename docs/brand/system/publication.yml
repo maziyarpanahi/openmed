@@ -812,6 +812,7 @@ classification:
     - compliance/separated-projections.md
     - compliance/breach-notification-runbook.md
     - compliance/templates/breach-report-template.md
+    - compliance/templates/field-safety-notice.md
     - compliance/privacy-release-gate.md
     - guides/fhir-omop-interoperability.md
     - interop/archive-safety.md
@@ -943,7 +944,6 @@ classification:
     - generative-model-policy.md
     - api-reference.md
   link_only:
-    - compliance/templates/field-safety-notice.md
     - api/policy-receipts.md
     - release/v3.2.0.md
     - migration/3.1-to-3.2.md
