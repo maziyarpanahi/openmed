@@ -3,11 +3,11 @@ import XCTest
 
 @testable import OpenMedKit
 
-final class OpenMedUseErrorTests: XCTestCase {
+final class OpenMedUseErrorTests: ContractGateTestCase {
     func testSharedVocabularyAndScopedRefusals() throws {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        let vector = try JSONDecoder().decode([String].self, from: Data(contentsOf: root.appending(path: "tests/fixtures/parity/use_error_codes_v1.json")))
+        let vector = try JSONDecoder().decode([String].self, from: ContractGateReporter.read(root.appending(path: "tests/fixtures/parity/use_error_codes_v1.json")))
         XCTAssertEqual(OpenMedUseErrorCode.allCases.map(\.rawValue).sorted(), vector)
         let recorder = OpenMedUseErrorRecorder()
         let notice = try OpenMedDisclaimer.forTier(.restricted)
