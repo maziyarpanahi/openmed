@@ -14,6 +14,7 @@ import json
 import socket
 
 import pytest
+from jsonschema import Draft202012Validator, ValidationError
 
 from openmed.core.offline import OFFLINE_ENV_VAR
 from openmed.eval.drift_monitor import (
@@ -26,7 +27,10 @@ from openmed.eval.drift_monitor import (
     DriftAggregateWindow,
     DriftPrivacyError,
     assert_no_raw_text,
+    build_drift_report_schema,
+    build_drift_trigger_signal_schema,
     build_drift_window,
+    build_drift_window_schema,
     compute_drift_report,
     load_drift_reference,
 )
@@ -99,6 +103,46 @@ def _label_drifted_window() -> DriftAggregateWindow:
         length_histogram=dict(_BASE_LENGTHS),
         script_histogram=dict(_BASE_SCRIPTS),
     )
+
+
+def test_drift_artifacts_validate_against_exported_schemas() -> None:
+    reference = _baseline_window()
+    report = compute_drift_report(reference, _label_drifted_window())
+
+    for schema, payload in (
+        (build_drift_window_schema(), reference.to_dict()),
+        (build_drift_report_schema(), report.to_dict()),
+        (build_drift_trigger_signal_schema(), report.to_trigger_signal().to_dict()),
+    ):
+        Draft202012Validator.check_schema(schema)
+        assert payload["schema_version"] in schema["$id"]
+        Draft202012Validator(schema).validate(payload)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"text": "Synthetic source text"},
+        {"sample_count": -1},
+        {"label_counts": {"NAME": 1.5}},
+        {"label_counts": {"TeXt": 1}},
+        {"feature_hashes": {"sample": "not a token"}},
+    ],
+)
+def test_drift_window_schema_rejects_nonaggregate_shapes(change) -> None:
+    window = {**_baseline_window().to_dict(), **change}
+    with pytest.raises(ValidationError):
+        Draft202012Validator(build_drift_window_schema()).validate(window)
+
+
+def test_nested_report_shapes_reject_extra_text_and_negative_counts() -> None:
+    report = compute_drift_report(_baseline_window(), _stable_window()).to_dict()
+    validator = Draft202012Validator(build_drift_report_schema())
+    with pytest.raises(ValidationError):
+        validator.validate({**report, "observation_sample_count": -1})
+    report["trigger_signal"]["text"] = "Synthetic source text"
+    with pytest.raises(ValidationError):
+        validator.validate(report)
 
 
 def test_stable_window_stays_below_threshold():
