@@ -17,6 +17,8 @@ final class OpenMedCrisisRoutingTests: ContractGateTestCase {
         let cases: [Case]
     }
 
+    // The banner is a SwiftUI view, so it is built on the main actor.
+    @MainActor
     func testSharedOfflineVectorsAndUserInitiatedLinks() throws {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
