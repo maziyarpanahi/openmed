@@ -529,9 +529,7 @@ def _current_mcp_access_token() -> Any:
     return get_access_token()
 
 
-_BIND_MIGRATION = (
-    "a loopback bind behind an authenticated reverse proxy or the PHI-free server"
-)
+_BIND_MIGRATION = "a loopback bind behind an authenticated reverse proxy, or stdio"
 
 
 def _is_loopback_bind(host: str) -> bool:

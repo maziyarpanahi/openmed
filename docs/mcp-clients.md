@@ -155,7 +155,8 @@ Client field names vary, but the command and argument sequence is the same.
 
 OpenMed 5.0 will refuse non-loopback binds for the PHI-capable server.
 For remote clients, keep the MCP listener on loopback behind an authenticated
-reverse proxy. Use the PHI-free server when only its tools are needed.
+reverse proxy. A separate PHI-free server for code lookups is planned for
+5.0 and is not part of 4.3.
 
 Start a loopback-only server for a local URL-based client:
 
