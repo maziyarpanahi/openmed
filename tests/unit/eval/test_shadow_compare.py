@@ -54,3 +54,24 @@ def test_one_to_one_overlap_prefers_exact_and_deduplicates():
 def test_distinct_documents_rejected_without_echoing_values():
     with pytest.raises(ValueError, match="^expected nonempty spans from one document$"):
         compare_shadow_spans([span(0, 1)], [span(0, 1, doc="another")])
+
+
+def test_schema_label_codes_match_the_taxonomy():
+    from openmed.core.labels import CANONICAL_LABELS, POLICY_LABELS
+
+    schema = json.loads(
+        files("openmed.core.schemas.json")
+        .joinpath("shadow_comparison.schema.json")
+        .read_text()
+    )
+    properties = schema["properties"]
+    canonical = properties["by_canonical_label"]["propertyNames"]["enum"]
+    policies = properties["by_policy_label"]["propertyNames"]["enum"]
+    assert canonical == sorted(CANONICAL_LABELS)
+    assert policies == sorted(POLICY_LABELS)
+
+
+def test_cross_label_detection_counts_as_a_miss():
+    result = compare_shadow_spans([span(0, 4)], [span(0, 4, "FIRST_NAME")])
+    assert result["missed_direct_identifiers"] == 1
+    assert result["by_canonical_label"]["FIRST_NAME"]["candidate_only"] == 1

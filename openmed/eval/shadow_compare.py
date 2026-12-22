@@ -49,9 +49,12 @@ def compare_shadow_spans(
 ) -> dict:
     """Compare span sets over the same document using half-open offsets.
 
-    Duplicate spans count once. Exact same-label matches take precedence over
-    one-to-one partial overlaps. A direct identifier is missed when it has no
-    matched candidate. Policy totals aggregate the canonical-label comparisons.
+    Duplicate spans count once. Spans match only within the same canonical
+    label: a candidate span with a different label counts as candidate-only and
+    leaves the active span unmatched. Within a label, exact matches take
+    precedence over one-to-one partial overlaps. A direct identifier is missed
+    when it has no matched candidate. Policy totals aggregate the
+    canonical-label comparisons, using the taxonomy policy for each label.
 
     Args:
         active: Spans emitted by the active detector.
