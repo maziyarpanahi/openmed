@@ -751,6 +751,11 @@ remains a separate qualification check.
 
 ### Fixed
 
+- Map every source code point in `normalize_unicode_with_offsets` when canonical
+  normalization reorders or composes combining marks: the offset map used to
+  give the first output an empty span and leave the reordered mark outside every
+  span, so a detected span over the composed character projected short of the
+  source (#4874).
 - Keep the `hf`, `mlx`, `onnx-runtime` and `edge-sbc` extras on `tokenizers`
   0.x. tokenizers 1.0 removed the encoding, padding and truncation methods
   that ONNX inference, zero-shot export and the GLiClass decision loader
