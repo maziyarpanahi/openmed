@@ -171,6 +171,16 @@
       "module": "openmed.interop.bridges.cohort_definition"
     },
     {
+      "module": "openmed.interop.fhir.conformance",
+      "function": "run_reference_server",
+      "classification": "operational"
+    },
+    {
+      "module": "openmed.interop.fhir.conformance",
+      "function": "run_reference_server.request",
+      "classification": "operational"
+    },
+    {
       "module": "openmed.interop.fhir.server_validation",
       "function": "preflight_server_validation",
       "classification": "operational"

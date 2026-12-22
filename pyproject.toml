@@ -438,7 +438,7 @@ hf = [
   "transformers>=4.50",
   "huggingface-hub>=0.30",
   "accelerate>=0.29",
-  "tokenizers>=0.15"
+  "tokenizers>=0.15,<1"
 ]
 
 # Core pipeline observability. The SDK enables caller-owned in-process
@@ -552,7 +552,7 @@ mlx = [
   "huggingface-hub>=0.30",
   "Pillow>=13.0.0",
   "transformers>=4.50",
-  "tokenizers>=0.15",
+  "tokenizers>=0.15,<1",
   "safetensors>=0.4",
   "tiktoken>=0.7",
 ]
@@ -594,7 +594,7 @@ onnx-runtime = [
   "huggingface-hub>=0.30",
   "numpy>=1.26",
   "onnxruntime>=1.16",
-  "tokenizers>=0.15",
+  "tokenizers>=0.15,<1",
 ]
 
 # Minimal, local-artifact ONNX Runtime profile for aarch64 SBCs. It excludes
@@ -606,7 +606,7 @@ edge-sbc = [
   "jinja2>=3.1.6",
   "numpy>=1.26",
   "onnxruntime>=1.16",
-  "tokenizers>=0.15",
+  "tokenizers>=0.15,<1",
 ]
 
 openvino = [

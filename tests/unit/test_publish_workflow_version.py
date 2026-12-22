@@ -432,7 +432,21 @@ def test_publish_workflow_verifies_and_publishes_npm_package():
     assert "actions/setup-node@" in content
     assert "node-version: '24'" in content
     assert "package-manager-cache: false" in content
-    assert "npm audit --audit-level=low" in content
+    npm_verify_steps = {step.get("name"): step for step in npm_verify["steps"]}
+    shipped_audit = npm_verify_steps["Audit shipped npm dependencies"]
+    tooling_audit = npm_verify_steps["Audit npm build tooling"]
+    assert shipped_audit["run"] == "npm audit --omit=dev --audit-level=low"
+    assert tooling_audit["run"] == "npm audit --audit-level=high"
+    for step in (shipped_audit, tooling_audit):
+        assert step["working-directory"] == "js/openmedkit-web"
+        assert "continue-on-error" not in step
+    step_names = list(npm_verify_steps)
+    assert step_names.index("Install npm dependencies") < step_names.index(
+        "Audit shipped npm dependencies"
+    )
+    assert step_names.index("Audit npm build tooling") < step_names.index(
+        "Build, typecheck, and test npm package"
+    )
     assert "npm test" in content
     assert "npm pack --dry-run" in content
     assert "NPM_VERSION" in content

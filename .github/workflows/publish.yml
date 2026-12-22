@@ -66,9 +66,16 @@ jobs:
         working-directory: js/openmedkit-web
         run: npm ci
 
-      - name: Audit npm dependencies
+      # Any advisory in the shipped (non-dev) dependency tree blocks the release.
+      # Build-only tooling never enters the tarball, so there only high or
+      # critical advisories block it.
+      - name: Audit shipped npm dependencies
         working-directory: js/openmedkit-web
-        run: npm audit --audit-level=low
+        run: npm audit --omit=dev --audit-level=low
+
+      - name: Audit npm build tooling
+        working-directory: js/openmedkit-web
+        run: npm audit --audit-level=high
 
       - name: Build, typecheck, and test npm package
         working-directory: js/openmedkit-web
