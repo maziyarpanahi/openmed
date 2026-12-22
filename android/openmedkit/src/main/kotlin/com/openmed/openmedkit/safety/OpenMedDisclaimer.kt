@@ -70,6 +70,7 @@ class OpenMedDisclaimer private constructor(row: JsonObject) {
             catalog.getValue("notices").jsonObject.mapValues { OpenMedDisclaimer(it.value.jsonObject) }
         }
 
+        /** Return a published notice by identifier, or null for an unknown identifier. */
         fun byId(id: String): OpenMedDisclaimer? = notices[id]
 
         /** Future or missing tiers receive the restricted notice. */
@@ -79,10 +80,15 @@ class OpenMedDisclaimer private constructor(row: JsonObject) {
             return notices.getValue(id.jsonPrimitive.content)
         }
 
+        /**
+         * Return the notice for a capability code or a mapped Python entry point.
+         * An unregistered code receives the restricted notice, as in the web kit.
+         */
         fun forCapability(code: String): OpenMedDisclaimer? {
             val id = catalog.getValue("overrides").jsonObject[code]
                 ?: catalog.getValue("capabilities").jsonObject[code]
-            return id?.let { notices.getValue(it.jsonPrimitive.content) }
+                ?: return forTier(null)
+            return notices.getValue(id.jsonPrimitive.content)
         }
     }
 }

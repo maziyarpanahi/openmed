@@ -57,6 +57,8 @@ class OpenMedDisclaimerTest {
         for (instant in listOf("2026-01-01T00:00:00Z", "2026-01-01T01:00:00+01:00", "2026-01-01T00:00:00.5+00:00")) {
             assertTrue(notice.permitsResults(receipt.copy(acknowledgedAt = instant)))
         }
+        assertEquals(notice.id, OpenMedDisclaimer.forCapability("future_capability")?.id)
+        assertNull(OpenMedDisclaimer.byId("openmed.future"))
         assertFalse(OpenMedDisclaimer.forTier("assistive_review").permitsResults(receipt))
     }
 }
