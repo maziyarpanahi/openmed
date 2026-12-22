@@ -265,3 +265,16 @@ def test_vault_erasure_rejects_stale_selection_and_restores_failed_save(
     with pytest.raises(OSError):
         participant.apply(package.subject_ref, participant.plan(package.subject_ref))
     assert len(assemble_dsar_package(ids, vault).entries) == 1
+
+
+def test_dsar_export_and_erasure_emit_core_receipts():
+    from openmed.compliance import CoreAuditSink
+    from openmed.core.audit_chain import AuditChain
+
+    chain = AuditChain()
+    sink = CoreAuditSink(chain)
+    vault = _subject_vault()
+    package = assemble_dsar_package(_subject_ids(), vault, audit_sink=sink)
+    plan_erasure(package, vault, audit_sink=sink)
+    assert len(chain.entries) == 2 and sink.verify()
+    assert "John Smith" not in chain.to_json()
