@@ -134,6 +134,23 @@ def test_text_risk_uses_one_row_per_unit_and_no_profile_keys():
     assert unmatched["achieved_k_map"] == 0 and not unmatched["meets_k_map"]
 
 
+def test_text_risk_flags_unmapped_surfaces_as_a_limitation():
+    from openmed.risk.text_qi_bridge import text_qi_risk
+
+    mapped = _risk_doc("unit-a")
+    assert (
+        "unmapped_spans_excluded"
+        not in text_qi_risk([mapped], POLICY, target_k=1)["limitations"]
+    )
+    unmapped = _risk_doc("unit-b", age="old")
+    result = text_qi_risk([mapped, unmapped], POLICY, target_k=1)
+    assert result["profile"]["columns"]["age_band"]["unmapped_count"] == 1
+    assert "unmapped_spans_excluded" in result["limitations"]
+    assert "old" not in json.dumps(result)
+    with_reference = text_qi_risk([mapped], POLICY, [mapped, unmapped], 1, 1)
+    assert "unmapped_spans_excluded" in with_reference["limitations"]
+
+
 def test_text_risk_requires_explicit_thresholds_and_units():
     from openmed.risk.text_qi_bridge import text_qi_risk
 

@@ -258,6 +258,16 @@ def text_qi_risk(
         target_k: Explicit minimum sample class size.
         target_k_map: Explicit minimum reference class size when supplied.
         span_hmac_key: Local key for verifying OpenMedSpan source binding.
+
+    Returns:
+        An aggregate report. When the policy cannot generalize a detected
+        sample or reference surface, its value is left out of the unit's
+        profile and the ``unmapped_spans_excluded`` limitation marks k and
+        k-map as measured without it.
+
+    Raises:
+        ValueError: If a threshold is missing or invalid, a unit key is
+            missing, a span does not bind to its text, or a cohort is empty.
     """
     from openmed.risk.kanon import kanon_report
     from openmed.risk.population import _analysis_unit_profiles
@@ -277,6 +287,9 @@ def text_qi_risk(
         raise ValueError("empty sample")
     columns = tuple(sample.profile["columns"])
     kanon = kanon_report(sample.rows, quasi_identifiers=columns)
+    unmapped_excluded = any(
+        column["unmapped_count"] for column in sample.profile["columns"].values()
+    )
     population = None
     if reference_population is not None:
         reference = bridge_text_qis(
@@ -284,6 +297,9 @@ def text_qi_risk(
         )
         if not reference.rows:
             raise ValueError("empty reference population")
+        unmapped_excluded = unmapped_excluded or any(
+            column["unmapped_count"] for column in reference.profile["columns"].values()
+        )
 
         # Each bridge row already represents one distinct keyed unit. Use the
         # population scorer's typed joint profiles without exposing their keys.
@@ -322,5 +338,6 @@ def text_qi_risk(
             "detected_spans_only",
             "caller_defined_generalization",
             "qualified_expert_review_required",
+            *(["unmapped_spans_excluded"] if unmapped_excluded else []),
         ],
     }

@@ -976,7 +976,9 @@ Use `text_qi_risk(documents, policy, target_k=...)` to report sample k by
 distinct keyed privacy unit. To measure exact k-map, also pass
 `reference_population=reference_documents` and `target_k_map=...`. Both
 collections use the same generalization policy and group repeated notes by
-keyed unit. An unmatched profile gives k-map zero. A reference frequency
+keyed unit. If any sample or reference surface stays unmapped, the report adds
+the `unmapped_spans_excluded` limitation because k and k-map were measured
+without those values. An unmatched profile gives k-map zero. A reference frequency
 below the sample frequency fails the reference consistency check. Only
 counts, threshold decisions and coverage limitations leave the scorer.
 
