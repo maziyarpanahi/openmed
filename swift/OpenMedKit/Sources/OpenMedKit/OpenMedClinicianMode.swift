@@ -68,7 +68,7 @@ public actor OpenMedClinicianMode {
         guard let notice = try OpenMedDisclaimer.notice(id: ack.noticeID), notice.tier == .restricted,
             notice.permitsResults(with: ack)
         else {
-            OpenMedUseErrorRecorder.current?.record(.acknowledgementSkipped)
+            // As in Python, only a missing acknowledgement counts as skipped.
             throw OpenMedClinicianModeError.invalidAcknowledgement
         }
         grant?.revoke()

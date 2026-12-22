@@ -4,6 +4,18 @@ import XCTest
 @testable import OpenMedKit
 
 final class OpenMedUseErrorTests: ContractGateTestCase {
+    func testOnlyAMissingClinicianAcknowledgementCountsAsSkipped() async throws {
+        let recorder = OpenMedUseErrorRecorder()
+        let mode = OpenMedClinicianMode()
+        let lower = try OpenMedDisclaimer.forTier(.assistiveReview).acknowledge(at: Date())
+        for acknowledgement in [lower, nil] {
+            await OpenMedUseErrorRecorder.$current.withValue(recorder) {
+                _ = try? await mode.enable(purpose: .review, acknowledgement: acknowledgement)
+            }
+        }
+        XCTAssertEqual(recorder.snapshot(), ["acknowledgement_skipped": 1])
+    }
+
     func testSharedVocabularyAndScopedRefusals() throws {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
