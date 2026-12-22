@@ -782,6 +782,14 @@ def render_credentialed_recall(
         directory: Directory containing one signed certification per JSON file.
         public_key: Trusted raw Ed25519 reviewer key. Build jobs can provide
             its path in OPENMED_G1A_PUBLIC_KEY_FILE instead.
+
+    Returns:
+        The section heading with the signed scope and one row per verified
+        decision, or the empty-state sentence when no envelope is present.
+
+    Raises:
+        LeaderboardError: If the trusted key is unavailable or any envelope
+            fails verification.
     """
     import os
 
@@ -789,7 +797,7 @@ def render_credentialed_recall(
     paths = sorted(directory.glob("*.json")) if directory else []
     if not paths:
         return "\n".join([*section, "No verified certifications are available."])
-    from openmed.eval.g1a_certification import verify_g1a
+    from openmed.eval.g1a_certification import SCOPE, verify_g1a
 
     rendered = []
     try:
@@ -811,6 +819,8 @@ def render_credentialed_recall(
     return "\n".join(
         [
             *section,
+            f"{SCOPE} A decision is not a regulatory or clinical certification.",
+            "",
             "| Model | Corpus | Year | Minimum assessed recall | Decision | Date | Not assessed |",
             "|---|---|---:|---:|---|---|---|",
             *sorted(rendered),

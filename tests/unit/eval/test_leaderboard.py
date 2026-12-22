@@ -433,6 +433,7 @@ def test_credentialed_table_verifies_before_writing(tmp_path, monkeypatch):
     original = output.read_text()
     assert "`example/test` | synthetic | 2014 | 99.900000% | CERTIFIED" in original
     assert "Not assessed" in original and "SSN" in original
+    assert "Clinical validation is outside this scope." in original
     assert write_markdown(tmp_path, manifest_rows=[]).read_text() == original
     for invalid in (report["certification"], {**report, "signature": "0" * 128}):
         source.write_text(json.dumps(invalid))
