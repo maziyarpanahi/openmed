@@ -664,6 +664,90 @@ class VocabLoader:
                 manifests.append(manifest)
         return tuple(manifests)
 
+    def verify_snapshots(
+        self, *, system: str | None = None
+    ) -> tuple[dict[str, str | None], ...]:
+        """Check installed artifact digests against their local manifests.
+
+        Args:
+            system: Optional free system key or alias. An explicit selection
+                reports a missing installation instead of skipping it.
+
+        Returns:
+            Value-free rows in system order. Each row contains the system,
+            release label, manifest-relative artifact name, and a status.
+            Unreadable or invalid snapshots are reported alongside usable ones.
+        """
+        systems = (
+            sorted(self.registry) if system is None else [_normalize_system(system)]
+        )
+        try:
+            cache_root = self.cache_dir.resolve()
+        except (OSError, RuntimeError):
+            raise VocabLoaderError("unable to locate the snapshot cache") from None
+        results: list[dict[str, str | None]] = []
+        for key in systems:
+            row: dict[str, str | None] = {
+                "system": key,
+                "version": None,
+                "artifact": None,
+                "status": "invalid_manifest",
+            }
+            root = cache_root / key
+            try:
+                snapshot_root = root.resolve()
+                manifest_path = (snapshot_root / "manifest.json").resolve()
+                if not snapshot_root.is_relative_to(
+                    cache_root
+                ) or not manifest_path.is_relative_to(snapshot_root):
+                    results.append(row)
+                    continue
+                manifest = _read_manifest(manifest_path)
+            except (OSError, ValueError, RuntimeError):
+                results.append(row)
+                continue
+            if manifest is None:
+                if system is not None:
+                    results.append({**row, "status": "missing"})
+                continue
+            if manifest.system != key:
+                results.append(row)
+                continue
+
+            # Older manifests can hold arbitrary version strings. Return only
+            # the release-token form in the verification report.
+            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+:-]{0,127}", manifest.version):
+                row["version"] = manifest.version
+            artifact = Path(manifest.artifact)
+            if (
+                artifact.is_absolute()
+                or ".." in artifact.parts
+                or "\\" in manifest.artifact
+            ):
+                results.append(row)
+                continue
+            try:
+                artifact_path = (snapshot_root / artifact).resolve()
+                row["artifact"] = artifact_path.relative_to(snapshot_root).as_posix()
+                if not artifact_path.is_file():
+                    row["status"] = (
+                        "unreadable" if artifact_path.exists() else "missing"
+                    )
+                else:
+                    row["status"] = (
+                        "ok"
+                        if _file_sha256(artifact_path) == manifest.sha256
+                        else "mismatch"
+                    )
+            except FileNotFoundError:
+                row["status"] = "missing"
+            except (OSError, RuntimeError):
+                row["status"] = "unreadable"
+            except ValueError:
+                row["status"] = "invalid_manifest"
+            results.append(row)
+        return tuple(results)
+
     def _resolve_data_path(self, system: str, source: VocabSource) -> Path:
         cache_root = self.cache_dir / system
         manifest = _read_manifest(cache_root / "manifest.json")
