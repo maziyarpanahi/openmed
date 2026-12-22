@@ -3479,7 +3479,18 @@ def _per_language_residual_leakage_check(
 
 
 def evaluate_fixture_preservation_gate(counts: Any, *, ceiling: float) -> GateCheck:
-    """Quarantine on missing evidence or a paired-fixture rate over the ceiling."""
+    """Quarantine on missing evidence or a paired-fixture rate over the ceiling.
+
+    Args:
+        counts: Counters from ``assess_fixture_preservation``.
+        ceiling: Highest allowed rate for each preservation metric. Set it
+            above the chance rate of the identifier format; see the privacy
+            release gate guide.
+
+    Returns:
+        A gate check with counts and rates only. Missing, malformed or
+        single-category evidence fails closed.
+    """
     ceiling = _probability_ceiling(ceiling, name="fixture_preservation_ceiling")
     gate = "fixture_preservation"
     denominators = {

@@ -1348,6 +1348,19 @@ def assess_fixture_preservation(
     Supply aligned original and transformed values from a controlled evaluation.
     Surrogate pairs must belong to a format with a terminal check digit. The
     result contains only denominators and counts for release-gate evaluation.
+    Random surrogates keep the terminal digit about one time in ten by chance.
+
+    Args:
+        date_pairs: Aligned ``(original, transformed)`` dates.
+        surrogate_pairs: Aligned ``(original, surrogate)`` identifiers.
+        prefix_length: Number of leading characters compared.
+
+    Returns:
+        Pair denominators and preservation counts, with no values.
+
+    Raises:
+        ValueError: If the prefix length or a pair is invalid. The message
+            never contains the pair values.
     """
     if type(prefix_length) is not int or prefix_length < 1:
         raise ValueError("invalid prefix length")

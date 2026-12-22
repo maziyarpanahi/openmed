@@ -53,12 +53,20 @@ Use `assess_fixture_preservation` in `openmed.eval.attacks.reid` on aligned,
 known original and transformed fixture values. For surrogate pairs, declare
 the prefix length and use an identifier format with a terminal check digit.
 Pass its aggregate counters in `metrics.fixture_preservation` and set
-`ReleaseGate(fixture_preservation_ceiling=0.0)` to quarantine on any unchanged
-date, preserved prefix or preserved check digit. Each rate uses its own
-assessed denominator. A zero denominator yields no rate for that metric.
-A passing check requires assessed pairs for both dates and surrogates. A missing
-category blocks release even when all observed rates are within the ceiling.
-These rates measure directly observed preservation in the supplied fixture.
+`ReleaseGate(fixture_preservation_ceiling=...)` to quarantine when any rate is
+above the ceiling. Each rate uses its own assessed denominator. A zero
+denominator yields no rate for that metric. A passing check requires assessed
+pairs for both dates and surrogates. A missing category blocks release even
+when all observed rates are within the ceiling. These rates measure directly
+observed preservation in the supplied fixture.
+
+One ceiling applies to all three rates, and random surrogates still match by
+chance: a uniformly random terminal digit equals the original about one time in
+ten, and a prefix of `n` characters from an alphabet of `a` symbols matches
+about once in `a**n`. A ceiling of `0.0` therefore quarantines most correct
+surrogate generators once the fixture has more than a handful of pairs. Choose
+a ceiling above the chance rate for your identifier format and fixture size,
+or run date and surrogate fixtures through separate gate evaluations.
 
 ## Federated update egress approval
 
