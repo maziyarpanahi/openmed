@@ -86,3 +86,27 @@ def test_sign_and_verify_via_cli(tmp_path, capsys, monkeypatch, source):
         )
         == 0
     )
+
+
+def test_ed25519_rejects_altered_signature_fields_and_unsigned_packs():
+    pack = ValidationEvidencePack(unsigned())
+    signed = sign_evidence_pack(pack, key_id="review", key=SEED, algorithm="Ed25519")
+    document = signed.to_dict()
+    value = document["signature"]["value"]
+    flipped = ("0" if value[0] != "0" else "1") + value[1:]
+    for field, altered, reason in (
+        ("value", flipped, "signature_mismatch"),
+        ("payload_digest", "sha256:" + "0" * 64, "digest_mismatch"),
+        ("algorithm", "HMAC-SHA256", "signature_mismatch"),
+    ):
+        forged = json.loads(json.dumps(document))
+        forged["signature"][field] = altered
+        if field == "algorithm":
+            forged["signature"]["value"] = value[:64]
+        raw = ValidationEvidencePack(forged).to_json()
+        result = verify(raw, public_key=PUBLIC)
+        assert result.exit_code == 1 and reason in result.reasons
+    result = verify(pack.to_json(), public_key=PUBLIC)
+    assert result.exit_code == 1 and "unsigned_pack" in result.reasons
+    with pytest.raises(EvidencePackError, match="invalid_key_configuration"):
+        sign_evidence_pack(pack, key_id="review", key=SEED + b"\n", algorithm="Ed25519")
