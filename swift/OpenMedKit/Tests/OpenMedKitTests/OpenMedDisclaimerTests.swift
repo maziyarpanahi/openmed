@@ -3,40 +3,46 @@ import XCTest
 
 @testable import OpenMedKit
 
-final class OpenMedDisclaimerTests: XCTestCase {
+final class OpenMedDisclaimerTests: ContractGateTestCase {
     func testAllSharedNoticeAndTierVectors() throws {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        let data = try Data(contentsOf: root.appending(path: "tests/fixtures/parity/safety_primitives_v1.json"))
+        let data = try ContractGateReporter.read(root.appending(path: "tests/fixtures/parity/safety_primitives_v1.json"))
         let vectors = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let timestamp = try XCTUnwrap(vectors["acknowledged_at"] as? String)
         let instant = try XCTUnwrap(ISO8601DateFormatter().date(from: timestamp))
         for row in try XCTUnwrap(vectors["tiers"] as? [[String: Any]]) {
-            let tier = try XCTUnwrap(OpenMedRegulatoryTier(rawValue: try XCTUnwrap(row["tier"] as? String)))
-            XCTAssertEqual(tier.obligations, Set(try XCTUnwrap(row["obligations"] as? [String])))
-            XCTAssertEqual(try OpenMedDisclaimer.forTier(tier).id, row["notice_id"] as? String)
+            try contractCase("tiers/\(row["tier"] as? String ?? "")", of: "safety_primitives_v1") {
+                let tier = try XCTUnwrap(OpenMedRegulatoryTier(rawValue: try XCTUnwrap(row["tier"] as? String)))
+                XCTAssertEqual(tier.obligations, Set(try XCTUnwrap(row["obligations"] as? [String])))
+                XCTAssertEqual(try OpenMedDisclaimer.forTier(tier).id, row["notice_id"] as? String)
+            }
         }
         for row in try XCTUnwrap(vectors["notices"] as? [[String: Any]]) {
-            let notice = try XCTUnwrap(OpenMedDisclaimer.notice(id: try XCTUnwrap(row["id"] as? String)))
-            XCTAssertEqual(notice.version, row["version"] as? String)
-            XCTAssertEqual(notice.versionDigest, row["version_digest"] as? String)
-            XCTAssertEqual(notice.locale, row["locale"] as? String)
-            XCTAssertEqual(notice.text, row["text"] as? String)
-            XCTAssertEqual(notice.tier.rawValue, row["tier"] as? String)
-            XCTAssertEqual(notice.requiresAcknowledgement, row["requires_acknowledgement"] as? Bool)
-            XCTAssertEqual(notice.permitsResults(with: nil), !notice.requiresAcknowledgement)
-            let receipt = notice.acknowledge(at: instant)
-            XCTAssertTrue(notice.permitsResults(with: receipt))
-            if let expected = row["acknowledgement"] as? [String: String] {
-                let encoded = try JSONEncoder().encode(XCTUnwrap(receipt))
-                XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: encoded), expected)
-            } else {
-                XCTAssertNil(receipt)
+            try contractCase("notices/\(row["id"] as? String ?? "")", of: "safety_primitives_v1") {
+                let notice = try XCTUnwrap(OpenMedDisclaimer.notice(id: try XCTUnwrap(row["id"] as? String)))
+                XCTAssertEqual(notice.version, row["version"] as? String)
+                XCTAssertEqual(notice.versionDigest, row["version_digest"] as? String)
+                XCTAssertEqual(notice.locale, row["locale"] as? String)
+                XCTAssertEqual(notice.text, row["text"] as? String)
+                XCTAssertEqual(notice.tier.rawValue, row["tier"] as? String)
+                XCTAssertEqual(notice.requiresAcknowledgement, row["requires_acknowledgement"] as? Bool)
+                XCTAssertEqual(notice.permitsResults(with: nil), !notice.requiresAcknowledgement)
+                let receipt = notice.acknowledge(at: instant)
+                XCTAssertTrue(notice.permitsResults(with: receipt))
+                if let expected = row["acknowledgement"] as? [String: String] {
+                    let encoded = try JSONEncoder().encode(XCTUnwrap(receipt))
+                    XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: encoded), expected)
+                } else {
+                    XCTAssertNil(receipt)
+                }
             }
         }
         for key in ["capability_notices", "entry_point_overrides"] {
-            for (capability, id) in try XCTUnwrap(vectors[key] as? [String: String]) {
-                XCTAssertEqual(try OpenMedDisclaimer.forCapability(capability)?.id, id)
+            try contractCase(key, of: "safety_primitives_v1") {
+                for (capability, id) in try XCTUnwrap(vectors[key] as? [String: String]) {
+                    XCTAssertEqual(try OpenMedDisclaimer.forCapability(capability)?.id, id)
+                }
             }
         }
     }
