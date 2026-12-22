@@ -198,6 +198,12 @@ def test_check_reports_a_missing_generated_file(tmp_path: Path) -> None:
             "unsupported_keyword",
         ),
         (
+            lambda doc: doc["properties"]["detector"].update(
+                {"deprecated": "yes"}
+            ),
+            "deprecated_not_boolean",
+        ),
+        (
             lambda doc: doc.update({"additionalProperties": True}),
             "open_record_unsupported",
         ),
