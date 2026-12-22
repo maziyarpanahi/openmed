@@ -148,6 +148,9 @@ async def adeidentify(
     subject_scope_fingerprint: Optional[str] = None,
 ) -> DeidentificationResult | "AuditReport":
     """De-identify text without blocking the current event loop."""
+    # Forward the deprecated ``shift_dates`` alias only when the caller set it,
+    # so method-only calls stay free of its deprecation warning.
+    alias = {} if shift_dates is None else {"shift_dates": shift_dates}
     return await _run_sync(
         "deidentify",
         text,
@@ -155,17 +158,17 @@ async def adeidentify(
         model_name,
         confidence_threshold,
         keep_year,
-        shift_dates,
-        date_shift_days,
-        patient_key,
-        date_shift_max_days,
-        date_shift_secret,
-        keep_mapping,
-        config,
-        use_smart_merging,
-        lang,
-        normalize_accents,
-        use_safety_sweep,
+        **alias,
+        date_shift_days=date_shift_days,
+        patient_key=patient_key,
+        date_shift_max_days=date_shift_max_days,
+        date_shift_secret=date_shift_secret,
+        keep_mapping=keep_mapping,
+        config=config,
+        use_smart_merging=use_smart_merging,
+        lang=lang,
+        normalize_accents=normalize_accents,
+        use_safety_sweep=use_safety_sweep,
         consistent=consistent,
         seed=seed,
         locale=locale,
