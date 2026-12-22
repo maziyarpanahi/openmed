@@ -40,12 +40,13 @@ from tests.fixtures.eval.model_card_privacy import (
     without,
 )
 
-# Digests of the card rendered on master with no privacy disclosure supplied.
+# Digests of the card rendered with no privacy disclosure supplied. They
+# include the intended-use section every card carries.
 _NO_DISCLOSURE_MARKDOWN_SHA256 = (
-    "e43b33ed8bb4121606a610fe2893e1d13c158ef2b1fc38b84e09398215b1bbfd"
+    "d619fcce94e6b48b9e6c4bccf8efbeaf05ae16c99ed48d00c956293a85e61822"
 )
 _NO_DISCLOSURE_DATASHEET_SHA256 = (
-    "625a730c553a7f2f544ae0838f81063ba69906abb44c3dd365a10d42db31227c"
+    "fe1e7f7bc47866aa02eee6fd7985c179fa33a6bd8a4f2ce19f1ef33e2d08b15f"
 )
 # Pinned digests of the complete synthetic federated DP disclosure.
 _DP_STATEMENT_DIGEST = (

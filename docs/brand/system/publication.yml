@@ -105,6 +105,7 @@ classification:
     - migration/3.3-to-4.0.md
     - migration/4.0-to-4.1.md
     - migration/4.1-to-4.2.md
+    - migration/4.2-to-4.3.md
     - release/v2.5.0.md
     - release/v2.2.0.md
     - release/v2.2-standards-matrix.md
@@ -414,6 +415,7 @@ classification:
     - interop/annotation-interchange.md
     - interop/v3-golden-journey.md
     - release/v3.0-journey-release-gate.md
+    - release/validation-evidence-packs.md
     - release/v4.0-service-release-gate.md
     - structured/clinical-fact-normalization.md
     - structured/fact-reconciliation.md
@@ -428,8 +430,8 @@ classification:
     - languages/morphology-projection.md
     - configuration.md
     - configuration/precedence-audit.md
-    - configuration/sdk-config.md
     - configuration/environment-variables.md
+    - configuration/sdk-config.md
     - profiles.md
     - plugin-sdk.md
     - skills/bundle-integrity.md
@@ -542,6 +544,7 @@ classification:
     - evaluation/agent-run-summary-fixtures.md
     - evaluation/planner-qualification.md
     - evaluation/privacy-corpus.md
+    - evaluation/credentialed-i2b2.md
     - datasets/openmed-synth-phi.md
     - evaluation/mixed-script-integrity.md
     - evaluation/doctype-calibration.md
@@ -783,6 +786,7 @@ classification:
     - interop/x12-837-redaction.md
     - interop/artifact-inventory.md
     - compliance.md
+    - compliance/assurance/index.md
     - compliance/eu-evidence.md
     - compliance/governance/federation-charters.md
     - compliance/audit-envelopes.md
@@ -809,6 +813,7 @@ classification:
     - compliance/separated-projections.md
     - compliance/breach-notification-runbook.md
     - compliance/templates/breach-report-template.md
+    - compliance/templates/operator-safety-notice.md
     - compliance/privacy-release-gate.md
     - guides/fhir-omop-interoperability.md
     - interop/archive-safety.md
@@ -922,6 +927,8 @@ classification:
     - supply-chain/sbom.md
     - supply-chain/image-signing.md
     - release/semver-and-channels.md
+    - release/lts-backport-policy.md
+    - release/recall-backstop.md
     - migration/2.5-to-3.0.md
     - migration/2.3-to-2.5.md
     - migration/2.2-to-2.3.md

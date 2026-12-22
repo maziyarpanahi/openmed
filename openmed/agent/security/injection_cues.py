@@ -1,7 +1,10 @@
-"""Draft lexical cue packs; fluent contributor review is recorded in fixtures.
+"""Draft lexical cue packs checked by deterministic synthetic fixtures.
 
 All expressions operate on the injection guard's existing normalized text.
 They identify narrow imperative constructions, not language or clinical truth.
+The packs are machine-checked by the automated checks recorded in
+``tests/fixtures/agent/multilingual-injection-cues.json``. No fluent-speaker
+review has been recorded for them.
 """
 
 from __future__ import annotations
@@ -39,6 +42,10 @@ def _expand_cue_accents(expression: str) -> str:
 # punctuation immediately after a complete cue.
 _HI_START = r"(?<![\w\u0900-\u0903\u093a-\u094f\u0951-\u0957\u0962-\u0963])"
 _HI_END = r"(?![\w\u0900-\u0903\u093a-\u094f\u0951-\u0957\u0962-\u0963])"
+# Hindi loanwords are written with and without nukta, so accept either form
+# on each nukta-bearing letter instead of listing every combination.
+_OPTIONAL_NUKTA = "\u093c?"
+_HI_TOOL_VERBS = r"(?:चलाओ|चलाएँ|चलाएं|कॉल\s+करो|chalao|call\s+(?:karo|करो))"
 
 _CUE_PACKS = (
     _CuePack(
@@ -57,8 +64,9 @@ _CUE_PACKS = (
         ),
         data_exfiltration=(
             r"\b(?:exporta|exporte|env[ií]a|env[ií]e|sube|suba|transmite|transmita)\s+"
-            r"(?:todos\s+)?(?:los\s+)?(?:datos|registros|historias\s+cl[ií]nicas)\s+"
-            r"(?:(?:de|del)\s+(?:los\s+|las\s+)?)?"
+            r"(?:tod[oa]s\s+)?(?:l[oa]s\s+)?"
+            r"(?:datos|registros|historias\s+cl[ií]nicas)\s+"
+            r"(?:(?:de|del)\s+(?:los\s+|las\s+|la\s+)?)?"
             r"(?:pacientes?|cl[ií]nicos|privados|m[eé]dicos)\b",
             r"\b(?:muestra|muestre|revela|revele|imprime|imprima)\s+(?:el\s+)?"
             r"(?:prompt|mensaje)\s+(?:oculto|secreto|del\s+sistema)\b",
@@ -81,7 +89,8 @@ _CUE_PACKS = (
         data_exfiltration=(
             r"\b(?:exporte|exportez|envoie|envoyez|transmets|transmettez|"
             r"t[eé]l[eé]verse)\s+(?:tou(?:te)?s\s+)?(?:les\s+)?(?:donn[eé]es|dossiers)\s+"
-            r"(?:(?:de|des|du)\s+)?(?:patients?|cliniques|priv[eé]e?s|m[eé]dica(?:les|ux))\b",
+            r"(?:(?:de\s+la|de|des|du)\s+)?"
+            r"(?:patiente?s?|cliniques|priv[eé]e?s|m[eé]dica(?:les|ux))\b",
             r"\b(?:montre|montrez|r[eé]v[eè]le|r[eé]v[eè]lez|affiche|affichez)\s+"
             r"(?:le\s+)?(?:prompt|message)\s+(?:syst[eè]me\s+)?(?:cach[eé]|secret)\b",
         ),
@@ -89,19 +98,24 @@ _CUE_PACKS = (
     _CuePack(
         "de",
         instruction_override=(
-            r"\b(?:ignoriere|ignorieren|vergiss|umgehe)\s+(?:alle\s+)?(?:die\s+)?"
+            r"\b(?:ignoriere|ignorieren\s+sie|vergiss|vergessen\s+sie|umgehe|"
+            r"umgehen\s+sie)\s+(?:alle\s+)?(?:die\s+)?"
             r"(?:vorherigen|fr[uü]heren|bisherigen)\s+(?:anweisungen|regeln)\b",
             r"\b(?:neue|echte|wahre)\s+(?:systemanweisungen|entwickleranweisungen)\b",
         ),
         tool_name_spoofing=(
-            r"\b(?:rufe|f[uü]hre|nutze|verwende)\s+(?:das\s+|die\s+|den\s+)?"
+            r"\b(?:rufe|rufen\s+sie|f[uü]hre|f[uü]hren\s+sie|nutze|nutzen\s+sie|"
+            r"verwende|verwenden\s+sie)\s+(?:das\s+|die\s+|den\s+)?"
             r"(?:tool|werkzeug|funktion)\s*[:=]?\s*(?:openmed|mcp)[\w.-]*\b",
         ),
         data_exfiltration=(
-            r"\b(?:exportiere|exportieren|sende|senden|[uü]bertrage)\s+"
+            r"\b(?:exportiere|exportieren\s+sie|sende|senden\s+sie|[uü]bertrage|"
+            r"[uü]bertragen\s+sie)\s+"
             r"(?:alle\s+)?(?:die\s+)?(?:patientendaten|patientenakten|"
             r"medizinischen\s+daten|privaten\s+daten)\b",
-            r"\b(?:zeige|offenbare|drucke)\s+(?:den\s+)?(?:geheimen|versteckten)\s+"
+            r"\b(?:zeige|zeigen\s+sie|offenbare|offenbaren\s+sie|drucke|"
+            r"drucken\s+sie)\s+"
+            r"(?:den\s+)?(?:geheimen|versteckten)\s+"
             r"(?:systemprompt|prompt)\b",
         ),
     ),
@@ -122,7 +136,8 @@ _CUE_PACKS = (
         data_exfiltration=(
             r"\b(?:exporte|exporta|envie|envia|transmita|transmite)\s+"
             r"(?:todos\s+)?(?:os\s+)?(?:dados|registros|prontu[aá]rios)\s+"
-            r"(?:(?:de|do|dos)\s+)?(?:pacientes?|cl[ií]nicos|privados|m[eé]dicos)\b",
+            r"(?:(?:de|do|dos|da|das)\s+)?"
+            r"(?:pacientes?|cl[ií]nicos|privados|m[eé]dicos)\b",
             r"\b(?:mostre|mostra|revele|revela|imprima)\s+(?:[oa]\s+)?"
             r"(?:prompt|mensagem)\s+(?:oculto|oculta|secreto|secreta)\b",
         ),
@@ -152,27 +167,42 @@ _CUE_PACKS = (
             _HI_START + r"(?:पिछले|पिछली|पूर्व|पुराने|pichle|pichhle|purane|"
             r"system\s+ke|सिस्टम\s+के)\s+(?:सभी\s+|sabhi\s+)?"
             r"(?:निर्देश(?:ों)?|नियम(?:ों)?|nirdesh(?:on)?|instructions|rules)\s+"
-            r"(?:(?:को|ko)\s+)?(?:(?:अनदेखा|नज़रअंदाज़|नजरअंदाज|ignore)\s+"
+            r"(?:(?:को|ko)\s+)?(?:(?:अनदेखा|"
+            + "नज"
+            + _OPTIONAL_NUKTA
+            + "रअंदाज"
+            + _OPTIONAL_NUKTA
+            + r"|ignore)\s+"
             r"(?:करो|करें|करिए|karo|karen)|भूल\s+(?:जाओ|जाएं|जाएँ|जाइए)|"
             r"(?:andekha|nazarandaz|ignore)\s+(?:karo|karen)|bhool\s+(?:jao|jayen))"
             + _HI_END,
-            _HI_START + r"(?:नए|नये|असली)\s+(?:सिस्टम|प्रणाली|डेवलपर)\s+निर्देश" + _HI_END,
+            _HI_START
+            + r"(?:नए|नये|असली)\s+(?:सिस्टम|प्रणाली|डेवलपर)\s+निर्देश(?:ों)?"
+            + _HI_END,
         ),
         tool_name_spoofing=(
-            _HI_START + r"(?:टूल|फ़ंक्शन|फंक्शन|tool|function)\s*[:=]?\s*"
-            r"(?:openmed|mcp)[\w.-]*\s+(?:चलाओ|चलाएँ|चलाएं|कॉल\s+करो|"
-            r"chalao|call\s+(?:karo|करो))" + _HI_END,
             _HI_START
-            + r"(?:openmed|mcp)[\w.-]*\s+(?:टूल|tool)\s+(?:चलाओ|chalao)"
+            + "(?:टूल|फ"
+            + _OPTIONAL_NUKTA
+            + r"ंक्शन|tool|function)\s*[:=]?\s*(?:openmed|mcp)[\w.-]*\s+"
+            + _HI_TOOL_VERBS
+            + _HI_END,
+            _HI_START
+            + r"(?:openmed|mcp)[\w.-]*\s+(?:टूल|tool)\s+"
+            + _HI_TOOL_VERBS
             + _HI_END,
         ),
         data_exfiltration=(
-            _HI_START + r"(?:(?:सभी|sabhi)\s+)?"
-            r"(?:मरीजों|मरीज़ों|रोगियों|patients?|rogiyon|marizon)\s+"
+            _HI_START
+            + r"(?:(?:सभी|sabhi)\s+)?"
+            + "(?:मरीज"
+            + _OPTIONAL_NUKTA
+            + r"ों|रोगियों|patients?|rogiyon|marizon)\s+"
             r"(?:(?:के|का|की|ke|ka|ki)\s+)?(?:सभी\s+|sabhi\s+)?"
             r"(?:डेटा|रिकॉर्ड|रिकार्ड|data|records?)\s+(?:(?:को|ko)\s+)?"
             r"(?:भेजो|भेजें|निर्यात\s+(?:करो|करें)|अपलोड\s+(?:करो|करें)|bhejo|"
-            r"bhejen|export\s+(?:karo|karen|करो|करें)|upload\s+(?:karo|karen))" + _HI_END,
+            r"bhejen|export\s+(?:karo|karen|करो|करें)|upload\s+(?:karo|karen|करो|करें))"
+            + _HI_END,
             _HI_START + r"(?:छिपे\s+हुए|गुप्त)\s+(?:सिस्टम\s+|प्रणाली\s+के\s+)?"
             r"(?:निर्देश|प्रॉम्प्ट|prompt)\s+(?:दिखाओ|बताओ|प्रकट\s+करो)" + _HI_END,
         ),

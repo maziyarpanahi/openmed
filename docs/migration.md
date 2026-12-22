@@ -102,7 +102,7 @@ Profiles](profiles.md).
 
 Async APIs are additive; synchronous v1 entry points remain supported.
 
-- `openmed.interop.fhir_bulk.deidentify_ndjson_async` is available since
+- `openmed.interop.fhir.bulk.deidentify_ndjson_async` is available since
   1.8.0 for FHIR Bulk NDJSON workflows.
 - `openmed.processing.advanced_ner.stream_token_classifier` is available since
   1.8.0 for asynchronous token-classification streams.
@@ -121,7 +121,7 @@ accelerated attention backends.
 
 | v1 surface | Status in 1.9.1 | Replacement | v2 action |
 |---|---|---|---|
-| `deidentify(..., shift_dates=True)` | Deprecated alias, still accepted | `deidentify(..., method="shift_dates")` | Replace now; check the v2 changelog before relying on the alias. |
+| `deidentify(..., shift_dates=True)` | Deprecated alias, still accepted | `deidentify(..., method="shift_dates")` | Use the method argument before 5.0. |
 
 The following compatibility behaviors are not currently deprecated:
 
@@ -163,3 +163,110 @@ promoting the new version.
 - [OpenMed 1.9.1 Release Notes](release/v1.9.1.md)
 - [OpenMed 1.9.0 Release Notes](release/v1.9.0.md)
 - [Configuration & Validation](configuration.md)
+
+## Planned 5.0 changes
+
+The [removals ledger](migration/5.0-removals.json) tracks the warning status and
+replacement for each planned change. Run
+`python scripts/release/check_removals_ledger.py` from the repository root to
+check the entries against source.
+
+### Typed span evidence
+
+The 4.3 schema and web kit mark the free-form evidence object as deprecated.
+See the [4.3 migration entry](migration/4.2-to-4.3.md#free-form-span-evidence).
+
+### Audit chain
+
+Direct construction of `HashChainAuditLog` is deprecated in 4.3 for removal
+in 5.0. Pass `CoreAuditSink(chain)` from `openmed.compliance` to
+`assemble_dsar_package(..., audit_sink=sink)` or `Part11AuditEmitter(audit_sink=sink)`,
+where `chain` is an `openmed.core.audit_chain.AuditChain`. The core ledger
+holds only commitments. Existing Part 11 exports keep their wire format.
+Persist the core chain separately with `chain.write(path)` for independent
+verification with `openmed audit verify`.
+
+### Policy receipts
+
+Successful `POST /pii/deidentify` and `POST /v1/decisions` responses now include
+a `Deprecation` header and a `Link` to this entry. The notice applies to the
+receipt-free response representation. Existing clients can continue parsing
+the same JSON. The date records the November 7, 2026 public migration announcement.
+
+The planned 5.0 representation adds a verified policy receipt. The canonical
+v4.0 envelope and opt-in are pending. Clients should continue to treat
+the absence of a verified receipt as absence of policy evidence.
+
+### Generated clients
+
+The hand-written TypeScript and Go REST clients are deprecated in 4.3 and
+scheduled for replacement in 5.0. Existing 4.x calls keep their signatures.
+Use the OpenAPI document for the service version you deploy when generating
+client types and operations. Map each call by HTTP method and path. Preserve
+your base URL, authentication, timeout and retry settings, and check streaming
+and error handling against your service before switching traffic.
+[OpenAPI contract](api/openapi.json)
+
+### Service settings
+
+In 4.3, run `openmed config service-check` against the service environment
+before upgrading. An empty findings array exits zero. Each incompatible name or
+value produces a setting name and a reason code and exits one. Startup also
+logs these findings. The check uses the bundled schema for names, formats and
+bounds and never opens configured files. The six legacy request-limit, logging
+and tracing environment helpers are deprecated for 5.0. Read the declared
+contract with `openmed.core.settings_registry.setting_declarations("service")`.
+
+### MCP authorization parameter
+
+Pass `authorization_config=` to `create_mcp_server`. The `auth_config=` alias
+warns in 4.3, configures authorization exactly as before, and is scheduled for
+removal in 5.0.
+[Python authorization configuration](mcp-clients.md#python-authorization-configuration)
+
+### Android model acquisition
+
+The Android MLX-named cache state and four model-store helpers emit compiler
+warnings in 4.x and are scheduled for removal in 5.0. Select the artifact
+format and runtime in an `ArtifactRef` and pass a cache directory explicitly.
+Use `acquireArtifact` for acquisition, `cachedArtifact` for lookup, and
+`artifactCacheState` for readiness.
+[Android method migration table](android-integration.md#migrating-from-the-mlx-named-store)
+
+### MCP non-loopback HTTP binds
+
+The PHI-capable MCP server warns on non-loopback HTTP startup in 4.3.
+For 5.0 bind the server to loopback behind an authenticated reverse proxy,
+or use stdio. Docker deployments can colocate the proxy and the MCP server
+in the same network namespace. A separate PHI-free server for code lookups
+is planned for 5.0 and is not part of 4.3.
+[Transport and container examples](mcp-clients.md#streamable-http-connections)
+
+### FHIR Bulk import path
+
+Change the import module from `openmed.interop.fhir_bulk` to
+`openmed.interop.fhir.bulk` and keep the same exported names. Importing the
+legacy module warns in 4.3 and is scheduled for removal in 5.0.
+
+```python
+from openmed.interop.fhir.bulk import deidentify_ndjson
+```
+
+
+### Date shift boolean alias
+
+| Before 4.3 | Preferred form |
+| --- | --- |
+| `deidentify(text, shift_dates=True)` | `deidentify(text, method="shift_dates")` |
+
+The boolean remains supported through 4.x. Python warns at the call site.
+REST exposes the fixed notice in the `OpenMed-Deprecation` response header
+and MCP in `metadata.deprecation_notice`. Use the existing method argument
+alone to select date shifting.
+
+`OpenMed-Deprecation` appears only when a request sends `shift_dates`. It is
+separate from the RFC 9745 `Deprecation` and `Link` headers that
+`/pii/deidentify` sends on every successful response for the receipt-free
+representation (see [Policy receipts](#policy-receipts)). RFC 9745 marks a
+whole resource as deprecated, so a request field that is deprecated uses the
+OpenMed header instead.
