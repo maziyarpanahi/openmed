@@ -416,6 +416,8 @@ export interface DeidentifyJobRequest {
   keep_alive?: KeepAliveValue | null;
   /** Requested payload retention; may not exceed the service maximum. */
   payload_retention_seconds?: number | null;
+  /** Opaque `sha256:` or `hmac-sha256:` subject digest for subject withdrawal. */
+  subject_ref_digest?: string | null;
 }
 
 export interface ModelUnloadRequest {

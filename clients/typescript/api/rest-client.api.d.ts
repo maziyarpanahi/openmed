@@ -306,6 +306,7 @@ export interface DeidentifyJobRequest {
     normalize_accents?: boolean | null;
     keep_alive?: KeepAliveValue | null;
     payload_retention_seconds?: number | null;
+    subject_ref_digest?: string | null;
 }
 export interface ModelUnloadRequest {
     model_name?: string | null;
