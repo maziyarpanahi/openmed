@@ -16,6 +16,26 @@ retains the source study version. Supported deterministic fragments can carry:
 - typed numeric thresholds and normalized units; and
 - a bounded `within N days` recency window.
 
+The parser also recognizes these free-text shapes:
+
+| Shape | Example | Result |
+| --- | --- | --- |
+| Lab threshold | `ALT ≤ 2.5 x ULN`, `Platelets ≥ 100 x 10^9/L` | comparison; multiples of the upper limit of normal use the unit `uln` |
+| Recent therapy | `Chemotherapy within 4 weeks of enrollment` | `exists` with a window |
+| Washout | `At least 4 weeks since last chemotherapy` | `absent` with a window |
+| Absent condition | `No history of stroke` | `absent` |
+| Sex | `Female participants` | `exists` on `female sex` or `male sex` |
+| Pregnancy | `Pregnant women`, `Not pregnant` | `exists` or `absent` on `pregnancy` |
+
+Months count as 30 days and years as 365. A signal is compared with a `uln`
+threshold only if its own unit is `uln`. An `absent` criterion is met only by
+explicit negative evidence. Absence wording in an exclusion section stays
+unsupported because its direction is ambiguous, and so do compound statements
+such as `ALT and AST <= 2.5 x ULN`.
+
+`part_offsets` gives the `[start, end)` range of each parsed part in the study's
+eligibility text. `unsupported_share` is the share of fragments left unsupported.
+
 Every fragment that cannot be represented remains in the parsed artifact with
 `supported=false` and a controlled reason. Missing eligibility text becomes an
 explicit unsupported criterion rather than an empty successful parse.
@@ -69,7 +89,8 @@ or patient values.
 ## Evaluation and compatibility
 
 `run_trial_eligibility_benchmark()` reports retrieval recall at K and
-criterion-state accuracy over synthetic or otherwise permitted frozen cases.
+criterion-state accuracy over synthetic or otherwise permitted frozen cases. It
+also reports the unsupported fragment share, overall and per study version.
 Reports retain fixture, policy, parser, and matcher provenance.
 
 Serialized eligibility results use schema version `1.0.0` with `same_major`

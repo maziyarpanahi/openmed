@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Trial criteria parsing now covers lab thresholds with units and multiples of
+  the upper limit of normal, washout windows, absent conditions, sex and
+  pregnancy status, with source offsets. The trial eligibility benchmark reports
+  the share of unsupported fragments. (#5984)
+
+### Fixed
+
+- A `%` unit or an out-of-range window in one trial criterion no longer stops the
+  whole study from being parsed. (#5984)
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

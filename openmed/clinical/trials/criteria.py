@@ -12,9 +12,9 @@ from openmed.clinical.journey_contracts import canonical_digest, derived_opaque_
 
 from .contracts import TrialContractError, TrialStudyRecord
 
-TRIAL_CRITERIA_SCHEMA_VERSION: Final = "1.0.0"
+TRIAL_CRITERIA_SCHEMA_VERSION: Final = "1.1.0"
 TRIAL_CRITERIA_COMPATIBILITY_POLICY: Final = "same_major"
-TRIAL_CRITERIA_PARSER_VERSION: Final = "openmed.trial-criteria/1.0.0"
+TRIAL_CRITERIA_PARSER_VERSION: Final = "openmed.trial-criteria/1.1.0"
 
 _CONTROLLED_RE = re.compile(r"^[a-z][a-z0-9_.:/-]{0,127}$")
 _DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -45,6 +45,146 @@ _AGE_YOUNGER_RE = re.compile(
     re.IGNORECASE,
 )
 
+_DAYS_PER_PERIOD: Final = {"day": 1, "week": 7, "month": 30, "year": 365}
+_DURATION = r"(?P<amount>[0-9]{1,5})\s+(?P<period>day|week|month|year)s?"
+_ANCHOR = (
+    r"(?:the\s+)?(?:(?:study\s+)?(?:enroll?ment|entry|randomi[sz]ation|screening"
+    r"|baseline|registration)|(?:first\s+dose|start)(?:\s+of\s+(?:the\s+)?"
+    r"(?:study|trial)(?:\s+(?:drug|treatment|medication|intervention))?)?)"
+)
+_WINDOW = (
+    r"(?P<window>(?:within(?:\s+the)?(?:\s+(?:last|past|previous|prior))?"
+    r"|(?:in|during)\s+the\s+(?:last|past|previous|prior))\s+"
+    + _DURATION
+    + r"(?:\s+(?:of|before|prior\s+to)\s+"
+    + _ANCHOR
+    + r")?)"
+)
+_WORD_OPERATORS: Final = {
+    "≤": "<=",
+    "≥": ">=",
+    "less than or equal to": "<=",
+    "no more than": "<=",
+    "not more than": "<=",
+    "at most": "<=",
+    "greater than or equal to": ">=",
+    "no less than": ">=",
+    "not less than": ">=",
+    "at least": ">=",
+    "less than": "<",
+    "greater than": ">",
+    "more than": ">",
+}
+_LAB_RE = re.compile(
+    r"(?P<concept>[A-Za-z][A-Za-z0-9 -]{0,63}?)"
+    r"(?:\s*\((?-i:[A-Z][A-Z0-9]{1,6}|eGFR|Hb|Hgb|HbA1c|CrCl)\))?"
+    r"\s*(?:\b(?:of|is|must\s+be)\s+)?"
+    r"(?P<operator><=|>=|<|>|"
+    + "|".join(_WORD_OPERATORS).replace(" ", r"\s+")
+    + r")\s*"
+    r"(?P<value>[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?)\s*"
+    r"(?P<unit>[^\s0-9](?:.{0,62}?\S)?)(?:\s+" + _WINDOW + r")?",
+    re.IGNORECASE,
+)
+_ULN_RE = re.compile(
+    r"(?:the\s+)?(?:institutional\s+)?"
+    r"(?:uln|upper\s+limits?\s+of\s+normal(?:\s+\(uln\))?)"
+)
+_COUNT_RE = re.compile(r"10(?:\^|\*|e)?(9|12)/l")
+_LAB_UNITS: Final = frozenset(
+    "percent g/dl mg/dl ug/dl ng/dl g/l mg/l ug/l ng/l ng/ml pg/ml mmol/l umol/l "
+    "nmol/l pmol/l mmol/mol meq/l iu/l u/l iu/ml miu/ml ml/min ml/min/1.73m2 "
+    "cells/mm3 cells/ul".split()
+)
+_LAB_UNIT_ALIASES: Final = {"%": "percent", "/mm3": "cells/mm3", "/ul": "cells/ul"}
+_THERAPY_KINDS: Final = {
+    **dict.fromkeys(
+        (
+            "antibiotics",
+            "anticoagulants",
+            "chemotherapy",
+            "corticosteroids",
+            "hormonal therapy",
+            "hormone therapy",
+            "immunotherapy",
+            "investigational agent",
+            "investigational drug",
+            "investigational product",
+            "live vaccine",
+            "systemic corticosteroids",
+            "systemic therapy",
+            "targeted therapy",
+        ),
+        "medication",
+    ),
+    **dict.fromkeys(
+        (
+            "blood transfusion",
+            "major surgery",
+            "radiation therapy",
+            "radiotherapy",
+            "stem cell transplant",
+            "stem cell transplantation",
+            "surgery",
+        ),
+        "procedure",
+    ),
+}
+_THERAPY = (
+    r"(?:(?P<named>(?:treatment|therapy)\s+with\s+)|receipt\s+of\s+|received\s+)?"
+    r"(?:any\s+|an?\s+)?(?:prior\s+|previous\s+)?(?P<concept>[A-Za-z][A-Za-z0-9 -]{0,63}?)"
+)
+_THERAPY_RES = (
+    (re.compile(_THERAPY + r"\s+" + _WINDOW, re.IGNORECASE), False),
+    (
+        re.compile(r"(?P<negation>no)\s+" + _THERAPY + r"\s+" + _WINDOW, re.IGNORECASE),
+        True,
+    ),
+    (
+        re.compile(
+            r"(?P<negation>no\s+(?:prior|previous))\s+" + _THERAPY, re.IGNORECASE
+        ),
+        True,
+    ),
+    (
+        re.compile(
+            r"(?:washout(?:\s+period)?\s+of\s+)?"
+            r"(?P<window>(?:at\s+least|a\s+minimum\s+of|≥|>=)\s*"
+            + _DURATION
+            + r"(?:\s+(?:have|has|must\s+have)\s+(?:elapsed|passed))?"
+            r"\s+(?:since|from|after))\s+"
+            r"(?:the\s+)?(?:(?:last|most\s+recent)\s+)?"
+            r"(?:(?:completion|end|last\s+dose|dose)\s+of\s+)?" + _THERAPY,
+            re.IGNORECASE,
+        ),
+        True,
+    ),
+)
+_ABSENT_CONDITION_RE = re.compile(
+    r"(?P<negation>no\s+(?:(?:known|prior|previous)\s+)*"
+    r"(?:history|evidence|diagnosis)\s+of"
+    r"|no\s+known|absence\s+of"
+    r"|no(?=\s+(?:active|uncontrolled|symptomatic|clinically\s+significant)\s))\s+"
+    r"(?:any\s+)?(?P<concept>[A-Za-z][A-Za-z0-9' -]{0,63}?)(?:\s+" + _WINDOW + r")?",
+    re.IGNORECASE,
+)
+_SEX_RE = re.compile(
+    r"(?:(?P<female>females?|women)|(?P<male>males?|men))"
+    r"(?:\s+(?:participants?|patients?|subjects?|sex))?(?:\s+only)?",
+    re.IGNORECASE,
+)
+_PREGNANCY_RE = re.compile(
+    r"(?:(?P<negation>not)\s+)?(?:currently\s+)?(?P<concept>pregnant|pregnancy)"
+    r"(?:\s+(?:women|females|patients|participants))?",
+    re.IGNORECASE,
+)
+# A concept containing one of these is a compound or qualified statement that a
+# single criterion cannot represent.
+_CONCEPT_STOP_WORDS: Final = frozenset(
+    "and but except for from if in no not of or other than that to unless which "
+    "who with within without".split()
+)
+
 
 class TrialCriterionKind(str, Enum):
     """Eligibility section semantics."""
@@ -57,6 +197,7 @@ class TrialCriterionOperator(str, Enum):
     """Supported deterministic criterion operators."""
 
     EXISTS = "exists"
+    ABSENT = "absent"
     EQ = "eq"
     NE = "ne"
     LT = "lt"
@@ -149,9 +290,14 @@ class TrialCriterion:
     value: TrialCriterionValue | None
     window: TrialCriterionWindow | None
     unsupported_reason: str | None
+    part_offsets: tuple[tuple[str, int, int], ...] = ()
 
     def __post_init__(self) -> None:
         _opaque_id(self.criterion_id, "criterion_id")
+        for name, start, end in self.part_offsets:
+            _controlled(name, "part name")
+            if not 0 <= _integer(start, "start") < _integer(end, "end"):
+                raise TrialContractError("part offsets must be a non-empty range")
         object.__setattr__(self, "kind", _kind(self.kind))
         _bounded_text(self.source_fragment, "source_fragment", 16_384)
         if self.unsupported_reason is not None:
@@ -164,6 +310,7 @@ class TrialCriterion:
                     self.operator,
                     self.value,
                     self.window,
+                    self.part_offsets or None,
                 )
             ):
                 raise TrialContractError(
@@ -177,9 +324,15 @@ class TrialCriterion:
         _controlled(self.concept_kind, "concept_kind")
         _bounded_text(self.concept, "concept", 2048)
         operator = _operator(self.operator)
-        if operator is TrialCriterionOperator.EXISTS and self.value is not None:
-            raise TrialContractError("exists criterion cannot declare a value")
-        if operator is not TrialCriterionOperator.EXISTS and self.value is None:
+        valueless = operator in {
+            TrialCriterionOperator.EXISTS,
+            TrialCriterionOperator.ABSENT,
+        }
+        if valueless and self.value is not None:
+            raise TrialContractError(
+                f"{operator.value} criterion cannot declare a value"
+            )
+        if not valueless and self.value is None:
             raise TrialContractError("comparison criterion requires a value")
         if self.value is not None and not isinstance(self.value, TrialCriterionValue):
             raise TypeError("value must be TrialCriterionValue")
@@ -198,9 +351,15 @@ class TrialCriterion:
         return self.unsupported_reason is None
 
     def to_dict(self) -> dict[str, Any]:
-        """Return the complete public criterion."""
+        """Return the complete public criterion.
 
+        ``part_offsets`` maps each parsed part to its ``[start, end)`` range in the
+        study's eligibility text. It is omitted when no offsets were recorded.
+        """
+
+        offsets = {name: [start, end] for name, start, end in self.part_offsets}
         return {
+            **({"part_offsets": offsets} if offsets else {}),
             "concept": self.concept,
             "concept_kind": self.concept_kind,
             "criterion_id": self.criterion_id,
@@ -218,8 +377,11 @@ class TrialCriterion:
         """Parse one strict criterion and verify derived state."""
 
         data = _mapping(value, "trial criterion")
+        offsets = _mapping(data.get("part_offsets", {}), "part_offsets")
+        if any(len(_sequence(item, "offsets")) != 2 for item in offsets.values()):
+            raise TrialContractError("part offsets must be [start, end]")
         _exact_keys(
-            data,
+            {key: item for key, item in data.items() if key != "part_offsets"},
             {
                 "concept",
                 "concept_kind",
@@ -250,6 +412,7 @@ class TrialCriterion:
             unsupported_reason=_optional_text(
                 data["unsupported_reason"], "unsupported_reason"
             ),
+            part_offsets=tuple((name, *item) for name, item in offsets.items()),
         )
         if data["supported"] is not result.supported:
             raise TrialContractError("persisted criterion support state differs")
@@ -284,6 +447,14 @@ class ParsedTrialCriteria:
         if len({item.criterion_id for item in criteria}) != len(criteria):
             raise TrialContractError("criterion identifiers must be unique")
         object.__setattr__(self, "criteria", criteria)
+
+    @property
+    def unsupported_share(self) -> float:
+        """Return the share of fragments without executable semantics."""
+
+        if not self.criteria:
+            return 0.0
+        return sum(not item.supported for item in self.criteria) / len(self.criteria)
 
     @property
     def parse_digest(self) -> str:
@@ -351,8 +522,10 @@ def parse_trial_criteria(study: TrialStudyRecord) -> ParsedTrialCriteria:
         raise TypeError("study must be TrialStudyRecord")
     fragments = _criterion_fragments(study.eligibility_text)
     criteria = tuple(
-        _parse_fragment(kind, fragment, index, study_version_id=study.version_id)
-        for index, (kind, fragment) in enumerate(fragments)
+        _parse_fragment(
+            kind, fragment, index, offset=offset, study_version_id=study.version_id
+        )
+        for index, (kind, fragment, offset) in enumerate(fragments)
     )
     if not criteria:
         criteria = (
@@ -372,11 +545,15 @@ def parse_trial_criteria(study: TrialStudyRecord) -> ParsedTrialCriteria:
     )
 
 
-def _criterion_fragments(text: str) -> tuple[tuple[TrialCriterionKind, str], ...]:
+def _criterion_fragments(text: str) -> tuple[tuple[TrialCriterionKind, str, int], ...]:
     section = TrialCriterionKind.INCLUSION
-    output: list[tuple[TrialCriterionKind, str]] = []
-    for raw_line in text.splitlines():
-        line = _BULLET_RE.sub("", raw_line).strip()
+    output: list[tuple[TrialCriterionKind, str, int]] = []
+    line_start = 0
+    for raw_line in text.splitlines(keepends=True):
+        unbulleted = _BULLET_RE.sub("", raw_line)
+        line = unbulleted.strip()
+        offset = line_start + len(raw_line) - len(unbulleted.lstrip())
+        line_start += len(raw_line)
         if not line:
             continue
         lowered = line.casefold().rstrip(":")
@@ -386,7 +563,7 @@ def _criterion_fragments(text: str) -> tuple[tuple[TrialCriterionKind, str], ...
         if lowered in {"exclusion", "exclusion criteria"}:
             section = TrialCriterionKind.EXCLUSION
             continue
-        output.append((section, line))
+        output.append((section, line, offset))
     return tuple(output)
 
 
@@ -395,61 +572,37 @@ def _parse_fragment(
     fragment: str,
     index: int,
     *,
+    offset: int,
     study_version_id: str,
 ) -> TrialCriterion:
-    concept_match = _CONCEPT_RE.fullmatch(fragment)
-    if concept_match:
-        window = _window(concept_match.group("days"))
-        return _criterion(
-            kind,
-            fragment,
-            index,
-            concept_kind=concept_match.group("kind").casefold(),
-            concept=concept_match.group("concept").strip(),
-            operator=TrialCriterionOperator.EXISTS,
-            value=None,
-            window=window,
-            study_version_id=study_version_id,
-        )
-    comparison = _COMPARISON_RE.fullmatch(fragment)
-    if comparison:
-        normalized = _normalize_number(comparison.group("value"))
-        return _criterion(
-            kind,
-            fragment,
-            index,
-            concept_kind="observation",
-            concept=comparison.group("concept").strip(),
-            operator=_OPERATOR_MAP[comparison.group("operator")],
-            value=TrialCriterionValue(
-                value_type="number",
-                normalized_value=normalized,
-                unit=comparison.group("unit"),
-            ),
-            window=_window(comparison.group("days")),
-            study_version_id=study_version_id,
-        )
-    for pattern, operator in (
-        (_AGE_OLDER_RE, TrialCriterionOperator.GTE),
-        (_AGE_YOUNGER_RE, TrialCriterionOperator.LTE),
+    text = fragment.rstrip(" .;")
+    for parse in (
+        _parse_labelled_concept,
+        _parse_lab_threshold,
+        _parse_comparison,
+        _parse_age,
+        _parse_therapy,
+        _parse_absent_condition,
+        _parse_sex_or_pregnancy,
     ):
-        age = pattern.fullmatch(fragment)
-        if age:
-            return _criterion(
-                kind,
-                fragment,
-                index,
-                concept_kind="observation",
-                concept="age",
-                operator=operator,
-                value=TrialCriterionValue(
-                    value_type="number",
-                    normalized_value=_normalize_number(age.group("value")),
-                    unit=(age.group("unit") or "years").casefold(),
-                ),
-                window=None,
-                study_version_id=study_version_id,
-            )
+        parsed = parse(text)
+        if parsed is None:
+            continue
+        match, fields = parsed
+        # "Exclusion: no prior chemotherapy" may mean either direction.
+        if (
+            fields["operator"] is TrialCriterionOperator.ABSENT
+            and kind is TrialCriterionKind.EXCLUSION
+        ):
+            break
+        return _criterion(
+            kind,
+            fragment,
+            index,
+            **fields,
+            part_offsets=_part_offsets(match, offset),
+            study_version_id=study_version_id,
+        )
     return _unsupported(
         kind,
         fragment,
@@ -457,6 +610,194 @@ def _parse_fragment(
         "fragment_unsupported",
         study_version_id=study_version_id,
     )
+
+
+_Parsed = tuple[re.Match[str], dict[str, Any]]
+
+
+def _fields(
+    concept_kind: str,
+    concept: str,
+    operator: TrialCriterionOperator,
+    value: TrialCriterionValue | None = None,
+    window: TrialCriterionWindow | None = None,
+) -> dict[str, Any]:
+    return {
+        "concept_kind": concept_kind,
+        "concept": concept,
+        "operator": operator,
+        "value": value,
+        "window": window,
+    }
+
+
+def _parse_labelled_concept(text: str) -> _Parsed | None:
+    match = _CONCEPT_RE.fullmatch(text)
+    if match is None or not _valid_window(match):
+        return None
+    return match, _fields(
+        match["kind"].casefold(),
+        match["concept"].strip(),
+        TrialCriterionOperator.EXISTS,
+        window=_window(match),
+    )
+
+
+def _parse_lab_threshold(text: str) -> _Parsed | None:
+    match = _LAB_RE.fullmatch(text)
+    if match is None or not _simple_concept(match["concept"]):
+        return None
+    unit = _lab_unit(match["unit"])
+    if unit is None or not _valid_window(match):
+        return None
+    operator = " ".join(match["operator"].casefold().split())
+    return match, _fields(
+        "observation",
+        match["concept"].strip(),
+        _OPERATOR_MAP[_WORD_OPERATORS.get(operator, operator)],
+        TrialCriterionValue(
+            value_type="number",
+            normalized_value=_normalize_number(match["value"].replace(",", "")),
+            unit=unit,
+        ),
+        _window(match),
+    )
+
+
+def _parse_comparison(text: str) -> _Parsed | None:
+    match = _COMPARISON_RE.fullmatch(text)
+    if match is None or not _valid_window(match):
+        return None
+    unit = match["unit"]
+    if unit is not None:
+        unit = _LAB_UNIT_ALIASES.get(unit, unit.casefold())
+        if _CONTROLLED_RE.fullmatch(unit) is None:
+            return None
+    return match, _fields(
+        "observation",
+        match["concept"].strip(),
+        _OPERATOR_MAP[match["operator"]],
+        TrialCriterionValue(
+            value_type="number",
+            normalized_value=_normalize_number(match["value"]),
+            unit=unit,
+        ),
+        _window(match),
+    )
+
+
+def _parse_age(text: str) -> _Parsed | None:
+    for pattern, operator in (
+        (_AGE_OLDER_RE, TrialCriterionOperator.GTE),
+        (_AGE_YOUNGER_RE, TrialCriterionOperator.LTE),
+    ):
+        match = pattern.fullmatch(text)
+        if match:
+            return match, _fields(
+                "observation",
+                "age",
+                operator,
+                TrialCriterionValue(
+                    value_type="number",
+                    normalized_value=_normalize_number(match["value"]),
+                    unit=(match["unit"] or "years").casefold(),
+                ),
+            )
+    return None
+
+
+def _parse_therapy(text: str) -> _Parsed | None:
+    for pattern, absent in _THERAPY_RES:
+        match = pattern.fullmatch(text)
+        if match is None or not _valid_window(match):
+            continue
+        concept_kind = _therapy_kind(match["concept"])
+        if (
+            concept_kind is None
+            and match["named"]
+            and _simple_concept(match["concept"])
+        ):
+            concept_kind = "medication"
+        if concept_kind is None:
+            continue
+        return match, _fields(
+            concept_kind,
+            match["concept"],
+            TrialCriterionOperator.ABSENT if absent else TrialCriterionOperator.EXISTS,
+            window=_window(match),
+        )
+    return None
+
+
+def _parse_absent_condition(text: str) -> _Parsed | None:
+    match = _ABSENT_CONDITION_RE.fullmatch(text)
+    if (
+        match is None
+        or not _simple_concept(match["concept"])
+        or not _valid_window(match)
+    ):
+        return None
+    return match, _fields(
+        _therapy_kind(match["concept"]) or "condition",
+        match["concept"],
+        TrialCriterionOperator.ABSENT,
+        window=_window(match),
+    )
+
+
+def _parse_sex_or_pregnancy(text: str) -> _Parsed | None:
+    match = _SEX_RE.fullmatch(text)
+    if match:
+        concept = "female sex" if match["female"] else "male sex"
+        return match, _fields("observation", concept, TrialCriterionOperator.EXISTS)
+    match = _PREGNANCY_RE.fullmatch(text)
+    if match is None:
+        return None
+    return match, _fields(
+        "condition",
+        "pregnancy",
+        TrialCriterionOperator.ABSENT
+        if match["negation"]
+        else TrialCriterionOperator.EXISTS,
+    )
+
+
+def _simple_concept(concept: str) -> bool:
+    words = concept.casefold().split()
+    return len(words) <= 6 and _CONCEPT_STOP_WORDS.isdisjoint(words)
+
+
+def _therapy_kind(concept: str) -> str | None:
+    name = " ".join(concept.casefold().split())
+    return _THERAPY_KINDS.get(name) or _THERAPY_KINDS.get(name.removesuffix("s"))
+
+
+def _lab_unit(text: str) -> str | None:
+    """Return the canonical lab unit, or ``None`` when it is not recognized."""
+
+    unit = text.casefold().replace("μ", "u").replace("²", "2").replace("³", "3")
+    unit = unit.replace("⁹", "^9").replace("¹2", "^12")
+    unscaled = re.sub(r"^(?:times|x|×)\s*", "", unit)
+    if _ULN_RE.fullmatch(unscaled):
+        return "uln"
+    count = _COUNT_RE.fullmatch(unscaled.replace(" ", ""))
+    if count:
+        return f"x10e{count[1]}/l"
+    unit = unit.replace(" ", "")
+    unit = _LAB_UNIT_ALIASES.get(unit, unit)
+    return unit if unit in _LAB_UNITS else None
+
+
+def _part_offsets(
+    match: re.Match[str], offset: int
+) -> tuple[tuple[str, int, int], ...]:
+    names = {"days": "window", "female": "concept", "male": "concept"}
+    parts = (
+        (names.get(name, name), offset + match.start(name), offset + match.end(name))
+        for name in match.re.groupindex
+        if name not in {"amount", "kind", "named", "period"} and match[name]
+    )
+    return tuple(sorted(parts, key=lambda item: item[1]))
 
 
 def _criterion(
@@ -469,6 +810,7 @@ def _criterion(
     operator: TrialCriterionOperator,
     value: TrialCriterionValue | None,
     window: TrialCriterionWindow | None,
+    part_offsets: tuple[tuple[str, int, int], ...],
     study_version_id: str,
 ) -> TrialCriterion:
     return TrialCriterion(
@@ -483,6 +825,7 @@ def _criterion(
         value=value,
         window=window,
         unsupported_reason=None,
+        part_offsets=part_offsets,
     )
 
 
@@ -509,8 +852,23 @@ def _unsupported(
     )
 
 
-def _window(days: str | None) -> TrialCriterionWindow | None:
-    return None if days is None else TrialCriterionWindow(within_days=int(days))
+def _window_days(match: re.Match[str]) -> int | None:
+    groups = match.groupdict()
+    if groups.get("days"):
+        return int(groups["days"])
+    if groups.get("amount"):
+        return int(groups["amount"]) * _DAYS_PER_PERIOD[groups["period"].casefold()]
+    return None
+
+
+def _valid_window(match: re.Match[str]) -> bool:
+    days = _window_days(match)
+    return days is None or 1 <= days <= 36_500
+
+
+def _window(match: re.Match[str]) -> TrialCriterionWindow | None:
+    days = _window_days(match)
+    return None if days is None else TrialCriterionWindow(within_days=days)
 
 
 def _normalize_number(value: str) -> str:
