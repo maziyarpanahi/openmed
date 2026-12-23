@@ -35,7 +35,7 @@
     "detect": {
       "spans": [
         {
-          "schema_version": 1,
+          "schema_version": 2,
           "doc_id": "synthetic-agent-run-1303",
           "start": 54,
           "end": 68,
@@ -46,17 +46,29 @@
           "regulatory_tags": [],
           "score": 0.99,
           "detector": "synthetic-offline-model",
-          "evidence": {
-            "pipeline_stage": "detect",
-            "synthetic": true
-          },
+          "evidence": [
+            {
+              "digest": "hmac-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "evidence_type": "text",
+              "kind": "text_span",
+              "location": {
+                "end": 68,
+                "start": 54
+              },
+              "schema_version": 1
+            }
+          ],
           "action": "keep",
           "replacement": null,
           "reversible_id": null,
           "section": null,
           "metadata": {
             "pipeline_stage": "detect",
-            "synthetic": true
+            "synthetic": true,
+            "detection": {
+              "pipeline_stage": "detect",
+              "synthetic": true
+            }
           }
         }
       ],
@@ -66,7 +78,7 @@
     "context": {
       "spans": [
         {
-          "schema_version": 1,
+          "schema_version": 2,
           "doc_id": "synthetic-agent-run-1303",
           "start": 54,
           "end": 68,
@@ -77,10 +89,18 @@
           "regulatory_tags": [],
           "score": 0.99,
           "detector": "synthetic-offline-model",
-          "evidence": {
-            "pipeline_stage": "detect",
-            "synthetic": true
-          },
+          "evidence": [
+            {
+              "digest": "hmac-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "evidence_type": "text",
+              "kind": "text_span",
+              "location": {
+                "end": 68,
+                "start": 54
+              },
+              "schema_version": 1
+            }
+          ],
           "action": "keep",
           "replacement": null,
           "reversible_id": null,
@@ -92,6 +112,10 @@
               "temporality": "recent",
               "certainty": "certain",
               "negation": "affirmed"
+            },
+            "detection": {
+              "pipeline_stage": "detect",
+              "synthetic": true
             }
           }
         }
@@ -101,7 +125,7 @@
     "sections": {
       "spans": [
         {
-          "schema_version": 1,
+          "schema_version": 2,
           "doc_id": "synthetic-agent-run-1303",
           "start": 54,
           "end": 68,
@@ -112,10 +136,18 @@
           "regulatory_tags": [],
           "score": 0.99,
           "detector": "synthetic-offline-model",
-          "evidence": {
-            "pipeline_stage": "detect",
-            "synthetic": true
-          },
+          "evidence": [
+            {
+              "digest": "hmac-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "evidence_type": "text",
+              "kind": "text_span",
+              "location": {
+                "end": 68,
+                "start": 54
+              },
+              "schema_version": 1
+            }
+          ],
           "action": "keep",
           "replacement": null,
           "reversible_id": null,
@@ -127,6 +159,10 @@
               "temporality": "recent",
               "certainty": "certain",
               "negation": "affirmed"
+            },
+            "detection": {
+              "pipeline_stage": "detect",
+              "synthetic": true
             }
           }
         }
@@ -145,7 +181,7 @@
     "relations": {
       "spans": [
         {
-          "schema_version": 1,
+          "schema_version": 2,
           "doc_id": "synthetic-agent-run-1303",
           "start": 54,
           "end": 68,
@@ -156,10 +192,18 @@
           "regulatory_tags": [],
           "score": 0.99,
           "detector": "synthetic-offline-model",
-          "evidence": {
-            "pipeline_stage": "detect",
-            "synthetic": true
-          },
+          "evidence": [
+            {
+              "digest": "hmac-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "evidence_type": "text",
+              "kind": "text_span",
+              "location": {
+                "end": 68,
+                "start": 54
+              },
+              "schema_version": 1
+            }
+          ],
           "action": "keep",
           "replacement": null,
           "reversible_id": null,
@@ -171,6 +215,10 @@
               "temporality": "recent",
               "certainty": "certain",
               "negation": "affirmed"
+            },
+            "detection": {
+              "pipeline_stage": "detect",
+              "synthetic": true
             }
           }
         }
@@ -182,7 +230,7 @@
       "status": "completed",
       "spans": [
         {
-          "schema_version": 1,
+          "schema_version": 2,
           "doc_id": "synthetic-agent-run-1303",
           "start": 54,
           "end": 68,
@@ -193,10 +241,18 @@
           "regulatory_tags": [],
           "score": 0.99,
           "detector": "synthetic-offline-model",
-          "evidence": {
-            "pipeline_stage": "detect",
-            "synthetic": true
-          },
+          "evidence": [
+            {
+              "digest": "hmac-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "evidence_type": "text",
+              "kind": "text_span",
+              "location": {
+                "end": 68,
+                "start": 54
+              },
+              "schema_version": 1
+            }
+          ],
           "action": "keep",
           "replacement": null,
           "reversible_id": null,
@@ -225,6 +281,10 @@
               "abstained": false,
               "alternatives": [],
               "advisory": "Machine-suggested synthetic terminology grounding for human verification."
+            },
+            "detection": {
+              "pipeline_stage": "detect",
+              "synthetic": true
             }
           }
         }
@@ -255,7 +315,7 @@
       "status": "completed",
       "spans": [
         {
-          "schema_version": 1,
+          "schema_version": 2,
           "doc_id": "synthetic-agent-run-1303",
           "start": 54,
           "end": 68,
@@ -266,10 +326,18 @@
           "regulatory_tags": [],
           "score": 0.99,
           "detector": "synthetic-offline-model",
-          "evidence": {
-            "pipeline_stage": "detect",
-            "synthetic": true
-          },
+          "evidence": [
+            {
+              "digest": "hmac-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "evidence_type": "text",
+              "kind": "text_span",
+              "location": {
+                "end": 68,
+                "start": 54
+              },
+              "schema_version": 1
+            }
+          ],
           "action": "keep",
           "replacement": null,
           "reversible_id": null,
@@ -298,6 +366,10 @@
               "abstained": false,
               "alternatives": [],
               "advisory": "Machine-suggested synthetic terminology grounding for human verification."
+            },
+            "detection": {
+              "pipeline_stage": "detect",
+              "synthetic": true
             }
           }
         }
@@ -411,7 +483,7 @@
       "status": "completed",
       "spans": [
         {
-          "schema_version": 1,
+          "schema_version": 2,
           "doc_id": "synthetic-agent-run-1303",
           "start": 54,
           "end": 68,
@@ -422,10 +494,18 @@
           "regulatory_tags": [],
           "score": 0.99,
           "detector": "synthetic-offline-model",
-          "evidence": {
-            "pipeline_stage": "detect",
-            "synthetic": true
-          },
+          "evidence": [
+            {
+              "digest": "hmac-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "evidence_type": "text",
+              "kind": "text_span",
+              "location": {
+                "end": 68,
+                "start": 54
+              },
+              "schema_version": 1
+            }
+          ],
           "action": "keep",
           "replacement": null,
           "reversible_id": null,
@@ -454,6 +534,10 @@
               "abstained": false,
               "alternatives": [],
               "advisory": "Machine-suggested synthetic terminology grounding for human verification."
+            },
+            "detection": {
+              "pipeline_stage": "detect",
+              "synthetic": true
             }
           }
         }

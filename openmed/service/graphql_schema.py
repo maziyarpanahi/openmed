@@ -465,6 +465,21 @@ def _span_item_value(kind: str, value: Any) -> Any:
     return str(value)
 
 
+def _span_evidence_wire(value: Any) -> Any:
+    """Return span evidence in the ``JSON`` shape of the span type.
+
+    A schema version 2 span holds a list of ``EvidenceRef`` objects. Until the
+    type gains a typed ``EvidenceRef`` field (#5103), the list travels as the
+    4.x transitional object ``{"refs": [...]}``; empty evidence stays ``{}``.
+    """
+    if isinstance(value, (list, tuple)):
+        refs = [
+            ref.to_dict() if hasattr(ref, "to_dict") else dict(ref) for ref in value
+        ]
+        return {"refs": refs} if refs else {}
+    return value
+
+
 @strawberry.type(name="OpenMedSpan")
 class OpenMedSpanType:
     """Canonical OpenMed span fields exposed for selective retrieval."""
@@ -500,6 +515,8 @@ class OpenMedSpanType:
             raw = item.get(name)
             if fallback is not None:
                 raw = item.get(name, item.get(fallback))
+            if name == "evidence":
+                raw = _span_evidence_wire(raw)
             values[name] = _span_field_value(kind, raw)
         label = (
             item.get("label")

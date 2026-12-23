@@ -40,7 +40,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # copy, or ``--check`` would validate a different tree.
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-DEFAULT_SCHEMA_PATH = REPO_ROOT / "openmed/core/schemas/json/span.schema.json"
+# 5.0 types span evidence as a list of EvidenceRef locators (span schema
+# version 2, #5092). Until #5103 gives gRPC and GraphQL a typed EvidenceRef,
+# their span type is generated from the frozen 4.x schema and carries
+# evidence in the 4.x wire shape, an object whose refs member lists the
+# locators.
+DEFAULT_SCHEMA_PATH = REPO_ROOT / "openmed/core/schemas/json/span_v1.schema.json"
 DEFAULT_MODULE_PATH = REPO_ROOT / "openmed/service/graphql_span_fields.py"
 DEFAULT_RUNTIME_PATH = REPO_ROOT / "openmed/service/graphql_schema.py"
 _BEGIN_FIELDS = "    # BEGIN generated canonical span annotations\n"

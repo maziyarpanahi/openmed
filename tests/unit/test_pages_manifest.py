@@ -882,7 +882,10 @@ def test_every_packaged_schema_is_staged_byte_identical_at_its_id_path(
 def test_index_records_declared_schema_versions() -> None:
     entries = {entry["source"]: entry for entry in plan_schema_publication()}
 
-    assert entries["openmed/core/schemas/json/span.schema.json"]["schema_version"] == 1
+    assert entries["openmed/core/schemas/json/span.schema.json"]["schema_version"] == 2
+    assert (
+        entries["openmed/core/schemas/json/span_v1.schema.json"]["schema_version"] == 1
+    )
     assert (
         entries["openmed/core/schemas/json/care_gap.schema.json"]["schema_version"]
         == "1.0.0"

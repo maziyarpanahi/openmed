@@ -784,12 +784,27 @@ def _openmed_span(item: Any) -> openmed_pb2.OpenMedSpan:
     )
     _copy_optional_float(message, "score", data.get("score"))
     _copy_optional_text(message, "detector", data.get("detector"))
-    message.evidence.CopyFrom(_struct_from_mapping(data.get("evidence") or {}))
+    message.evidence.CopyFrom(_struct_from_mapping(_span_evidence_wire(data)))
     _copy_optional_text(message, "replacement", data.get("replacement"))
     _copy_optional_text(message, "reversible_id", data.get("reversible_id"))
     _copy_optional_text(message, "section", data.get("section"))
     message.metadata.CopyFrom(_struct_from_mapping(data.get("metadata") or {}))
     return message
+
+
+def _span_evidence_wire(data: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Return span evidence in the ``Struct`` wire shape of the span message.
+
+    A schema version 2 span holds a list of ``EvidenceRef`` objects. Until the
+    message gains a typed ``EvidenceRef`` field (#5103), the list travels as
+    the 4.x transitional object ``{"refs": [...]}``; empty evidence stays an
+    empty object.
+    """
+    evidence = data.get("evidence")
+    if isinstance(evidence, Mapping):
+        return evidence
+    refs = [_plain_mapping(ref) for ref in evidence or ()]
+    return {"refs": refs} if refs else {}
 
 
 def _copy_optional_text(message: Any, field_name: str, value: Any) -> None:

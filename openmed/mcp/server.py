@@ -1495,8 +1495,10 @@ def _clinical_detect_stage(
                 policy_label=policy_label_for(canonical_label, language),
                 score=float(entity.get("confidence") or 0.0),
                 detector=str(response.get("model_name") or "openmed"),
-                evidence={"pipeline_stage": "detect"},
-                metadata={"pipeline_stage": "detect"},
+                metadata={
+                    "pipeline_stage": "detect",
+                    "detection": {"pipeline_stage": "detect"},
+                },
             ).to_dict()
         )
     return {

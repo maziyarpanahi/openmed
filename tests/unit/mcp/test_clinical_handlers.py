@@ -24,11 +24,11 @@ def _clinical_span() -> dict[str, object]:
         canonical_label="CONDITION",
         score=0.99,
         detector="synthetic-unit-detector",
-        evidence={"synthetic": True},
         metadata={
             "grounding_surface": _SYNTHETIC_SURFACE,
             "nested": {"text": _SYNTHETIC_PRIVATE_MARKER},
             "synthetic": True,
+            "detection": {"synthetic": True},
         },
     ).to_dict()
 

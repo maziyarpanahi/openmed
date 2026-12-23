@@ -340,7 +340,6 @@ class CustomRecognizer:
                     regulatory_tags=(hipaa_class,) if hipaa_class is not None else (),
                     score=match.confidence,
                     detector=CUSTOM_DENY_DETECTOR,
-                    evidence={},
                     metadata=_match_metadata(
                         match,
                         text=text,

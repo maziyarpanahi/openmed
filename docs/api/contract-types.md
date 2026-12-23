@@ -21,6 +21,13 @@ The generators read eight core schemas, in this order:
 | `code.schema.json` | `OpenMedCode` | `Code` |
 | `provenance.schema.json` | `OpenMedProvenance` | `Provenance` |
 
+In 5.0 `span.schema.json` moved to version 2, whose `evidence` is a list of
+`EvidenceRef` locators. Until the Swift and Android kits adopt typed evidence
+(#6007, #6008), the generators read the frozen 4.x copy
+`span_v1.schema.json` for the `Span` record
+(`PINNED_SCHEMA_FILES` in `scripts/codegen/contract_schema.py`), so the
+generated span types and the shared examples still describe version 1.
+
 Each platform adds the `OpenMedContract` prefix, so the generated names never
 clash with existing public types. Nested objects get their own record named
 after the path to them, for example

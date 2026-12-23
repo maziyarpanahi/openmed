@@ -78,7 +78,7 @@ _PROBE_SPAN = OpenMedSpan(
     canonical_label="PERSON",
     score=1.0,
     detector="openmed-plugin-conformance",
-    evidence={"source": "synthetic_fixture"},
+    metadata={"detection": {"source": "synthetic_fixture"}},
 )
 
 
@@ -534,7 +534,7 @@ def _probe_recognizer(
             )
         surface = _PROBE_TEXT[span.start : span.end]
         if surface and (
-            _contains_surface(span.evidence, surface)
+            _contains_surface(span.to_dict()["evidence"], surface)
             or _contains_surface(span.metadata, surface)
         ):
             return (
