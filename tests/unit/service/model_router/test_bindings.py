@@ -367,3 +367,39 @@ def test_guarded_transport_keeps_the_audit_metadata_of_the_transport() -> None:
         "endpoint_digest": "sha256:fixture",
     }
     assert "sha256" not in repr(wrapped)
+
+
+def test_breaker_records_each_call_once_without_retrying() -> None:
+    import asyncio
+
+    from openmed.service.model_router import provider_circuit_key
+    from openmed.service.resilience import (
+        CircuitBreakerOpenError,
+        ResilienceManager,
+        ServiceResilienceConfig,
+    )
+
+    resilience = ResilienceManager(
+        ServiceResilienceConfig(max_attempts=3, failure_threshold=2),
+        sleep=lambda _seconds: None,
+    )
+    calls: list[str] = []
+
+    async def failing(text: str, **_: Any) -> str:
+        calls.append(text)
+        raise RuntimeError("synthetic outage")
+
+    binding = RouteBinding(_table(), {"local-chat": failing}, resilience=resilience)
+    routed = binding.select(_context("local-model"))
+
+    for attempt in ("first", "second"):
+        with pytest.raises(RuntimeError):
+            asyncio.run(routed.guarded_transport()(attempt))
+
+    assert calls == ["first", "second"]
+    assert not resilience.is_available(provider_circuit_key("local-chat"))
+    with pytest.raises(CircuitBreakerOpenError):
+        routed.run(lambda: "not called")
+    with pytest.raises(ModelRouteDenied) as exc_info:
+        binding.select(_context("local-model"))
+    assert exc_info.value.reason_code == "no_eligible_fallback"

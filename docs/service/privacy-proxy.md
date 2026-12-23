@@ -145,11 +145,12 @@ of these reasons, and never echoes the model alias or message text:
 | `api_shape_unsupported` | The routed provider does not speak `openai_chat` or `openmed_local`. |
 | `provider_transport_missing` | No upstream transport is bound to the routed provider. |
 
-Pass `create_app(resilience=ResilienceManager(...))` with a route table to run
-every upstream call through a circuit breaker per provider. When a route's
-first provider has an open circuit, the next listed provider whose egress
-class is no broader serves the request, and the decision carries
-`fallback_selected`.
+Pass `create_app(resilience=ResilienceManager(...))` with a route table to
+run every upstream call through a circuit breaker per provider. Each call is
+checked against the breaker and its outcome recorded, and it is never
+retried. When a route's first provider has an open circuit, the next listed
+provider whose egress class is no broader serves the request, and the
+decision carries `fallback_selected`.
 
 `create_app(transport=...)` without a route table keeps working: the injected
 transport becomes the `local_only` provider `injected-transport`, with one
