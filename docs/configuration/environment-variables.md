@@ -208,7 +208,7 @@ REST, gRPC and GraphQL service settings, loaded and validated together by openme
 | `OPENMED_SERVICE_STREAM_MAX_EVENTS` | Largest number of NDJSON events one stream may emit. | integer | `100000` | minimum 1; maximum 10,000,000 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_STREAM_WRITE_IDLE_SECONDS` | Seconds one NDJSON stream write may stay blocked on the client. | number | `30.0` | above 0 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_SYSTEM_ONE` | Enable the opt-in POST /v1/systemone privacy route. | boolean | `false` | - | no | `openmed.service.app` |
-| `OPENMED_SERVICE_THROTTLE_KEY` | Client identity that keys throttle buckets (aliases process, xff, client and remote are accepted). | string | `global` | one of `global`, `x-forwarded-for`, `peer` | no | `openmed.service.runtime` |
+| `OPENMED_SERVICE_THROTTLE_KEY` | Client identity that keys throttle buckets. | string | `global` | one of `global`, `x-forwarded-for`, `peer` | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_THROTTLE_MAX_TRACKED_KEYS` | Per-limiter bound on tracked client identities. | integer | `10000` | minimum 1 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_TIMEOUT_GRACEFUL_SHUTDOWN` | Seconds shutdown waits for open connections before cancelling. | integer | `30` | minimum 1; maximum 3600 | no | `openmed.service.request_limits` |
 | `OPENMED_SERVICE_TIMEOUT_KEEP_ALIVE` | Seconds an idle HTTP keep-alive connection stays open. | integer | `5` | minimum 1; maximum 3600 | no | `openmed.service.request_limits` |

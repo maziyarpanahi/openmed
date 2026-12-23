@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   closest declared name, instead of the 4.3 startup warning.
   `openmed config service-check` runs the same checks offline and also reports
   conflicts and suggestions (#5095).
+- The service runtime is built from the validated settings:
+  `ServiceRuntime.from_settings(settings)` is new, `ServiceRuntime.from_env()`
+  wraps it over `ServiceSettings.load()`, and `create_app` passes its settings
+  to the runtime instead of reading the environment again at startup. The
+  `parse_service_*_config()` builders take an optional `settings` argument, and
+  the runtime value parsers use the loader's parser, so their errors are the
+  loader's value-free `ServiceSettingsError`. Policy generation documents no
+  longer accept the 4.x `throttle_key` aliases (#5114).
 
 ## [4.3.0] - 2026-12-22
 

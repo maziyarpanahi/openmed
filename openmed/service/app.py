@@ -552,7 +552,6 @@ def _receipt_signing_key(app_state: Any) -> Optional[SigningKey]:
 
 
 _MULTIMODAL_PREFLIGHT_PATH = "/experimental/multimodal/preflight"
-_MULTIMODAL_PREFLIGHT_ENV = "OPENMED_SERVICE_EXPERIMENTAL_MULTIMODAL_PREFLIGHT"
 _MANIFEST_HEADER = "X-OpenMed-Manifest"
 _MAX_MANIFEST_HEADER_BYTES = 8192
 _SYSTEM_ONE_PATH = "/v1/systemone"
@@ -1042,11 +1041,21 @@ def _get_service_runtime(request: Request) -> ServiceRuntime:
     """Return the initialized service runtime."""
     runtime = getattr(request.app.state, "runtime", None)
     if runtime is None:
-        runtime = ServiceRuntime.from_env(
-            metrics=getattr(request.app.state, "metrics", None)
+        runtime = ServiceRuntime.from_settings(
+            _app_settings(request.app),
+            metrics=getattr(request.app.state, "metrics", None),
         )
         _attach_runtime(request.app, runtime)
     return runtime
+
+
+def _app_settings(app: FastAPI) -> ServiceSettings:
+    """Return the settings the app was created with."""
+    settings = getattr(app.state, "settings", None)
+    if settings is None:
+        settings = ServiceSettings.load()
+        app.state.settings = settings
+    return settings
 
 
 def _replica_state_policy(app: FastAPI) -> ReplicaStatePolicy:
@@ -1075,10 +1084,14 @@ def replica_state_report(app: FastAPI) -> ReplicaStateReport:
     """
     runtime = getattr(app.state, "runtime", None)
     throttle = (
-        runtime.throttle if runtime is not None else parse_service_throttle_config()
+        runtime.throttle
+        if runtime is not None
+        else parse_service_throttle_config(_app_settings(app))
     )
     coalescing = (
-        runtime.coalescing if runtime is not None else parse_service_coalescing_config()
+        runtime.coalescing
+        if runtime is not None
+        else parse_service_coalescing_config(_app_settings(app))
     )
     auth = getattr(app.state, "auth", None)
     auth_config = getattr(auth, "config", None)
@@ -1686,10 +1699,9 @@ def create_app(
         settings = ServiceSettings.load()
 
     if experimental_multimodal_preflight is None:
-        flag = os.getenv(_MULTIMODAL_PREFLIGHT_ENV, "0").strip().lower()
-        if flag not in {"", "0", "false", "1", "true"}:
-            raise ValueError("Experimental multimodal preflight flag is invalid")
-        experimental_multimodal_preflight = flag in {"1", "true"}
+        experimental_multimodal_preflight = (
+            settings.app.experimental_multimodal_preflight
+        )
 
     openhim_settings = OpenHIMMediatorSettings.from_env()
 
@@ -1697,8 +1709,9 @@ def create_app(
     async def lifespan(fastapi_app: FastAPI):
         validate_route_policies(fastapi_app)
         validate_egress_configuration()
-        runtime = ServiceRuntime.from_env(
-            metrics=getattr(fastapi_app.state, "metrics", None)
+        runtime = ServiceRuntime.from_settings(
+            fastapi_app.state.settings,
+            metrics=getattr(fastapi_app.state, "metrics", None),
         )
         _attach_runtime(fastapi_app, runtime)
         fastapi_app.state.compatibility = _create_compatibility_gate(
@@ -1801,9 +1814,7 @@ def create_app(
     app.state.operational_limits = _request_limits_from_env()
     app.state.request_body_read_limits = _request_body_read_limits_from_env()
     app.state.replica_state = ReplicaStatePolicy.from_env()
-    app.state.system_one_enabled = os.getenv(
-        "OPENMED_SERVICE_SYSTEM_ONE", ""
-    ).strip().lower() in {"true", "1", "yes"}
+    app.state.system_one_enabled = settings.app.system_one
     app.state.system_one_audit_key = os.urandom(32)
     app.state.receipt_signing = (
         receipt_signing_keyring

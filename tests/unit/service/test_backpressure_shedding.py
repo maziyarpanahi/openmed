@@ -254,8 +254,16 @@ def test_batch_backpressure_config_rejects_invalid_watermark_order(
     monkeypatch.setenv("OPENMED_SERVICE_BATCH_HIGH_WATERMARK", "4")
     monkeypatch.setenv("OPENMED_SERVICE_BATCH_LOW_WATERMARK", "4")
 
-    with pytest.raises(ValueError, match="must be less than"):
+    with pytest.raises(ValueError) as raised:
         service_runtime.parse_service_batching_config()
+
+    assert [issue.to_dict() for issue in raised.value.issues] == [
+        {
+            "name": "OPENMED_SERVICE_BATCH_LOW_WATERMARK",
+            "code": "conflicting_settings",
+            "related": "OPENMED_SERVICE_BATCH_HIGH_WATERMARK",
+        }
+    ]
 
 
 def test_rest_burst_returns_503_retry_after_without_interrupting_inflight_work(

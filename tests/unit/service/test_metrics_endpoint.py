@@ -342,11 +342,12 @@ def test_parse_service_mlx_paged_kv_cache_config_from_env(monkeypatch):
 
 
 def test_parse_memory_budget_rejects_unknown_unit():
-    with pytest.raises(ValueError, match="unsupported size unit"):
+    with pytest.raises(ValueError, match="must be a byte count or size") as raised:
         service_runtime.parse_memory_budget_bytes(
             "10XB",
             env_var=service_runtime.SERVICE_MLX_PAGED_KV_CACHE_BUDGET_ENV_VAR,
         )
+    assert "10XB" not in str(raised.value)
 
 
 def test_batch_queue_metrics_are_exported_per_priority() -> None:
