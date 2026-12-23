@@ -373,6 +373,25 @@ forwarded, since they can echo request text. Errors and logs carry reason
 codes and a SHA-256 digest of the base URL only; the HTTP client's own
 request logs are suppressed during upstream calls.
 
+## Verifying what leaves the proxy
+
+`tests/unit/service/privacy_proxy/test_egress_sentinels.py` plants a
+synthetic sentinel corpus (names, a record number, a phone number, an email
+address, a date and a secret) in every request location of both API shapes:
+system prompts, user text, multi-part text, tool-call arguments and
+`tool_use` inputs, tool results, earlier turns, request metadata, inbound
+headers and streaming requests. It captures everything the upstream receives,
+through an injected transport and through `httpx.MockTransport` behind the
+Messages API upstream (URL, headers and body), and fails if any sentinel
+appears, compared case-folded and with whitespace collapsed or removed. JSON
+held in strings, such as tool-call arguments, is decoded and searched too.
+Failures name the location path and sentinel id, never the value. The suite
+runs offline and refuses real socket connections.
+
+Tool-call and tool-use identifiers (`id`, `tool_call_id`, `tool_use_id`) and
+function and tool names are forwarded byte for byte so that calls and results
+stay linked. Do not put identifiers in them.
+
 This is a privacy boundary, not a compliance certification or a clinical
 decision system. Use synthetic fixtures in development and validate residual
 risk for the deployment context.
