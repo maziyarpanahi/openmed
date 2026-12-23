@@ -169,6 +169,7 @@ def gateway_route_binding(
     transports: Optional[Mapping[str, Any]] = None,
     injected_transport: Optional[Any] = None,
     resilience: Optional["ResilienceManager"] = None,
+    audit_sink: Any = None,
 ) -> Optional[RouteBinding]:
     """Return the binding privacy-gateway calls resolve with.
 
@@ -180,6 +181,9 @@ def gateway_route_binding(
         resilience: Service resilience manager for ``route_table`` providers.
             The injected and legacy configurations keep their behaviour and
             do not use it.
+        audit_sink: Optional audit chain or sink (for example the gateway's
+            :class:`~openmed.service.privacy_gateway.PrivacyGatewayAuditTrail`)
+            that records every decision as a ``model_route.decision`` event.
 
     Returns:
         The binding, or ``None`` when no table, injected transport or legacy
@@ -198,11 +202,13 @@ def gateway_route_binding(
                 transports,
                 transport_factory=http_transport_factory,
                 resilience=resilience,
+                audit_sink=audit_sink,
             )
         if injected_transport is not None:
             return RouteBinding(
                 injected_transport_table(surface),
                 {INJECTED_TRANSPORT_PROVIDER_ID: injected_transport},
+                audit_sink=audit_sink,
             )
         try:
             legacy = HttpExternalLLMTransport.from_env()
@@ -211,6 +217,7 @@ def gateway_route_binding(
         return RouteBinding(
             legacy_endpoint_table(legacy.endpoint, surface=surface),
             {LEGACY_GATEWAY_PROVIDER_ID: legacy},
+            audit_sink=audit_sink,
         )
     except (ModelProviderError, ModelRouteError) as exc:
         raise ModelRouteDenied(exc.reason_code) from None
@@ -224,6 +231,8 @@ def resolve_privacy_gateway_route(
     task: Any = GATEWAY_TASK,
     resilience: Optional["ResilienceManager"] = None,
     config: Any = None,
+    audit_sink: Any = None,
+    request_id: Optional[str] = None,
 ) -> RoutedTransport:
     """Resolve the REST privacy-gateway call to a decision and its transport.
 
@@ -239,6 +248,9 @@ def resolve_privacy_gateway_route(
         resilience: Service resilience manager for ``route_table`` providers.
         config: Optional OpenMed config; its ``local_only`` flag turns
             offline mode on.
+        audit_sink: Optional audit chain or sink that records the decision,
+            allowed or denied, as a ``model_route.decision`` event.
+        request_id: Gateway request id; the event records its digest only.
 
     Returns:
         The ``allow`` decision and the transport that serves it.
@@ -256,6 +268,7 @@ def resolve_privacy_gateway_route(
             transports=transports,
             injected_transport=injected_transport,
             resilience=resilience,
+            audit_sink=audit_sink,
         )
         if binding is None:
             raise PrivacyGatewayConfigurationError(
@@ -264,6 +277,7 @@ def resolve_privacy_gateway_route(
         return binding.select(
             gateway_route_context(task=task, tripwire_passed=True),
             config=config,
+            request_id=request_id,
         )
     except ModelRouteDenied as exc:
         error = PrivacyGatewayConfigurationError("Privacy gateway route denied")

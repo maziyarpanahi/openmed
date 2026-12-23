@@ -105,7 +105,10 @@ def main() -> None:
         print(f"clinician: {restored}")
         print(
             "audit statuses:",
-            [record.status for record in audit_trail_reidentifier.audit_trail.records],
+            [
+                record.event_type
+                for record in audit_trail_reidentifier.audit_trail.records
+            ],
         )
 
 

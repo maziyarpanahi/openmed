@@ -6,10 +6,15 @@
 * ``records --dry-run`` does the same for every ``.json`` and ``.jsonl``
   record under a directory and prints aggregate counts per schema id, version
   and outcome (see :mod:`openmed.cli.migrate_records`).
+* ``audit-chain`` verifies a pre-5.0 audit chain (a 4.x compliance payload, a
+  version 1 Part 11 export or a report-only core chain) and writes a new
+  unified chain whose first event anchors it. It never modifies the legacy
+  file and refuses to overwrite an existing output file.
 
-Nothing is written: the input file is opened read-only and the migrated record
-is discarded. Output contains schema ids, versions, counts, digests and JSON
-Pointer field paths only; record values and file paths never appear.
+``check`` and ``records`` write nothing: the input file is opened read-only and
+the migrated record is discarded. Output contains schema ids, versions,
+counts, digests and JSON Pointer field paths only; record values and file paths
+never appear.
 
 Exit codes follow ``docs/output-formatting.md``: ``0`` when the record is
 current or migratable, ``2`` (usage) when the record cannot be read or no
@@ -36,6 +41,9 @@ if TYPE_CHECKING:
 
 MAX_RECORD_BYTES = 16 * 1024 * 1024
 """Largest record file ``migrate check`` reads."""
+
+MAX_AUDIT_CHAIN_BYTES = 256 * 1024 * 1024
+"""Largest legacy audit-chain file ``migrate audit-chain`` reads."""
 
 _RUNTIME_REASONS = frozenset(
     {"migrator_failed", "migrator_output_invalid", "version_mismatch"}
@@ -83,6 +91,29 @@ def add_migrate_command(subparsers: argparse._SubParsersAction) -> None:
     add_records_arguments(records)
     records.set_defaults(handler=_handle_records)
 
+    audit_chain = commands.add_parser(
+        "audit-chain",
+        help=(
+            "Re-anchor a verified pre-5.0 audit chain on a new unified chain "
+            "without modifying it."
+        ),
+    )
+    audit_chain.add_argument(
+        "legacy",
+        type=Path,
+        help=(
+            "4.x compliance chain payload, version 1 Part 11 export, or "
+            "report-only core chain. Read only."
+        ),
+    )
+    audit_chain.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="New unified chain file to create; an existing file is refused.",
+    )
+    audit_chain.set_defaults(handler=_handle_audit_chain)
+
 
 def _registry() -> MigratorRegistry:
     from openmed.core.record_migrations import default_registry
@@ -108,6 +139,89 @@ def _handle_check(args: argparse.Namespace) -> int:
         raise refusal_error(exc.refusal) from None
     payload = check_payload(result.report)
     return emit(args, payload, human=_format_check(payload))
+
+
+def _handle_audit_chain(args: argparse.Namespace) -> int:
+    from openmed.core.audit_chain_legacy import (
+        LegacyAuditChainError,
+        reanchor_legacy_chain,
+    )
+
+    data = _read_regular_file(args.legacy, MAX_AUDIT_CHAIN_BYTES)
+    output: Path = args.output
+    if output.exists() or output.is_symlink():
+        raise CliError(
+            "The output file already exists; choose a new path.",
+            code="output_exists",
+            exit_code=EXIT_USAGE,
+        )
+    try:
+        chain = reanchor_legacy_chain(data)
+    except LegacyAuditChainError as exc:
+        raise CliError(
+            f"{exc} Nothing was written.",
+            code=f"legacy_chain_{exc.reason}",
+            exit_code=EXIT_ERROR if exc.reason == "unverified" else EXIT_USAGE,
+        ) from None
+    try:
+        _write_new_file(output, chain.to_json() + "\n")
+    except FileExistsError:
+        raise CliError(
+            "The output file already exists; choose a new path.",
+            code="output_exists",
+            exit_code=EXIT_USAGE,
+        ) from None
+    except OSError:
+        raise CliError(
+            "The new audit chain could not be written.",
+            code="output_write_failed",
+            exit_code=EXIT_ERROR,
+        ) from None
+    anchor = dict(chain.event_entries[0].payload)
+    payload = {
+        "status": "anchored",
+        "legacy_format": anchor["legacy_format"],
+        "legacy_version": anchor.get("legacy_version"),
+        "legacy_entry_count": anchor["legacy_entry_count"],
+        "legacy_head_hash": anchor["legacy_head_hash"],
+        "legacy_document_hash": anchor["legacy_document_hash"],
+        "chain_version": chain.version,
+        "chain_head_hash": chain.head_hash,
+        "legacy_modified": False,
+        "written": True,
+    }
+    return emit(args, payload, human=_format_audit_chain(payload))
+
+
+def _write_new_file(path: Path, text: str) -> None:
+    # O_EXCL refuses an existing file or symlink, so a concurrent writer or a
+    # pre-placed link can never be overwritten.
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            descriptor = -1
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except BaseException:
+        if descriptor != -1:
+            os.close(descriptor)
+        path.unlink(missing_ok=True)
+        raise
+
+
+def _format_audit_chain(payload: dict[str, Any]) -> str:
+    return "\n".join(
+        [
+            f"migrate audit-chain: anchored {payload['legacy_format']} "
+            f"({payload['legacy_entry_count']} entries)",
+            f"  legacy head: {payload['legacy_head_hash']}",
+            f"  legacy document: {payload['legacy_document_hash']}",
+            f"  new chain head: {payload['chain_head_hash']} "
+            f"(version {payload['chain_version']})",
+            "the legacy file was not modified",
+        ]
+    )
 
 
 def read_record(path: Path) -> dict[str, Any]:
@@ -193,7 +307,10 @@ def check_payload(report: RecordMigrationReport) -> dict[str, Any]:
     return payload
 
 
-def _read_regular_file(path: Path) -> bytes:
+def _read_regular_file(path: Path, limit: int | None = None) -> bytes:
+    if limit is None:
+        limit = MAX_RECORD_BYTES
+
     def unreadable(message: str, code: str = "record_unreadable") -> CliError:
         return CliError(message, code=code, exit_code=EXIT_USAGE)
 
@@ -206,17 +323,17 @@ def _read_regular_file(path: Path) -> bytes:
             info = os.fstat(handle.fileno())
             if not stat.S_ISREG(info.st_mode):
                 raise unreadable("The record path is not a regular file.")
-            if info.st_size > MAX_RECORD_BYTES:
+            if info.st_size > limit:
                 raise unreadable(
                     "The record file is larger than the supported limit.",
                     "record_too_large",
                 )
-            data = handle.read(MAX_RECORD_BYTES + 1)
+            data = handle.read(limit + 1)
     except CliError:
         raise
     except OSError:
         raise unreadable("The record file could not be read.") from None
-    if len(data) > MAX_RECORD_BYTES:
+    if len(data) > limit:
         raise unreadable(
             "The record file is larger than the supported limit.", "record_too_large"
         )
@@ -248,6 +365,7 @@ def _format_check(payload: dict[str, Any]) -> str:
 
 
 __all__ = [
+    "MAX_AUDIT_CHAIN_BYTES",
     "MAX_RECORD_BYTES",
     "add_migrate_command",
     "check_payload",

@@ -1034,7 +1034,7 @@
     "schema_version": "1.2.0"
   },
   "openmed/core/schemas/json/decision_result.schema.json": {
-    "fingerprint": "sha256:3dce9b93a1334a057b8c8eb81fb199e9b2e8b04004da72376574156eebaa8515",
+    "fingerprint": "sha256:0baacfe398493f0d2e08fab24e7f7adf36c9ace01142d84e53a2ed67a138ff64",
     "properties": [
       "access",
       "advisory",
@@ -1054,6 +1054,7 @@
       "option_scores",
       "questions",
       "ranking",
+      "receipt",
       "review",
       "scalar_score",
       "schema_version",
@@ -1071,18 +1072,22 @@
       "code",
       "compatibility_policy",
       "confidence",
+      "expected_level",
       "extensions",
+      "level_scores",
       "margin",
       "mode",
       "option_scores",
+      "questions",
       "ranking",
+      "receipt",
       "review",
       "scalar_score",
       "schema_version",
       "state",
       "warnings"
     ],
-    "schema_version": "1.2.0"
+    "schema_version": "2.0.0"
   },
   "openmed/core/schemas/json/device_capability_profile.schema.json": {
     "fingerprint": "sha256:49bfd4e4870a0db72afd4e4030baef19cbb05caf95609e0f6e654f1b4ebaaa36",
@@ -2582,7 +2587,7 @@
     "schema_version": "openmed.model.lifecycle.v1"
   },
   "openmed/core/schemas/json/model_route_table.schema.json": {
-    "fingerprint": "sha256:bd722cd1527c553cdb04b62f993145b19b2fa2da845dc4f79afa9a8468d34645",
+    "fingerprint": "sha256:c0af25106e2ee364ac2a669d582ec12fb85c3c73a659afd481718865aeeb9f0a",
     "properties": [
       "providers",
       "routes",

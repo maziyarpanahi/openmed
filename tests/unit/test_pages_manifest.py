@@ -891,7 +891,7 @@ def test_index_records_declared_schema_versions() -> None:
         entries["openmed/core/schemas/json/decision_result.schema.json"][
             "schema_version"
         ]
-        == "1.2.0"
+        == "2.0.0"
     )
     assert entries["openmed/core/config.schema.json"]["schema_version"] is None
 

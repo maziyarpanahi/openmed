@@ -14,8 +14,18 @@ provenance to a bounded license expression plus an optional license digest.
 
 A request that omits ``schema_version`` resolves to the lowest version that
 carries every field it uses: 1.0.0 for the base fields, 1.1.0 for the question
-fields and 1.2.0 for media. Requests and results of an older version therefore
-keep deciding and rendering exactly as they did under that version.
+fields and 1.2.0 for media. Requests of an older version therefore keep
+deciding exactly as they did under that version.
+
+OpenMed 5.0 results carry a value-free policy receipt (platform contract item
+P1). ``DecisionResult.to_dict()`` renders the result document schema 2.0.0:
+every 1.2.0 result field plus a required ``receipt`` that binds the decision
+to the backend identity, the calibration profile, the model license digest and
+the access policy that produced it. ``DecisionResult.to_unreceipted_dict()``
+keeps the 1.x rendering, whose ``schema_version`` follows the request, for the
+on-device kits that share the 1.x contract. Stored 1.x results migrate to
+2.0.0 with a ``not_recorded`` receipt marker (:func:`migrate_decision_result`),
+because a receipt cannot be issued for a past decision.
 """
 
 from __future__ import annotations
@@ -28,7 +38,7 @@ import time
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from importlib import resources
 from types import MappingProxyType
@@ -36,6 +46,13 @@ from typing import Any, Final, Protocol, runtime_checkable
 
 from openmed.core.clinician_mode import ClinicianModeError, require_clinician_mode
 from openmed.core.errors import LegacyRootedError
+from openmed.core.schemas.policy_receipt import (
+    NOT_RECORDED_STATUS,
+    PolicyReceipt,
+    PolicyReceiptError,
+    ReceiptPolicy,
+    not_recorded_receipt,
+)
 
 from .decision_media import (
     MAX_MEDIA_BYTES,
@@ -55,6 +72,10 @@ SUPPORTED_DECISION_SCHEMA_VERSIONS: Final = (
     _QUESTION_SCHEMA_VERSION,
     DECISION_SCHEMA_VERSION,
 )
+DECISION_RESULT_SCHEMA_VERSION: Final = "2.0.0"
+"""Version of the receipted result document that ``DecisionResult.to_dict`` renders."""
+DECISION_RECEIPT_TYPE: Final = "decision"
+DECISION_RECEIPT_SOURCE_SCHEMA: Final = "openmed.decision_result"
 DECISION_POLICY_VERSION: Final = "1.0.0"
 DECISION_COMPATIBILITY_POLICY: Final = "same_major"
 DEFAULT_CALIBRATION_ID: Final = "openmed.synthetic.fixed_option.v1"
@@ -1093,6 +1114,24 @@ class DecisionAccessPolicy:
             return False, "backend_denied"
         return True, None
 
+    def policy_digest(self) -> str:
+        """Return the ``sha256:`` digest of this policy's allowlists and version.
+
+        Decision receipts record it as the access policy digest, so a receipt
+        names the exact allowlists that authorized the decision.
+        """
+
+        return _digest(
+            {
+                "allowed_backend_kinds": sorted(
+                    kind.value for kind in self.allowed_backend_kinds
+                ),
+                "allowed_namespaces": sorted(self.allowed_namespaces),
+                "allowed_purposes": sorted(self.allowed_purposes),
+                "policy_version": self.policy_version,
+            }
+        )
+
     def decision(
         self,
         request: DecisionRequest,
@@ -1336,9 +1375,16 @@ class DecisionQuestionResult:
 class DecisionResult:
     """Canonical result shared by Python, REST, MCP, and persistence.
 
-    ``schema_version`` follows the request: 1.0.0 results render exactly the
-    1.0.0 fields, and 1.1.0 results add ``questions``, ``level_scores`` and
-    ``expected_level``.
+    ``schema_version`` is the decision contract version the result answers and
+    follows the request. :meth:`to_dict` renders the result document schema
+    2.0.0 with a policy receipt; :meth:`to_unreceipted_dict` renders the 1.x
+    contract, where 1.0.0 results carry exactly the 1.0.0 fields and 1.1.0
+    results add ``questions``, ``level_scores`` and ``expected_level``.
+
+    ``receipt`` is the value-free policy receipt of the decision. A result
+    built without one derives an unsigned receipt from its own fields;
+    :func:`decide` also records the access policy digest. A service signs the
+    receipt with :meth:`with_receipt`.
     """
 
     mode: DecisionMode
@@ -1364,6 +1410,7 @@ class DecisionResult:
     questions: tuple[DecisionQuestionResult, ...] = ()
     level_scores: tuple[Mapping[str, Any], ...] = ()
     expected_level: float | None = None
+    receipt: PolicyReceipt | None = None
 
     def __post_init__(self) -> None:
         mode = DecisionMode(self.mode)
@@ -1448,10 +1495,36 @@ class DecisionResult:
         object.__setattr__(self, "access", _frozen_mapping(self.access))
         object.__setattr__(self, "review", review)
         object.__setattr__(self, "extensions", _frozen_mapping(self.extensions))
+        if self.receipt is None:
+            object.__setattr__(
+                self, "receipt", decision_policy_receipt(self.to_unreceipted_dict())
+            )
+        elif (
+            not isinstance(self.receipt, PolicyReceipt)
+            or self.receipt.receipt_type != DECISION_RECEIPT_TYPE
+            or self.receipt.decision != state.value
+        ):
+            raise DecisionError("decision receipt does not match the result")
 
     @property
     def abstained(self) -> bool:
         return self.state is DecisionState.ABSTAINED
+
+    def with_receipt(self, receipt: PolicyReceipt) -> "DecisionResult":
+        """Return a copy that carries ``receipt``, for example a signed one.
+
+        Args:
+            receipt: A ``decision`` receipt whose decision is this state.
+
+        Returns:
+            A new result; ``self`` is unchanged.
+
+        Raises:
+            DecisionError: If the receipt is not a decision receipt for this
+                result's state.
+        """
+
+        return replace(self, receipt=receipt)
 
     def question_results(
         self,
@@ -1472,6 +1545,30 @@ class DecisionResult:
         return (DecisionQuestionResult.from_result(question_id, self),)
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the result document (schema 2.0.0) with its policy receipt.
+
+        Every 1.2.0 result field is present whatever version the request
+        declared, ``schema_version`` is ``2.0.0`` and ``receipt`` holds the
+        value-free policy receipt.
+        """
+
+        payload = self._payload(DECISION_RESULT_SCHEMA_VERSION, full=True)
+        payload["receipt"] = self.receipt.to_dict()
+        return payload
+
+    def to_unreceipted_dict(self) -> dict[str, Any]:
+        """Return the 1.x contract rendering without a receipt.
+
+        ``schema_version`` follows the request: 1.0.0 results carry exactly the
+        1.0.0 fields and later versions add ``questions``, ``level_scores``
+        and ``expected_level``. The native kits share this rendering.
+        """
+
+        return self._payload(
+            self.schema_version, full=not _is_base_version(self.schema_version)
+        )
+
+    def _payload(self, schema_version: str, *, full: bool) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "mode": self.mode.value,
             "state": self.state.value,
@@ -1484,7 +1581,7 @@ class DecisionResult:
             "confidence": self.confidence,
             "margin": self.margin,
         }
-        if not _is_base_version(self.schema_version):
+        if full:
             payload["level_scores"] = [_plain(item) for item in self.level_scores]
             payload["expected_level"] = self.expected_level
             payload["questions"] = [item.to_dict() for item in self.questions]
@@ -1497,7 +1594,7 @@ class DecisionResult:
                 "review": _plain(self.review),
                 "advisory": self.advisory,
                 "autonomous_action": self.autonomous_action,
-                "schema_version": self.schema_version,
+                "schema_version": schema_version,
                 "compatibility_policy": self.compatibility_policy,
                 "extensions": _plain(self.extensions),
             }
@@ -1518,6 +1615,155 @@ class DecisionResult:
             "schema_version": self.schema_version,
             "questions": [item.safe_metadata() for item in self.questions],
         }
+
+
+_RECEIPT_TOKEN_RE: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_RECEIPT_LABEL_RE: Final = re.compile(r"[a-z0-9][a-z0-9_.:+-]{0,127}")
+_RECEIPT_POLICY_ID_RE: Final = re.compile(r"[a-z][a-z0-9_.-]{0,127}")
+_RECEIPT_VERSION_RE: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
+_LICENSE_SHA256_RE: Final = re.compile(r"[0-9a-f]{64}")
+
+
+def decision_policy_receipt(
+    result: DecisionResult | Mapping[str, Any],
+    *,
+    access_policy_digest: str | None = None,
+) -> PolicyReceipt:
+    """Build the unsigned, value-free policy receipt of one decision result.
+
+    The receipt records the result state, its reason codes, the mode, the
+    contract version, the backend kind and identifier, the calibration
+    profile identifier and version, the access and review flags and the
+    option and question counts. Its digests bind the decision to what
+    produced it:
+
+    * ``calibration_profile``: ``sha256:`` of the canonical calibration
+      profile, so any threshold or calibration-slice change changes it;
+    * ``backend``: ``sha256:`` of the canonical backend identity;
+    * ``license``: the backend's ``license_sha256``, when it declares one.
+
+    The access decision's namespace and policy version form the receipt
+    ``policy``; ``access_policy_digest`` (see
+    :meth:`DecisionAccessPolicy.policy_digest`) adds the allowlist digest.
+    Option text, input text, instructions and scores never appear. A service
+    adds a keyed input digest, an issue time and a signature before it
+    returns the receipt.
+
+    Args:
+        result: A decision result, its 1.x or 2.0.0 rendering, or an
+            OpenAI-compatible response that embeds it under ``openmed``.
+        access_policy_digest: Optional ``sha256:`` digest of the access policy.
+
+    Returns:
+        The unsigned receipt, without an issue time.
+
+    Raises:
+        DecisionError: If ``access_policy_digest`` is not a SHA-256 digest.
+    """
+
+    if isinstance(result, DecisionResult):
+        body: Mapping[str, Any] = result.to_unreceipted_dict()
+    else:
+        embedded = result.get("openmed")
+        body = embedded if isinstance(embedded, Mapping) else result
+    if access_policy_digest is not None and (
+        not isinstance(access_policy_digest, str)
+        or _DIGEST_RE.fullmatch(access_policy_digest) is None
+    ):
+        raise DecisionError("access policy digest must be a SHA-256 digest")
+    labels: dict[str, str] = {}
+    for name in ("mode", "schema_version"):
+        _receipt_label(labels, name, body.get(name))
+    flags: dict[str, bool] = {}
+    digests: dict[str, str] = {}
+    backend = body.get("backend")
+    if isinstance(backend, Mapping):
+        _receipt_label(labels, "backend_kind", backend.get("kind"))
+        _receipt_label(labels, "backend_id", backend.get("backend_id"))
+        digests["backend"] = _digest(_plain(backend))
+        license_sha256 = backend.get("license_sha256")
+        if (
+            isinstance(license_sha256, str)
+            and _LICENSE_SHA256_RE.fullmatch(license_sha256) is not None
+        ):
+            digests["license"] = f"sha256:{license_sha256}"
+    calibration = body.get("calibration")
+    if isinstance(calibration, Mapping):
+        _receipt_label(labels, "calibration_id", calibration.get("calibration_id"))
+        _receipt_label(labels, "calibration_version", calibration.get("version"))
+        digests["calibration_profile"] = _digest(_plain(calibration))
+    autonomous_action = body.get("autonomous_action")
+    if isinstance(autonomous_action, bool):
+        flags["autonomous_action"] = autonomous_action
+    access = body.get("access")
+    policy = None
+    if isinstance(access, Mapping):
+        allowed = access.get("allowed")
+        if isinstance(allowed, bool):
+            flags["access_allowed"] = allowed
+        namespace = access.get("namespace")
+        version = access.get("policy_version")
+        if (
+            isinstance(namespace, str)
+            and _RECEIPT_POLICY_ID_RE.fullmatch(namespace) is not None
+        ):
+            policy = ReceiptPolicy(
+                policy_id=namespace,
+                version=(
+                    version
+                    if isinstance(version, str)
+                    and _RECEIPT_VERSION_RE.fullmatch(version) is not None
+                    else None
+                ),
+                digest=access_policy_digest,
+            )
+    review = body.get("review")
+    flags["review_required"] = (
+        isinstance(review, Mapping) and review.get("required") is True
+    )
+    reasons = review.get("reasons") if isinstance(review, Mapping) else None
+    reason_codes = sorted(
+        {
+            value
+            for value in [
+                body.get("code"),
+                *(reasons if isinstance(reasons, list) else []),
+            ]
+            if isinstance(value, str) and _RECEIPT_TOKEN_RE.fullmatch(value)
+        }
+    )
+    counts: dict[str, int] = {}
+    scores = body.get("option_scores")
+    if isinstance(scores, list):
+        counts["options"] = len(scores)
+    questions = body.get("questions")
+    if isinstance(questions, list) and questions:
+        counts["questions"] = len(questions)
+    state = body.get("state")
+    try:
+        return PolicyReceipt(
+            receipt_type=DECISION_RECEIPT_TYPE,
+            decision=(
+                state
+                if isinstance(state, str) and _RECEIPT_TOKEN_RE.fullmatch(state)
+                else "unknown"
+            ),
+            source_schema=DECISION_RECEIPT_SOURCE_SCHEMA,
+            policy=policy,
+            reason_codes=tuple(reason_codes),
+            counts=counts,
+            digests=digests,
+            labels=labels,
+            flags=flags,
+        )
+    except PolicyReceiptError as exc:
+        # Every member above is filtered to the receipt grammar already.
+        raise DecisionError("decision receipt is invalid") from exc
+
+
+def _receipt_label(labels: dict[str, str], name: str, value: Any) -> None:
+    if isinstance(value, str) and _RECEIPT_LABEL_RE.fullmatch(value) is not None:
+        labels[name] = value
 
 
 def decide(
@@ -1542,8 +1788,10 @@ def decide(
         calibration_profiles: Profiles keyed by calibration identifier.
 
     Returns:
-        A review-only decision result. Failures, denials and abstentions are
-        typed states, never fabricated selections.
+        A review-only decision result with an unsigned policy receipt that
+        records the access policy digest (see :func:`decision_policy_receipt`).
+        Failures, denials and abstentions are typed states, never fabricated
+        selections.
     """
 
     normalized = (
@@ -1555,6 +1803,23 @@ def decide(
     if not isinstance(selected_backend, DecisionBackend):
         raise TypeError("backend must implement the DecisionBackend protocol")
     active_policy = policy or DecisionAccessPolicy()
+    result = _decide(normalized, selected_backend, active_policy, calibration_profiles)
+    # A caller-supplied policy object may not expose an allowlist digest.
+    policy_digest = getattr(active_policy, "policy_digest", None)
+    digest = policy_digest() if callable(policy_digest) else None
+    if not isinstance(digest, str) or _DIGEST_RE.fullmatch(digest) is None:
+        digest = None
+    return result.with_receipt(
+        decision_policy_receipt(result, access_policy_digest=digest)
+    )
+
+
+def _decide(
+    normalized: DecisionRequest,
+    selected_backend: DecisionBackend,
+    active_policy: DecisionAccessPolicy,
+    calibration_profiles: Mapping[str, DecisionCalibrationProfile] | None,
+) -> DecisionResult:
     access = active_policy.decision(normalized, selected_backend.identity)
     if access["allowed"]:
         try:
@@ -2246,14 +2511,117 @@ def decision_request_schema() -> dict[str, Any]:
     }
 
 
-def decision_result_schema() -> dict[str, Any]:
-    """Return the canonical result JSON Schema.
+def decision_result_schema(*, allow_not_recorded: bool = True) -> dict[str, Any]:
+    """Return the canonical result JSON Schema (result document 2.0.0).
 
-    1.0.0 results keep exactly the 1.0.0 fields. 1.1.0 and later results
-    always carry ``questions``, ``level_scores`` and ``expected_level``. Backend
-    provenance (a bounded license expression and an optional ``license_sha256``)
-    describes the backend rather than the request, so the 1.2.0 document allows
-    it in results of every 1.x version.
+    A 2.0.0 result carries every 1.2.0 result field whatever version the
+    request declared, ``schema_version`` ``2.0.0`` and a required ``receipt``.
+    The receipt is a policy receipt (the bundled ``policy_receipt`` schema,
+    inlined) or, in a 1.x result migrated by :func:`migrate_decision_result`,
+    the ``{"status": "not_recorded", "receipt_type": "decision"}`` marker.
+
+    Args:
+        allow_not_recorded: Accept the ``not_recorded`` marker. The packaged
+            schema does; ``False`` describes a result as a service issues it.
+
+    Returns:
+        The JSON Schema document.
+    """
+
+    body = unreceipted_decision_result_schema()
+    question_set_rule, level_rule = body["allOf"][1:]
+    extension_fields = list(_RESULT_EXTENSION_DEFAULTS)
+    required = [*body["required"]]
+    required[required.index("margin") + 1 : required.index("margin") + 1] = (
+        extension_fields
+    )
+    properties = dict(body["properties"])
+    properties["schema_version"] = {
+        "type": "string",
+        "enum": [DECISION_RESULT_SCHEMA_VERSION],
+    }
+    receipt = _receipt_schema()
+    if allow_not_recorded:
+        receipt = {
+            "description": (
+                "Value-free policy receipt of the decision, or the not_recorded "
+                "marker of a result migrated from a 1.x result."
+            ),
+            "oneOf": [receipt, _not_recorded_receipt_schema()],
+        }
+    properties["receipt"] = receipt
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": (
+            "https://openmed.dev/schemas/decision-result/"
+            f"{DECISION_RESULT_SCHEMA_VERSION}"
+        ),
+        "title": "OpenMed Fixed-Option Decision Result",
+        "type": "object",
+        "additionalProperties": False,
+        "required": [*required, "receipt"],
+        "allOf": [question_set_rule, level_rule],
+        "properties": properties,
+    }
+
+
+def _receipt_schema() -> dict[str, Any]:
+    """Return the bundled policy receipt schema with its definitions inlined."""
+
+    resource = resources.files(_SCHEMA_PACKAGE).joinpath("policy_receipt.schema.json")
+    with resource.open("r", encoding="utf-8") as handle:
+        schema = json.load(handle)
+    definitions = schema.pop("$defs", {})
+    for keyword in ("$id", "$schema", "schema_version", "title"):
+        schema.pop(keyword, None)
+
+    def inline(node: Any) -> Any:
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/$defs/"):
+                return inline(deepcopy(definitions[ref[len("#/$defs/") :]]))
+            return {key: inline(value) for key, value in node.items()}
+        if isinstance(node, list):
+            return [inline(item) for item in node]
+        return node
+
+    schema = inline(schema)
+    schema["description"] = (
+        "Value-free policy receipt of the decision (platform contract item P1). "
+        "Signed with HMAC-SHA256 when the issuing service has a receipt signing "
+        "key; otherwise `signature` is null."
+    )
+    return schema
+
+
+def _not_recorded_receipt_schema() -> dict[str, Any]:
+    """Return the schema of the marker that migrated 1.x results carry."""
+
+    return {
+        "type": "object",
+        "description": (
+            "Marker for a result written before decision results carried a "
+            "receipt. It holds no digests or signature and never verifies."
+        ),
+        "additionalProperties": False,
+        "required": ["status", "receipt_type"],
+        "properties": {
+            "status": {"type": "string", "const": NOT_RECORDED_STATUS},
+            "receipt_type": {"type": "string", "const": DECISION_RECEIPT_TYPE},
+        },
+    }
+
+
+def unreceipted_decision_result_schema() -> dict[str, Any]:
+    """Return the 1.x result JSON Schema, without a receipt.
+
+    It describes :meth:`DecisionResult.to_unreceipted_dict`, stored 4.x results
+    and the results of the native kits. 1.0.0 results keep exactly the 1.0.0
+    fields. 1.1.0 and later results always carry ``questions``,
+    ``level_scores`` and ``expected_level``. Backend provenance (a bounded
+    license expression and an optional ``license_sha256``) describes the
+    backend rather than the request, so the 1.2.0 document allows it in
+    results of every 1.x version.
     """
 
     nullable_number = {"type": ["number", "null"], "minimum": 0, "maximum": 1}
@@ -2544,38 +2912,60 @@ def migrate_decision_result(
     *,
     target_version: str = DECISION_SCHEMA_VERSION,
 ) -> dict[str, Any]:
-    """Migrate same-major results while retaining unknown fields in extensions.
+    """Migrate a stored result while retaining unknown fields in extensions.
 
-    Downgrading to 1.0.0 moves non-empty ``questions``, ``level_scores`` and
-    ``expected_level`` values into ``extensions`` and drops their empty
-    defaults. Upgrading to 1.1.0 or later lifts them back out of
-    ``extensions`` or adds the empty defaults, so a downgrade followed by an
-    upgrade is lossless. Results have the same fields at 1.1.0 and 1.2.0.
+    Within major version 1, downgrading to 1.0.0 moves non-empty
+    ``questions``, ``level_scores`` and ``expected_level`` values into
+    ``extensions`` and drops their empty defaults. Upgrading to 1.1.0 or later
+    lifts them back out of ``extensions`` or adds the empty defaults, so a
+    downgrade followed by an upgrade is lossless. Results have the same fields
+    at 1.1.0 and 1.2.0.
+
+    Migrating a 1.x result to the 2.0.0 result document is lossy: the result
+    is first brought to 1.2.0, then its ``receipt`` is the
+    ``{"status": "not_recorded", "receipt_type": "decision"}`` marker, with no
+    digests or signature, because a receipt cannot be issued for a past
+    decision. The marker never verifies. A 2.0.0 result keeps its receipt.
 
     Args:
         payload: A serialized decision result.
-        target_version: Same-major schema version to migrate to.
+        target_version: Schema version to migrate to: a 1.x contract version
+            or the result document version 2.0.0.
 
     Returns:
         A new result mapping at ``target_version``.
 
     Raises:
-        DecisionUnsupportedError: If the major versions differ, or a
-            question-set result is downgraded below 1.1.0.
+        DecisionUnsupportedError: If the target major is older than the
+            source major or neither 1 nor 2, or a question-set result is
+            downgraded below 1.1.0.
     """
 
     source_version = _semantic_version(
         payload.get("schema_version"), "decision schema version"
     )
     target = _semantic_version(target_version, "target decision schema version")
-    if source_version.split(".", 1)[0] != target.split(".", 1)[0]:
+    source_major = source_version.split(".", 1)[0]
+    target_major = target.split(".", 1)[0]
+    result_major = DECISION_RESULT_SCHEMA_VERSION.split(".", 1)[0]
+    if target_major == result_major and target == DECISION_RESULT_SCHEMA_VERSION:
+        if source_major == result_major:
+            return _migrate_receipted_result(payload)
+        if source_major == DECISION_SCHEMA_VERSION.split(".", 1)[0]:
+            upgraded = migrate_decision_result(
+                payload, target_version=DECISION_SCHEMA_VERSION
+            )
+            upgraded["schema_version"] = DECISION_RESULT_SCHEMA_VERSION
+            upgraded["receipt"] = not_recorded_receipt(DECISION_RECEIPT_TYPE)
+            return upgraded
+    if source_major != target_major or target_major == result_major:
         raise DecisionUnsupportedError("decision result schema major is unsupported")
     downgrade = _is_base_version(target)
     if downgrade and payload.get("mode") == DecisionMode.QUESTION_SET.value:
         raise DecisionUnsupportedError(
             f"question-set results require schema {_QUESTION_SCHEMA_VERSION}"
         )
-    known = set(decision_result_schema()["properties"])
+    known = set(unreceipted_decision_result_schema()["properties"])
     if downgrade:
         known -= set(_RESULT_EXTENSION_DEFAULTS)
     migrated = {key: deepcopy(value) for key, value in payload.items() if key in known}
@@ -2597,6 +2987,20 @@ def migrate_decision_result(
                 )
     migrated["extensions"] = extensions
     migrated["schema_version"] = target
+    migrated.setdefault("compatibility_policy", DECISION_COMPATIBILITY_POLICY)
+    return migrated
+
+
+def _migrate_receipted_result(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a 2.0.0 result with unknown fields moved into ``extensions``."""
+
+    known = set(decision_result_schema()["properties"])
+    migrated = {key: deepcopy(value) for key, value in payload.items() if key in known}
+    extensions = dict(migrated.get("extensions") or {})
+    for key, value in payload.items():
+        if key not in known:
+            extensions[key] = deepcopy(value)
+    migrated["extensions"] = extensions
     migrated.setdefault("compatibility_policy", DECISION_COMPATIBILITY_POLICY)
     return migrated
 
@@ -3143,6 +3547,9 @@ __all__ = [
     "DECISION_BASE_SCHEMA_VERSION",
     "DECISION_COMPATIBILITY_POLICY",
     "DECISION_POLICY_VERSION",
+    "DECISION_RECEIPT_SOURCE_SCHEMA",
+    "DECISION_RECEIPT_TYPE",
+    "DECISION_RESULT_SCHEMA_VERSION",
     "DECISION_SCHEMA_VERSION",
     "DEFAULT_CALIBRATION_ID",
     "DEFAULT_CALIBRATION_PROFILE",
@@ -3183,9 +3590,11 @@ __all__ = [
     "decide",
     "decide_batch",
     "decision_audit_record",
+    "decision_policy_receipt",
     "decision_request_schema",
     "decision_result_schema",
     "evaluate_decision_calibration",
     "load_decision_schema",
     "migrate_decision_result",
+    "unreceipted_decision_result_schema",
 ]

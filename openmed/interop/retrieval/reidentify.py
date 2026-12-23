@@ -3,6 +3,8 @@
 The mapping vault is deliberately separate from the redacted retrieval index.
 Only :class:`AuthorizedReidentifier` opens mappings, and it passes them to an
 explicit privacy-gateway proxy after checking the principal allow-list.
+Every attempt is appended as a value-free ``reidentification.*`` event to a
+core :class:`~openmed.core.audit_chain.AuditChain`.
 """
 
 from __future__ import annotations
@@ -17,11 +19,11 @@ import tempfile
 import threading
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
+from openmed.core.audit_chain import AuditChain, AuditEventEntry
 from openmed.core.errors import LegacyRootedError
 
 VAULT_SCHEMA_VERSION = 1
@@ -33,7 +35,8 @@ _DOCUMENT_KEY_PATTERN = re.compile(r"^hmac-sha256:[0-9a-f]{64}$")
 _PLACEHOLDER_CANDIDATE_PATTERN = re.compile(r"<<OPENMED_PHI_[^<>\s]+>>")
 _PLACEHOLDER_FRAGMENT_PATTERN = re.compile(r"OPENMED[_-]PHI", re.IGNORECASE)
 _NONCE_BYTES = 16
-_ZERO_HASH = "0" * 64
+REIDENTIFICATION_EVENT_PREFIX = "reidentification."
+_AUDIT_STATUSES = frozenset({"denied", "failed", "rejected", "succeeded"})
 
 
 class GatewayProxy(Protocol):
@@ -298,42 +301,33 @@ class EncryptedMappingVault:
         return f"{self.__class__.__name__}(<{len(self)} encrypted documents>)"
 
 
-@dataclass(frozen=True)
-class ReidentificationAuditRecord:
-    """PHI-free record for one allowed, denied, or failed attempt."""
-
-    request_id: str
-    timestamp: str
-    principal_hash: str
-    document_keys: tuple[str, ...]
-    status: str
-    reason_code: str | None
-    placeholder_count: int
-    previous_hash: str
-    record_hash: str
-
-    def to_dict(self) -> dict[str, Any]:
-        """Return a JSON-serializable PHI-free record."""
-
-        return {
-            "request_id": self.request_id,
-            "timestamp": self.timestamp,
-            "principal_hash": self.principal_hash,
-            "document_keys": list(self.document_keys),
-            "status": self.status,
-            "reason_code": self.reason_code,
-            "placeholder_count": self.placeholder_count,
-            "previous_hash": self.previous_hash,
-            "record_hash": self.record_hash,
-        }
-
-
 class ReidentificationAuditTrail:
-    """Thread-safe, hash-chained audit trail containing no plaintext values."""
+    """Record re-identification attempts as events on the core audit chain.
 
-    def __init__(self) -> None:
-        self._records: list[ReidentificationAuditRecord] = []
+    Each attempt appends one ``reidentification.<status>`` event
+    (``succeeded``, ``denied``, ``rejected`` or ``failed``) holding the request
+    UUID, a UTC timestamp, the HMAC principal reference, HMAC document keys, a
+    reason code and the placeholder count. No plaintext value is recorded.
+
+    Args:
+        chain: Core audit chain that receives the events. A new in-memory
+            chain is used when omitted.
+
+    Raises:
+        TypeError: If ``chain`` is not an ``AuditChain``.
+    """
+
+    def __init__(self, chain: AuditChain | None = None) -> None:
+        if chain is not None and not isinstance(chain, AuditChain):
+            raise TypeError("ReidentificationAuditTrail requires an openmed AuditChain")
+        self._chain = chain if chain is not None else AuditChain()
         self._lock = threading.RLock()
+
+    @property
+    def chain(self) -> AuditChain:
+        """Return the core audit chain that receives re-identification events."""
+
+        return self._chain
 
     def append(
         self,
@@ -344,8 +338,23 @@ class ReidentificationAuditTrail:
         status: str,
         reason_code: str | None,
         placeholder_count: int,
-    ) -> ReidentificationAuditRecord:
-        """Append exactly one PHI-free audit event for an attempted operation."""
+    ) -> AuditEventEntry:
+        """Append exactly one PHI-free audit event for an attempted operation.
+
+        Args:
+            request_id: Canonical UUID of the attempt.
+            principal_hash: HMAC reference of the requesting principal.
+            document_keys: HMAC references of the selected documents.
+            status: ``succeeded``, ``denied``, ``rejected`` or ``failed``.
+            reason_code: Lowercase reason code, or ``None`` on success.
+            placeholder_count: Placeholder candidates in the submitted text.
+
+        Returns:
+            The appended :class:`~openmed.core.audit_chain.AuditEventEntry`.
+
+        Raises:
+            ValueError: If any argument is outside its value-free format.
+        """
 
         _validate_document_key(principal_hash)
         for document_key in document_keys:
@@ -356,64 +365,41 @@ class ReidentificationAuditTrail:
             raise ValueError("audit request_id must be a UUID") from exc
         if str(parsed_request_id) != request_id:
             raise ValueError("audit request_id must use canonical UUID form")
-        if status not in {"denied", "failed", "rejected", "succeeded"}:
+        if status not in _AUDIT_STATUSES:
             raise ValueError("audit status is unsupported")
         if reason_code is not None and re.fullmatch(r"[a-z0-9_]+", reason_code) is None:
             raise ValueError("audit reason_code is unsupported")
         if placeholder_count < 0:
             raise ValueError("audit placeholder_count must be non-negative")
+        payload = {
+            "request_id": request_id,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "principal_hash": principal_hash,
+            "document_keys": list(document_keys),
+            "reason_code": reason_code,
+            "placeholder_count": int(placeholder_count),
+        }
         with self._lock:
-            previous_hash = (
-                self._records[-1].record_hash if self._records else _ZERO_HASH
+            return self._chain.append_event(
+                REIDENTIFICATION_EVENT_PREFIX + status, payload
             )
-            payload = {
-                "request_id": request_id,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "principal_hash": principal_hash,
-                "document_keys": list(document_keys),
-                "status": status,
-                "reason_code": reason_code,
-                "placeholder_count": int(placeholder_count),
-                "previous_hash": previous_hash,
-            }
-            record_hash = hashlib.sha256(
-                json.dumps(
-                    payload,
-                    ensure_ascii=True,
-                    separators=(",", ":"),
-                    sort_keys=True,
-                ).encode("utf-8")
-            ).hexdigest()
-            record = ReidentificationAuditRecord(
-                request_id=request_id,
-                timestamp=str(payload["timestamp"]),
-                principal_hash=principal_hash,
-                document_keys=tuple(document_keys),
-                status=status,
-                reason_code=reason_code,
-                placeholder_count=int(placeholder_count),
-                previous_hash=previous_hash,
-                record_hash=record_hash,
-            )
-            self._records.append(record)
-            return record
 
     @property
-    def records(self) -> tuple[ReidentificationAuditRecord, ...]:
-        """Return an immutable snapshot of audit records."""
+    def records(self) -> tuple[AuditEventEntry, ...]:
+        """Return the chain's ``reidentification.*`` event entries in order."""
 
         with self._lock:
-            return tuple(self._records)
+            return tuple(
+                entry
+                for entry in self._chain.event_entries
+                if entry.event_type.startswith(REIDENTIFICATION_EVENT_PREFIX)
+            )
 
     def to_json(self) -> str:
-        """Serialize records for inspection without plaintext identifiers."""
+        """Serialize the core chain document without plaintext identifiers."""
 
-        return json.dumps(
-            [record.to_dict() for record in self.records],
-            ensure_ascii=True,
-            separators=(",", ":"),
-            sort_keys=True,
-        )
+        with self._lock:
+            return self._chain.to_json()
 
     def contains_plaintext(self, values: Sequence[str]) -> bool:
         """Return whether a supplied plaintext value appears in serialized audit."""
@@ -422,26 +408,10 @@ class ReidentificationAuditTrail:
         return any(value and value in payload for value in values)
 
     def verify(self) -> bool:
-        """Return whether the complete audit hash chain is intact."""
+        """Return whether the core chain, including every attempt, verifies."""
 
-        previous_hash = _ZERO_HASH
-        for record in self.records:
-            if record.previous_hash != previous_hash:
-                return False
-            payload = record.to_dict()
-            persisted_hash = str(payload.pop("record_hash"))
-            expected_hash = hashlib.sha256(
-                json.dumps(
-                    payload,
-                    ensure_ascii=True,
-                    separators=(",", ":"),
-                    sort_keys=True,
-                ).encode("utf-8")
-            ).hexdigest()
-            if not hmac.compare_digest(persisted_hash, expected_hash):
-                return False
-            previous_hash = persisted_hash
-        return True
+        with self._lock:
+            return bool(self._chain.verify())
 
 
 class AuthorizedReidentifier:
@@ -756,7 +726,7 @@ __all__ = [
     "MappingVaultIntegrityError",
     "PLACEHOLDER_PATTERN",
     "PrivacyGatewayProxyError",
-    "ReidentificationAuditRecord",
+    "REIDENTIFICATION_EVENT_PREFIX",
     "ReidentificationAuditTrail",
     "ReidentificationError",
     "UnauthorizedPrincipalError",

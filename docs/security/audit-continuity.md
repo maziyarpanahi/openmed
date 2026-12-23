@@ -202,6 +202,6 @@ signed on its own; retain head references outside the manifest when truncation
 of the newest events matters. Choosing retention periods, key custody, and
 backup storage remain caller responsibilities.
 
-This continuity layer covers the de-identification audit chain in
-`openmed.core.audit_chain`. The separate hash-chained log used by GDPR and Part
-11 workflows in `openmed.compliance.audit_chain` is not covered yet.
+This continuity layer covers the audit chain in `openmed.core.audit_chain`,
+including the compliance events that `openmed.compliance.CoreAuditSink`
+records in it.

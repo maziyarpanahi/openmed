@@ -22,6 +22,12 @@ the chosen provider is checked against and recorded in the same breaker under
 
 Denials carry a reason code and the value-free decision only: no model alias,
 task string, prompt, endpoint or credential.
+
+Given an audit sink, a binding appends one value-free ``model_route.decision``
+event for every decision it makes, allowed or denied (see
+:mod:`openmed.service.model_router.evidence`). An allowed call whose decision
+cannot be recorded is refused with ``route_audit_unavailable`` before any
+transport is called.
 """
 
 from __future__ import annotations
@@ -32,6 +38,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Optional
 
 from openmed.core.errors import PolicyError
+from openmed.service.model_router.evidence import (
+    ROUTE_AUDIT_UNAVAILABLE,
+    RouteEvidence,
+    RouteEvidenceError,
+    record_route_decision,
+)
 from openmed.service.model_router.fallback import (
     circuit_availability,
     provider_circuit_key,
@@ -63,7 +75,7 @@ INJECTED_TRANSPORT_PROVIDER_ID: Final = "injected-transport"
 """Provider id of a transport injected in process."""
 
 BINDING_REASON_CODES: Final = frozenset(
-    {"api_shape_unsupported", "provider_transport_missing"}
+    {"api_shape_unsupported", "provider_transport_missing", ROUTE_AUDIT_UNAVAILABLE}
 )
 """Reason codes a binding adds when a route allows a call it cannot serve."""
 
@@ -145,6 +157,8 @@ class RoutedTransport:
             ``repr``.
         resilience: The resilience manager whose breaker records calls to the
             provider, or ``None`` when calls are not recorded.
+        decision_event: Entry hash of the decision's ``model_route.decision``
+            audit event, or ``None`` when the binding has no audit sink.
     """
 
     decision: RouteDecision
@@ -152,6 +166,13 @@ class RoutedTransport:
     resilience: Optional["ResilienceManager"] = field(
         default=None, repr=False, compare=False
     )
+    decision_event: Optional[str] = field(default=None, compare=False)
+
+    @property
+    def evidence(self) -> RouteEvidence:
+        """Return the decision as receipt evidence (see :class:`RouteEvidence`)."""
+
+        return RouteEvidence(self.decision, decision_event=self.decision_event)
 
     def run(self, operation: Callable[[], Any]) -> Any:
         """Run one call to the provider through its circuit breaker.
@@ -261,6 +282,9 @@ class RouteBinding:
         resilience: Optional service resilience manager. When set, resolution
             reads provider health from its breakers and the selected
             transport runs through the provider's breaker.
+        audit_sink: Optional audit chain or sink that receives one
+            ``model_route.decision`` event per decision (see
+            :func:`~openmed.service.model_router.evidence.record_route_decision`).
 
     Raises:
         ModelProviderError: With ``provider_not_declared`` when ``transports``
@@ -274,6 +298,7 @@ class RouteBinding:
         *,
         transport_factory: Optional[TransportFactory] = None,
         resilience: Optional["ResilienceManager"] = None,
+        audit_sink: Any = None,
     ) -> None:
         bound = dict(transports or {})
         for provider_id in bound:
@@ -282,6 +307,7 @@ class RouteBinding:
         self._transports = bound
         self._transport_factory = transport_factory
         self._resilience = resilience
+        self._audit_sink = audit_sink
 
     def __repr__(self) -> str:
         return (
@@ -295,12 +321,19 @@ class RouteBinding:
 
         return self._table
 
+    @property
+    def audit_sink(self) -> Any:
+        """Return the audit sink that records decisions, or ``None``."""
+
+        return self._audit_sink
+
     def select(
         self,
         context: RouteContext,
         *,
         api_shapes: Optional[Iterable[ApiShape]] = None,
         config: Any = None,
+        request_id: Optional[str] = None,
     ) -> RoutedTransport:
         """Resolve one call and return the transport that may serve it.
 
@@ -312,6 +345,8 @@ class RouteBinding:
             config: Optional OpenMed config passed to
                 :meth:`RouteTable.resolve`; its ``local_only`` flag turns
                 offline mode on.
+            request_id: Opaque request id. With an audit sink, the decision
+                event records its digest only.
 
         Returns:
             The ``allow`` decision and its transport.
@@ -319,8 +354,9 @@ class RouteBinding:
         Raises:
             ModelRouteDenied: With the decision's reason code on deny, with
                 ``api_shape_unsupported`` when the provider speaks another API
-                shape, or with ``provider_transport_missing`` when no
-                transport is bound to the provider.
+                shape, with ``provider_transport_missing`` when no transport
+                is bound to the provider, or with ``route_audit_unavailable``
+                when the audit sink could not record an allowed decision.
         """
 
         resilience = self._resilience
@@ -332,21 +368,61 @@ class RouteBinding:
             config=config,
         )
         if not decision.allowed or decision.provider_id is None:
+            self._record(decision, context, request_id)
             raise ModelRouteDenied(decision.reason_code, decision)
+        refusal: Optional[str] = None
+        transport: Any = None
         try:
             provider = self._table.provider(decision.provider_id)
         except ModelProviderError:
-            raise ModelRouteDenied("provider_not_declared", decision) from None
-        if api_shapes is not None and provider.api_shape not in frozenset(api_shapes):
-            raise ModelRouteDenied("api_shape_unsupported", decision)
-        transport = self._transports.get(provider.provider_id)
-        if transport is None and self._transport_factory is not None:
-            transport = self._transport_factory(provider)
-        if transport is None:
-            raise ModelRouteDenied("provider_transport_missing", decision)
+            refusal = "provider_not_declared"
+        else:
+            if api_shapes is not None and provider.api_shape not in frozenset(
+                api_shapes
+            ):
+                refusal = "api_shape_unsupported"
+            else:
+                transport = self._transports.get(provider.provider_id)
+                if transport is None and self._transport_factory is not None:
+                    transport = self._transport_factory(provider)
+                if transport is None:
+                    refusal = "provider_transport_missing"
+        if refusal is not None:
+            self._record(decision, context, request_id, refusal_code=refusal)
+            raise ModelRouteDenied(refusal, decision)
+        try:
+            decision_event = record_route_decision(
+                self._audit_sink, decision, context=context, request_id=request_id
+            )
+        except RouteEvidenceError:
+            raise ModelRouteDenied(ROUTE_AUDIT_UNAVAILABLE, decision) from None
         return RoutedTransport(
-            decision=decision, transport=transport, resilience=resilience
+            decision=decision,
+            transport=transport,
+            resilience=resilience,
+            decision_event=decision_event,
         )
+
+    def _record(
+        self,
+        decision: RouteDecision,
+        context: RouteContext,
+        request_id: Optional[str],
+        *,
+        refusal_code: Optional[str] = None,
+    ) -> None:
+        """Record a refused call; a recording failure never changes the refusal."""
+
+        try:
+            record_route_decision(
+                self._audit_sink,
+                decision,
+                context=context,
+                refusal_code=refusal_code,
+                request_id=request_id,
+            )
+        except RouteEvidenceError:
+            pass
 
 
 def injected_transport_table(

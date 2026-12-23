@@ -14,6 +14,7 @@ expected_routes:
   - docs/migration/4.0-to-4.1/index.html
   - docs/migration/4.1-to-4.2/index.html
   - docs/migration/4.2-to-4.3/index.html
+  - docs/migration/4.3-to-5.0/index.html
   - docs/migration/3.1-to-3.2/index.html
   - docs/migration/3.0-to-3.1/index.html
   - docs/agent/index.html
@@ -107,6 +108,7 @@ classification:
     - migration/4.0-to-4.1.md
     - migration/4.1-to-4.2.md
     - migration/4.2-to-4.3.md
+    - migration/4.3-to-5.0.md
     - release/v2.5.0.md
     - release/v2.2.0.md
     - release/v2.2-standards-matrix.md
@@ -989,6 +991,7 @@ classification:
     - security/federated-learning-threat-model.md
     - security/secret-handling.md
     - security/secret-scanning.md
+    - serving/model-router-operations.md
     - status/index.md
     - status/open-benchmark-publication.md
     - status/trust-status-contract.md

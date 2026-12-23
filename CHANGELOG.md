@@ -92,6 +92,125 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails the pipeline with `model_route_denied` (reason code, provider id and
   egress class only), keeps the artifacts of the stages that ran and makes no
   network call (#5176).
+- Add shadow challengers to `openmed.service.model_router`: a route may name a
+  `challenger` provider with a `sample_fraction` (default 0) in the route-table
+  schema, the table refuses
+  a challenger whose egress class is broader than the route's first provider,
+  and `ShadowRunner` calls the challenger after the champion answers on sampled
+  `redacted_text` or `value_free` calls (deterministic by request-id digest),
+  discards its output and appends a value-free comparison of placeholder
+  integrity, schema validity, refusal and reported usage to the audit sink
+  (#5139).
+- Add route-table versions to `openmed.service.model_router`:
+  `RouteTableStore` stores each validated table as canonical JSON under its
+  SHA-256 digest and routes through an atomically replaced pointer that keeps
+  the `previous` and `last_known_good` digests; `openmed router stage`,
+  `promote <digest>`, `rollback` and `status` drive it, an invalid or altered
+  version is never activated, and each transition is appended to the audit
+  sink (`--audit-chain` on the command line) before the pointer moves (#5140).
+- Add per-route budgets to `openmed.service.model_router`: a route may carry a
+  `budget` (part of the route-table schema) capping requests, redacted input
+  characters and upstream-reported tokens per window, and `RouteBudgetLedger`
+  keeps in-process counters on an injected clock, denies with `budget_exceeded`
+  before the provider is called and emits value-free budget events (route id,
+  dimension and counts) (#5141).
+- Register decision-server backends as model-router providers: a route table
+  declares a decision server with `"kind": "decision_server"` (the
+  `system_one` or `openai_decisions` API shape, `loopback` or
+  `private_network` only, `public_internet` refused),
+  `load_decision_provider` derives its egress class from the backend's scope
+  and refuses a mismatch, and `route_decision_backend` resolves a route
+  decision before every call, so an unrouted call, or a redacted request that
+  trips the safety sweep, returns `decision_route_denied` before any socket
+  opens. The service and MCP decision surfaces route when a table is
+  configured (#5178).
+- `docs/migration/4.3-to-5.0.md` opens the 4.x to 5.0 migration guide with one
+  section per planned break, and `scripts/release/check_migration_guide_coverage.py`
+  fails when an `announced_breaks` entry, a REST break-allowlist entry or a
+  removed ledger entry does not link to a section of it. The removals ledger
+  accepts a `removed` status for entries that 5.0 deleted (#5099).
+- The `decision_result` record migrator moves stored 4.x decision results to
+  the receipted 2.0.0 result document with a
+  `{"status": "not_recorded", "receipt_type": "decision"}` marker in place of
+  the receipt and reports the step as lossy; `openmed migrate check` shows it.
+  `openmed.core.schemas.policy_receipt.verify_policy_receipt` reports the
+  marker as `receipt_not_recorded`, never as valid, and
+  `not_recorded_receipt` and `is_not_recorded_receipt` build and recognize it
+  (#5164).
+- `openmed migrate audit-chain LEGACY --output NEW` re-anchors a verified 4.x
+  compliance chain payload or version 1 Part 11 export on the unified audit
+  chain: it refuses a broken legacy chain with the failing sequence number,
+  writes a new chain whose first `audit_chain.anchor` event records the legacy
+  format, entry count, head hash and file digest, and never modifies the
+  legacy file. `openmed audit verify-chain NEW --legacy LEGACY` checks the
+  anchor, and `verify-chain` verifies version 1 Part 11 exports read-only
+  (#5163).
+- Privacy-proxy and privacy-gateway receipts carry a signed route section
+  (`route.provider_id`, `route.egress_class`, `route.reason_code`,
+  `route.route_id`, `route.fallback_reason`, `route.fallback_from`,
+  `route.table`, `route.decision_event` and `route.shadow`), and every
+  model-router decision, including a denial, appends a value-free
+  `model_route.decision` event to the unified audit chain: the proxy with
+  `create_app(audit_sink=...)`, the REST gateway on its audit trail, and
+  routed decision backends with `audit_sink=`. An allowed decision that
+  cannot be recorded is refused with `route_audit_unavailable` before any
+  egress. `model_route.decision`, the shadow comparison and the route-table
+  transition events are registered audit-event allowlists (#5146).
+
+### Changed
+
+- `openmed.structured.decision.decide` attaches a value-free `decision` policy
+  receipt to every result, binding it to the backend identity, calibration
+  profile, model license digest and access policy. `DecisionResult.to_dict`
+  and `decision_result_schema()` move to result document schema 2.0.0 with a
+  required `receipt`; `to_unreceipted_dict()` and
+  `unreceipted_decision_result_schema()` keep the 1.x result for the native
+  kits. `POST /v1/decisions` returns a receipt in both request shapes without
+  an opt-in, signed with the receipt signing key when one is configured, and
+  the MCP `openmed_decide` tool moves to version 2.0.0 (#5109).
+- `POST /privacy-gateway/complete` returns a value-free
+  `privacy_gateway.completion` policy receipt, signed with the receipt signing
+  key, in place of the in-process `audit` hash. `PrivacyGatewayResult` drops
+  `audit_record_hash` and `audit_verified` for `receipt`, and the new
+  `openmed.service.receipts.complete_receipt` completes and signs service
+  receipts (#5110).
+- Privacy-proxy chat completions carry a value-free
+  `privacy_proxy.chat_completion` policy receipt: a top-level
+  `openmed_receipt` on JSON responses and one final chunk with empty
+  `choices` before a single `data: [DONE]` on streams, with an
+  `x-openmed-receipt-id` header. Receipts are signed with the service receipt
+  key settings or `create_app(receipt_signing_keyring=...)` (#5094).
+- `openmed.core.audit_chain.AuditChain` records value-free audit events next to
+  de-identification reports, so one `verify_chain()` call or
+  `openmed audit verify-chain` checks both. `AuditChain.append_event` and
+  `openmed.compliance.CoreAuditSink` check each payload against a per-event
+  allowlist and refuse free text before hashing. A chain holding events is
+  written as version 3 without rehashing existing entries; verification
+  results and the CLI name the failing sequence number, and `verify-chain`
+  verifies a 4.x compliance chain payload read-only (#5093).
+- Part 11 audit trails and GDPR DSAR exports record value-free events on the
+  core audit chain, so they verify with de-identification reports in one
+  `openmed audit verify-chain` call. `Part11AuditEmitter` takes an `AuditChain`
+  or `CoreAuditSink`, writes export version 2, requires whitespace-free actor,
+  action and reason labels, and refuses a 4.x version 1 export with a message
+  naming the `openmed migrate audit-chain` rule. `DsarPackage.audit_record`
+  and `ErasurePlan.audit_record` are core `AuditEventEntry` values (#5105).
+- The privacy gateway and the authorized re-identifier record value-free
+  `privacy_gateway.*` and `reidentification.*` events on the core audit chain
+  instead of their own hash chains. `PrivacyGatewayAuditTrail` and
+  `ReidentificationAuditTrail` take an optional `AuditChain`, `records` returns
+  `AuditEventEntry` values, and the gateway receipt's `digests.audit_record`
+  is the `sha256:` entry hash checked by `openmed audit verify-chain` (#5106).
+
+### Removed
+
+- `openmed.compliance.HashChainAuditLog`, deprecated in 4.3, is removed. Use
+  `CoreAuditSink(AuditChain())`; its `append` now returns the core
+  `AuditEventEntry` and it no longer exposes `GENESIS_HASH` (#5093).
+- `PrivacyGatewayAuditTrail.verify_records` and
+  `openmed.interop.retrieval.ReidentificationAuditRecord` are removed. Verify a
+  stored chain with `openmed.core.audit_chain.verify_chain` or
+  `openmed audit verify-chain` (#5106).
 
 ## [4.3.0] - 2026-12-22
 

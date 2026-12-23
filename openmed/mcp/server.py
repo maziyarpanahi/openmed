@@ -7,6 +7,7 @@ import ipaddress
 import json
 import logging
 import os
+import time
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import asdict, replace
@@ -104,6 +105,7 @@ from openmed.service.journey_workflows import (
     journey_workflow_client_contract,
 )
 from openmed.service.model_router.routes import RouteTable
+from openmed.service.receipts import receipt_issued_at, sign_decision_receipt
 from openmed.service.runtime import ServiceRuntime
 from openmed.service.security import (
     MCPAuthorizationConfig,
@@ -120,6 +122,7 @@ from openmed.service.security import (
 from openmed.service.security import (
     validate_untrusted_tool_content as _validate_untrusted_tool_content,
 )
+from openmed.service.signing_keys import SigningKeyResolver
 from openmed.structured.decision import (
     DETERMINISTIC_DECISION_BACKEND,
     DecisionAccessPolicy,
@@ -911,11 +914,16 @@ def openmed_decide(
     backend: Optional[DecisionBackend] = None,
     access_policy: Optional[DecisionAccessPolicy] = None,
     calibration_profiles: Optional[Mapping[str, DecisionCalibrationProfile]] = None,
+    receipt_signing_keyring: Optional[SigningKeyResolver] = None,
 ) -> Dict[str, Any]:
     """Evaluate one bounded, local, explicitly review-only decision.
 
     Unset 1.1.0 fields are treated as absent, so a call without them resolves
-    to schema 1.0.0 exactly like the REST endpoint.
+    to contract 1.0.0 exactly like the REST endpoint. The result is the
+    receipted result document 2.0.0. With ``receipt_signing_keyring`` its
+    policy receipt is dated, gains a keyed input digest and is signed, as on
+    ``POST /v1/decisions``; without one it is the unsigned receipt
+    :func:`~openmed.structured.decision.decide` built.
     """
 
     request = DecisionRequest.from_dict(
@@ -941,12 +949,22 @@ def openmed_decide(
             "media": media,
         }
     )
-    return decide(
+    result = decide(
         request,
         backend=backend or DETERMINISTIC_DECISION_BACKEND,
         policy=access_policy,
         calibration_profiles=calibration_profiles,
-    ).to_dict()
+    )
+    if receipt_signing_keyring is not None:
+        result = result.with_receipt(
+            sign_decision_receipt(
+                result.receipt,
+                issued_at=receipt_issued_at(time.time()),
+                signing_key=receipt_signing_keyring.current().signing_key(),
+                input_text=request.input_text,
+            )
+        )
+    return result.to_dict()
 
 
 def openmed_loaded_models(
@@ -2050,14 +2068,33 @@ def build_mcp_tool_handlers(
     governance_clock: Optional[Callable[[], datetime]] = None,
     model_route_table: Optional[RouteTable] = None,
     model_route_transports: Optional[Mapping[str, Any]] = None,
+    route_table: Optional[RouteTable] = None,
+    decision_provider_id: Optional[str] = None,
+    receipt_signing_keyring: Optional[SigningKeyResolver] = None,
 ) -> dict[str, Callable[..., Dict[str, Any]]]:
     """Return the MCP tool-name -> handler mapping bound to a runtime provider.
 
     Exposed at module level so the tool-schema drift guard can assert this set
     of registered tool names matches the canonical registry specs.
     ``model_route_table`` and ``model_route_transports`` route the clinical
-    pipeline's external stage through the model router.
+    pipeline's external stage through the model router. With a
+    ``route_table``, ``openmed_decide`` resolves a route decision before every
+    backend call (see
+    :mod:`openmed.service.model_router.decision_providers`); the table must
+    declare the decision backend as ``decision_provider_id`` (the backend's
+    ``identity.backend_id`` by default).
     """
+
+    if route_table is not None:
+        from openmed.service.model_router.decision_providers import (
+            routed_service_backend,
+        )
+
+        decision_backend = routed_service_backend(
+            decision_backend or DETERMINISTIC_DECISION_BACKEND,
+            route_table,
+            provider_id=decision_provider_id,
+        )
 
     handlers: dict[str, Callable[..., Dict[str, Any]]] = {
         "openmed_analyze_text": lambda **kwargs: openmed_analyze_text(
@@ -2081,6 +2118,7 @@ def build_mcp_tool_handlers(
             backend=decision_backend,
             access_policy=decision_access_policy,
             calibration_profiles=decision_calibration_profiles,
+            receipt_signing_keyring=receipt_signing_keyring,
         ),
         "openmed_loaded_models": lambda **kwargs: openmed_loaded_models(
             **kwargs,
@@ -2192,6 +2230,9 @@ def _register_tools(
     governance_clock: Optional[Callable[[], datetime]] = None,
     model_route_table: Optional[RouteTable] = None,
     model_route_transports: Optional[Mapping[str, Any]] = None,
+    route_table: Optional[RouteTable] = None,
+    decision_provider_id: Optional[str] = None,
+    receipt_signing_keyring: Optional[SigningKeyResolver] = None,
 ) -> None:
     governed_policy = (
         governance_consent_policy
@@ -2212,6 +2253,9 @@ def _register_tools(
         governance_clock=governance_clock,
         model_route_table=model_route_table,
         model_route_transports=model_route_transports,
+        route_table=route_table,
+        decision_provider_id=decision_provider_id,
+        receipt_signing_keyring=receipt_signing_keyring,
     )
     for spec in TOOL_REGISTRY.latest_specs():
         registered_spec = (
@@ -2399,6 +2443,9 @@ def create_mcp_server(
     governance_clock: Optional[Callable[[], datetime]] = None,
     model_route_table: Optional[RouteTable] = None,
     model_route_transports: Optional[Mapping[str, Any]] = None,
+    route_table: Optional[RouteTable] = None,
+    decision_provider_id: Optional[str] = None,
+    receipt_signing_keyring: Optional[SigningKeyResolver] = None,
 ) -> Any:
     """Create a FastMCP server exposing OpenMed tools, resources, and prompts.
 
@@ -2406,6 +2453,14 @@ def create_mcp_server(
     pipeline's external stage through the model router on the ``mcp``
     surface; without them the legacy privacy-gateway endpoint variable, if
     set, is the only route.
+
+    A ``route_table`` routes every ``openmed_decide`` backend call first; the
+    table declares the decision backend as ``decision_provider_id``. Without
+    one, decisions behave as before.
+
+    ``receipt_signing_keyring`` (see :mod:`openmed.service.signing_keys`)
+    signs the policy receipt of every ``openmed_decide`` result; without it
+    the receipts are unsigned.
     """
     if consent_policy is not None and consent_verifier is not None:
         raise ConfigurationError(
@@ -2527,6 +2582,9 @@ def create_mcp_server(
         governance_clock=governance_clock,
         model_route_table=model_route_table,
         model_route_transports=model_route_transports,
+        route_table=route_table,
+        decision_provider_id=decision_provider_id,
+        receipt_signing_keyring=receipt_signing_keyring,
     )
     _register_resources(server, runtime_provider)
     _register_prompts(server)

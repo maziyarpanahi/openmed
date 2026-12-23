@@ -109,6 +109,7 @@ reason code instead of raising for a bad receipt:
 | `verified` | The signature matches. |
 | `receipt_invalid` | The receipt does not parse against the schema. |
 | `receipt_unsigned` | `signature` is `null`. |
+| `receipt_not_recorded` | The value is the `not_recorded` marker of a migrated record (see below). |
 | `signature_algorithm_unsupported` | The algorithm is not `HMAC-SHA256`. |
 | `signature_key_mismatch` | The receipt names a different `key_id` than the one expected. |
 | `signature_mismatch` | Any member changed after signing, or the key is wrong. |
@@ -117,13 +118,44 @@ Key rotation and revocation are the caller's policy: resolve the key from the
 receipt's `key_id` with your own key store before calling
 `verify_policy_receipt`.
 
+### Records written before receipts
+
+A receipt cannot be issued after the fact for an operation that happened
+before its producer issued receipts. Record migrators put a marker in the
+receipt slot instead:
+
+```json
+{"status": "not_recorded", "receipt_type": "decision"}
+```
+
+`not_recorded_receipt(receipt_type)` builds it and `is_not_recorded_receipt`
+recognizes it. It holds no digests, counts or signature, and
+`verify_policy_receipt` reports it as `receipt_not_recorded`, never as valid.
+Treat it as absence of policy evidence, like an unsigned receipt. A mapping
+with any other member is not a marker and fails as `receipt_invalid`.
+
 ## REST responses
 
-`POST /pii/deidentify` and `POST /v1/decisions` return a `receipt` member when
-the request opts in with `Prefer: return=receipt` or `include_receipt=true`.
-OpenMed 5.0 makes it the default. See
-[Policy receipts](../migration.md#policy-receipts) for the opt-in, the signing
-key settings and the deprecation headers on responses that do not opt in.
+Every `POST /v1/decisions` response carries a `receipt` member; see
+[fixed-option decision receipts](fixed-option-decisions.md#policy-receipts)
+and the [5.0 migration guide](../migration/4.3-to-5.0.md#decision-receipts).
+
+Every forwarded `POST /privacy-gateway/complete` response carries a
+`privacy_gateway.completion` receipt in place of the 4.x `audit` hash; see the
+[REST service reference](../rest-service.md#post-privacy-gatewaycomplete) and
+the [5.0 migration guide](../migration/4.3-to-5.0.md#privacy-gateway-receipts).
+
+The local privacy proxy attaches a `privacy_proxy.chat_completion` receipt to
+every successful chat completion: a top-level `openmed_receipt` on JSON
+responses and a final chunk with empty `choices` before `data: [DONE]` on
+streams. See [Local privacy proxy](../service/privacy-proxy.md#policy-receipts)
+and the [5.0 migration guide](../migration/4.3-to-5.0.md#privacy-proxy-receipts).
+
+`POST /pii/deidentify` returns a `receipt` member when the request opts in
+with `Prefer: return=receipt` or `include_receipt=true`. OpenMed 5.0 makes it
+the default. See [Policy receipts](../migration.md#policy-receipts) for the
+opt-in, the signing key settings and the deprecation headers on responses that
+do not opt in.
 
 ## Projections
 
@@ -164,5 +196,9 @@ adding parallel envelopes:
   (#5309, #5310, #5311).
 - De-identification results, the REST de-identification routes and the
   privacy gateway return a `PolicyReceipt` (#5107, #5108, #5110).
+- Fixed-option decision results carry a `decision` receipt (#5109),
+  forwarded privacy-gateway requests a `privacy_gateway.completion` receipt
+  (#5110), and privacy-proxy chat completions a
+  `privacy_proxy.chat_completion` receipt (#5094).
 - `OpenMedSpan.evidence` becomes a list of `EvidenceRef` locators, with
   further located kinds (#5261, #5092, #5100).

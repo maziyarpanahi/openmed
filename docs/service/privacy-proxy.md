@@ -144,6 +144,7 @@ of these reasons, and never echoes the model alias or message text:
 | `invalid_context` | The model alias is malformed for the router. |
 | `api_shape_unsupported` | The routed provider does not speak `openai_chat` or `openmed_local`. |
 | `provider_transport_missing` | No upstream transport is bound to the routed provider. |
+| `route_audit_unavailable` | An audit sink is configured and the decision could not be recorded on it. |
 
 Pass `create_app(resilience=ResilienceManager(...))` with a route table to
 run every upstream call through a circuit breaker per provider. Each call is
@@ -161,6 +162,147 @@ mutually exclusive, and every `upstreams` key must be a declared provider.
 `PrivacyProxy.call(prepared, routed=...)` calls that transport without
 resolving again. `decision.to_safe_dict()` holds the outcome, reason code,
 route id, provider id, egress class and table digest, never request content.
+
+### Route decisions on the audit chain
+
+Pass `create_app(audit_sink=...)` to record every routing decision, allowed
+or denied, on a [tamper-evident audit chain](../security/tamper-evident-audit-log.md).
+The sink is an `openmed.core.audit_chain.AuditChain`, an
+`openmed.compliance.audit_chain.CoreAuditSink`, or any object with an
+`append_event(event_type, payload)` method. Each decision appends one
+`model_route.decision` event:
+
+| Field | Value |
+| --- | --- |
+| `surface`, `task`, `data_class` | The route context. A task outside the task vocabulary is recorded as `null`. |
+| `outcome`, `reason_code` | `allow` or `deny`, and the router's reason code. |
+| `refusal_code` | For an allowed decision the proxy still refuses: `api_shape_unsupported` or `provider_transport_missing`. Otherwise `null`. |
+| `route_id`, `provider_id`, `egress_class` | The route and provider the decision names, or `null` for a denial. |
+| `fallback_reason`, `fallback_from` | Set when a fallback provider serves the request. |
+| `table_digest` | Digest of the route table that decided. |
+| `request_digest` | Domain-separated digest of the request id, never the id itself. |
+| `timestamp` | UTC time to the second. |
+
+The event never holds the model alias, the endpoint, the credential file or
+any request text, and the chain refuses any other field. A denied request is
+recorded before the `503` is returned. An allowed decision that cannot be
+recorded is refused with `route_audit_unavailable` before any transport is
+called. Without an audit sink nothing is recorded; the proxy keeps no
+in-memory chain of its own.
+
+## Policy receipts
+
+Every successful chat completion carries a value-free
+[policy receipt](../api/policy-receipts.md#policyreceipt) of type
+`privacy_proxy.chat_completion`:
+
+- JSON responses have a top-level `openmed_receipt` object next to `choices`.
+- Streams end with one extra chunk immediately before `data: [DONE]`. It
+  has the stream's `id`, `created` and `model`, an empty `choices` list and
+  the receipt under `openmed_receipt`. The proxy sends it exactly once, also
+  when the transport ends without a finish reason, and sends a single
+  `[DONE]` after it. `[DONE]` markers from the transport are not forwarded
+  early.
+- The `x-openmed-receipt-id` response header repeats
+  `openmed_receipt.labels.receipt_id`, so a client can match a stream to its
+  receipt before the stream ends.
+
+```json
+{
+  "receipt_type": "privacy_proxy.chat_completion",
+  "decision": "restored",
+  "source_schema": "openmed.privacy_proxy.chat_completion.v1",
+  "policy": {"policy_id": "strict", "version": null, "digest": "sha256:..."},
+  "counts": {
+    "entities": 2,
+    "entities.NAME": 1,
+    "entities.PHONE": 1,
+    "placeholders": 2,
+    "rejected_placeholders": 0,
+    "restored_placeholders": 2,
+    "tripwire_residual_entities": 0,
+    "unreturned_placeholders": 0
+  },
+  "digests": {
+    "redacted_request": "hmac-sha256:...",
+    "redaction_model": "sha256:...",
+    "route.decision_event": "sha256:...",
+    "route.table": "sha256:...",
+    "transport_response": "hmac-sha256:..."
+  },
+  "labels": {
+    "receipt_id": "rcpt_...",
+    "route": "chat_completions",
+    "route.egress_class": "loopback",
+    "route.provider_id": "lab-gpu",
+    "route.reason_code": "route_matched",
+    "route.route_id": "large-chat"
+  },
+  "flags": {
+    "reply_restored": true,
+    "route.shadow": false,
+    "stream": false,
+    "tripwire_clear": true
+  },
+  "issued_at": "2026-12-23T00:00:00Z",
+  "signature": {"algorithm": "HMAC-SHA256", "key_id": "...", "value": "..."},
+  "schema_version": 1
+}
+```
+
+The receipt records the redaction policy (its name, or `custom` for a name
+that is not a lowercase token, and a digest of its settings), a digest of the
+redaction model name, the entities redacted by category, the placeholders sent
+to the transport, and how many distinct placeholders the reply returned and
+the proxy restored. `unreturned_placeholders` counts placeholders the reply
+never used. A reply with an unknown, malformed or duplicated placeholder is
+rejected with an error instead, so a receipted response always has
+`rejected_placeholders: 0` and `reply_restored: true`. A tripwire hit also
+stops the request before the transport is called, so `tripwire_clear` is
+always `true`. Receipts never hold the prompt, the completion, placeholder
+tokens or the values they replace.
+
+The `route.*` keys are the route section: the model-router decision that
+chose the upstream. Like every other receipt member they are covered by the
+signature.
+
+| Key | Meaning |
+| --- | --- |
+| `labels["route.provider_id"]` | Provider that served the request. |
+| `labels["route.egress_class"]` | Its egress class. |
+| `labels["route.reason_code"]` | `route_matched`, or `fallback_selected` when a fallback served it. |
+| `labels["route.route_id"]` | Route that matched. |
+| `labels["route.fallback_reason"]`, `labels["route.fallback_from"]` | Present only for a fallback: why, and which provider was passed over. |
+| `digests["route.table"]` | Digest of the route table that decided. |
+| `digests["route.decision_event"]` | Entry hash of the `model_route.decision` event, when an audit sink is configured. |
+| `flags["route.shadow"]` | Whether a shadow challenger also saw the request. |
+
+`openmed.service.model_router.receipt_route_section(receipt)` reads the
+section back as a dict. `labels.route` without a dot is the proxy endpoint
+(`chat_completions`), not the model route.
+
+Receipts are signed with the REST service's receipt signing key settings
+(`OPENMED_SERVICE_RECEIPT_SIGNING_SECRET`, its `_FILE` form, or
+`OPENMED_SERVICE_RECEIPT_SIGNING_KEYRING_FILE`), or with a keyring passed as
+`create_app(receipt_signing_keyring=...)`. A signed receipt also binds keyed
+digests of the redacted request sent to the transport and, on JSON responses,
+of the transport response, and verifies offline:
+
+```python
+from openmed.core.schemas import verify_policy_receipt
+
+receipt = response.json()["openmed_receipt"]
+assert verify_policy_receipt(receipt, receipt_key).valid
+```
+
+Without a key, receipts are unsigned and carry no content digests. The proxy
+resolves the key before it calls the transport, so a configured keyring whose
+key cannot be read fails the request with `503 privacy_proxy_not_configured`
+and the reason `receipt_key_unavailable` without sending anything. A stream
+that fails part-way ends with an error event, no receipt and no `[DONE]`.
+
+When you assemble streamed text, skip chunks whose `choices` list is empty,
+as you would for the final usage chunk of OpenAI-compatible servers.
 
 ## Inbound protections
 
@@ -240,7 +382,7 @@ replacement map.
 | 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response` |
 | 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk` and restoration reasons |
 | 502 | `privacy_proxy_error` | `privacy_proxy_error` (unexpected failure) |
-| 503 | `privacy_proxy_not_configured` | `missing_transport` and the model-router reasons listed under [Model routing](#model-routing) |
+| 503 | `privacy_proxy_not_configured` | `missing_transport`, `receipt_key_unavailable` and the model-router reasons listed under [Model routing](#model-routing) |
 | Stream event | `privacy_proxy_timeout` | `stream_duration_exceeded` |
 
 These checks cover inbound requests only. With a route table, the model router

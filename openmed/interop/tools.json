@@ -1445,54 +1445,10 @@
       },
       "name": "openmed_decide",
       "output_schema": {
-        "$id": "https://openmed.dev/schemas/decision-result/1.2.0",
+        "$id": "https://openmed.dev/schemas/decision-result/2.0.0",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "allOf": [
-          {
-            "else": {
-              "required": [
-                "questions",
-                "level_scores",
-                "expected_level"
-              ]
-            },
-            "if": {
-              "properties": {
-                "schema_version": {
-                  "const": "1.0.0"
-                }
-              }
-            },
-            "then": {
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "questions"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "level_scores"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "expected_level"
-                    ]
-                  }
-                ]
-              },
-              "properties": {
-                "mode": {
-                  "not": {
-                    "const": "question_set"
-                  }
-                }
-              }
-            }
-          },
           {
             "else": {
               "properties": {
@@ -2055,6 +2011,316 @@
             "maxItems": 64,
             "type": "array"
           },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "Value-free policy receipt of the decision (platform contract item P1). Signed with HMAC-SHA256 when the issuing service has a receipt signing key; otherwise `signature` is null.",
+            "properties": {
+              "count_bands": {
+                "additionalProperties": {
+                  "pattern": "^[a-z0-9][a-z0-9_.+-]{0,63}$",
+                  "type": "string"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "counts": {
+                "additionalProperties": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "decision": {
+                "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                "type": "string"
+              },
+              "digests": {
+                "additionalProperties": {
+                  "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "evidence": {
+                "description": "Evidence references in canonical order.",
+                "items": {
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "kind": {
+                            "const": "digest"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      },
+                      "then": {
+                        "not": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "properties": {
+                          "kind": {
+                            "const": "text_span"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      },
+                      "then": {
+                        "required": [
+                          "location"
+                        ]
+                      }
+                    }
+                  ],
+                  "properties": {
+                    "digest": {
+                      "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                      "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "evidence_schema": {
+                      "description": "Controlled schema identifier of the referenced document.",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                      "type": "string"
+                    },
+                    "evidence_type": {
+                      "description": "Controlled token naming what the evidence is.",
+                      "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                      "enum": [
+                        "digest",
+                        "text_span"
+                      ]
+                    },
+                    "location": {
+                      "additionalProperties": false,
+                      "description": "Journey text_span coordinates; end must be greater than start.",
+                      "properties": {
+                        "end": {
+                          "maximum": 9007199254740991,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "start": {
+                          "maximum": 9007199254740990,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "end",
+                        "start"
+                      ],
+                      "type": "object"
+                    },
+                    "locator": {
+                      "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                      "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                      "type": "string"
+                    },
+                    "media_type": {
+                      "maxLength": 127,
+                      "minLength": 3,
+                      "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                      "type": "string"
+                    },
+                    "schema_version": {
+                      "const": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "digest",
+                    "evidence_type",
+                    "kind",
+                    "schema_version"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 256,
+                "type": "array"
+              },
+              "flags": {
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "issued_at": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+                    "type": "string"
+                  }
+                ]
+              },
+              "labels": {
+                "additionalProperties": {
+                  "pattern": "^[a-z0-9][a-z0-9_.:+-]{0,127}$",
+                  "type": "string"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "policy": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "digest": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "policy_id": {
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "version": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "policy_id",
+                      "version"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "reason_codes": {
+                "description": "Sorted, unique controlled reason codes.",
+                "items": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "receipt_type": {
+                "description": "Dotted controlled name of what the receipt attests.",
+                "maxLength": 128,
+                "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*$",
+                "type": "string"
+              },
+              "schema_version": {
+                "const": 1,
+                "type": "integer"
+              },
+              "signature": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "algorithm": {
+                        "const": "HMAC-SHA256"
+                      },
+                      "key_id": {
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                        "type": "string"
+                      },
+                      "value": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "algorithm",
+                      "key_id",
+                      "value"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "source_schema": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "count_bands",
+              "counts",
+              "decision",
+              "digests",
+              "evidence",
+              "flags",
+              "issued_at",
+              "labels",
+              "policy",
+              "reason_codes",
+              "receipt_type",
+              "schema_version",
+              "signature",
+              "source_schema"
+            ],
+            "type": "object"
+          },
           "review": {
             "additionalProperties": false,
             "properties": {
@@ -2089,9 +2355,7 @@
           },
           "schema_version": {
             "enum": [
-              "1.0.0",
-              "1.1.0",
-              "1.2.0"
+              "2.0.0"
             ],
             "type": "string"
           },
@@ -2129,6 +2393,9 @@
           "scalar_score",
           "confidence",
           "margin",
+          "questions",
+          "level_scores",
+          "expected_level",
           "calibration",
           "backend",
           "access",
@@ -2138,13 +2405,14 @@
           "autonomous_action",
           "schema_version",
           "compatibility_policy",
-          "extensions"
+          "extensions",
+          "receipt"
         ],
         "title": "OpenMed Fixed-Option Decision Result",
         "type": "object"
       },
       "stability": "stable",
-      "version": "1.2.0"
+      "version": "2.0.0"
     },
     {
       "annotations": {

@@ -715,7 +715,9 @@ type PIIDeidentifyResponse struct {
 	Mapping             map[string]string       `json:"mapping,omitempty"`
 }
 
-// PrivacyGatewayResponse is returned by /privacy-gateway/complete.
+// PrivacyGatewayResponse is returned by /privacy-gateway/complete. Since 5.0
+// Receipt holds the value-free policy receipt of the forwarded request in
+// place of the in-process audit hash.
 //
 // Deprecated: Since 4.3. Migrate to the OpenAPI-generated client for 5.0.
 type PrivacyGatewayResponse struct {
@@ -725,10 +727,7 @@ type PrivacyGatewayResponse struct {
 	ReidentifiedText  string         `json:"reidentified_text"`
 	EntityCounts      map[string]int `json:"entity_counts"`
 	PlaceholderHashes []string       `json:"placeholder_hashes"`
-	Audit             struct {
-		RecordHash string `json:"record_hash"`
-		Verified   bool   `json:"verified"`
-	} `json:"audit"`
+	Receipt           JSONObject     `json:"receipt"`
 }
 
 // DecisionOptionScore preserves a caller option's original position and score.
@@ -773,7 +772,9 @@ type DecisionQuestionResult struct {
 
 // FixedOptionDecisionResult is the calibrated, explicitly review-only result
 // returned by POST /v1/decisions for an OpenMed request. Schema 1.1.0 and
-// later results also carry LevelScores, ExpectedLevel and Questions.
+// later results also carry LevelScores, ExpectedLevel and Questions. Since
+// 5.0 the service answers with result document 2.0.0, whose Receipt holds the
+// value-free policy receipt.
 //
 // Deprecated: Since 4.3. Migrate to the OpenAPI-generated client for 5.0.
 type FixedOptionDecisionResult struct {
@@ -800,6 +801,7 @@ type FixedOptionDecisionResult struct {
 	SchemaVersion       string                   `json:"schema_version"`
 	CompatibilityPolicy string                   `json:"compatibility_policy"`
 	Extensions          JSONObject               `json:"extensions"`
+	Receipt             JSONObject               `json:"receipt,omitempty"`
 }
 
 // OpenAIDecisionsAnswer is one answer of an OpenAI-compatible Decisions
@@ -822,13 +824,15 @@ type OpenAIDecisionsAnswer struct {
 
 // OpenAIDecisionsResponse is returned by POST /v1/decisions for an
 // OpenAI-compatible body. OpenMed carries the review requirement, advisory,
-// calibration, backend provenance and schema version of the result.
+// calibration, backend provenance and schema version of the result, and
+// Receipt the value-free policy receipt.
 //
 // Deprecated: Since 4.3. Migrate to the OpenAPI-generated client for 5.0.
 type OpenAIDecisionsResponse struct {
 	Model   string                  `json:"model"`
 	Answers []OpenAIDecisionsAnswer `json:"answers"`
 	OpenMed JSONObject              `json:"openmed,omitempty"`
+	Receipt JSONObject              `json:"receipt,omitempty"`
 }
 
 // HealthResponse is returned by /health. Version and Profile are reported

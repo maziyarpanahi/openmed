@@ -178,6 +178,12 @@ provider. `to_safe_dict()` shows the endpoint as an origin digest and the
 credential as `file` or `none`. The URL and the credential path never appear
 in it, in `repr` or in errors, and the credential file is never opened.
 
+Decision-model servers are declared the same way with
+`"kind": "decision_server"` and the `system_one` or `openai_decisions` API
+shape. Their class is `loopback` or `private_network` only, and it is derived
+from the loaded backend rather than claimed; see
+[Decision-server providers](model-router-operations.md#decision-server-providers).
+
 ## Model routes and route decisions
 
 A route table maps each model call to one declared provider and denies
@@ -472,6 +478,10 @@ undeclared provider, repeats a route id or has an empty `tasks`, `models` or
 `providers` list is refused at load with a value-free `ModelRouteError`.
 Callers adopt route decisions surface by surface; until a surface does, its
 existing transport configuration applies.
+
+Operating a route table after it is written, for example shadowing a
+challenger provider, is described in
+[Model router operations](model-router-operations.md).
 
 ## OS-enforced no-egress gate
 
