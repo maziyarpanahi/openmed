@@ -10,10 +10,20 @@
   the challenger's output.
 * :mod:`openmed.service.model_router.versions` stores route tables as
   content-addressed versions and promotes or rolls back an atomic pointer.
+* :mod:`openmed.service.model_router.budgets` caps requests, input characters
+  and upstream-reported tokens per route and window, denying with
+  ``budget_exceeded`` before a provider is called.
 """
 
 from __future__ import annotations
 
+from openmed.service.model_router.budgets import (
+    BUDGET_EVENT_KINDS,
+    BudgetDimension,
+    BudgetEvent,
+    BudgetUsage,
+    RouteBudgetLedger,
+)
 from openmed.service.model_router.providers import (
     PROVIDER_REASON_CODES,
     ApiShape,
@@ -30,6 +40,7 @@ from openmed.service.model_router.routes import (
     DataClass,
     ModelRoute,
     ModelRouteError,
+    RouteBudget,
     RouteContext,
     RouteDecision,
     RouteOutcome,
@@ -60,6 +71,7 @@ from openmed.service.model_router.versions import (
 )
 
 __all__ = [
+    "BUDGET_EVENT_KINDS",
     "MODEL_WILDCARD",
     "OBSERVATION_ERROR_CODES",
     "PROVIDER_REASON_CODES",
@@ -70,6 +82,9 @@ __all__ = [
     "SHADOW_EVENT_TYPE",
     "TRANSITION_EVENT_TYPE",
     "ApiShape",
+    "BudgetDimension",
+    "BudgetEvent",
+    "BudgetUsage",
     "ChallengerSpec",
     "DataClass",
     "EgressClass",
@@ -78,6 +93,8 @@ __all__ = [
     "ModelRouteError",
     "ProviderRegistry",
     "ProviderSpec",
+    "RouteBudget",
+    "RouteBudgetLedger",
     "RouteContext",
     "RouteDecision",
     "RouteOutcome",

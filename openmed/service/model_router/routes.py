@@ -28,6 +28,11 @@ operator-set sample fraction that defaults to 0. Resolution ignores it;
 :mod:`openmed.service.model_router.shadow` uses it after the champion has
 answered.
 
+A route may also carry a :class:`RouteBudget` that caps requests, redacted
+input characters and upstream-reported tokens per window. Resolution ignores
+it too; :mod:`openmed.service.model_router.budgets` admits or denies allowed
+decisions against it with ``budget_exceeded`` before a provider is called.
+
 Example:
     >>> table = RouteTable.from_mapping(
     ...     {
@@ -113,6 +118,7 @@ class RouteOutcome(str, Enum):
 
 ROUTE_DECISION_REASON_CODES: Final = frozenset(
     {
+        "budget_exceeded",
         "data_class_not_allowed",
         "invalid_context",
         "no_route",
@@ -130,6 +136,7 @@ ROUTE_TABLE_REASON_CODES: Final = frozenset(
         "duplicate_route_model",
         "duplicate_route_provider",
         "duplicate_route_task",
+        "invalid_budget",
         "invalid_challenger",
         "invalid_model_alias",
         "invalid_route",
@@ -158,8 +165,10 @@ _TABLE_FIELDS: Final = frozenset({"providers", "routes"})
 _REQUIRED_ROUTE_FIELDS: Final = frozenset(
     {"route_id", "surface", "tasks", "models", "providers", "data_class"}
 )
-_ROUTE_FIELDS: Final = _REQUIRED_ROUTE_FIELDS | {"challenger"}
+_ROUTE_FIELDS: Final = _REQUIRED_ROUTE_FIELDS | {"challenger", "budget"}
 _CHALLENGER_FIELDS: Final = frozenset({"provider_id", "sample_fraction"})
+_BUDGET_LIMITS: Final = ("max_requests", "max_input_chars", "max_tokens")
+_BUDGET_FIELDS: Final = frozenset({"window_seconds", *_BUDGET_LIMITS})
 _TABLE_DIGEST_DOMAIN: Final = b"openmed.model_router.route_table.v1\0"
 _DATA_CLASS_ORDER: Final = {value: rank for rank, value in enumerate(DataClass)}
 _EGRESS_ORDER: Final = {value: rank for rank, value in enumerate(EgressClass)}
@@ -269,6 +278,97 @@ class ChallengerSpec:
 
 
 @dataclass(frozen=True)
+class RouteBudget:
+    """Per-route caps for one fixed window.
+
+    :class:`~openmed.service.model_router.budgets.RouteBudgetLedger` counts
+    each route's usage in windows of ``window_seconds`` on an injected clock
+    and denies a call with ``budget_exceeded`` before the provider is called.
+
+    Attributes:
+        window_seconds: Window length in seconds; a positive finite number.
+        max_requests: Most admitted requests per window, or ``None``.
+        max_input_chars: Most redacted input characters per window, or
+            ``None``.
+        max_tokens: Most upstream-reported tokens per window, or ``None``.
+            Tokens are known only after a call, so the route closes once the
+            recorded tokens reach the cap.
+
+    Raises:
+        ModelRouteError: With ``invalid_budget`` when the window is not a
+            positive finite number, a cap is not a positive integer, or no
+            cap is set.
+    """
+
+    window_seconds: float
+    max_requests: Optional[int] = None
+    max_input_chars: Optional[int] = None
+    max_tokens: Optional[int] = None
+
+    def __post_init__(self) -> None:
+        window = self.window_seconds
+        if (
+            isinstance(window, bool)
+            or not isinstance(window, (int, float))
+            or not math.isfinite(window)
+            or window <= 0
+        ):
+            raise ModelRouteError("invalid_budget")
+        limits = [getattr(self, name) for name in _BUDGET_LIMITS]
+        if all(limit is None for limit in limits):
+            raise ModelRouteError("invalid_budget")
+        for limit in limits:
+            if limit is not None and (
+                isinstance(limit, bool) or not isinstance(limit, int) or limit < 1
+            ):
+                raise ModelRouteError("invalid_budget")
+        object.__setattr__(self, "window_seconds", float(window))
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, Any]) -> "RouteBudget":
+        """Build a budget from its JSON object form.
+
+        Args:
+            value: Mapping with ``window_seconds`` and at least one of
+                ``max_requests``, ``max_input_chars`` and ``max_tokens``.
+                Unknown fields are refused.
+
+        Returns:
+            The validated budget.
+
+        Raises:
+            ModelRouteError: With ``invalid_budget`` for a malformed mapping.
+        """
+
+        if (
+            not isinstance(value, Mapping)
+            or not set(value) <= _BUDGET_FIELDS
+            or "window_seconds" not in value
+        ):
+            raise ModelRouteError("invalid_budget")
+        return cls(
+            window_seconds=value["window_seconds"],
+            max_requests=value.get("max_requests"),
+            max_input_chars=value.get("max_input_chars"),
+            max_tokens=value.get("max_tokens"),
+        )
+
+    def to_safe_dict(self) -> dict[str, Any]:
+        """Return the budget as a JSON-ready mapping of operator settings.
+
+        Returns:
+            ``window_seconds`` and every cap; an unset cap is ``None``.
+        """
+
+        return {
+            "window_seconds": self.window_seconds,
+            "max_requests": self.max_requests,
+            "max_input_chars": self.max_input_chars,
+            "max_tokens": self.max_tokens,
+        }
+
+
+@dataclass(frozen=True)
 class ModelRoute:
     """One route: where calls for a surface, task and model alias may go.
 
@@ -284,6 +384,8 @@ class ModelRoute:
             carrying a more sensitive class do not match the route.
         challenger: Optional shadow challenger; ``None`` (the default) means
             the route is never shadowed.
+        budget: Optional per-window caps; ``None`` (the default) means the
+            route has no budget.
 
     Raises:
         ModelRouteError: If a field is invalid.
@@ -296,12 +398,15 @@ class ModelRoute:
     providers: tuple[str, ...]
     data_class: DataClass
     challenger: Optional[ChallengerSpec] = None
+    budget: Optional[RouteBudget] = None
 
     def __post_init__(self) -> None:
         if self.challenger is not None and not isinstance(
             self.challenger, ChallengerSpec
         ):
             raise ModelRouteError("invalid_challenger")
+        if self.budget is not None and not isinstance(self.budget, RouteBudget):
+            raise ModelRouteError("invalid_budget")
         if (
             not isinstance(self.route_id, str)
             or _ROUTE_ID_RE.fullmatch(self.route_id) is None
@@ -348,7 +453,8 @@ class ModelRoute:
         Args:
             value: Mapping with ``route_id``, ``surface``, ``tasks``,
                 ``models``, ``providers`` and ``data_class``, and optionally
-                a ``challenger`` object (see :meth:`ChallengerSpec.from_mapping`).
+                a ``challenger`` object (see :meth:`ChallengerSpec.from_mapping`)
+                and a ``budget`` object (see :meth:`RouteBudget.from_mapping`).
                 Unknown fields are refused.
 
         Returns:
@@ -366,6 +472,7 @@ class ModelRoute:
         if not _REQUIRED_ROUTE_FIELDS <= set(value):
             raise ModelRouteError("invalid_route")
         challenger = value.get("challenger")
+        budget = value.get("budget")
         return cls(
             route_id=value["route_id"],
             surface=value["surface"],
@@ -376,6 +483,7 @@ class ModelRoute:
             challenger=(
                 None if challenger is None else ChallengerSpec.from_mapping(challenger)
             ),
+            budget=None if budget is None else RouteBudget.from_mapping(budget),
         )
 
     def serves(self, surface: RouteSurface, task: str, model: str) -> bool:
@@ -409,9 +517,9 @@ class ModelRoute:
 
         Returns:
             ``route_id``, ``surface``, ``tasks``, ``models``, ``providers``
-            and ``data_class``, plus ``challenger`` when the route has one.
-            A route without a challenger keeps the same view, and so the same
-            table digest, as before challengers existed.
+            and ``data_class``, plus ``challenger`` and ``budget`` when the
+            route has them. A route without either keeps the same view, and
+            so the same table digest, as before these options existed.
         """
 
         view: dict[str, Any] = {
@@ -424,6 +532,8 @@ class ModelRoute:
         }
         if self.challenger is not None:
             view["challenger"] = self.challenger.to_safe_dict()
+        if self.budget is not None:
+            view["budget"] = self.budget.to_safe_dict()
         return view
 
 
@@ -789,6 +899,7 @@ __all__ = [
     "DataClass",
     "ModelRoute",
     "ModelRouteError",
+    "RouteBudget",
     "RouteContext",
     "RouteDecision",
     "RouteOutcome",
