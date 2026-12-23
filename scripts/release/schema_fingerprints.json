@@ -2582,7 +2582,7 @@
     "schema_version": "openmed.model.lifecycle.v1"
   },
   "openmed/core/schemas/json/model_route_table.schema.json": {
-    "fingerprint": "sha256:e1b2a13bcc932ad9e1e3feb032b8ba157c4e93e4acf413a9872ceb0f58977cf9",
+    "fingerprint": "sha256:c0af25106e2ee364ac2a669d582ec12fb85c3c73a659afd481718865aeeb9f0a",
     "properties": [
       "providers",
       "routes",

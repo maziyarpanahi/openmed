@@ -12,7 +12,7 @@ from copy import deepcopy
 from dataclasses import asdict, replace
 from datetime import datetime
 from inspect import Signature
-from typing import Annotated, Any, Callable, Dict, Optional
+from typing import TYPE_CHECKING, Annotated, Any, Callable, Dict, Optional
 
 import openmed
 from openmed.agent.security.injection_guard import (
@@ -134,6 +134,9 @@ from openmed.utils.deprecation import (
 )
 from openmed.utils.gateway import normalize_text, validate_language
 from openmed.utils.validation import validate_model_name
+
+if TYPE_CHECKING:
+    from openmed.service.model_router.routes import RouteTable
 
 # Every publicly registered PII language code, including the routes that carry
 # no bundled weights. Callers must pass their own model for those. This is the
@@ -1995,12 +1998,30 @@ def build_mcp_tool_handlers(
     governance_consent_policy: Optional[ConsentReceiptPolicy] = None,
     governance_consent_receipt_provider: Optional[GovernedConsentProvider] = None,
     governance_clock: Optional[Callable[[], datetime]] = None,
+    route_table: Optional["RouteTable"] = None,
+    decision_provider_id: Optional[str] = None,
 ) -> dict[str, Callable[..., Dict[str, Any]]]:
     """Return the MCP tool-name -> handler mapping bound to a runtime provider.
 
     Exposed at module level so the tool-schema drift guard can assert this set
-    of registered tool names matches the canonical registry specs.
+    of registered tool names matches the canonical registry specs. With a
+    ``route_table``, ``openmed_decide`` resolves a route decision before every
+    backend call (see
+    :mod:`openmed.service.model_router.decision_providers`); the table must
+    declare the decision backend as ``decision_provider_id`` (the backend's
+    ``identity.backend_id`` by default).
     """
+
+    if route_table is not None:
+        from openmed.service.model_router.decision_providers import (
+            routed_service_backend,
+        )
+
+        decision_backend = routed_service_backend(
+            decision_backend or DETERMINISTIC_DECISION_BACKEND,
+            route_table,
+            provider_id=decision_provider_id,
+        )
 
     handlers: dict[str, Callable[..., Dict[str, Any]]] = {
         "openmed_analyze_text": lambda **kwargs: openmed_analyze_text(
@@ -2131,6 +2152,8 @@ def _register_tools(
     governance_consent_policy: Optional[ConsentReceiptPolicy] = None,
     governance_consent_receipt_provider: Optional[GovernedConsentProvider] = None,
     governance_clock: Optional[Callable[[], datetime]] = None,
+    route_table: Optional["RouteTable"] = None,
+    decision_provider_id: Optional[str] = None,
 ) -> None:
     governed_policy = (
         governance_consent_policy
@@ -2149,6 +2172,8 @@ def _register_tools(
         governance_consent_policy=governed_policy,
         governance_consent_receipt_provider=governance_consent_receipt_provider,
         governance_clock=governance_clock,
+        route_table=route_table,
+        decision_provider_id=decision_provider_id,
     )
     for spec in TOOL_REGISTRY.latest_specs():
         registered_spec = (
@@ -2334,8 +2359,15 @@ def create_mcp_server(
     governance_consent_policy: Optional[ConsentReceiptPolicy] = None,
     governance_consent_receipt_provider: Optional[GovernedConsentProvider] = None,
     governance_clock: Optional[Callable[[], datetime]] = None,
+    route_table: Optional["RouteTable"] = None,
+    decision_provider_id: Optional[str] = None,
 ) -> Any:
-    """Create a FastMCP server exposing OpenMed tools, resources, and prompts."""
+    """Create a FastMCP server exposing OpenMed tools, resources, and prompts.
+
+    A ``route_table`` routes every ``openmed_decide`` backend call first; the
+    table declares the decision backend as ``decision_provider_id``. Without
+    one, decisions behave as before.
+    """
     if consent_policy is not None and consent_verifier is not None:
         raise ConfigurationError(
             "Provide consent_policy or consent_verifier, not both. Remove one "
@@ -2454,6 +2486,8 @@ def create_mcp_server(
         governance_consent_policy=governance_consent_policy,
         governance_consent_receipt_provider=governance_consent_receipt_provider,
         governance_clock=governance_clock,
+        route_table=route_table,
+        decision_provider_id=decision_provider_id,
     )
     _register_resources(server, runtime_provider)
     _register_prompts(server)

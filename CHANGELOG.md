@@ -76,6 +76,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keeps in-process counters on an injected clock, denies with `budget_exceeded`
   before the provider is called and emits value-free budget events (route id,
   dimension and counts) (#5141).
+- Register decision-server backends as model-router providers: a route table
+  declares a decision server with `"kind": "decision_server"` (the
+  `system_one` or `openai_decisions` API shape, `loopback` or
+  `private_network` only, `public_internet` refused),
+  `load_decision_provider` derives its egress class from the backend's scope
+  and refuses a mismatch, and `route_decision_backend` resolves a route
+  decision before every call, so an unrouted call, or a redacted request that
+  trips the safety sweep, returns `decision_route_denied` before any socket
+  opens. The service and MCP decision surfaces route when a table is
+  configured (#5178).
 
 ## [4.3.0] - 2026-12-22
 

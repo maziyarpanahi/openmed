@@ -31,13 +31,35 @@
       "required": ["provider_id", "api_shape", "egress_class"],
       "properties": {
         "provider_id": {"$ref": "#/$defs/id"},
-        "api_shape": {"enum": ["openmed_local", "openai_chat", "messages"]},
+        "api_shape": {
+          "enum": [
+            "openmed_local",
+            "openai_chat",
+            "messages",
+            "system_one",
+            "openai_decisions"
+          ]
+        },
         "egress_class": {
           "enum": ["local_only", "loopback", "private_network", "public_internet"]
         },
         "endpoint": {"type": "string", "minLength": 1, "maxLength": 2048},
-        "credential_file": {"type": "string", "minLength": 1, "maxLength": 4096}
-      }
+        "credential_file": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "kind": {
+          "description": "Provider kind. Only decision_server is defined; omit it for a model provider.",
+          "const": "decision_server"
+        },
+        "unix_socket": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "path": {"type": "string", "minLength": 1, "maxLength": 256},
+        "model_id": {"type": "string", "minLength": 1, "maxLength": 256},
+        "revision": {"type": "string", "minLength": 1, "maxLength": 256},
+        "license_id": {"type": "string", "minLength": 1, "maxLength": 256},
+        "license_sha256": {"type": "string", "minLength": 1, "maxLength": 256},
+        "served_model": {"type": "string", "minLength": 1, "maxLength": 256},
+        "contains_phi": {"type": "boolean"}
+      },
+      "if": {"required": ["kind"]},
+      "then": {"required": ["model_id", "revision", "license_id"]}
     },
     "route": {
       "type": "object",
