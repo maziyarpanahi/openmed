@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Final, NoReturn, TypeVar
 
+from openmed.core.errors import LegacyRootedError
+
 from ..frame_sampling_manifest import FrameSamplingManifest, SamplingMode
 
 __all__ = [
@@ -71,7 +73,7 @@ _ESTIMATOR_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 
 
-class PoseContractError(ValueError):
+class PoseContractError(ValueError, LegacyRootedError):
     """Stable, value-free rejection code; never echoes a coordinate."""
 
 
