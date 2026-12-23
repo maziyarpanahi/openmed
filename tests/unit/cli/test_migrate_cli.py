@@ -539,7 +539,10 @@ def test_mixed_directory_produces_the_expected_counts(
         "ignored": 2,
         "invalid": 2 if fifo else 1,
         "scanned": 7,
+        "written": 0,
     }
+    assert data["write_skipped"] == {}
+    assert data["unknown_span_evidence_keys"] == {}
 
 
 def test_symlink_outside_the_directory_is_refused_and_counted_invalid(
@@ -593,6 +596,8 @@ def test_records_output_holds_counts_schema_ids_and_versions_only(
         "outcomes",
         "reasons",
         "records",
+        "unknown_span_evidence_keys",
+        "write_skipped",
         "written",
     }
     for group in data["groups"]:
@@ -637,16 +642,31 @@ def test_records_human_output_summarises_groups(
     ]
 
 
-def test_records_requires_the_dry_run_flag(
+def test_records_is_a_dry_run_without_a_mode_flag(
+    records_registry: MigratorRegistry,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _mixed_store(tmp_path)
+    before = _tree(tmp_path)
+
+    assert main(["migrate", "records", str(root), "--json"]) == 0
+
+    data = json.loads(capsys.readouterr().out)["data"]
+    assert (data["dry_run"], data["written"]) == (True, False)
+    assert _tree(tmp_path) == before
+
+
+def test_records_dry_run_and_write_are_mutually_exclusive(
     records_registry: MigratorRegistry,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     with pytest.raises(SystemExit) as caught:
-        main(["migrate", "records", str(tmp_path)])
+        main(["migrate", "records", str(tmp_path), "--dry-run", "--write"])
 
     assert caught.value.code == 2
-    assert "--dry-run" in capsys.readouterr().err
+    assert "--write" in capsys.readouterr().err
 
 
 def test_records_bounds_file_size_and_line_length(
