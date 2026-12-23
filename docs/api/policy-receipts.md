@@ -117,6 +117,14 @@ Key rotation and revocation are the caller's policy: resolve the key from the
 receipt's `key_id` with your own key store before calling
 `verify_policy_receipt`.
 
+## REST responses
+
+`POST /pii/deidentify` and `POST /v1/decisions` return a `receipt` member when
+the request opts in with `Prefer: return=receipt` or `include_receipt=true`.
+OpenMed 5.0 makes it the default. See
+[Policy receipts](../migration.md#policy-receipts) for the opt-in, the signing
+key settings and the deprecation headers on responses that do not opt in.
+
 ## Projections
 
 Bespoke receipts keep their own shape and project onto the envelope. A class
