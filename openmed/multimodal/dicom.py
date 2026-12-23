@@ -3255,7 +3255,7 @@ def _dummy_value(element: Any, context: _Context) -> Any:
 
 def _clean_profile_text(value: Any, context: _Context) -> str:
     text = str(value)
-    if not text:
+    if not any(character.isalnum() for character in text):
         return text
     if context.detector is None:
         raise DicomDeidentificationError("profile_detector_required")
