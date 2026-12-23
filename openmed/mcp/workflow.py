@@ -48,7 +48,7 @@ class TransientWorkflowError(WorkflowError):
     """Raised by step adapters to signal a retryable transient failure."""
 
 
-CLINICAL_PIPELINE_SCHEMA_VERSION = "openmed.clinical_pipeline.v1"
+CLINICAL_PIPELINE_SCHEMA_VERSION = "openmed.clinical_pipeline.v2"
 CLINICAL_ARTIFACT_SCHEMA_VERSION = "openmed.clinical_artifact.v1"
 EXTERNAL_LLM_CAPABLE_STAGES = frozenset({"ground"})
 _CLINICAL_STAGE_INDEX = {

@@ -609,6 +609,116 @@
         "title": "DeidentifyJobRequest",
         "type": "object"
       },
+      "EvidenceRef": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "digest"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "location"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "text_span"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "required": [
+                "location"
+              ]
+            }
+          }
+        ],
+        "description": "Value-free reference to evidence by digest (platform contract item E1). It never carries the evidence, a path, a URL or a raw value.",
+        "properties": {
+          "digest": {
+            "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+            "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "evidence_schema": {
+            "description": "Controlled schema identifier of the referenced document.",
+            "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+            "type": "string"
+          },
+          "evidence_type": {
+            "description": "Controlled token naming what the evidence is.",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "kind": {
+            "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+            "enum": [
+              "digest",
+              "text_span"
+            ]
+          },
+          "location": {
+            "additionalProperties": false,
+            "description": "Journey text_span coordinates; end must be greater than start.",
+            "properties": {
+              "end": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "start": {
+                "maximum": 9007199254740990,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "end",
+              "start"
+            ],
+            "type": "object"
+          },
+          "locator": {
+            "description": "Opaque id of the artifact in a local store; never a path or URL.",
+            "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+            "type": "string"
+          },
+          "media_type": {
+            "maxLength": 127,
+            "minLength": 3,
+            "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "digest",
+          "evidence_type",
+          "kind",
+          "schema_version"
+        ],
+        "title": "OpenMedEvidenceRef",
+        "type": "object"
+      },
       "FixedOptionDecisionRequest": {
         "$id": "https://openmed.dev/schemas/decision-request/1.2.0",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2751,6 +2861,180 @@
         "title": "OpenAI-compatible Decisions Request",
         "type": "object"
       },
+      "OpenMedSpan": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "keep",
+              "redact",
+              "replace",
+              "mask",
+              "hash",
+              "format_preserve"
+            ],
+            "type": "string"
+          },
+          "canonical_label": {
+            "enum": [
+              "ACCOUNT_NUMBER",
+              "AGE",
+              "AMOUNT",
+              "API_KEY",
+              "BIC",
+              "BITCOIN_ADDRESS",
+              "BUILDING_NUMBER",
+              "CREDIT_CARD",
+              "CREDIT_CARD_ISSUER",
+              "CURRENCY",
+              "CVV",
+              "DATE",
+              "DATE_OF_BIRTH",
+              "EMAIL",
+              "ETHEREUM_ADDRESS",
+              "EYE_COLOR",
+              "FIRST_NAME",
+              "GENDER",
+              "GPS_COORDINATES",
+              "HEIGHT",
+              "IBAN",
+              "ID_NUM",
+              "IMEI",
+              "IP_ADDRESS",
+              "JOB_DEPARTMENT",
+              "JOB_TITLE",
+              "LAST_NAME",
+              "LITECOIN_ADDRESS",
+              "LOCATION",
+              "MAC_ADDRESS",
+              "MASKED_NUMBER",
+              "MIDDLE_NAME",
+              "OCCUPATION",
+              "ORDINAL_DIRECTION",
+              "ORGANIZATION",
+              "OTHER",
+              "PASSWORD",
+              "PERSON",
+              "PHONE",
+              "PIN",
+              "PREFIX",
+              "SSN",
+              "STREET_ADDRESS",
+              "TIME",
+              "URL",
+              "USER_AGENT",
+              "USERNAME",
+              "VEHICLE_REGISTRATION",
+              "VIN",
+              "ZIPCODE"
+            ],
+            "type": "string"
+          },
+          "detector": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "doc_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "end": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "entity_type": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "evidence": {
+            "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceRef"
+            },
+            "type": "array"
+          },
+          "metadata": {
+            "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
+            "type": "object"
+          },
+          "policy_label": {
+            "enum": [
+              "DIRECT_IDENTIFIER",
+              "QUASI_IDENTIFIER",
+              "SENSITIVE_ATTRIBUTE",
+              "CLINICAL_CONCEPT"
+            ],
+            "type": "string"
+          },
+          "regulatory_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "replacement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reversible_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "schema_version": {
+            "const": 2,
+            "type": "integer"
+          },
+          "score": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "section": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "text_hash": {
+            "pattern": "^hmac-sha256:[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "doc_id",
+          "start",
+          "end",
+          "text_hash",
+          "entity_type",
+          "canonical_label",
+          "policy_label",
+          "regulatory_tags",
+          "score",
+          "detector",
+          "evidence",
+          "action",
+          "replacement",
+          "reversible_id",
+          "section",
+          "metadata"
+        ],
+        "title": "OpenMedSpan",
+        "type": "object"
+      },
       "PIIDeidentifyRequest": {
         "additionalProperties": false,
         "description": "Request schema for /pii/deidentify.",
@@ -4814,6 +5098,48 @@
             "content": {
               "application/json": {
                 "schema": {}
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "One NDJSON line. `chunk` events carry redacted text; the `final` event carries the audit record and the canonical spans, whose `evidence` is a list of `EvidenceRef` locators (offsets and digests, never text); an `error` event ends a failed stream.",
+                  "properties": {
+                    "audit": {
+                      "type": "object"
+                    },
+                    "error": {
+                      "type": "object"
+                    },
+                    "index": {
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    "mapping": {
+                      "type": "object"
+                    },
+                    "redacted_text": {
+                      "type": "string"
+                    },
+                    "spans": {
+                      "items": {
+                        "$ref": "#/components/schemas/OpenMedSpan"
+                      },
+                      "type": "array"
+                    },
+                    "type": {
+                      "enum": [
+                        "chunk",
+                        "final",
+                        "error"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "type": "object"
+                }
               }
             },
             "description": "Successful Response"

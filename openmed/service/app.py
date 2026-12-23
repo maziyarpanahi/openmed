@@ -280,6 +280,7 @@ from .smart_backend import (
     authorize_smart_backend_config,
 )
 from .streaming import (
+    NDJSON_MEDIA_TYPE,
     STREAM_ROUTE_PATHS,
     NDJSONStreamControls,
     PIIDeidentifyStreamRequest,
@@ -498,6 +499,76 @@ def _deidentify_response_schema() -> Dict[str, Any]:
         },
         "additionalProperties": True,
     }
+
+
+#: OpenAPI component names of the canonical span and its evidence locators.
+SPAN_SCHEMA_COMPONENT = "OpenMedSpan"
+EVIDENCE_REF_SCHEMA_COMPONENT = "EvidenceRef"
+
+
+def _span_schema_components() -> Dict[str, Dict[str, Any]]:
+    """OpenAPI components for the canonical span and its ``EvidenceRef`` items.
+
+    Both come from the bundled JSON Schemas. The span's ``evidence`` items
+    reference the ``EvidenceRef`` component instead of the schema's local
+    ``$defs`` copy, so REST clients see one locator type.
+    """
+    from openmed.core.schemas.span import load_schema
+
+    evidence_ref = load_schema("evidence_ref")
+    span = load_schema("span")
+    span.pop("$defs", None)
+    for schema in (evidence_ref, span):
+        for keyword in ("$id", "$schema", "schema_version"):
+            schema.pop(keyword, None)
+    span["properties"]["evidence"]["items"] = {
+        "$ref": f"#/components/schemas/{EVIDENCE_REF_SCHEMA_COMPONENT}"
+    }
+    return {
+        SPAN_SCHEMA_COMPONENT: span,
+        EVIDENCE_REF_SCHEMA_COMPONENT: evidence_ref,
+    }
+
+
+def _deidentify_stream_event_schema() -> Dict[str, Any]:
+    """OpenAPI schema of one NDJSON event of the streaming de-identifier."""
+    return {
+        "type": "object",
+        "description": (
+            "One NDJSON line. `chunk` events carry redacted text; the `final` "
+            "event carries the audit record and the canonical spans, whose "
+            "`evidence` is a list of `EvidenceRef` locators (offsets and "
+            "digests, never text); an `error` event ends a failed stream."
+        ),
+        "required": ["type"],
+        "properties": {
+            "type": {"type": "string", "enum": ["chunk", "final", "error"]},
+            "index": {"type": "integer", "minimum": 0},
+            "redacted_text": {"type": "string"},
+            "audit": {"type": "object"},
+            "spans": {
+                "type": "array",
+                "items": {"$ref": f"#/components/schemas/{SPAN_SCHEMA_COMPONENT}"},
+            },
+            "mapping": {"type": "object"},
+            "error": {"type": "object"},
+        },
+        "additionalProperties": True,
+    }
+
+
+def _install_span_schema_components(app: FastAPI) -> None:
+    """Add the span and ``EvidenceRef`` components to the OpenAPI document."""
+    previous_openapi = app.openapi
+
+    def openapi() -> Dict[str, Any]:
+        spec = previous_openapi()
+        spec.setdefault("components", {}).setdefault("schemas", {}).update(
+            _span_schema_components()
+        )
+        return spec
+
+    app.openapi = openapi  # type: ignore[method-assign]
 
 
 def _policy_receipt_schema_ref() -> Dict[str, Any]:
@@ -2894,7 +2965,20 @@ def create_app(
             return _with_deidentification_receipt(request.app.state, payload, active)
         return active
 
-    @app.post("/pii/deidentify/stream")
+    @app.post(
+        "/pii/deidentify/stream",
+        openapi_extra={
+            "responses": {
+                "200": {
+                    "content": {
+                        NDJSON_MEDIA_TYPE: {
+                            "schema": _deidentify_stream_event_schema(),
+                        }
+                    }
+                }
+            }
+        },
+    )
     async def pii_deidentify_stream(
         payload: PIIDeidentifyStreamRequest,
         request: Request,
@@ -3386,6 +3470,7 @@ def create_app(
     mount_workflow_routes(
         app, service=workflow_service, policy=workflow_policy, clock=workflow_clock
     )
+    _install_span_schema_components(app)
 
     if app.state.tracing.enabled:
         app.add_middleware(

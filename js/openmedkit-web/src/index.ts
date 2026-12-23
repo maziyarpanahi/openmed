@@ -9,12 +9,14 @@ import { OpenMedError } from "./errors";
 import { resolveOfflineOnly } from "./offline";
 import { createTaskPack, type TaskPack } from "./packs";
 import {
+  OPENMED_EVIDENCE_REF_SCHEMA_VERSION,
   OPENMED_SPAN_SCHEMA_VERSION,
   type DeidentifyOptions,
   type ExtractPiiOptions,
   type LoadModelOptions,
   type ModelLoader,
   type OpenMedDeidentifyResult,
+  type EvidenceRef,
   type OpenMedSpan,
   type SpanAction,
   type TokenClassificationPipeline,
@@ -28,6 +30,7 @@ export type { IntendedUse, RegulatoryTier } from "./types";
 
 export {
   CANONICAL_LABELS,
+  OPENMED_EVIDENCE_REF_SCHEMA_VERSION,
   OPENMED_SPAN_SCHEMA_VERSION,
   POLICY_LABELS,
   SPAN_ACTIONS,
@@ -36,6 +39,8 @@ export type {
   CanonicalLabel,
   DecodedEntitySpan,
   DeidentifyOptions,
+  EvidenceLocation,
+  EvidenceRef,
   ExtractPiiOptions,
   LoadModelOptions,
   LoadOnnxModelOptions,
@@ -642,21 +647,20 @@ export async function extractPii(
     const spans: OpenMedSpan[] = [];
     for (const entity of decoded) {
       const surface = text.slice(entity.start, entity.end);
+      const textHash = await hmacTextHash(surface, hashSecret);
       spans.push({
         schema_version: OPENMED_SPAN_SCHEMA_VERSION,
         doc_id: options.docId ?? "document",
         start: entity.start,
         end: entity.end,
-        text_hash: await hmacTextHash(surface, hashSecret),
+        text_hash: textHash,
         entity_type: entity.entity_type,
         canonical_label: entity.canonical_label,
         policy_label: entity.policy_label,
         regulatory_tags: [...(options.regulatoryTags ?? [])],
         score: entity.score,
         detector: options.detector ?? "transformersjs",
-        evidence: {
-          token_count: entity.token_count,
-        },
+        evidence: spanTextLocator(entity.start, entity.end, textHash),
         action: "keep",
         replacement: null,
         reversible_id: null,
@@ -664,6 +668,7 @@ export async function extractPii(
         metadata: {
           ...(options.model || !options.pipeline ? { model } : {}),
           ...(options.metadata ?? {}),
+          detection: { token_count: entity.token_count },
         },
       });
     }
@@ -765,6 +770,28 @@ export function spansToRedactedText(text: string, spans: OpenMedSpan[]): string 
       redacted.slice(span.end);
   }
   return redacted;
+}
+
+/**
+ * Return a span's own source locator: one `text_span` reference over
+ * `[start, end)` whose digest is the span's `text_hash`, or no locator for an
+ * empty range. Locators carry offsets and digests, never text.
+ */
+export function spanTextLocator(
+  start: number,
+  end: number,
+  textHash: `hmac-sha256:${string}`,
+): EvidenceRef[] {
+  if (end <= start) return [];
+  return [
+    {
+      schema_version: OPENMED_EVIDENCE_REF_SCHEMA_VERSION,
+      kind: "text_span",
+      evidence_type: "text",
+      digest: textHash,
+      location: { start, end },
+    },
+  ];
 }
 
 export async function hmacTextHash(

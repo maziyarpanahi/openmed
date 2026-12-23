@@ -1359,6 +1359,10 @@ _WORKFLOW_RESULT_OUTPUT = _object(
     ),
 )
 _OPENMED_SPAN_OUTPUT = _openmed_span_schema()
+#: Major version of every tool whose input or output embeds the span schema.
+#: 5.0 span evidence is a list of EvidenceRef locators (span schema version 2),
+#: an incompatible change to those schemas.
+SPAN_EVIDENCE_TOOL_VERSION = "2.0.0"
 _CLINICAL_STAGE_SCHEMA = _schema(
     "string",
     enum=list(CLINICAL_STAGE_ORDER),
@@ -1387,7 +1391,7 @@ _CLINICAL_TRACE_OUTPUT = _object(
 )
 _GROUND_OUTPUT = _object(
     properties={
-        "schema_version": _schema("string", enum=["openmed.ground.v1"]),
+        "schema_version": _schema("string", enum=["openmed.ground.v2"]),
         "status": _schema(
             "string",
             enum=["completed", "failed", "unimplemented"],
@@ -1472,7 +1476,7 @@ _GROUNDING_FACADE_OUTPUT = _object(
 )
 _EXPORT_FHIR_OUTPUT = _object(
     properties={
-        "schema_version": _schema("string", enum=["openmed.export_fhir.v1"]),
+        "schema_version": _schema("string", enum=["openmed.export_fhir.v2"]),
         "status": _schema(
             "string",
             enum=["completed", "failed", "unimplemented"],
@@ -1494,7 +1498,7 @@ _EXPORT_FHIR_OUTPUT = _object(
 )
 _RISK_SCORE_OUTPUT = _object(
     properties={
-        "schema_version": _schema("string", enum=["openmed.risk_score.v1"]),
+        "schema_version": _schema("string", enum=["openmed.risk_score.v2"]),
         "status": _schema(
             "string",
             enum=["completed", "failed", "unimplemented"],
@@ -1510,7 +1514,7 @@ _CLINICAL_PIPELINE_OUTPUT = _object(
     properties={
         "schema_version": _schema(
             "string",
-            enum=["openmed.clinical_pipeline.v1"],
+            enum=["openmed.clinical_pipeline.v2"],
         ),
         "status": _schema(
             "string",
@@ -1769,6 +1773,7 @@ def _tool_spec(
     destructive_hint: bool = False,
     idempotent_hint: bool = True,
     open_world_hint: bool = False,
+    version: str = "1.0.0",
 ) -> ToolSpec:
     return ToolSpec(
         name=name,
@@ -1781,6 +1786,7 @@ def _tool_spec(
         destructive_hint=destructive_hint,
         idempotent_hint=idempotent_hint,
         open_world_hint=open_world_hint,
+        version=version,
     )
 
 
@@ -2121,6 +2127,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_ground",
+        version=SPAN_EVIDENCE_TOOL_VERSION,
         title="Ground Clinical Spans",
         description=(
             "Ground canonical OpenMedSpan artifacts to clinical coding systems."
@@ -2197,6 +2204,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_export_fhir",
+        version=SPAN_EVIDENCE_TOOL_VERSION,
         title="Export Clinical Spans to FHIR",
         description="Export canonical OpenMedSpan artifacts to a FHIR Bundle.",
         read_only_hint=True,
@@ -2221,6 +2229,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_risk_score",
+        version=SPAN_EVIDENCE_TOOL_VERSION,
         title="Score Clinical Re-identification Risk",
         description=(
             "Score residual re-identification risk over de-identified clinical "
@@ -2255,6 +2264,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_clinical_pipeline",
+        version=SPAN_EVIDENCE_TOOL_VERSION,
         title="Plan Clinical Pipeline",
         description=(
             "Plan and validate declarative clinical stages without silently "
@@ -2427,6 +2437,8 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
 CLINICAL_WORKFLOW_NAME = "openmed_clinical_workflow"
 CLINICAL_WORKFLOW_SPEC = WorkflowSpec(
     name=CLINICAL_WORKFLOW_NAME,
+    # 2.0.0: span artifacts carry EvidenceRef locators (span schema version 2).
+    version=SPAN_EVIDENCE_TOOL_VERSION,
     description=(
         "Local-first de-identification, clinical extraction, grounding, FHIR "
         "export, and residual-risk workflow with PHI-safe intermediate artifacts."
@@ -2451,43 +2463,43 @@ CLINICAL_WORKFLOW_SPEC = WorkflowSpec(
         ),
         WorkflowArtifactSpec(
             name="detect",
-            schema_id="openmed.clinical_artifact.detect.v1",
+            schema_id="openmed.clinical_artifact.detect.v2",
             schema=_DETECT_ARTIFACT_OUTPUT,
             source_tool="openmed_clinical_pipeline",
         ),
         WorkflowArtifactSpec(
             name="context",
-            schema_id="openmed.clinical_artifact.context.v1",
+            schema_id="openmed.clinical_artifact.context.v2",
             schema=_CONTEXT_ARTIFACT_OUTPUT,
             source_tool="openmed_clinical_pipeline",
         ),
         WorkflowArtifactSpec(
             name="sections",
-            schema_id="openmed.clinical_artifact.sections.v1",
+            schema_id="openmed.clinical_artifact.sections.v2",
             schema=_SECTIONS_ARTIFACT_OUTPUT,
             source_tool="openmed_clinical_pipeline",
         ),
         WorkflowArtifactSpec(
             name="relations",
-            schema_id="openmed.clinical_artifact.relations.v1",
+            schema_id="openmed.clinical_artifact.relations.v2",
             schema=_RELATIONS_ARTIFACT_OUTPUT,
             source_tool="openmed_clinical_pipeline",
         ),
         WorkflowArtifactSpec(
             name="ground",
-            schema_id="openmed.ground.v1",
+            schema_id="openmed.ground.v2",
             schema=_GROUND_OUTPUT,
             source_tool="openmed_ground",
         ),
         WorkflowArtifactSpec(
             name="export",
-            schema_id="openmed.export_fhir.v1",
+            schema_id="openmed.export_fhir.v2",
             schema=_EXPORT_FHIR_OUTPUT,
             source_tool="openmed_export_fhir",
         ),
         WorkflowArtifactSpec(
             name="risk",
-            schema_id="openmed.risk_score.v1",
+            schema_id="openmed.risk_score.v2",
             schema=_RISK_SCORE_OUTPUT,
             source_tool="openmed_risk_score",
         ),
@@ -2504,6 +2516,7 @@ __all__ = [
     "CLINICAL_STAGE_ORDER",
     "CLINICAL_WORKFLOW_NAME",
     "CLINICAL_WORKFLOW_SPEC",
+    "SPAN_EVIDENCE_TOOL_VERSION",
     "TOOL_REGISTRY",
     "TOOL_SPECS",
     "PluginTool",

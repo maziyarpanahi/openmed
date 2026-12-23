@@ -1214,7 +1214,7 @@ def openmed_ground(
             metadata["grounding"] = deepcopy(concept)
             safe_spans[span_index]["metadata"] = metadata
         response = {
-            "schema_version": "openmed.ground.v1",
+            "schema_version": "openmed.ground.v2",
             "status": "completed",
             "spans": safe_spans,
             "grounded_concepts": concepts,
@@ -1222,7 +1222,7 @@ def openmed_ground(
         }
     except Exception as error:
         response = {
-            "schema_version": "openmed.ground.v1",
+            "schema_version": "openmed.ground.v2",
             "status": "failed",
             "spans": safe_spans,
             "grounded_concepts": [],
@@ -1303,7 +1303,7 @@ def openmed_export_fhir(
             bundle_type=bundle_type,
         )
         response = {
-            "schema_version": "openmed.export_fhir.v1",
+            "schema_version": "openmed.export_fhir.v2",
             "status": "completed",
             "spans": safe_spans,
             "bundle": bundle,
@@ -1312,7 +1312,7 @@ def openmed_export_fhir(
         }
     except Exception as error:
         response = {
-            "schema_version": "openmed.export_fhir.v1",
+            "schema_version": "openmed.export_fhir.v2",
             "status": "failed",
             "spans": safe_spans,
             "bundle": {},
@@ -1353,7 +1353,7 @@ def openmed_risk_score(
         )
         detailed["record_count"] = record_count
         response = {
-            "schema_version": "openmed.risk_score.v1",
+            "schema_version": "openmed.risk_score.v2",
             "status": "completed",
             "spans": safe_spans,
             "risk_report": safe_risk_summary(detailed),
@@ -1361,7 +1361,7 @@ def openmed_risk_score(
         }
     except Exception as error:
         response = {
-            "schema_version": "openmed.risk_score.v1",
+            "schema_version": "openmed.risk_score.v2",
             "status": "failed",
             "spans": safe_spans,
             "risk_report": {},
@@ -1456,7 +1456,7 @@ def _clinical_detect_stage(
 
     from openmed.core.labels import normalize_label, policy_label_for
     from openmed.core.schemas import OpenMedSpan, hmac_text_hash
-    from openmed.core.schemas.span import _resolve_hmac_secret
+    from openmed.core.schemas.span import _resolve_hmac_secret, span_text_locator
 
     options = dict(stage_options)
     doc_id = str(options.pop("doc_id", "clinical-pipeline"))
@@ -1483,18 +1483,19 @@ def _clinical_detect_stage(
             continue
         label = str(entity.get("label") or "OTHER")
         canonical_label = normalize_label(label, language)
-        surface = artifact.text[start:end]
+        text_hash = hmac_text_hash(artifact.text[start:end], hash_secret)
         canonical_spans.append(
             OpenMedSpan(
                 doc_id=doc_id,
                 start=start,
                 end=end,
-                text_hash=hmac_text_hash(surface, hash_secret),
+                text_hash=text_hash,
                 entity_type=label,
                 canonical_label=canonical_label,
                 policy_label=policy_label_for(canonical_label, language),
                 score=float(entity.get("confidence") or 0.0),
                 detector=str(response.get("model_name") or "openmed"),
+                evidence=span_text_locator(start, end, text_hash),
                 metadata={
                     "pipeline_stage": "detect",
                     "detection": {"pipeline_stage": "detect"},
@@ -1785,7 +1786,8 @@ def _prepare_clinical_spans(
                 },
             ) from exc
         safe = span.to_dict()
-        safe["evidence"] = _remove_input_text(safe["evidence"])
+        # Evidence is a list of validated EvidenceRef locators (offsets and
+        # digests only), so only the free-form metadata needs sanitizing.
         safe["metadata"] = _remove_input_text(safe["metadata"])
         validated.append(span)
         safe_spans.append(safe)
