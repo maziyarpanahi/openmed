@@ -131,7 +131,9 @@ def test_streaming_completion_restores_split_placeholders_without_mapping():
             assert stream_text.rstrip().endswith("data: [DONE]")
 
     content = "".join(
-        event["choices"][0]["delta"].get("content", "") for event in events
+        event["choices"][0]["delta"].get("content", "")
+        for event in events
+        if event["choices"]
     )
     assert SYNTHETIC_NAME in content
     assert "OPENMED_PHI" not in content
@@ -187,7 +189,9 @@ def test_streaming_openai_chunks_restore_placeholder_split_across_events():
         if line.startswith("data: {")
     ]
     content = "".join(
-        event["choices"][0]["delta"].get("content", "") for event in events
+        event["choices"][0]["delta"].get("content", "")
+        for event in events
+        if event["choices"]
     )
     assert content == f"Answer {SYNTHETIC_NAME}"
     assert "OPENMED_PHI" not in response.text

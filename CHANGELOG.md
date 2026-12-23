@@ -124,6 +124,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   trips the safety sweep, returns `decision_route_denied` before any socket
   opens. The service and MCP decision surfaces route when a table is
   configured (#5178).
+- `docs/migration/4.3-to-5.0.md` opens the 4.x to 5.0 migration guide with one
+  section per planned break, and `scripts/release/check_migration_guide_coverage.py`
+  fails when an `announced_breaks` entry, a REST break-allowlist entry or a
+  removed ledger entry does not link to a section of it. The removals ledger
+  accepts a `removed` status for entries that 5.0 deleted (#5099).
+- The `decision_result` record migrator moves stored 4.x decision results to
+  the receipted 2.0.0 result document with a
+  `{"status": "not_recorded", "receipt_type": "decision"}` marker in place of
+  the receipt and reports the step as lossy; `openmed migrate check` shows it.
+  `openmed.core.schemas.policy_receipt.verify_policy_receipt` reports the
+  marker as `receipt_not_recorded`, never as valid, and
+  `not_recorded_receipt` and `is_not_recorded_receipt` build and recognize it
+  (#5164).
+
+### Changed
+
+- `openmed.structured.decision.decide` attaches a value-free `decision` policy
+  receipt to every result, binding it to the backend identity, calibration
+  profile, model license digest and access policy. `DecisionResult.to_dict`
+  and `decision_result_schema()` move to result document schema 2.0.0 with a
+  required `receipt`; `to_unreceipted_dict()` and
+  `unreceipted_decision_result_schema()` keep the 1.x result for the native
+  kits. `POST /v1/decisions` returns a receipt in both request shapes without
+  an opt-in, signed with the receipt signing key when one is configured, and
+  the MCP `openmed_decide` tool moves to version 2.0.0 (#5109).
+- `POST /privacy-gateway/complete` returns a value-free
+  `privacy_gateway.completion` policy receipt, signed with the receipt signing
+  key, in place of the in-process `audit` hash. `PrivacyGatewayResult` drops
+  `audit_record_hash` and `audit_verified` for `receipt`, and the new
+  `openmed.service.receipts.complete_receipt` completes and signs service
+  receipts (#5110).
+- Privacy-proxy chat completions carry a value-free
+  `privacy_proxy.chat_completion` policy receipt: a top-level
+  `openmed_receipt` on JSON responses and one final chunk with empty
+  `choices` before a single `data: [DONE]` on streams, with an
+  `x-openmed-receipt-id` header. Receipts are signed with the service receipt
+  key settings or `create_app(receipt_signing_keyring=...)` (#5094).
 
 ## [4.3.0] - 2026-12-22
 

@@ -162,6 +162,87 @@ mutually exclusive, and every `upstreams` key must be a declared provider.
 resolving again. `decision.to_safe_dict()` holds the outcome, reason code,
 route id, provider id, egress class and table digest, never request content.
 
+## Policy receipts
+
+Every successful chat completion carries a value-free
+[policy receipt](../api/policy-receipts.md#policyreceipt) of type
+`privacy_proxy.chat_completion`:
+
+- JSON responses have a top-level `openmed_receipt` object next to `choices`.
+- Streams end with one extra chunk immediately before `data: [DONE]`. It
+  has the stream's `id`, `created` and `model`, an empty `choices` list and
+  the receipt under `openmed_receipt`. The proxy sends it exactly once, also
+  when the transport ends without a finish reason, and sends a single
+  `[DONE]` after it. `[DONE]` markers from the transport are not forwarded
+  early.
+- The `x-openmed-receipt-id` response header repeats
+  `openmed_receipt.labels.receipt_id`, so a client can match a stream to its
+  receipt before the stream ends.
+
+```json
+{
+  "receipt_type": "privacy_proxy.chat_completion",
+  "decision": "restored",
+  "source_schema": "openmed.privacy_proxy.chat_completion.v1",
+  "policy": {"policy_id": "strict", "version": null, "digest": "sha256:..."},
+  "counts": {
+    "entities": 2,
+    "entities.NAME": 1,
+    "entities.PHONE": 1,
+    "placeholders": 2,
+    "rejected_placeholders": 0,
+    "restored_placeholders": 2,
+    "tripwire_residual_entities": 0,
+    "unreturned_placeholders": 0
+  },
+  "digests": {
+    "redacted_request": "hmac-sha256:...",
+    "redaction_model": "sha256:...",
+    "transport_response": "hmac-sha256:..."
+  },
+  "labels": {"receipt_id": "rcpt_...", "route": "chat_completions"},
+  "flags": {"reply_restored": true, "stream": false, "tripwire_clear": true},
+  "issued_at": "2026-12-23T00:00:00Z",
+  "signature": {"algorithm": "HMAC-SHA256", "key_id": "...", "value": "..."},
+  "schema_version": 1
+}
+```
+
+The receipt records the redaction policy (its name, or `custom` for a name
+that is not a lowercase token, and a digest of its settings), a digest of the
+redaction model name, the entities redacted by category, the placeholders sent
+to the transport, and how many distinct placeholders the reply returned and
+the proxy restored. `unreturned_placeholders` counts placeholders the reply
+never used. A reply with an unknown, malformed or duplicated placeholder is
+rejected with an error instead, so a receipted response always has
+`rejected_placeholders: 0` and `reply_restored: true`. A tripwire hit also
+stops the request before the transport is called, so `tripwire_clear` is
+always `true`. Receipts never hold the prompt, the completion, placeholder
+tokens or the values they replace.
+
+Receipts are signed with the REST service's receipt signing key settings
+(`OPENMED_SERVICE_RECEIPT_SIGNING_SECRET`, its `_FILE` form, or
+`OPENMED_SERVICE_RECEIPT_SIGNING_KEYRING_FILE`), or with a keyring passed as
+`create_app(receipt_signing_keyring=...)`. A signed receipt also binds keyed
+digests of the redacted request sent to the transport and, on JSON responses,
+of the transport response, and verifies offline:
+
+```python
+from openmed.core.schemas import verify_policy_receipt
+
+receipt = response.json()["openmed_receipt"]
+assert verify_policy_receipt(receipt, receipt_key).valid
+```
+
+Without a key, receipts are unsigned and carry no content digests. The proxy
+resolves the key before it calls the transport, so a configured keyring whose
+key cannot be read fails the request with `503 privacy_proxy_not_configured`
+and the reason `receipt_key_unavailable` without sending anything. A stream
+that fails part-way ends with an error event, no receipt and no `[DONE]`.
+
+When you assemble streamed text, skip chunks whose `choices` list is empty,
+as you would for the final usage chunk of OpenAI-compatible servers.
+
 ## Inbound protections
 
 `create_app` uses the same inbound controls as the REST service. They run in
@@ -240,7 +321,7 @@ replacement map.
 | 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response` |
 | 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk` and restoration reasons |
 | 502 | `privacy_proxy_error` | `privacy_proxy_error` (unexpected failure) |
-| 503 | `privacy_proxy_not_configured` | `missing_transport` and the model-router reasons listed under [Model routing](#model-routing) |
+| 503 | `privacy_proxy_not_configured` | `missing_transport`, `receipt_key_unavailable` and the model-router reasons listed under [Model routing](#model-routing) |
 | Stream event | `privacy_proxy_timeout` | `stream_duration_exceeded` |
 
 These checks cover inbound requests only. With a route table, the model router

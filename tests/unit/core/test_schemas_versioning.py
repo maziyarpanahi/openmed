@@ -149,7 +149,7 @@ def test_packaged_snapshot_reuses_core_and_clinical_entries() -> None:
 
 
 def test_load_packaged_schema_rejects_unknown_paths() -> None:
-    assert load_packaged_schema(DECISION_RESULT)["$id"].endswith("/1.2.0")
+    assert load_packaged_schema(DECISION_RESULT)["$id"].endswith("/2.0.0")
     with pytest.raises(KeyError):
         load_packaged_schema("openmed/core/schemas/json/synthetic.schema.json")
     with pytest.raises(KeyError):
@@ -171,7 +171,7 @@ def test_removed_required_property_without_version_bump_is_breaking() -> None:
 
     result = compare_packaged_schema_drift(DECISION_RESULT, changed, snapshot=snapshot)
 
-    assert result.schema_version == result.snapshot_version == "1.2.0"
+    assert result.schema_version == result.snapshot_version == "2.0.0"
     assert result.version_bumped is False
     assert result.breaking_change is True
     assert result.removed_required == (removed,)
@@ -196,12 +196,12 @@ def test_removed_property_with_version_bump_is_not_breaking() -> None:
     schema = load_packaged_schema(DECISION_RESULT)
     snapshot = build_packaged_schema_snapshot({DECISION_RESULT: schema})
     changed, removed = _without_first_required(schema)
-    changed["properties"]["schema_version"]["enum"].append("1.10.0")
+    changed["properties"]["schema_version"]["enum"].append("2.10.0")
 
     result = compare_packaged_schema_drift(DECISION_RESULT, changed, snapshot=snapshot)
 
-    assert result.schema_version == "1.10.0"
-    assert result.snapshot_version == "1.2.0"
+    assert result.schema_version == "2.10.0"
+    assert result.snapshot_version == "2.0.0"
     assert result.version_bumped is True
     assert result.breaking_change is False
     assert result.removed_required == (removed,)

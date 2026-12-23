@@ -991,6 +991,9 @@ backend is local and deterministic; operators can inject a permissively
 licensed encoder, cross-encoder, or small specialist backend. The route also
 accepts the text-only OpenAI-compatible Decisions body and answers in that
 shape; see [one route, two request shapes](./api/fixed-option-decisions.md#one-route-two-request-shapes).
+Every response in either shape carries a value-free `receipt`, signed with the
+receipt signing key when one is configured; see
+[policy receipts](./api/fixed-option-decisions.md#policy-receipts).
 See the [fixed-option decision API](./api/fixed-option-decisions.md) for the
 canonical schemas, limits, and client examples.
 
@@ -1362,12 +1365,54 @@ Successful response shape:
     "PHONE": 1
   },
   "placeholder_hashes": ["..."],
-  "audit": {
-    "record_hash": "...",
-    "verified": true
+  "receipt": {
+    "receipt_type": "privacy_gateway.completion",
+    "decision": "forwarded",
+    "source_schema": "openmed.service.privacy_gateway.v1",
+    "policy": {"policy_id": "strict", "version": null, "digest": "sha256:..."},
+    "reason_codes": [],
+    "counts": {
+      "entities": 2,
+      "entities.NAME": 1,
+      "entities.PHONE": 1,
+      "placeholders": 2,
+      "response_placeholders": 2,
+      "tripwire_residual_entities": 0
+    },
+    "count_bands": {},
+    "digests": {
+      "audit_record": "sha256:...",
+      "detector": "sha256:...",
+      "external_response": "hmac-sha256:...",
+      "placeholders": "sha256:...",
+      "redacted_prompt": "hmac-sha256:...",
+      "transport_endpoint": "sha256:..."
+    },
+    "labels": {"transport": "http"},
+    "flags": {"placeholders_validated": true, "tripwire_clear": true},
+    "evidence": [],
+    "issued_at": "2026-12-23T00:00:00Z",
+    "signature": {"algorithm": "HMAC-SHA256", "key_id": "...", "value": "..."},
+    "schema_version": 1
   }
 }
 ```
+
+`receipt` is a value-free [policy receipt](api/policy-receipts.md#policyreceipt)
+of the forwarded request. It records the policy name and a digest of its
+thresholds and disallowed categories, the redacted entity counts, the
+placeholders sent and returned, the tripwire result, and digests of the
+detector model name, the transport endpoint and the matching audit-trail
+record. With a receipt signing key (`OPENMED_SERVICE_RECEIPT_SIGNING_SECRET`
+or a keyring file) it also holds keyed digests of the redacted prompt and the
+model response and an HMAC-SHA256 signature, so it can be verified offline with
+`verify_policy_receipt(receipt, key)`. It never holds the prompt, the response,
+placeholder tokens or the values they replace. The service resolves the
+signing key before any egress, so an unusable keyring fails the request closed.
+
+A request that policy or the outbound tripwire blocks answers with an error
+and no receipt, and nothing is forwarded. The block is still appended to the
+in-process audit trail.
 
 ### `POST /omop/load`
 
