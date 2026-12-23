@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   safety-sweep rule and patterns version under `metadata["detection"]`.
   `relocate_span`, `span_text_locator` and `is_span_text_locator` keep the
   locator in step when offsets move (#5100).
+- Builtin detector-plugin spans carry their own EvidenceRef text locator, the
+  pipeline re-keys plugin locators, and mapping evidence raises
+  `SpanEvidenceError`. The plugin conformance kit reports bad span evidence
+  with the stable reason `invalid_span_evidence`; the plugin SDK guide and
+  example plugin use the new shape (#5101).
 
 ## [4.3.0] - 2026-12-22
 

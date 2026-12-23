@@ -12,7 +12,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any, Final, Mapping, Sequence
 
-from openmed.core.errors import ConfigurationError, InputError
+from openmed.core.errors import ConfigurationError, InputError, LegacyRootedError
 from openmed.core.labels import CANONICAL_LABELS, policy_label_for
 
 from .evidence_ref import EVIDENCE_REF_KIND_TEXT_SPAN, EvidenceRef
@@ -103,6 +103,34 @@ _V1_RECORD_MESSAGE = (
     "Convert stored 4.x spans with the openmed migrate rule "
     f"{SPAN_EVIDENCE_MIGRATION_RULE}."
 )
+
+
+#: ``SpanEvidenceError.reason_code`` for 4.x mapping evidence.
+SPAN_EVIDENCE_MAPPING: Final = "span_evidence_mapping"
+#: ``SpanEvidenceError.reason_code`` for any other non-``EvidenceRef`` value.
+SPAN_EVIDENCE_INVALID: Final = "span_evidence_invalid"
+_INVALID_EVIDENCE_MESSAGE = "OpenMedSpan.evidence must be a list of EvidenceRef"
+
+
+class SpanEvidenceError(TypeError, LegacyRootedError):
+    """``OpenMedSpan.evidence`` is not a list of ``EvidenceRef`` locators.
+
+    A ``TypeError``, so existing ``except TypeError`` handlers keep working.
+    The message never contains span values.
+
+    Attributes:
+        reason_code: :data:`SPAN_EVIDENCE_MAPPING` for 4.x mapping evidence
+            (the message names the ``openmed migrate`` rule) or
+            :data:`SPAN_EVIDENCE_INVALID` for any other value.
+    """
+
+    def __init__(
+        self,
+        message: str = _INVALID_EVIDENCE_MESSAGE,
+        reason_code: str = SPAN_EVIDENCE_INVALID,
+    ) -> None:
+        self.reason_code = reason_code
+        super().__init__(message)
 
 
 @dataclass(frozen=True)
@@ -873,19 +901,19 @@ def _evidence_refs(value: Any) -> tuple[EvidenceRef, ...]:
     """Return ``evidence`` as a tuple of ``EvidenceRef`` records.
 
     Raises:
-        TypeError: ``value`` is a mapping (the 4.x shape; the message names
-            the migration rule) or is not a list of ``EvidenceRef``.
+        SpanEvidenceError: ``value`` is a mapping (the 4.x shape; the message
+            names the migration rule) or is not a list of ``EvidenceRef``.
     """
 
     if isinstance(value, Mapping):
-        raise TypeError(_MAPPING_EVIDENCE_MESSAGE)
+        raise SpanEvidenceError(_MAPPING_EVIDENCE_MESSAGE, SPAN_EVIDENCE_MAPPING)
     if isinstance(value, (str, bytes, bytearray)) or not isinstance(
         value, (list, tuple)
     ):
-        raise TypeError("OpenMedSpan.evidence must be a list of EvidenceRef")
+        raise SpanEvidenceError()
     for item in value:
         if not isinstance(item, EvidenceRef):
-            raise TypeError("OpenMedSpan.evidence must be a list of EvidenceRef")
+            raise SpanEvidenceError()
     return tuple(value)
 
 
@@ -895,11 +923,11 @@ def _evidence_from_wire(value: Any) -> tuple[EvidenceRef, ...]:
     if value is None:
         return ()
     if isinstance(value, Mapping):
-        raise TypeError(_MAPPING_EVIDENCE_MESSAGE)
+        raise SpanEvidenceError(_MAPPING_EVIDENCE_MESSAGE, SPAN_EVIDENCE_MAPPING)
     if isinstance(value, (str, bytes, bytearray)) or not isinstance(
         value, (list, tuple)
     ):
-        raise TypeError("OpenMedSpan.evidence must be a list of EvidenceRef")
+        raise SpanEvidenceError()
     return tuple(
         item if isinstance(item, EvidenceRef) else EvidenceRef.from_dict(item)
         for item in value
@@ -1062,12 +1090,15 @@ __all__ = [
     "PACKAGED_SCHEMA_ROOT",
     "PACKAGED_SCHEMA_SUFFIX",
     "SCHEMA_NAMES",
+    "SPAN_EVIDENCE_INVALID",
+    "SPAN_EVIDENCE_MAPPING",
     "SPAN_EVIDENCE_MIGRATION_RULE",
     "SPAN_MIGRATION_SCHEMA_ID",
     "SPAN_SCHEMA_VERSION_V1",
     "SPAN_TEXT_EVIDENCE_TYPE",
     "OpenMedSpan",
     "SchemaDriftResult",
+    "SpanEvidenceError",
     "build_packaged_schema_snapshot",
     "build_schema_snapshot",
     "compare_all_packaged_schema_drift",
