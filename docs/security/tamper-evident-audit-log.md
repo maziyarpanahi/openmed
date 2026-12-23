@@ -74,8 +74,8 @@ identified. In Python, the same values are `ChainVerificationResult.code` and
 
 `verify-chain` also verifies a 4.x compliance chain payload (the
 `{"genesis_hash": ..., "records": [...]}` document written by the removed
-`HashChainAuditLog`) read-only, and reports its format as
-`openmed.compliance.audit`.
+`HashChainAuditLog`) or a version 1 Part 11 export read-only, and reports its
+format as `openmed.compliance.audit` or `openmed.part11-audit-trail`.
 
 ## Audit events
 
@@ -166,6 +166,34 @@ the verified payload.
 Report entries hash the same way in every version. Appending the first event
 to a version 1 or 2 chain therefore changes only the envelope version; every
 existing entry and its hash stay as they were.
+
+## Re-anchoring pre-5.0 chains
+
+5.0 does not append to a 4.x compliance payload or a version 1 Part 11 export,
+and rewriting either would destroy its tamper evidence. Re-anchor it instead:
+
+```console
+openmed migrate audit-chain legacy-chain.json --output audit-chain.json
+openmed audit verify-chain audit-chain.json --legacy legacy-chain.json
+```
+
+`openmed migrate audit-chain` verifies the legacy document first and refuses a
+broken one, naming the failing sequence number. It then writes a new version 3
+chain whose first entry is an `audit_chain.anchor` event recording the legacy
+format and version, its entry count, genesis and head hashes, the Part 11
+trail hash when there is one, and the `sha256:` digest of the legacy file's
+exact bytes. The legacy file is opened read-only and never modified, and an
+existing output file is never overwritten. Append new reports and events to
+the new chain. `verify-chain --legacy` re-verifies the legacy file and checks
+every anchor field against it, so editing, replacing or reformatting the
+legacy file afterwards fails with code `head_mismatch` at the anchor's
+sequence.
+
+Report-only core chains (versions 1 and 2) still load and accept new entries
+in 5.0, so they need no migration; the same command re-anchors one when you
+want to freeze a pre-5.0 file and start a new chain. In Python, use
+`openmed.core.audit_chain_legacy.reanchor_legacy_chain(data)` and
+`verify_legacy_anchor(chain, data)` with the legacy file's bytes.
 
 ## Pruned chains
 

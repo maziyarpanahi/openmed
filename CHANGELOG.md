@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails when an `announced_breaks` entry, a REST break-allowlist entry or a
   removed ledger entry does not link to a section of it. The removals ledger
   accepts a `removed` status for entries that 5.0 deleted (#5099).
+- `openmed migrate audit-chain LEGACY --output NEW` re-anchors a verified 4.x
+  compliance chain payload or version 1 Part 11 export on the unified audit
+  chain: it refuses a broken legacy chain with the failing sequence number,
+  writes a new chain whose first `audit_chain.anchor` event records the legacy
+  format, entry count, head hash and file digest, and never modifies the
+  legacy file. `openmed audit verify-chain NEW --legacy LEGACY` checks the
+  anchor, and `verify-chain` verifies version 1 Part 11 exports read-only
+  (#5163).
 
 ### Changed
 
