@@ -20,16 +20,29 @@ class ScispaCyLinkerResourceError(RuntimeError, LegacyRootedError):
     """Raised when a configured, user-supplied UMLS linker is unavailable."""
 
 
-def to_canonical(linked: Any) -> list[dict[str, Any]]:
+def to_canonical(
+    linked: Any,
+    *,
+    min_score: float | None = None,
+    top_k: int | None = None,
+) -> list[dict[str, Any]]:
     """Map scispaCy linked spans to canonical span dictionaries.
 
     ``linked`` may be a spaCy ``Doc``, one span, an iterable of spans, or
     equivalent mapping-based stubs. Each returned span has a ``codes`` list of
     ``{"system": "UMLS", "code": <CUI>, "score": <score>}`` mappings.
 
+    When ``min_score`` or ``top_k`` is supplied, each span's candidates are
+    sorted by score descending (preserving input order for ties), filtered to
+    scores ``>= min_score``, and truncated to the first ``top_k`` entries. Spans
+    whose candidates are all filtered out are retained with an empty ``codes``
+    list.
+
     This conversion path never imports scispaCy and never accesses the network
     or a vocabulary resource.
     """
+
+    min_score_value, top_k_value = _validate_filters(min_score=min_score, top_k=top_k)
 
     canonical: list[dict[str, Any]] = []
     for span in _span_records(linked):
@@ -48,18 +61,34 @@ def to_canonical(linked: Any) -> list[dict[str, Any]]:
             output["start"] = int(start)
         if end is not _MISSING:
             output["end"] = int(end)
-        output["codes"] = [_canonical_code(candidate) for candidate in candidates]
+        codes = [_canonical_code(candidate) for candidate in candidates]
+        if min_score_value is not None or top_k_value is not None:
+            codes.sort(key=lambda code: code["score"], reverse=True)
+            if min_score_value is not None:
+                codes = [code for code in codes if code["score"] >= min_score_value]
+            if top_k_value is not None:
+                codes = codes[:top_k_value]
+        output["codes"] = codes
         canonical.append(output)
     return canonical
 
 
-def link_to_canonical(text: str, *, nlp: Any) -> list[dict[str, Any]]:
+def link_to_canonical(
+    text: str,
+    *,
+    nlp: Any,
+    min_score: float | None = None,
+    top_k: int | None = None,
+) -> list[dict[str, Any]]:
     """Run a caller-configured scispaCy pipeline and convert its linked spans.
 
     The pipeline must already contain ``scispacy_linker`` backed by UMLS data
     obtained and prepared by the user. OpenMed intentionally provides no
-    automatic resource download or default linker construction.
+    automatic resource download or default linker construction. Optional
+    ``min_score`` and ``top_k`` filters are forwarded to :func:`to_canonical`.
     """
+
+    min_score_value, top_k_value = _validate_filters(min_score=min_score, top_k=top_k)
 
     if nlp is None:
         raise ScispaCyLinkerResourceError(_resource_message())
@@ -76,7 +105,7 @@ def link_to_canonical(text: str, *, nlp: Any) -> list[dict[str, Any]]:
         raise ScispaCyLinkerResourceError(_resource_message())
     if not callable(nlp):
         raise TypeError("nlp must be a callable, configured scispaCy pipeline")
-    return to_canonical(nlp(text))
+    return to_canonical(nlp(text), min_score=min_score_value, top_k=top_k_value)
 
 
 def _span_records(linked: Any) -> list[Any]:
@@ -150,6 +179,28 @@ def _value(record: Any, keys: tuple[str, ...]) -> Any:
         if value is not _MISSING:
             return value
     return _MISSING
+
+
+def _validate_filters(
+    *,
+    min_score: float | None,
+    top_k: int | None,
+) -> tuple[float | None, int | None]:
+    min_score_value: float | None = None
+    if min_score is not None:
+        if isinstance(min_score, bool):
+            raise ValueError(f"min_score must be a float between 0 and 1: {min_score!r}")
+        min_score_value = float(min_score)
+        if not 0.0 <= min_score_value <= 1.0:
+            raise ValueError(f"min_score must be between 0 and 1: {min_score!r}")
+
+    top_k_value: int | None = None
+    if top_k is not None:
+        if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k < 1:
+            raise ValueError(f"top_k must be an integer >= 1: {top_k!r}")
+        top_k_value = top_k
+
+    return min_score_value, top_k_value
 
 
 def _as_list(value: Any) -> list[Any]:
