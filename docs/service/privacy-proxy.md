@@ -59,6 +59,71 @@ asynchronous iterable of either. Placeholder tokens split across chunks are
 buffered until they can be restored; the replacement map itself is never sent
 as an event.
 
+## Remote upstreams
+
+To send redacted requests to a remote OpenAI-compatible provider, pass an
+`OpenAICompatibleUpstream` as the transport. Nothing remote is configured by
+default, and the proxy never builds an upstream on its own.
+
+```python
+from openmed.service.privacy_proxy import create_app
+from openmed.service.privacy_proxy.upstreams import OpenAICompatibleUpstream
+
+upstream = OpenAICompatibleUpstream(
+    "https://llm.example.org/v1",
+    credential_file="/run/secrets/upstream_api_key",
+)
+app = create_app(transport=upstream)
+```
+
+The upstream posts the redacted request body unchanged to
+`<base_url>/chat/completions`. It sends the credential as
+`Authorization: Bearer <key>`. With `"stream": true` it reads the provider's
+server-sent events, one JSON chunk per `data:` line, and the proxy restores
+them as usual. Each call runs in this order:
+
+1. **Egress decision.** The [service egress policy](../serving/egress-policy.md)
+   must allow the provider origin for the `privacy_gateway` purpose. A denial
+   returns `503 privacy_proxy_upstream_denied` with reason `egress_denied`.
+   It happens before the credential is read or the body is serialized, so no
+   socket is opened.
+2. **Credential.** The key is read from the mounted secret file on every
+   call, so a rotated secret takes effect without a restart. The file is also
+   checked when the upstream is created. Under the production profile, a file
+   that other users can read is refused, the same rule as other
+   [mounted secret files](../security/key-management.md#service-credentials-from-mounted-secret-files).
+   Headers from the inbound request, such as a client's own `Authorization`,
+   are never forwarded.
+   Leave `credential_file` unset for a local server that needs no key.
+3. **Body budget.** The serialized body must fit the egress rule's
+   `max_request_bytes`.
+4. **Send.** The client never follows redirects, ignores proxy and `.netrc`
+   environment settings, and connects only to addresses the policy checked. A
+   redirect response is refused with `upstream_redirect_refused`.
+
+Allow the provider with an egress rule that permits credentials. The
+production profile denies any destination without a rule.
+
+```bash
+OPENMED_EGRESS_RULES='[{"purposes": ["privacy_gateway"], "destination": "https://llm.example.org", "allow_credentials": true}]'
+```
+
+`timeout` (default 60 seconds) bounds each read, write and pool wait and must
+fit the rule's `max_timeout_seconds`. `connect_timeout` defaults to 10
+seconds. A non-streaming response larger than `max_response_bytes` (16 MiB)
+or a stream event larger than `max_event_bytes` (1 MiB) is refused.
+
+Upstream errors carry a reason code only. The provider URL, the credential,
+the request body and the provider's own error body never appear in proxy
+responses, exceptions or logs. HTTPX request logging is suppressed while an
+upstream call runs. The only provider reference the upstream records is
+`upstream.endpoint_hash`, the SHA-256 digest of the base URL, also returned
+by `upstream.audit_metadata()`.
+
+`EgressCheckedUpstream` holds these guarantees for every provider shape. A
+provider subclass sets `api_paths`, implements `credential_headers()` and may
+override `stream_item()` for its stream events.
+
 ## Inbound protections
 
 `create_app` uses the same inbound controls as the REST service. They run in
@@ -134,14 +199,18 @@ replacement map.
 | 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid` |
 | 413 | `privacy_proxy_limit_exceeded` | `message_count_exceeded`, `text_length_exceeded` |
 | 400 | `privacy_proxy_redaction_failed` | `redaction_failed`, `outbound_tripwire_detected`, `placeholder_collision` and policy reasons |
-| 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response` |
+| 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response`; for upstreams `upstream_redirect_refused`, `upstream_unauthorized`, `upstream_rate_limited`, `upstream_client_error`, `upstream_server_error`, `upstream_unexpected_status`, `upstream_unreachable`, `upstream_invalid_response`, `upstream_response_too_large`, `upstream_request_invalid`, `upstream_api_unsupported` |
 | 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk` and restoration reasons |
 | 502 | `privacy_proxy_error` | `privacy_proxy_error` (unexpected failure) |
-| 503 | `privacy_proxy_not_configured` | `missing_transport` |
+| 503 | `privacy_proxy_not_configured` | `missing_transport`, `upstream_credential_unavailable` |
+| 503 | `privacy_proxy_upstream_denied` | `egress_denied` |
+| 504 | `privacy_proxy_upstream_timeout` | `upstream_timeout` |
 | Stream event | `privacy_proxy_timeout` | `stream_duration_exceeded` |
 
 These checks cover inbound requests only. The transport you inject still
-decides where redacted payloads go.
+decides where redacted payloads go; use an upstream from
+[Remote upstreams](#remote-upstreams) to put remote calls under the egress
+policy.
 
 This is a privacy boundary, not a compliance certification or a clinical
 decision system. Use synthetic fixtures in development and validate residual

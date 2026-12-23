@@ -6,8 +6,9 @@ operation before the adapter serializes a request body or opens a transport.
 An operation with no decision does not run.
 
 The policy covers webhook callbacks, KServe remote inference, SMART backend
-services and FHIR Bulk Data, the OpenHIM mediator, the privacy gateway, the
-OTLP trace exporter, and MCP OAuth metadata discovery. It runs inside the
+services and FHIR Bulk Data, the OpenHIM mediator, the privacy gateway and
+privacy-proxy upstreams, the OTLP trace exporter, and MCP OAuth metadata
+discovery. It runs inside the
 process. It does not replace an OS-level or network-level egress control.
 
 ## Modes
@@ -90,6 +91,7 @@ new destination or switch to a different credential class.
 | `smart_backend` (incl. FHIR Bulk) | `smart_token`, `fhir_bulk` | Job submission, then the token, kickoff, status, and file requests | Pinned client |
 | `openhim` | `openhim` | Every authentication, registration, and heartbeat request | Pinned client |
 | `privacy_gateway` | `privacy_gateway` | Every forwarded prompt, before serialization, with a byte budget | Pinned client |
+| `privacy_gateway` (privacy-proxy upstreams) | `privacy_gateway` | Every upstream call, before the credential is read or the body is serialized, with a byte budget | Pinned client |
 | `tracing` | `trace_export` | Exporter creation and every export batch | Resolution checked before each batch; the OTLP exporter owns the socket |
 | `mcp_metadata` | `connector_metadata` | Every metadata fetch and every redirect hop | Pinned connection |
 
@@ -112,7 +114,9 @@ webhook URL or SMART endpoints, return HTTP 403:
 When a webhook delivery is refused, it stops with `webhook_delivery.error`
 set to `egress_denied` and is not retried. When privacy-gateway forwarding is
 refused, the request fails with `privacy_gateway_transport_error` and reason
-`egress_denied`.
+`egress_denied`. When a [privacy-proxy upstream](../service/privacy-proxy.md#remote-upstreams)
+call is refused, the proxy returns HTTP 503 with `privacy_proxy_upstream_denied`
+and reason `egress_denied`.
 
 Every decision produces a value-free receipt. It holds the policy version and
 digest, mode, stage, decision, reason code, adapter, purpose, data and

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `openmed.service.privacy_proxy.upstreams.OpenAICompatibleUpstream` sends
+  privacy-proxy requests to a remote OpenAI-compatible provider. Each call
+  needs an egress-policy decision before the credential is read or the
+  redacted body is serialized (a denial returns HTTP 503 and opens no socket),
+  reads the provider key from a mounted secret file instead of inbound
+  headers, refuses redirects, applies connect and read timeouts, and reports
+  failures with value-free reason codes and an endpoint digest only. The
+  shared `EgressCheckedUpstream` base carries the same guarantees for other
+  provider shapes. (#5126)
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
