@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `text_span` locator per span, and a stored 4.x span still decodes with an
   empty list and a `LEGACY_MAPPING` decoding note. Shared vectors in
   `tests/fixtures/parity/evidence_ref_v1.json` (#6008).
+- Every Android de-identification result carries a value-free policy receipt:
+  `PolicyDeidentificationResult` and `deid.DeidentifyResult` gain a `receipt`
+  (`com.openmed.openmedkit.receipt.PolicyReceipt`) with the policy name,
+  version and digest or the method, span counts by canonical label and action,
+  optional model and bundle digests, and, with a caller-supplied key set
+  through `DeidentifyEngine.withReceiptOptions`, keyed input and output digests
+  and an HMAC-SHA256 signature that `ReceiptVerifier.verifyPolicyReceipt` and
+  Python's `verify_policy_receipt` accept. Shared vectors in
+  `tests/fixtures/parity/deidentification_receipt_v1.json` (#6010).
 
 ## [4.3.0] - 2026-12-22
 

@@ -161,7 +161,9 @@ suspend fun redactSyntheticNote(context: Context): String {
 By default `deidentify` applies the bundled `hipaa_safe_harbor` policy profile;
 pass `policy = "..."` to select another bundled profile. The returned
 `PolicyDeidentificationResult` exposes `redactedText`, the applied `policyName`,
-and the per-span `actions`.
+the per-span `actions`, and a value-free policy `receipt`; see
+[Policy receipts on de-identification results](android-integration.md#policy-receipts-on-de-identification-results)
+to sign it with your own key.
 
 ## Public API
 

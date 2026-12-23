@@ -1,6 +1,8 @@
 package com.openmed.openmedkit.deid
 
 import com.openmed.openmedkit.evidence.EvidenceRef
+import com.openmed.openmedkit.receipt.PolicyReceipt
+import com.openmed.openmedkit.receipt.ReceiptOptions
 
 /**
  * Android-side OpenMed span contract used by the de-identification engine.
@@ -49,10 +51,23 @@ data class DeidentifyAction(
 
 /**
  * Result of applying de-identification actions to a document.
+ *
+ * [receipt] is the value-free [PolicyReceipt] of the run: span counts by
+ * portable canonical label and by method, the method when the call named one,
+ * the model details of the engine's `ReceiptOptions` and, when those options
+ * carry a key, keyed input and output digests and an HMAC-SHA256 signature. A
+ * result built directly gets an unsigned receipt counted from [actions].
  */
 data class DeidentifyResult(
     val redactedText: String,
     val actions: List<DeidentifyAction>,
+    val receipt: PolicyReceipt = DeidentifyEngine.methodReceipt(
+        originalText = "",
+        redactedText = redactedText,
+        actions = actions,
+        method = null,
+        options = ReceiptOptions.UNSIGNED,
+    ),
 ) {
     val appliedSpans: List<OpenMedSpan>
         get() = actions.map { it.span }

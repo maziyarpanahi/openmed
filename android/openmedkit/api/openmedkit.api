@@ -39,6 +39,8 @@ public final class com/openmed/openmedkit/DeidentifyEngine {
 	public synthetic fun <init> (Lcom/openmed/openmedkit/segmentation/IcuTextSegmenter;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun deidentify (Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/policy/PolicyProfile;[B)Lcom/openmed/openmedkit/PolicyDeidentificationResult;
 	public static synthetic fun deidentify$default (Lcom/openmed/openmedkit/DeidentifyEngine;Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/policy/PolicyProfile;[BILjava/lang/Object;)Lcom/openmed/openmedkit/PolicyDeidentificationResult;
+	public final fun getReceiptOptions ()Lcom/openmed/openmedkit/receipt/ReceiptOptions;
+	public final fun withReceiptOptions (Lcom/openmed/openmedkit/receipt/ReceiptOptions;)Lcom/openmed/openmedkit/DeidentifyEngine;
 }
 
 public final class com/openmed/openmedkit/EntityPrediction {
@@ -540,15 +542,18 @@ public final class com/openmed/openmedkit/PiiEntityMerger {
 }
 
 public final class com/openmed/openmedkit/PolicyDeidentificationResult {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/receipt/PolicyReceipt;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/receipt/PolicyReceipt;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/util/List;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;)Lcom/openmed/openmedkit/PolicyDeidentificationResult;
-	public static synthetic fun copy$default (Lcom/openmed/openmedkit/PolicyDeidentificationResult;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/openmed/openmedkit/PolicyDeidentificationResult;
+	public final fun component4 ()Lcom/openmed/openmedkit/receipt/PolicyReceipt;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/receipt/PolicyReceipt;)Lcom/openmed/openmedkit/PolicyDeidentificationResult;
+	public static synthetic fun copy$default (Lcom/openmed/openmedkit/PolicyDeidentificationResult;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/receipt/PolicyReceipt;ILjava/lang/Object;)Lcom/openmed/openmedkit/PolicyDeidentificationResult;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getActions ()Ljava/util/List;
 	public final fun getPolicyName ()Ljava/lang/String;
+	public final fun getReceipt ()Lcom/openmed/openmedkit/receipt/PolicyReceipt;
 	public final fun getRedactedText ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -2910,6 +2915,8 @@ public final class com/openmed/openmedkit/deid/DeidentifyEngine {
 	public final fun deidentify (Ljava/lang/String;Ljava/util/List;Ljava/util/Map;Lcom/openmed/openmedkit/deid/DeidentifyMethod;)Lcom/openmed/openmedkit/deid/DeidentifyResult;
 	public final fun deidentify (Ljava/lang/String;Ljava/util/List;Lkotlin/jvm/functions/Function1;)Lcom/openmed/openmedkit/deid/DeidentifyResult;
 	public static synthetic fun deidentify$default (Lcom/openmed/openmedkit/deid/DeidentifyEngine;Ljava/lang/String;Ljava/util/List;Ljava/util/Map;Lcom/openmed/openmedkit/deid/DeidentifyMethod;ILjava/lang/Object;)Lcom/openmed/openmedkit/deid/DeidentifyResult;
+	public final fun getReceiptOptions ()Lcom/openmed/openmedkit/receipt/ReceiptOptions;
+	public final fun withReceiptOptions (Lcom/openmed/openmedkit/receipt/ReceiptOptions;)Lcom/openmed/openmedkit/deid/DeidentifyEngine;
 }
 
 public final class com/openmed/openmedkit/deid/DeidentifyEngine$Companion {
@@ -2927,14 +2934,17 @@ public final class com/openmed/openmedkit/deid/DeidentifyMethod : java/lang/Enum
 }
 
 public final class com/openmed/openmedkit/deid/DeidentifyResult {
-	public fun <init> (Ljava/lang/String;Ljava/util/List;)V
+	public fun <init> (Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/receipt/PolicyReceipt;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/receipt/PolicyReceipt;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/util/List;
-	public final fun copy (Ljava/lang/String;Ljava/util/List;)Lcom/openmed/openmedkit/deid/DeidentifyResult;
-	public static synthetic fun copy$default (Lcom/openmed/openmedkit/deid/DeidentifyResult;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/openmed/openmedkit/deid/DeidentifyResult;
+	public final fun component3 ()Lcom/openmed/openmedkit/receipt/PolicyReceipt;
+	public final fun copy (Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/receipt/PolicyReceipt;)Lcom/openmed/openmedkit/deid/DeidentifyResult;
+	public static synthetic fun copy$default (Lcom/openmed/openmedkit/deid/DeidentifyResult;Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/receipt/PolicyReceipt;ILjava/lang/Object;)Lcom/openmed/openmedkit/deid/DeidentifyResult;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getActions ()Ljava/util/List;
 	public final fun getAppliedSpans ()Ljava/util/List;
+	public final fun getReceipt ()Lcom/openmed/openmedkit/receipt/PolicyReceipt;
 	public final fun getRedactedText ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -5717,6 +5727,188 @@ public final class com/openmed/openmedkit/policy/PolicyThreshold {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/openmed/openmedkit/receipt/PolicyReceipt {
+	public static final field Companion Lcom/openmed/openmedkit/receipt/PolicyReceipt$Companion;
+	public static final field DEIDENTIFICATION_RECEIPT_TYPE Ljava/lang/String;
+	public static final field DEIDENTIFICATION_SOURCE_SCHEMA Ljava/lang/String;
+	public static final field MAX_COUNT J
+	public static final field MAX_ENTRIES I
+	public static final field MAX_REASON_CODES I
+	public static final field SCHEMA_VERSION I
+	public static final field SIGNATURE_ALGORITHM Ljava/lang/String;
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/receipt/ReceiptPolicy;Ljava/util/List;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/List;Ljava/lang/String;Lcom/openmed/openmedkit/receipt/ReceiptSignature;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun canonicalJson ()Ljava/lang/String;
+	public static final fun create (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/receipt/ReceiptPolicy;Ljava/util/List;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/List;Ljava/lang/String;)Lcom/openmed/openmedkit/receipt/PolicyReceipt;
+	public fun equals (Ljava/lang/Object;)Z
+	public static final fun fromJson (Ljava/lang/String;)Lcom/openmed/openmedkit/receipt/PolicyReceipt;
+	public final fun getCountBands ()Ljava/util/Map;
+	public final fun getCounts ()Ljava/util/Map;
+	public final fun getDecision ()Ljava/lang/String;
+	public final fun getDigests ()Ljava/util/Map;
+	public final fun getEvidence ()Ljava/util/List;
+	public final fun getFlags ()Ljava/util/Map;
+	public final fun getIssuedAt ()Ljava/lang/String;
+	public final fun getLabels ()Ljava/util/Map;
+	public final fun getPolicy ()Lcom/openmed/openmedkit/receipt/ReceiptPolicy;
+	public final fun getReasonCodes ()Ljava/util/List;
+	public final fun getReceiptDigest ()Ljava/lang/String;
+	public final fun getReceiptType ()Ljava/lang/String;
+	public final fun getSchemaVersion ()I
+	public final fun getSignature ()Lcom/openmed/openmedkit/receipt/ReceiptSignature;
+	public final fun getSourceSchema ()Ljava/lang/String;
+	public fun hashCode ()I
+	public final fun isSigned ()Z
+	public final fun signed ([BLjava/lang/String;)Lcom/openmed/openmedkit/receipt/PolicyReceipt;
+	public final fun toJson ()Lkotlinx/serialization/json/JsonObject;
+	public fun toString ()Ljava/lang/String;
+	public final fun unsigned ()Lcom/openmed/openmedkit/receipt/PolicyReceipt;
+	public final fun unsignedCanonicalJson ()Ljava/lang/String;
+	public final fun verify ([B)Lcom/openmed/openmedkit/receipt/PolicyReceiptVerification;
+	public final fun verify ([BLjava/lang/String;)Lcom/openmed/openmedkit/receipt/PolicyReceiptVerification;
+	public static synthetic fun verify$default (Lcom/openmed/openmedkit/receipt/PolicyReceipt;[BLjava/lang/String;ILjava/lang/Object;)Lcom/openmed/openmedkit/receipt/PolicyReceiptVerification;
+}
+
+public final class com/openmed/openmedkit/receipt/PolicyReceipt$Companion {
+	public final fun create (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/receipt/ReceiptPolicy;Ljava/util/List;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/List;Ljava/lang/String;)Lcom/openmed/openmedkit/receipt/PolicyReceipt;
+	public static synthetic fun create$default (Lcom/openmed/openmedkit/receipt/PolicyReceipt$Companion;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/receipt/ReceiptPolicy;Ljava/util/List;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lcom/openmed/openmedkit/receipt/PolicyReceipt;
+	public final fun fromJson (Ljava/lang/String;)Lcom/openmed/openmedkit/receipt/PolicyReceipt;
+}
+
+public final class com/openmed/openmedkit/receipt/PolicyReceiptException : java/lang/IllegalArgumentException, com/openmed/openmedkit/OpenMedCodedError {
+	public fun <init> (Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;Lcom/openmed/openmedkit/receipt/PolicyReceiptField;)V
+	public synthetic fun <init> (Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;Lcom/openmed/openmedkit/receipt/PolicyReceiptField;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getErrorCode ()Lcom/openmed/openmedkit/OpenMedErrorCode;
+	public final fun getField ()Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public final fun getReason ()Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+}
+
+public final class com/openmed/openmedkit/receipt/PolicyReceiptField : java/lang/Enum {
+	public static final field COUNTS Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field COUNT_BANDS Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field DECISION Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field DIGESTS Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field EVIDENCE Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field FLAGS Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field ISSUED_AT Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field LABELS Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field POLICY Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field POLICY_DIGEST Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field POLICY_ID Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field POLICY_VERSION Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field REASON_CODES Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field RECEIPT_TYPE Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field SCHEMA_VERSION Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field SIGNATURE Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field SIGNATURE_ALGORITHM Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field SIGNATURE_KEY_ID Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field SIGNATURE_VALUE Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static final field SOURCE_SCHEMA Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWireName ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+	public static fun values ()[Lcom/openmed/openmedkit/receipt/PolicyReceiptField;
+}
+
+public final class com/openmed/openmedkit/receipt/PolicyReceiptReason : java/lang/Enum {
+	public static final field BAND_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field COUNT_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field DIGEST_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field EVIDENCE_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field FIELD_MISSING Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field FIELD_UNKNOWN Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field FLAG_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field KEY_ID_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field KEY_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field LABEL_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field MAPPING_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field REASON_CODES_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field REASON_CODE_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field RECORD_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field RECORD_NOT_CANONICAL Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field SCHEMA_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field SCHEMA_VERSION_UNSUPPORTED Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field SIGNATURE_ALGORITHM_UNSUPPORTED Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field SIGNATURE_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field SIGNING_KEY_MISSING Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field TIMESTAMP_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field TOKEN_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field TOO_MANY_ENTRIES Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static final field VERSION_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public final fun getCode ()Ljava/lang/String;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+	public static fun values ()[Lcom/openmed/openmedkit/receipt/PolicyReceiptReason;
+}
+
+public final class com/openmed/openmedkit/receipt/PolicyReceiptVerification {
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getKeyId ()Ljava/lang/String;
+	public final fun getReason ()Lcom/openmed/openmedkit/receipt/PolicyReceiptVerificationReason;
+	public final fun getReceiptDigest ()Ljava/lang/String;
+	public fun hashCode ()I
+	public final fun isValid ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/receipt/PolicyReceiptVerificationReason : java/lang/Enum {
+	public static final field RECEIPT_INVALID Lcom/openmed/openmedkit/receipt/PolicyReceiptVerificationReason;
+	public static final field RECEIPT_UNSIGNED Lcom/openmed/openmedkit/receipt/PolicyReceiptVerificationReason;
+	public static final field SIGNATURE_ALGORITHM_UNSUPPORTED Lcom/openmed/openmedkit/receipt/PolicyReceiptVerificationReason;
+	public static final field SIGNATURE_KEY_MISMATCH Lcom/openmed/openmedkit/receipt/PolicyReceiptVerificationReason;
+	public static final field SIGNATURE_MISMATCH Lcom/openmed/openmedkit/receipt/PolicyReceiptVerificationReason;
+	public static final field VERIFIED Lcom/openmed/openmedkit/receipt/PolicyReceiptVerificationReason;
+	public final fun getCode ()Ljava/lang/String;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/receipt/PolicyReceiptVerificationReason;
+	public static fun values ()[Lcom/openmed/openmedkit/receipt/PolicyReceiptVerificationReason;
+}
+
+public final class com/openmed/openmedkit/receipt/ReceiptOptions {
+	public static final field Companion Lcom/openmed/openmedkit/receipt/ReceiptOptions$Companion;
+	public static final field DEFAULT_KEY_ID Ljava/lang/String;
+	public static final field UNSIGNED Lcom/openmed/openmedkit/receipt/ReceiptOptions;
+	public fun <init> ()V
+	public fun <init> ([BLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> ([BLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBundleDigest ()Ljava/lang/String;
+	public final fun getIssuedAt ()Ljava/lang/String;
+	public final fun getKeyId ()Ljava/lang/String;
+	public final fun getModelDigest ()Ljava/lang/String;
+	public final fun getModelFormat ()Ljava/lang/String;
+	public final fun getModelLabel ()Ljava/lang/String;
+	public final fun getModelRevision ()Ljava/lang/String;
+	public final fun isSigning ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/receipt/ReceiptOptions$Companion {
+}
+
+public final class com/openmed/openmedkit/receipt/ReceiptPolicy {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/openmed/openmedkit/receipt/ReceiptPolicy;
+	public static synthetic fun copy$default (Lcom/openmed/openmedkit/receipt/ReceiptPolicy;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openmed/openmedkit/receipt/ReceiptPolicy;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDigest ()Ljava/lang/String;
+	public final fun getPolicyId ()Ljava/lang/String;
+	public final fun getVersion ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/receipt/ReceiptSignature {
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAlgorithm ()Ljava/lang/String;
+	public final fun getKeyId ()Ljava/lang/String;
+	public final fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract class com/openmed/openmedkit/receipt/ReceiptVerification {
 	public synthetic fun <init> (Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getCode ()Ljava/lang/String;
@@ -5738,6 +5930,9 @@ public final class com/openmed/openmedkit/receipt/ReceiptVerifier {
 	public static final field SIGNATURE_MISMATCH Ljava/lang/String;
 	public static final field UNSUPPORTED_ALGORITHM Ljava/lang/String;
 	public final fun verify (Ljava/lang/String;[B)Lcom/openmed/openmedkit/receipt/ReceiptVerification;
+	public final fun verifyPolicyReceipt (Ljava/lang/String;[B)Lcom/openmed/openmedkit/receipt/PolicyReceiptVerification;
+	public final fun verifyPolicyReceipt (Ljava/lang/String;[BLjava/lang/String;)Lcom/openmed/openmedkit/receipt/PolicyReceiptVerification;
+	public static synthetic fun verifyPolicyReceipt$default (Lcom/openmed/openmedkit/receipt/ReceiptVerifier;Ljava/lang/String;[BLjava/lang/String;ILjava/lang/Object;)Lcom/openmed/openmedkit/receipt/PolicyReceiptVerification;
 }
 
 public final class com/openmed/openmedkit/safety/ClinicianMode {
