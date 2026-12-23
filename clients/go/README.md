@@ -1,5 +1,10 @@
 # OpenMed Go REST Client
 
+The hand-written REST client is deprecated in 4.3. For the 5.0 migration,
+use a client generated from the OpenAPI contract for your service version.
+The migration guide describes which application settings to carry over.
+[Generated client migration](https://github.com/maziyarpanahi/openmed/blob/master/docs/migration.md#generated-clients)
+
 Dependency-light Go client for the OpenMed REST service. It is built entirely on
 the standard library (`net/http`) with **no third-party dependencies**, and it
 tracks the operations and request schemas published in the committed OpenAPI
@@ -306,6 +311,12 @@ go vet ./...
 go test ./...
 gofmt -l .   # must print nothing
 ```
+
+Runnable examples for `New`, `Client.Deidentify`, `Client.DeidentifyStream`
+and `AsAPIError` live in `example_test.go`. They call an in-process
+`httptest` server that returns synthetic JSON, so they need no running service.
+They appear in the rendered package documentation (pkg.go.dev or `pkgsite`) and
+are checked by `go test` against their `// Output:` blocks.
 
 The module is pure Go with no cgo. On toolchains where the host linker rejects
 the default external link (for example a Homebrew Go build paired with a newer

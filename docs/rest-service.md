@@ -9,6 +9,7 @@ truth for exact request and response schemas. Its current public operations are:
 - `GET /livez`
 - `GET /readyz`
 - `GET /models/loaded`
+- `GET /v1/capabilities`
 - `GET /v1/journey/resources`
 - `POST /models/unload`
 - `POST /analyze`
@@ -1046,6 +1047,15 @@ Returns currently cached model resources and idle-unload status:
 }
 ```
 
+### `GET /v1/capabilities`
+
+Returns the value-free [capability descriptor](api/capabilities.md) of this
+server: installed backends and surfaces, the served public model ids, the
+canonical schema versions, the policy profile names and a `sha256:` digest of
+the descriptor. It never contains hostnames, filesystem paths, cache locations
+or environment values. With authentication enabled it requires `models:read`,
+like `GET /models/loaded`.
+
 ### `POST /models/unload`
 
 Unload one inactive model:
@@ -1526,3 +1536,20 @@ Optional values such as `HF_TOKEN`, `OPENMED_PROFILE`,
 `OPENMED_SERVICE_MAX_RESIDENT_MODELS`, `OPENMED_SERVICE_CORS_ORIGINS`, and
 `OPENMED_SERVICE_TRUSTED_HOSTS` can be supplied from a local `.env` file.
 Keep `.env` ignored and never commit secrets to version control.
+
+### Local shadow evaluation
+
+On an offline service (`OPENMED_OFFLINE=1`), add the cached candidate ID to
+`OPENMED_SERVICE_SERVED_MODELS`, set `OPENMED_SERVICE_SHADOW_MODEL` to that
+ID and set `OPENMED_SERVICE_SHADOW_SAMPLE_RATE` to a fraction from 0 to 1.
+The default rate is 0. Model-count and memory limits must accommodate the
+candidate alongside the active model. Startup checks the configured warm set,
+and each sampled request checks the then-current residency.
+
+After a successful `POST /pii/deidentify` response, the service can run the
+same request settings against the candidate in memory. The caller sees only
+the active result. Each process allows one background comparison, drops extra
+samples, and applies the requesting principal's admission and concurrency limits.
+When metrics are enabled, `openmed_service_shadow_total` counts comparisons,
+exact and overlapping spans, active-only and candidate-only spans, missed
+direct identifiers, and skipped or failed comparisons. Its labels are fixed.

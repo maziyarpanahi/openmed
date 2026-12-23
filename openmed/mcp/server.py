@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
+import logging
 import os
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
@@ -26,12 +28,14 @@ from openmed.clinical.grounding import (
     ground,
 )
 from openmed.clinical.grounding.provenance import GroundingProvenance
+from openmed.core.capabilities import capability_descriptor
 from openmed.core.errors import (
     ERROR_CODES,
     ConfigurationError,
     InferenceError,
     InputError,
     InternalError,
+    LegacyRootedError,
     MissingExtraError,
     OpenMedError,
 )
@@ -122,6 +126,11 @@ from openmed.structured.decision import (
     DecisionCalibrationProfile,
     DecisionRequest,
     decide,
+)
+from openmed.utils.deprecation import (
+    SHIFT_DATES_NOTICE,
+    deprecated,
+    deprecated_parameter,
 )
 from openmed.utils.gateway import normalize_text, validate_language
 from openmed.utils.validation import validate_model_name
@@ -286,7 +295,9 @@ def _error_envelope(error: BaseException) -> Dict[str, Any]:
             },
             "is_error": True,
         }
-    if isinstance(error, OpenMedError):
+    # Rerooted legacy errors keep the specialized mapping below that they had
+    # before they gained the OpenMedError root.
+    if isinstance(error, OpenMedError) and not isinstance(error, LegacyRootedError):
         return mcp_error_payload(error)
     error_module = error.__class__.__module__
     if isinstance(error, ConsentReceiptRequiredError):
@@ -518,6 +529,30 @@ def _current_mcp_access_token() -> Any:
     return get_access_token()
 
 
+_BIND_MIGRATION = "a loopback bind behind an authenticated reverse proxy, or stdio"
+
+
+def _is_loopback_bind(host: str) -> bool:
+    if host.lower().rstrip(".") == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        return address.ipv4_mapped.is_loopback
+    return address.is_loopback
+
+
+@deprecated(since="4.3", remove_in="5.0", replacement=_BIND_MIGRATION)
+def _allow_non_loopback_bind() -> None:
+    """Announce the legacy bind behavior once per HTTP server startup."""
+    logging.getLogger(__name__).warning(
+        "mcp_bind_class=non_loopback OpenMed 5.0 will refuse this bind. Use %s.",
+        _BIND_MIGRATION,
+    )
+
+
 def _structured_fastmcp(
     base_class: Any,
     injection_guard: Optional[InjectionGuard] = None,
@@ -535,6 +570,16 @@ def _structured_fastmcp(
     )
 
     class _OpenMedFastMCP(base_class):
+        async def run_streamable_http_async(self) -> None:
+            if not _is_loopback_bind(self.settings.host):
+                _allow_non_loopback_bind()
+            await super().run_streamable_http_async()
+
+        async def run_sse_async(self, mount_path: str | None = None) -> None:
+            if not _is_loopback_bind(self.settings.host):
+                _allow_non_loopback_bind()
+            await super().run_sse_async(mount_path)
+
         async def call_tool(
             self,
             name: str,
@@ -752,7 +797,11 @@ def openmed_deidentify(
             model_name=payload.model_name,
             confidence_threshold=payload.confidence_threshold,
             keep_year=payload.keep_year,
-            shift_dates=payload.shift_dates,
+            **(
+                {"shift_dates": payload.shift_dates}
+                if payload.shift_dates is not None
+                else {}
+            ),
             date_shift_days=payload.date_shift_days,
             keep_mapping=payload.keep_mapping,
             config=runtime.config,
@@ -772,6 +821,11 @@ def openmed_deidentify(
         payload.keep_alive,
         operation,
     )
+    if shift_dates is not None:
+        response["metadata"] = {
+            **response.get("metadata", {}),
+            "deprecation_notice": SHIFT_DATES_NOTICE,
+        }
     return validate_registered_tool_output("openmed_deidentify", response)
 
 
@@ -1014,6 +1068,28 @@ def openmed_health(
         "version": openmed.__version__,
         "loaded_model_count": loaded_model_count,
     }
+
+
+def openmed_capabilities(
+    *,
+    runtime_provider: Optional[RuntimeProvider] = None,
+) -> Dict[str, Any]:
+    """Return the canonical, value-free capability descriptor of this server.
+
+    The descriptor is built by the same function as REST
+    ``GET /v1/capabilities`` and ``openmed capabilities``, with the served
+    model ids of the MCP server's runtime, so its digest matches theirs for the
+    same runtime. It never contains hostnames, paths or environment values.
+
+    Args:
+        runtime_provider: Optional provider of the shared service runtime.
+
+    Returns:
+        The capability descriptor, digest included.
+    """
+
+    served = getattr(_runtime(runtime_provider), "served_model_ids", None)
+    return capability_descriptor(served_models=served() if callable(served) else ())
 
 
 def openmed_unload_model(
@@ -2178,6 +2254,14 @@ def _register_resources(
     def _health_resource() -> str:
         return _json_resource(openmed_health(runtime_provider=runtime_provider))
 
+    @server.resource(
+        "openmed://capabilities",
+        name="OpenMed capability descriptor",
+        mime_type="application/json",
+    )
+    def _capabilities_resource() -> str:
+        return _json_resource(openmed_capabilities(runtime_provider=runtime_provider))
+
 
 def _register_prompts(server: Any) -> None:
     @server.prompt(name=CLINICAL_WORKFLOW_SPEC.prompt_name)
@@ -2216,6 +2300,9 @@ def _register_prompts(server: Any) -> None:
         )
 
 
+@deprecated_parameter(
+    "auth_config", since="4.3", remove_in="5.0", replacement="authorization_config"
+)
 def create_mcp_server(
     *,
     runtime_provider: Optional[RuntimeProvider] = None,

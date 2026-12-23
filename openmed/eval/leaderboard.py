@@ -411,13 +411,15 @@ def write_leaderboard(
     for archive in archives:
         report_output = reports_output / archive.relative_path
         report_output.parent.mkdir(parents=True, exist_ok=True)
-        report_output.write_text(_json_text(archive.payload), encoding="utf-8")
+        report_output.write_text(
+            _json_text(archive.payload), encoding="utf-8", newline="\n"
+        )
         copied_reports.append(report_output)
 
     html_path = destination / "index.html"
     json_path = destination / "leaderboard.json"
-    html_path.write_text(render_leaderboard_html(rows), encoding="utf-8")
-    json_path.write_text(render_leaderboard_json(rows), encoding="utf-8")
+    html_path.write_text(render_leaderboard_html(rows), encoding="utf-8", newline="\n")
+    json_path.write_text(render_leaderboard_json(rows), encoding="utf-8", newline="\n")
     return LeaderboardArtifacts(
         html_path=html_path,
         json_path=json_path,
@@ -771,6 +773,61 @@ def _clear_generated_reports(reports_dir: Path) -> None:
             path.rmdir()
 
 
+def render_credentialed_recall(
+    directory: Path | None, *, public_key: bytes | None = None
+) -> str:
+    """Render a Markdown section from independently verified G1a envelopes.
+
+    Args:
+        directory: Directory containing one signed certification per JSON file.
+        public_key: Trusted raw Ed25519 reviewer key. Build jobs can provide
+            its path in OPENMED_G1A_PUBLIC_KEY_FILE instead.
+
+    Returns:
+        The section heading with the signed scope and one row per verified
+        decision, or the empty-state sentence when no envelope is present.
+
+    Raises:
+        LeaderboardError: If the trusted key is unavailable or any envelope
+            fails verification.
+    """
+    import os
+
+    section = ["## Credentialed G1a recall", ""]
+    paths = sorted(directory.glob("*.json")) if directory else []
+    if not paths:
+        return "\n".join([*section, "No verified certifications are available."])
+    from openmed.eval.g1a_certification import SCOPE, verify_g1a
+
+    rendered = []
+    try:
+        if public_key is None:
+            public_key = Path(os.environ["OPENMED_G1A_PUBLIC_KEY_FILE"]).read_bytes()
+        for path in paths:
+            payload = verify_g1a(json.loads(path.read_bytes()), public_key=public_key)
+            recalls = [cell["recall"] for cell in payload["by_label"].values()]
+            minimum = format(min(recalls), ".6%") if recalls else "n/a"
+            missing = ", ".join(payload["not_assessed"]) or "None"
+            rendered.append(
+                f"| `{payload['model_id']}` | {payload['corpus']} | {payload['year']} | "
+                f"{minimum} | {payload['state']} | {payload['date']} | {missing} |"
+            )
+    except (ValueError, OSError, KeyError, TypeError, OverflowError, ImportError):
+        raise LeaderboardError(
+            "Credentialed certification verification failed."
+        ) from None
+    return "\n".join(
+        [
+            *section,
+            f"{SCOPE} A decision is not a regulatory or clinical certification.",
+            "",
+            "| Model | Corpus | Year | Minimum assessed recall | Decision | Date | Not assessed |",
+            "|---|---|---:|---:|---|---|---|",
+            *sorted(rendered),
+        ]
+    )
+
+
 __all__ = [
     "DEFAULT_OUTPUT_DIR",
     "DEFAULT_REPORTS_DIR",
@@ -779,6 +836,7 @@ __all__ = [
     "LeaderboardError",
     "LeaderboardRow",
     "load_leaderboard_rows",
+    "render_credentialed_recall",
     "render_leaderboard_html",
     "render_leaderboard_json",
     "write_leaderboard",
