@@ -319,6 +319,8 @@ def test_allowed_decision_with_sentinel_alias_carries_no_alias() -> None:
         "route_id",
         "provider_id",
         "egress_class",
+        "fallback_reason",
+        "fallback_from",
         "table_digest",
     }
 

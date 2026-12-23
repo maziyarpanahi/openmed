@@ -370,6 +370,65 @@ and no `allow_raw_text` fails with `allow_raw_text_required`, and
 `raw_text_flag_mismatch`. `data_class_denial()` and `route_policy_violation()`
 in `openmed.service.model_router.policy` expose the same checks.
 
+### Fallback never widens egress
+
+A route's first provider is its primary. When the primary passes the matrix
+but its circuit is open, `resolve` tries the route's other providers in order
+and picks the first one that is available, has an egress class no broader
+than the primary's, and passes the matrix. Classes rank `local_only` <
+`loopback` < `private_network` < `public_internet`, so a `local_only` primary
+never fails over to a `loopback`, private-network or public provider, even
+when the data class would allow it. An allowed fallback carries
+`fallback_selected`, `fallback_reason = "primary_circuit_open"` and
+`fallback_from` (the primary's id). When no candidate qualifies, the call is
+denied with `no_eligible_fallback`.
+
+Provider health comes from the service circuit breaker in
+`openmed.service.resilience`, one breaker per provider:
+
+```python
+from openmed.service.model_router import (
+    RouteContext,
+    RouteTable,
+    circuit_availability,
+    provider_circuit_key,
+)
+from openmed.service.resilience import ResilienceManager
+
+table = RouteTable.from_mapping(
+    {
+        "providers": [
+            {"provider_id": "local-a", "api_shape": "openmed_local",
+             "egress_class": "local_only"},
+            {"provider_id": "local-b", "api_shape": "openmed_local",
+             "egress_class": "local_only"},
+        ],
+        "routes": [
+            {"route_id": "proxy-deid", "surface": "proxy",
+             "tasks": ["deidentify"], "models": ["*"],
+             "providers": ["local-a", "local-b"], "data_class": "raw_text"},
+        ],
+    }
+)
+manager = ResilienceManager()
+for _ in range(manager.config.failure_threshold):
+    manager.record_failure(provider_circuit_key("local-a"))
+
+decision = table.resolve(
+    RouteContext(surface="proxy", task="deidentify", model="deid-model"),
+    provider_available=circuit_availability(manager),
+)
+assert decision.reason_code == "fallback_selected"
+assert (decision.provider_id, decision.fallback_from) == ("local-b", "local-a")
+```
+
+In the service, run each provider call through its breaker,
+`manager.execute(provider_circuit_key(decision.provider_id), call)`, so
+failures open the circuit.
+
+Availability is read without reserving the half-open recovery probe. Without
+`provider_available` every provider counts as available.
+
 ### Reason codes
 
 There is no implicit default route. `resolve` never raises; it returns a deny
@@ -378,6 +437,8 @@ decision with one of these reason codes:
 | Reason code | Meaning |
 | --- | --- |
 | `route_matched` | Allowed: a route applies and its first provider serves the call. |
+| `fallback_selected` | Allowed: the primary's circuit is open and a provider no broader than it serves the call. |
+| `no_eligible_fallback` | Denied: the primary's circuit is open and no available provider no broader than it passes the matrix. |
 | `no_route` | Denied: the table is empty or no route serves the surface, task and model alias. |
 | `task_not_allowed` | Denied: the task is outside the vocabulary, or no route serving the surface and alias lists it. |
 | `data_class_not_allowed` | Denied: a route serves the call, but none accepts its data class. |
@@ -386,7 +447,8 @@ decision with one of these reason codes:
 | `invalid_context` | Denied: the surface, data class or model alias is malformed. |
 
 `RouteDecision.to_safe_dict()` holds the outcome, reason code, route id,
-provider id, egress class and the table digest. It never holds the model
+provider id, egress class, fallback reason, fallback source and the table
+digest. It never holds the model
 alias, the task string, the prompt or the response. A table that names an
 undeclared provider, repeats a route id or has an empty `tasks`, `models` or
 `providers` list is refused at load with a value-free `ModelRouteError`.

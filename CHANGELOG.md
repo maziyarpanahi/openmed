@@ -43,6 +43,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `request_task` reads the `x-openmed-task` header or the surface default,
   and an unknown or unlisted task is denied with `task_not_allowed` without
   being echoed (#5136).
+- Never fail over to a provider with a broader egress class: when a route's
+  primary provider has an open circuit in the service circuit breaker, the
+  router picks the next available provider whose egress class is no broader
+  and that passes the data-class matrix (`fallback_selected`, with the
+  fallback reason and source on the decision), or denies with
+  `no_eligible_fallback` (#5138).
 
 ## [4.3.0] - 2026-12-22
 

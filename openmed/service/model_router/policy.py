@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from enum import Enum
+from types import MappingProxyType
 from typing import Final, Optional
 
 from openmed.service.model_router.providers import EgressClass
@@ -61,6 +62,63 @@ REMOTE_EGRESS_CLASSES: Final = frozenset(
     {EgressClass.PRIVATE_NETWORK, EgressClass.PUBLIC_INTERNET}
 )
 """Egress classes that never receive raw text and need a passing tripwire."""
+
+EGRESS_RANK: Final = MappingProxyType(
+    {egress: rank for rank, egress in enumerate(EgressClass)}
+)
+"""Egress classes ranked from narrowest (``local_only``) to widest."""
+
+
+def is_broader_egress(candidate: EgressClass, reference: EgressClass) -> bool:
+    """Return whether ``candidate`` lets data go further than ``reference``.
+
+    Args:
+        candidate: Egress class of a fallback candidate.
+        reference: Egress class of the primary provider.
+
+    Returns:
+        ``True`` when ``candidate`` ranks wider, for example ``public_internet``
+        against ``local_only``.
+    """
+
+    return EGRESS_RANK[EgressClass(candidate)] > EGRESS_RANK[EgressClass(reference)]
+
+
+def fallback_eligible(
+    primary_egress: EgressClass,
+    candidate_egress: EgressClass,
+    data_class: DataClass,
+    *,
+    allow_raw_text: bool = False,
+    tripwire_passed: bool = False,
+) -> bool:
+    """Return whether a fallback candidate may take over from the primary.
+
+    A candidate is eligible only when its egress class is no broader than the
+    primary's and the data-class matrix lets it receive the request.
+
+    Args:
+        primary_egress: Egress class of the primary provider.
+        candidate_egress: Egress class of the candidate.
+        data_class: Data class of the request.
+        allow_raw_text: The route's ``allow_raw_text`` flag.
+        tripwire_passed: Whether the outbound tripwire passed.
+
+    Returns:
+        ``True`` when the candidate is eligible.
+    """
+
+    if is_broader_egress(candidate_egress, primary_egress):
+        return False
+    return (
+        data_class_denial(
+            data_class,
+            candidate_egress,
+            allow_raw_text=allow_raw_text,
+            tripwire_passed=tripwire_passed,
+        )
+        is None
+    )
 
 
 def data_class_denial(
@@ -142,9 +200,12 @@ def route_policy_violation(
 
 __all__ = [
     "DATA_CLASS_DENIAL_CODES",
+    "EGRESS_RANK",
     "REMOTE_EGRESS_CLASSES",
     "ROUTE_POLICY_VIOLATION_CODES",
     "DataClass",
     "data_class_denial",
+    "fallback_eligible",
+    "is_broader_egress",
     "route_policy_violation",
 ]

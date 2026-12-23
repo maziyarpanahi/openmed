@@ -74,12 +74,14 @@ from types import MappingProxyType
 from typing import Any, Final, Optional, Union
 
 from openmed.core.errors import ConfigurationError
+from openmed.service.model_router.fallback import ProviderAvailability
 from openmed.service.model_router.policy import (
     DATA_CLASS_DENIAL_CODES,
     REMOTE_EGRESS_CLASSES,
     ROUTE_POLICY_VIOLATION_CODES,
     DataClass,
     data_class_denial,
+    fallback_eligible,
     route_policy_violation,
 )
 from openmed.service.model_router.providers import (
@@ -145,7 +147,9 @@ ROUTE_DECISION_REASON_CODES: Final = (
     frozenset(
         {
             "data_class_not_allowed",
+            "fallback_selected",
             "invalid_context",
+            "no_eligible_fallback",
             "no_route",
             "provider_not_declared",
             "route_matched",
@@ -209,6 +213,7 @@ _REQUIRED_ROUTE_FIELDS: Final = frozenset(
 _ROUTE_FIELDS: Final = _REQUIRED_ROUTE_FIELDS | {"allow_raw_text"}
 _TABLE_DIGEST_DOMAIN: Final = b"openmed.model_router.route_table.v1\0"
 _DATA_CLASS_ORDER: Final = {value: rank for rank, value in enumerate(DataClass)}
+_PRIMARY_CIRCUIT_OPEN: Final = "primary_circuit_open"
 _POINTER_RE: Final = re.compile(r"^(?:/[A-Za-z0-9_.~-]*)*$")
 _PROVIDER_ERROR_FIELDS: Final = {
     "credential_file": ("invalid_credential_file", "local_only_has_credential"),
@@ -492,6 +497,11 @@ class RouteDecision:
             on; ``None`` when no route was involved.
         provider_id: Provider that serves an allowed call; ``None`` on deny.
         egress_class: Egress class of ``provider_id``; ``None`` on deny.
+        fallback_reason: Why the route's primary provider was passed over
+            (``primary_circuit_open``), on a ``fallback_selected`` allow or a
+            ``no_eligible_fallback`` deny; otherwise ``None``.
+        fallback_from: Id of the primary provider that was passed over, or
+            ``None``.
     """
 
     outcome: RouteOutcome
@@ -500,6 +510,8 @@ class RouteDecision:
     route_id: Optional[str] = None
     provider_id: Optional[str] = None
     egress_class: Optional[EgressClass] = None
+    fallback_reason: Optional[str] = None
+    fallback_from: Optional[str] = None
 
     @property
     def allowed(self) -> bool:
@@ -512,7 +524,8 @@ class RouteDecision:
 
         Returns:
             ``outcome``, ``reason_code``, ``route_id``, ``provider_id``,
-            ``egress_class`` and ``table_digest``.
+            ``egress_class``, ``fallback_reason``, ``fallback_from`` and
+            ``table_digest``.
         """
 
         return {
@@ -523,6 +536,8 @@ class RouteDecision:
             "egress_class": (
                 self.egress_class.value if self.egress_class is not None else None
             ),
+            "fallback_reason": self.fallback_reason,
+            "fallback_from": self.fallback_from,
             "table_digest": self.table_digest,
         }
 
@@ -758,14 +773,31 @@ class RouteTable:
 
         return self._registry.get(provider_id)
 
-    def resolve(self, context: RouteContext) -> RouteDecision:
+    def resolve(
+        self,
+        context: RouteContext,
+        *,
+        provider_available: Optional[ProviderAvailability] = None,
+    ) -> RouteDecision:
         """Resolve one call to an allow or deny decision.
 
-        Resolution never raises and is deterministic for the same table and
-        context.
+        Resolution never raises and is deterministic for the same table,
+        context and provider availability.
+
+        When the winning route's primary provider passes the data-class
+        matrix but is unavailable, the next listed provider that is
+        available, has an egress class no broader than the primary's and
+        passes the matrix serves the call instead (``fallback_selected``).
+        When none qualifies, the call is denied with ``no_eligible_fallback``.
+        A fallback never widens where data goes.
 
         Args:
             context: What the caller knows about the call.
+            provider_available: Reports whether a provider id can take a call,
+                usually :func:`openmed.service.model_router.circuit_availability`
+                over the service resilience manager. ``None`` treats every
+                provider as available. A callable that raises counts the
+                provider as unavailable.
 
         Returns:
             ``allow`` with ``route_matched`` and the first provider of the
@@ -776,8 +808,10 @@ class RouteTable:
             ``data_class_not_allowed`` when a route serves the surface, task
             and alias but none accepts the data class,
             ``raw_text_not_permitted`` or ``tripwire_not_passed`` when the
-            data-class matrix forbids the provider, or ``no_route``. The task
-            string is never echoed.
+            data-class matrix forbids the provider, ``no_eligible_fallback``
+            when the primary is unavailable and no fallback qualifies, or
+            ``no_route``. An allowed fallback carries ``fallback_selected``.
+            The task string is never echoed.
         """
 
         if not isinstance(context, RouteContext):
@@ -811,7 +845,9 @@ class RouteTable:
                 if refused_route is None:
                     refused_route = route.route_id
                 continue
-            return self._allow(route, data_class, context.tripwire_passed)
+            return self._allow(
+                route, data_class, context.tripwire_passed, provider_available
+            )
         if refused_route is not None:
             return self._deny("data_class_not_allowed", route_id=refused_route)
         if unlisted_route is not None:
@@ -835,39 +871,100 @@ class RouteTable:
         }
 
     def _allow(
-        self, route: ModelRoute, data_class: DataClass, tripwire_passed: Any
+        self,
+        route: ModelRoute,
+        data_class: DataClass,
+        tripwire_passed: Any,
+        provider_available: Optional[ProviderAvailability],
     ) -> RouteDecision:
-        provider_id = route.providers[0]
+        tripwire = tripwire_passed is True
         try:
-            provider = self._registry.get(provider_id)
+            primary = self._registry.get(route.providers[0])
         except ModelProviderError:
             return self._deny("provider_not_declared", route_id=route.route_id)
         denial = data_class_denial(
             data_class,
-            provider.egress_class,
+            primary.egress_class,
             allow_raw_text=route.allow_raw_text,
-            tripwire_passed=tripwire_passed is True,
+            tripwire_passed=tripwire,
         )
         if denial is not None:
             return self._deny(denial, route_id=route.route_id)
+        if _is_available(provider_available, primary.provider_id):
+            return self._grant(route, primary, "route_matched")
+        for provider_id in route.providers[1:]:
+            try:
+                candidate = self._registry.get(provider_id)
+            except ModelProviderError:
+                continue
+            if fallback_eligible(
+                primary.egress_class,
+                candidate.egress_class,
+                data_class,
+                allow_raw_text=route.allow_raw_text,
+                tripwire_passed=tripwire,
+            ) and _is_available(provider_available, candidate.provider_id):
+                return self._grant(
+                    route,
+                    candidate,
+                    "fallback_selected",
+                    fallback_from=primary.provider_id,
+                )
+        return self._deny(
+            "no_eligible_fallback",
+            route_id=route.route_id,
+            fallback_from=primary.provider_id,
+        )
+
+    def _grant(
+        self,
+        route: ModelRoute,
+        provider: ProviderSpec,
+        reason_code: str,
+        *,
+        fallback_from: Optional[str] = None,
+    ) -> RouteDecision:
         return RouteDecision(
             outcome=RouteOutcome.ALLOW,
-            reason_code="route_matched",
+            reason_code=reason_code,
             table_digest=self._digest,
             route_id=route.route_id,
             provider_id=provider.provider_id,
             egress_class=provider.egress_class,
+            fallback_reason=(
+                _PRIMARY_CIRCUIT_OPEN if fallback_from is not None else None
+            ),
+            fallback_from=fallback_from,
         )
 
     def _deny(
-        self, reason_code: str, *, route_id: Optional[str] = None
+        self,
+        reason_code: str,
+        *,
+        route_id: Optional[str] = None,
+        fallback_from: Optional[str] = None,
     ) -> RouteDecision:
         return RouteDecision(
             outcome=RouteOutcome.DENY,
             reason_code=reason_code,
             table_digest=self._digest,
             route_id=route_id,
+            fallback_reason=(
+                _PRIMARY_CIRCUIT_OPEN if fallback_from is not None else None
+            ),
+            fallback_from=fallback_from,
         )
+
+
+def _is_available(
+    provider_available: Optional[ProviderAvailability], provider_id: str
+) -> bool:
+    if provider_available is None:
+        return True
+    try:
+        return provider_available(provider_id) is True
+    except Exception:  # noqa: BLE001 - a failing health check is unavailable
+        return False
 
 
 def request_task(
