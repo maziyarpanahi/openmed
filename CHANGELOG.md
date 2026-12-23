@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SpanEvidenceError`. The plugin conformance kit reports bad span evidence
   with the stable reason `invalid_span_evidence`; the plugin SDK guide and
   example plugin use the new shape (#5101).
+- Interop adapter spans (search pipeline components and LangGraph nodes) carry
+  their own EvidenceRef text locator and keep detector `sources` and
+  `threshold` under `metadata["detection"]` (#5102).
 
 ## [4.3.0] - 2026-12-22
 
