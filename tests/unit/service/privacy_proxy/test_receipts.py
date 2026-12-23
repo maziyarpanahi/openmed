@@ -278,8 +278,11 @@ def test_unusable_receipt_key_fails_closed_before_the_transport() -> None:
     assert response.status_code == 503
     assert response.json() == {
         "error": {
-            "code": "privacy_proxy_not_configured",
             "message": "Privacy proxy request failed",
+            "type": "server_error",
+            "param": None,
+            "code": "privacy_proxy_not_configured",
+            "openmed_reason": "receipt_key_unavailable",
             "details": {"reason": "receipt_key_unavailable"},
         }
     }
