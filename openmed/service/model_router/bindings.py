@@ -10,8 +10,15 @@ anything is sent.
 
 :func:`injected_transport_table` keeps in-process transports (tests and
 embedded runtimes) on the same path: the injected callable becomes the
-``local_only`` provider ``injected-transport`` with one wildcard route on the
-caller's surface.
+``local_only`` provider ``injected-transport`` with one route on the caller's
+surface that serves every task and model alias.
+
+Given the service's :class:`~openmed.service.resilience.ResilienceManager`, a
+binding reads provider health from its circuit breaker when it resolves
+(:func:`~openmed.service.model_router.fallback.circuit_availability`), so an
+open primary fails over without widening the egress class, and every call to
+the chosen provider is checked against and recorded in the same breaker under
+:func:`~openmed.service.model_router.fallback.provider_circuit_key`.
 
 Denials carry a reason code and the value-free decision only: no model alias,
 task string, prompt, endpoint or credential.
@@ -19,11 +26,16 @@ task string, prompt, endpoint or credential.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+import inspect
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Final, Optional
+from typing import TYPE_CHECKING, Any, Final, Optional
 
 from openmed.core.errors import PolicyError
+from openmed.service.model_router.fallback import (
+    circuit_availability,
+    provider_circuit_key,
+)
 from openmed.service.model_router.providers import (
     PROVIDER_REASON_CODES,
     ApiShape,
@@ -41,7 +53,11 @@ from openmed.service.model_router.routes import (
     RouteDecision,
     RouteSurface,
     RouteTable,
+    RouteTask,
 )
+
+if TYPE_CHECKING:
+    from openmed.service.resilience import ResilienceManager
 
 INJECTED_TRANSPORT_PROVIDER_ID: Final = "injected-transport"
 """Provider id of a transport injected in process."""
@@ -127,10 +143,109 @@ class RoutedTransport:
         decision: The ``allow`` decision.
         transport: Transport bound to ``decision.provider_id``. Never shown in
             ``repr``.
+        resilience: The resilience manager whose breaker records calls to the
+            provider, or ``None`` when calls are not recorded.
     """
 
     decision: RouteDecision
     transport: Any = field(repr=False)
+    resilience: Optional["ResilienceManager"] = field(
+        default=None, repr=False, compare=False
+    )
+
+    def run(self, operation: Callable[[], Any]) -> Any:
+        """Run one call to the provider through its circuit breaker.
+
+        The call passes the provider's breaker
+        (:meth:`~openmed.service.resilience.ResilienceManager.check_available`
+        under :func:`provider_circuit_key`), and its outcome is recorded with
+        the manager's retryability policy; an awaitable result is recorded
+        once it completes. The call is never retried here, so a request is
+        not sent to a provider twice and an outer retry is not multiplied.
+        Without a resilience manager the operation runs as is.
+
+        Args:
+            operation: Zero-argument callable that makes the provider call.
+
+        Returns:
+            The operation's result.
+
+        Raises:
+            CircuitBreakerOpenError: When the provider's circuit opened after
+                the decision was made.
+        """
+
+        resilience = self.resilience
+        provider_id = self.decision.provider_id
+        if resilience is None or provider_id is None:
+            return operation()
+        key = provider_circuit_key(provider_id)
+        resilience.check_available(key)
+        try:
+            result = operation()
+        except Exception as exc:
+            resilience.record_error(key, exc)
+            raise
+        if inspect.isawaitable(result):
+            return _settle(result, resilience, key)
+        resilience.record_success(key)
+        return result
+
+    def guarded_transport(self) -> Any:
+        """Return a transport that runs every call through :meth:`run`.
+
+        Returns:
+            The bound transport itself without a resilience manager;
+            otherwise a :class:`CircuitGuardedTransport` that forwards calls
+            and audit metadata to it.
+        """
+
+        if self.resilience is None:
+            return self.transport
+        return CircuitGuardedTransport(self)
+
+
+class CircuitGuardedTransport:
+    """A transport-shaped callable that sends each call through a breaker.
+
+    Args:
+        routed: The routed transport whose :meth:`RoutedTransport.run`
+            carries each call.
+    """
+
+    def __init__(self, routed: RoutedTransport) -> None:
+        self._routed = routed
+
+    def __repr__(self) -> str:
+        provider_id = self._routed.decision.provider_id
+        return f"CircuitGuardedTransport(provider_id={provider_id!r})"
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        transport = self._routed.transport
+        return self._routed.run(lambda: transport(*args, **kwargs))
+
+    def audit_metadata(self) -> dict[str, Any]:
+        """Return the wrapped transport's value-free audit metadata."""
+
+        transport = self._routed.transport
+        metadata = getattr(transport, "audit_metadata", None)
+        if callable(metadata):
+            value = metadata()
+            if isinstance(value, Mapping):
+                return dict(value)
+        return {"type": transport.__class__.__name__}
+
+
+async def _settle(
+    pending: Awaitable[Any], resilience: "ResilienceManager", key: str
+) -> Any:
+    try:
+        value = await pending
+    except Exception as exc:
+        resilience.record_error(key, exc)
+        raise
+    resilience.record_success(key)
+    return value
 
 
 class RouteBinding:
@@ -143,6 +258,9 @@ class RouteBinding:
         transport_factory: Optional fallback that builds a transport for a
             provider without one in ``transports``; it returns ``None`` when
             it cannot serve the provider.
+        resilience: Optional service resilience manager. When set, resolution
+            reads provider health from its breakers and the selected
+            transport runs through the provider's breaker.
 
     Raises:
         ModelProviderError: With ``provider_not_declared`` when ``transports``
@@ -155,6 +273,7 @@ class RouteBinding:
         transports: Optional[Mapping[str, Any]] = None,
         *,
         transport_factory: Optional[TransportFactory] = None,
+        resilience: Optional["ResilienceManager"] = None,
     ) -> None:
         bound = dict(transports or {})
         for provider_id in bound:
@@ -162,6 +281,7 @@ class RouteBinding:
         self._table = table
         self._transports = bound
         self._transport_factory = transport_factory
+        self._resilience = resilience
 
     def __repr__(self) -> str:
         return (
@@ -180,6 +300,7 @@ class RouteBinding:
         context: RouteContext,
         *,
         api_shapes: Optional[Iterable[ApiShape]] = None,
+        config: Any = None,
     ) -> RoutedTransport:
         """Resolve one call and return the transport that may serve it.
 
@@ -188,6 +309,9 @@ class RouteBinding:
             api_shapes: API shapes the caller can send. When set, an allowed
                 provider with another shape is refused with
                 ``api_shape_unsupported``.
+            config: Optional OpenMed config passed to
+                :meth:`RouteTable.resolve`; its ``local_only`` flag turns
+                offline mode on.
 
         Returns:
             The ``allow`` decision and its transport.
@@ -199,7 +323,14 @@ class RouteBinding:
                 transport is bound to the provider.
         """
 
-        decision = self._table.resolve(context)
+        resilience = self._resilience
+        decision = self._table.resolve(
+            context,
+            provider_available=(
+                circuit_availability(resilience) if resilience is not None else None
+            ),
+            config=config,
+        )
         if not decision.allowed or decision.provider_id is None:
             raise ModelRouteDenied(decision.reason_code, decision)
         try:
@@ -213,12 +344,13 @@ class RouteBinding:
             transport = self._transport_factory(provider)
         if transport is None:
             raise ModelRouteDenied("provider_transport_missing", decision)
-        return RoutedTransport(decision=decision, transport=transport)
+        return RoutedTransport(
+            decision=decision, transport=transport, resilience=resilience
+        )
 
 
 def injected_transport_table(
     surface: RouteSurface | str,
-    task: str,
     *,
     data_class: DataClass | str = DataClass.REDACTED_TEXT,
 ) -> RouteTable:
@@ -227,11 +359,10 @@ def injected_transport_table(
     The injected transport runs in process, so it is declared as the
     ``local_only`` provider ``injected-transport`` with the ``openmed_local``
     API shape. One route, also named ``injected-transport``, serves every
-    model alias for ``task`` on ``surface``.
+    task and model alias on ``surface``.
 
     Args:
         surface: Surface whose calls the transport serves.
-        task: Task the surface asks for.
         data_class: Most sensitive data class the route accepts.
 
     Returns:
@@ -250,7 +381,6 @@ def injected_transport_table(
         provider,
         route_id=INJECTED_TRANSPORT_PROVIDER_ID,
         surface=surface,
-        task=task,
         data_class=data_class,
     )
 
@@ -260,10 +390,9 @@ def single_provider_table(
     *,
     route_id: str,
     surface: RouteSurface | str,
-    task: str,
     data_class: DataClass | str = DataClass.REDACTED_TEXT,
 ) -> RouteTable:
-    """Return a table with one provider and one wildcard route to it.
+    """Return a table with one provider and one route to it.
 
     Configurations that predate route tables translate to this shape.
 
@@ -271,22 +400,20 @@ def single_provider_table(
         provider: The only declared provider.
         route_id: Id of the only route.
         surface: Surface the route serves.
-        task: Task the route serves.
         data_class: Most sensitive data class the route accepts.
 
     Returns:
-        A table whose route serves every model alias for ``task`` on
+        A table whose route serves every task and model alias on
         ``surface``.
 
     Raises:
-        ModelRouteError: If the route id, surface, task or data class is
-            invalid.
+        ModelRouteError: If the route id, surface or data class is invalid.
     """
 
     route = ModelRoute(
         route_id=route_id,
         surface=surface,
-        tasks=(task,),
+        tasks=tuple(task.value for task in RouteTask),
         models=(MODEL_WILDCARD,),
         providers=(provider.provider_id,),
         data_class=data_class,
@@ -296,6 +423,7 @@ def single_provider_table(
 
 __all__ = [
     "BINDING_REASON_CODES",
+    "CircuitGuardedTransport",
     "INJECTED_TRANSPORT_PROVIDER_ID",
     "MODEL_ROUTE_DENIED_REASON_CODES",
     "ModelRouteDenied",

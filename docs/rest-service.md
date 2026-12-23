@@ -465,15 +465,22 @@ python -m openmed.service.logging --host 127.0.0.1 --port 8080
 ```
 
 `POST /privacy-gateway/complete` resolves a model-router decision before it
-calls any transport. The decision uses the `gateway` surface, the `chat` task,
-the model alias `privacy-gateway` and the `redacted_text` data class. The
-transport comes from the first of these that is configured:
+calls any transport. The decision uses the `gateway` surface, the task named by
+the `x-openmed-task` header (`chat` when the header is absent), the model alias
+`privacy-gateway` and the `redacted_text` data class. The gateway calls the
+transport only after its outbound tripwire found nothing in the redacted
+prompt, so the decision is made with `tripwire_passed=True` and may pick a
+`private_network` or `public_internet` provider. The transport comes from the
+first of these that is configured:
 
 1. `app.state.model_route_table`, a `RouteTable` (see
    [egress policy](serving/egress-policy.md#model-routes-and-route-decisions)).
    `app.state.model_route_transports` maps provider ids to transports. An
    `openmed_local` provider with an endpoint and no credential file gets the
-   built-in HTTP transport.
+   built-in HTTP transport. These providers share the runtime's circuit
+   breakers: every call is recorded under the provider id, and when a route's
+   first provider has an open circuit the next listed provider whose egress
+   class is no broader serves the call.
 2. An explicit `app.state.privacy_gateway_transport` callable, routed as the
    `local_only` provider `injected-transport`.
 3. `OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT`, translated into the single
@@ -481,13 +488,15 @@ transport comes from the first of these that is configured:
    redacted text, so existing deployments keep working under the most
    restrictive egress assumption.
 
-With none of them, the endpoint returns `503 privacy_gateway_not_configured`
-with reason `missing_external_endpoint`. A denied route returns the same
-status and code with the router's reason (`no_route`,
-`data_class_not_allowed`, `provider_transport_missing`,
-`provider_not_declared`, or a provider reason such as
-`endpoint_address_not_permitted` for a legacy endpoint that cannot be
-declared). It makes no network call and runs no detector.
+The injected and legacy routes serve every task. With none of them configured,
+the endpoint returns `503 privacy_gateway_not_configured` with reason
+`missing_external_endpoint`. A denied route returns the same status and code
+with the router's reason, for example `no_route`, `task_not_allowed`,
+`offline_mode` (`OPENMED_OFFLINE` or `local_only` is on and the provider is not
+`local_only` or `loopback`), `no_eligible_fallback`, `data_class_not_allowed`,
+`provider_transport_missing`, `provider_not_declared`, or a provider reason
+such as `endpoint_address_not_permitted` for a legacy endpoint that cannot be
+declared. It makes no network call and runs no detector.
 
 The request body never accepts an arbitrary URL. The gateway redacts locally,
 forwards only the redacted prompt, keeps the placeholder map in process memory

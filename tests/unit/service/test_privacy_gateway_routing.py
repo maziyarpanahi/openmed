@@ -389,3 +389,156 @@ def test_credentialed_provider_needs_a_bound_transport() -> None:
         resolve_privacy_gateway_route(route_table=table)
 
     assert exc_info.value.reason_code == "provider_transport_missing"
+
+
+def _post_with_task(app: Any, task: str) -> Any:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        return client.post(
+            "/privacy-gateway/complete",
+            json={"text": NOTE, "confidence_threshold": 0.9},
+            headers={"x-openmed-task": task},
+        )
+
+
+def test_task_header_must_be_listed_by_the_route(
+    extract_calls: list[str],
+    http_calls: list[tuple[str, str]],
+    no_sockets: None,
+) -> None:
+    listed = _post_with_task(_app(model_route_table=_table()), "chat")
+    unlisted = _post_with_task(_app(model_route_table=_table()), "summarize")
+    unknown = _post_with_task(_app(model_route_table=_table()), "task-sentinel-xyz")
+
+    assert listed.status_code == 200
+    for response in (unlisted, unknown):
+        assert response.status_code == 503
+        assert response.json()["error"]["details"] == {"reason": "task_not_allowed"}
+    assert "task-sentinel-xyz" not in unknown.text
+    assert [endpoint for endpoint, _ in http_calls] == [ROUTED_URL]
+
+
+def test_legacy_endpoint_serves_every_task(
+    monkeypatch: pytest.MonkeyPatch,
+    extract_calls: list[str],
+    http_calls: list[tuple[str, str]],
+) -> None:
+    monkeypatch.setenv(SERVICE_PRIVACY_GATEWAY_ENDPOINT_ENV_VAR, LEGACY_URL)
+
+    response = _post_with_task(_app(), "summarize")
+
+    assert response.status_code == 200
+    assert [endpoint for endpoint, _ in http_calls] == [LEGACY_URL]
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        pytest.param({"model_route_table": _table()}, id="route-table"),
+        pytest.param({}, id="legacy-endpoint"),
+    ],
+)
+def test_offline_mode_denies_a_remote_provider_before_any_work(
+    monkeypatch: pytest.MonkeyPatch,
+    extract_calls: list[str],
+    http_calls: list[tuple[str, str]],
+    no_sockets: None,
+    state: dict[str, Any],
+) -> None:
+    monkeypatch.setenv(SERVICE_PRIVACY_GATEWAY_ENDPOINT_ENV_VAR, LEGACY_URL)
+    monkeypatch.setenv("OPENMED_OFFLINE", "1")
+
+    response = _post(_app(**state))
+
+    assert response.status_code == 503
+    assert response.json()["error"]["details"] == {"reason": "offline_mode"}
+    assert http_calls == []
+    assert extract_calls == []
+
+
+def _fallback_table() -> RouteTable:
+    return RouteTable.from_mapping(
+        {
+            "providers": [
+                {
+                    "provider_id": "gateway-remote",
+                    "api_shape": "openmed_local",
+                    "egress_class": "public_internet",
+                    "endpoint": ROUTED_URL,
+                },
+                {
+                    "provider_id": "gateway-local",
+                    "api_shape": "openmed_local",
+                    "egress_class": "local_only",
+                },
+            ],
+            "routes": [
+                {
+                    "route_id": "gateway-chat",
+                    "surface": "gateway",
+                    "tasks": ["chat"],
+                    "models": ["*"],
+                    "providers": ["gateway-remote", "gateway-local"],
+                    "data_class": "redacted_text",
+                }
+            ],
+        }
+    )
+
+
+def test_a_failing_route_table_provider_opens_its_runtime_circuit(
+    monkeypatch: pytest.MonkeyPatch,
+    extract_calls: list[str],
+    no_sockets: None,
+) -> None:
+    from openmed.service.model_router import provider_circuit_key
+
+    monkeypatch.setenv("OPENMED_SERVICE_RETRY_MAX_ATTEMPTS", "1")
+    monkeypatch.setenv("OPENMED_SERVICE_CIRCUIT_BREAKER_FAILURE_THRESHOLD", "1")
+    remote_calls: list[str] = []
+
+    def failing_remote(self: HttpExternalLLMTransport, *_a: Any, **_k: Any) -> str:
+        remote_calls.append(self.endpoint)
+        raise RuntimeError("synthetic outage")
+
+    monkeypatch.setattr(HttpExternalLLMTransport, "__call__", failing_remote)
+    app = _app(model_route_table=_fallback_table())
+
+    response = _post(app)
+    resilience = app.state.runtime.get_resilience()
+
+    assert response.status_code == 502
+    assert remote_calls == [ROUTED_URL]
+    assert not resilience.is_available(provider_circuit_key("gateway-remote"))
+    assert NAME not in response.text
+
+
+def test_an_open_provider_circuit_fails_over_without_widening_egress(
+    extract_calls: list[str],
+    http_calls: list[tuple[str, str]],
+    no_sockets: None,
+) -> None:
+    from openmed.service.model_router import provider_circuit_key
+
+    local_calls: list[str] = []
+
+    def local(redacted_text: str, **_: Any) -> str:
+        local_calls.append(redacted_text)
+        return f"Local: {redacted_text}"
+
+    app = _app(
+        model_route_table=_fallback_table(),
+        model_route_transports={"gateway-local": local},
+    )
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        resilience = app.state.runtime.get_resilience()
+        for _ in range(resilience.config.failure_threshold):
+            resilience.record_failure(provider_circuit_key("gateway-remote"))
+        response = client.post(
+            "/privacy-gateway/complete",
+            json={"text": NOTE, "confidence_threshold": 0.9},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["reidentified_text"] == f"Local: {NOTE}"
+    assert http_calls == []
+    assert len(local_calls) == 1 and NAME not in local_calls[0]

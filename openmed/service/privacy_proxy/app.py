@@ -23,7 +23,7 @@ import re
 import time
 from collections.abc import AsyncIterable, AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Optional, cast
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -33,7 +33,7 @@ from openmed.guard.operational_limits import OperationalLimits
 
 from ..auth import ServiceAuth, ServiceAuthConfig
 from ..model_router.bindings import ModelRouteDenied, RoutedTransport
-from ..model_router.routes import RouteTable
+from ..model_router.routes import RouteSurface, RouteTable, request_task
 from ..privacy_gateway import (
     DEFAULT_PRIVACY_GATEWAY_MIN_CONFIDENCE,
     PrivacyGatewayError,
@@ -57,6 +57,7 @@ from .inbound import (
 from .outbound import UnsupportedContentTypeError, _normalize_content_type
 from .routing import (
     CHAT_COMPLETIONS_API_SHAPES,
+    PROXY_TASK,
     injected_transport_binding,
     proxy_route_binding,
     proxy_route_context,
@@ -68,6 +69,9 @@ from .settings import (
     resolve_auth_config,
     resolve_trusted_hosts,
 )
+
+if TYPE_CHECKING:
+    from ..resilience import ResilienceManager
 
 DEFAULT_MODEL = "openmed-local"
 DEFAULT_REDACTION_MODEL = "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1"
@@ -260,7 +264,7 @@ class PrivacyProxy:
     Every request is resolved to a model-router decision before any transport
     is called. With ``route_table``, the decision picks the provider and its
     transport from ``upstreams``. With only ``transport``, the injected
-    transport serves every model alias as the ``local_only`` provider
+    transport serves every task and model alias as the ``local_only`` provider
     ``injected-transport``.
 
     Args:
@@ -273,10 +277,13 @@ class PrivacyProxy:
         limits: Message, text and streaming bounds.
         route_table: Model-router table that decides every request.
         upstreams: Transport for each provider id in ``route_table``.
+        resilience: Optional resilience manager. With ``route_table``, its
+            circuit breakers decide fallback between a route's providers and
+            record every upstream call.
 
     Raises:
         ValueError: If ``transport`` and ``route_table`` are both set, or
-            ``upstreams`` is set without ``route_table``.
+            ``upstreams`` or ``resilience`` is set without ``route_table``.
         ModelProviderError: If ``upstreams`` names an undeclared provider.
     """
 
@@ -291,14 +298,17 @@ class PrivacyProxy:
         limits: Optional[PrivacyProxyLimits] = None,
         route_table: Optional[RouteTable] = None,
         upstreams: Optional[Mapping[str, ChatTransport]] = None,
+        resilience: Optional[ResilienceManager] = None,
     ) -> None:
         if route_table is not None and transport is not None:
             raise ValueError("privacy proxy takes a transport or a route table")
         if upstreams is not None and route_table is None:
             raise ValueError("privacy proxy upstreams require a route table")
+        if resilience is not None and route_table is None:
+            raise ValueError("privacy proxy resilience requires a route table")
         self.route_table = route_table
         self._route_binding = (
-            proxy_route_binding(route_table, upstreams)
+            proxy_route_binding(route_table, upstreams, resilience=resilience)
             if route_table is not None
             else None
         )
@@ -356,13 +366,20 @@ class PrivacyProxy:
         prepared: RedactedChatRequest,
         *,
         transport: Optional[ChatTransport] = None,
+        task: Any = PROXY_TASK,
     ) -> RoutedTransport:
         """Resolve one prepared request to a route decision and its transport.
+
+        :meth:`prepare` runs the outbound tripwire on every redacted text leaf
+        and refuses the request when it finds anything, so the decision is
+        resolved with ``tripwire_passed=True``.
 
         Args:
             prepared: The redacted request.
             transport: Injected transport to use instead of ``self.transport``
                 when no route table is configured.
+            task: Task the request names, usually ``request_task("proxy",
+                headers)``; ``chat`` by default.
 
         Returns:
             The ``allow`` decision and the transport that serves it.
@@ -382,7 +399,7 @@ class PrivacyProxy:
             binding = injected_transport_binding(active_transport)
         try:
             return binding.select(
-                proxy_route_context(prepared.model),
+                proxy_route_context(prepared.model, task=task, tripwire_passed=True),
                 api_shapes=CHAT_COMPLETIONS_API_SHAPES,
             )
         except ModelRouteDenied as exc:
@@ -415,7 +432,7 @@ class PrivacyProxy:
             routed = self.route(prepared, transport=transport)
         active_transport = routed.transport
         try:
-            result = _invoke_transport(active_transport, prepared)
+            result = routed.run(lambda: _invoke_transport(active_transport, prepared))
             if inspect.isawaitable(result):
                 result = await result
             return result
@@ -581,6 +598,7 @@ def create_app(
     auth_config: Optional[ServiceAuthConfig] = None,
     route_table: Optional[RouteTable] = None,
     upstreams: Optional[Mapping[str, ChatTransport]] = None,
+    resilience: Optional[ResilienceManager] = None,
 ) -> FastAPI:
     """Create an import-safe local privacy-proxy FastAPI application.
 
@@ -594,9 +612,10 @@ def create_app(
     ``proxy`` surface before any transport is called.  With ``route_table``,
     the decision picks the provider and its transport from ``upstreams``; a
     denied request returns ``503 privacy_proxy_not_configured`` with the
-    router's reason code and calls nothing.  With only ``transport``, the
-    transport serves every model alias as the ``local_only`` provider
-    ``injected-transport``.
+    router's reason code and calls nothing.  The task comes from the
+    ``x-openmed-task`` header, ``chat`` when it is absent.  With only
+    ``transport``, the transport serves every task and model alias as the
+    ``local_only`` provider ``injected-transport``.
 
     Untrusted ``Host`` headers, missing or invalid credentials (when auth is
     enabled) and oversized bodies are rejected in that order, before the body
@@ -620,6 +639,9 @@ def create_app(
         route_table: Model-router table that decides every request. Mutually
             exclusive with ``transport``.
         upstreams: Transport for each provider id in ``route_table``.
+        resilience: Optional resilience manager whose circuit breakers decide
+            fallback between a route's providers and record every upstream
+            call. Requires ``route_table``.
 
     Returns:
         The configured FastAPI application.
@@ -650,6 +672,7 @@ def create_app(
         limits=limits or privacy_proxy_limits_from_env(),
         route_table=route_table,
         upstreams=upstreams,
+        resilience=resilience,
     )
     fastapi_app.state.privacy_proxy = proxy
     fastapi_app.state.privacy_proxy_transport = transport
@@ -714,7 +737,11 @@ def create_app(
                 payload,
                 request_id_header=request.headers.get(_REQUEST_ID_HEADER),
             )
-            routed = active_proxy.route(prepared, transport=active_transport)
+            routed = active_proxy.route(
+                prepared,
+                transport=active_transport,
+                task=request_task(RouteSurface.PROXY, request.headers),
+            )
             result = await active_proxy.call(prepared, routed=routed)
             if prepared.stream:
                 return StreamingResponse(

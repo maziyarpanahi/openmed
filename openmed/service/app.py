@@ -173,6 +173,7 @@ from .metrics import (
     PrometheusMetricsRegistry,
     metrics_enabled_from_env,
 )
+from .model_router.routes import RouteSurface, request_task
 from .mtls import ServiceMTLS, parse_service_mtls_config
 from .openhim_mediator import (
     OPENHIM_HEARTBEAT_PATH,
@@ -195,7 +196,7 @@ from .privacy_gateway import (
     PrivacyGatewayPolicy,
     PrivacyTransportError,
 )
-from .privacy_gateway_routing import resolve_privacy_gateway_route
+from .privacy_gateway_routing import GATEWAY_TASK, resolve_privacy_gateway_route
 from .receipts import (
     RECEIPT_MEMBER,
     RECEIPT_PREFERENCE,
@@ -2916,6 +2917,7 @@ def create_app(
         request: Request,
     ) -> Dict[str, Any]:
         runtime = _get_service_runtime(request)
+        task = request_task(RouteSurface.GATEWAY, request.headers)
 
         async def _operation() -> Dict[str, Any]:
             def _model_operation() -> Dict[str, Any]:
@@ -2926,6 +2928,7 @@ def create_app(
                         payload,
                         runtime,
                         request.app,
+                        task,
                     ),
                 )
 
@@ -4017,8 +4020,9 @@ def _privacy_gateway_payload(
     payload: PrivacyGatewayRequest,
     runtime: ServiceRuntime,
     fastapi_app: FastAPI,
+    task: Optional[str] = None,
 ) -> Dict[str, Any]:
-    transport = _get_privacy_gateway_transport(fastapi_app)
+    transport = _get_privacy_gateway_transport(fastapi_app, runtime, task)
     audit_trail = _get_privacy_gateway_audit_trail(fastapi_app)
     store = _get_privacy_gateway_store(fastapi_app)
 
@@ -4053,21 +4057,34 @@ def _privacy_gateway_payload(
     return result.to_dict()
 
 
-def _get_privacy_gateway_transport(fastapi_app: FastAPI) -> Any:
+def _get_privacy_gateway_transport(
+    fastapi_app: FastAPI,
+    runtime: Optional[ServiceRuntime] = None,
+    task: Optional[str] = None,
+) -> Any:
     """Return the transport a model-router decision allows for the gateway.
 
     ``app.state.model_route_table`` (with ``app.state.model_route_transports``)
     takes precedence over an injected ``app.state.privacy_gateway_transport``,
     which takes precedence over ``OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT``.
-    A denial raises :class:`PrivacyGatewayConfigurationError` with the
-    router's reason code before any network call.
+    Route-table providers share the runtime's circuit breakers. A denial
+    raises :class:`PrivacyGatewayConfigurationError` with the router's reason
+    code before any network call.
     """
     state = fastapi_app.state
+    route_table = getattr(state, "model_route_table", None)
     return resolve_privacy_gateway_route(
-        route_table=getattr(state, "model_route_table", None),
+        route_table=route_table,
         transports=getattr(state, "model_route_transports", None),
         injected_transport=getattr(state, "privacy_gateway_transport", None),
-    ).transport
+        task=task if task is not None else GATEWAY_TASK,
+        resilience=(
+            runtime.get_resilience()
+            if runtime is not None and route_table is not None
+            else None
+        ),
+        config=runtime.config if runtime is not None else None,
+    ).guarded_transport()
 
 
 def _get_privacy_gateway_audit_trail(
