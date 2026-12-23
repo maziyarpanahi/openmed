@@ -27,6 +27,7 @@ from typing import Any, Final, Optional
 
 from openmed.core.schemas.policy_receipt import PolicyReceipt, ReceiptPolicy
 
+from ..model_router.evidence import RouteEvidence, with_route_section
 from ..privacy_gateway import CUSTOM_POLICY_ID, PrivacyGatewayPolicy, sha256_text
 from ..receipts import complete_receipt
 from ..signing_keys import SigningKey
@@ -58,6 +59,9 @@ class ProxyRedactionSummary:
         redaction_model: The local redaction model name.
         entity_counts: Redacted entities by category.
         placeholder_count: Placeholders sent upstream.
+        route: The model-router decision that chose the upstream, when the
+            request was routed; the receipt then carries its ``route``
+            section.
     """
 
     receipt_id: str
@@ -65,6 +69,7 @@ class ProxyRedactionSummary:
     redaction_model: str
     entity_counts: Mapping[str, int] = field(default_factory=dict)
     placeholder_count: int = 0
+    route: Optional[RouteEvidence] = None
 
 
 def new_receipt_id() -> str:
@@ -113,7 +118,13 @@ def proxy_policy_receipt(
       :func:`openmed.service.receipts.complete_receipt`);
     * ``labels``: ``receipt_id`` and ``route``;
     * ``flags``: ``stream``, ``tripwire_clear`` and ``reply_restored`` (every
-      placeholder in the reply was a known one and was restored).
+      placeholder in the reply was a known one and was restored);
+    * when ``summary.route`` is set, the ``route`` section: ``route.*`` labels
+      (provider id, egress class, reason code, route id, fallback reason and
+      fallback provider), the ``route.table`` digest, the
+      ``route.decision_event`` audit entry hash when one was recorded, and the
+      ``route.shadow`` flag (see
+      :func:`openmed.service.model_router.evidence.with_route_section`).
 
     Args:
         summary: How the request was redacted.
@@ -176,6 +187,8 @@ def proxy_policy_receipt(
             "tripwire_clear": True,
         },
     )
+    if summary.route is not None:
+        receipt = with_route_section(receipt, summary.route)
     return complete_receipt(
         receipt,
         issued_at=issued_at,

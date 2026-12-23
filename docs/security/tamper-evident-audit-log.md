@@ -116,6 +116,18 @@ append `dsar.export` and `dsar.erasure_preview` events through
 and `ReidentificationAuditTrail(chain)` appends one `reidentification.*`
 event per authorized re-identification attempt.
 
+The model router appends three event types:
+
+| Event type | Appended by |
+| --- | --- |
+| `model_route.decision` | Every routing decision, allowed or denied, made by the [privacy proxy](../service/privacy-proxy.md#route-decisions-on-the-audit-chain) with `create_app(audit_sink=...)`, the REST privacy gateway on its audit trail, and routed decision backends built with `audit_sink=`. |
+| `openmed.service.model_router.shadow_comparison` | `ShadowRunner` for each sampled champion/challenger comparison, as flat `champion_*`, `challenger_*` and `agreement_*` fields. |
+| `openmed.service.model_router.route_table_transition` | `RouteTableStore` (and `openmed router promote` / `rollback`) for each change of the active route table. |
+
+They hold provider and route ids, egress classes, reason codes, digests,
+counts and flags; never the model alias, an endpoint, a credential path or
+request text.
+
 Every payload field is checked against the allowlist registered for its event
 type before anything is hashed. Values must be one of these kinds:
 

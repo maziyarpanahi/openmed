@@ -145,6 +145,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   legacy file. `openmed audit verify-chain NEW --legacy LEGACY` checks the
   anchor, and `verify-chain` verifies version 1 Part 11 exports read-only
   (#5163).
+- Privacy-proxy and privacy-gateway receipts carry a signed route section
+  (`route.provider_id`, `route.egress_class`, `route.reason_code`,
+  `route.route_id`, `route.fallback_reason`, `route.fallback_from`,
+  `route.table`, `route.decision_event` and `route.shadow`), and every
+  model-router decision, including a denial, appends a value-free
+  `model_route.decision` event to the unified audit chain: the proxy with
+  `create_app(audit_sink=...)`, the REST gateway on its audit trail, and
+  routed decision backends with `audit_sink=`. An allowed decision that
+  cannot be recorded is refused with `route_audit_unavailable` before any
+  egress. `model_route.decision`, the shadow comparison and the route-table
+  transition events are registered audit-event allowlists (#5146).
 
 ### Changed
 

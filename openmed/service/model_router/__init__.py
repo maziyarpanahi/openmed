@@ -22,6 +22,9 @@
 * :mod:`openmed.service.model_router.decision_providers` declares decision
   servers as providers with a derived egress class and routes every decision
   call before the server is contacted.
+* :mod:`openmed.service.model_router.evidence` records every route decision as
+  a value-free ``model_route.decision`` audit event and adds a ``route``
+  section to policy receipts.
 """
 
 from __future__ import annotations
@@ -47,6 +50,17 @@ from openmed.service.model_router.decision_providers import (
     local_decision_provider,
     route_decision_backend,
     routed_service_backend,
+)
+from openmed.service.model_router.evidence import (
+    ROUTE_AUDIT_UNAVAILABLE,
+    ROUTE_DECISION_EVENT_TYPE,
+    ROUTE_RECEIPT_PREFIX,
+    RouteEvidence,
+    RouteEvidenceError,
+    receipt_route_section,
+    record_route_decision,
+    route_decision_event,
+    with_route_section,
 )
 from openmed.service.model_router.fallback import (
     FALLBACK_REASONS,
@@ -135,8 +149,11 @@ __all__ = [
     "OFFLINE_EGRESS_CLASSES",
     "PROVIDER_REASON_CODES",
     "REMOTE_EGRESS_CLASSES",
+    "ROUTE_AUDIT_UNAVAILABLE",
+    "ROUTE_DECISION_EVENT_TYPE",
     "ROUTE_DECISION_REASON_CODES",
     "ROUTE_POLICY_VIOLATION_CODES",
+    "ROUTE_RECEIPT_PREFIX",
     "ROUTE_TABLE_REASON_CODES",
     "ROUTE_TABLE_SCHEMA_ID",
     "ROUTE_VERSION_REASON_CODES",
@@ -167,6 +184,8 @@ __all__ = [
     "RouteBudgetLedger",
     "RouteContext",
     "RouteDecision",
+    "RouteEvidence",
+    "RouteEvidenceError",
     "RouteOutcome",
     "RoutePointer",
     "RouteSurface",
@@ -192,12 +211,16 @@ __all__ = [
     "observe_text",
     "offline_denial",
     "provider_circuit_key",
+    "receipt_route_section",
+    "record_route_decision",
     "request_task",
     "route_decision_backend",
+    "route_decision_event",
     "route_policy_violation",
     "route_table_schema",
     "route_table_schema_error",
     "routed_service_backend",
     "sample_point",
     "version_digest",
+    "with_route_section",
 ]

@@ -148,10 +148,15 @@ def test_completion_carries_a_signed_receipt_that_verifies_offline() -> None:
     }
     assert receipt["flags"] == {
         "reply_restored": True,
+        "route.shadow": False,
         "stream": False,
         "tripwire_clear": True,
     }
     assert receipt["labels"]["route"] == "chat_completions"
+    # The injected transport is the local_only "injected-transport" route (#5146).
+    assert receipt["labels"]["route.provider_id"] == "injected-transport"
+    assert receipt["labels"]["route.egress_class"] == "local_only"
+    assert receipt["digests"]["route.table"].startswith("sha256:")
     assert (
         response.headers[PROXY_RECEIPT_ID_HEADER] == (receipt["labels"]["receipt_id"])
     )

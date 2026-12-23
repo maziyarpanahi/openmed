@@ -173,6 +173,8 @@ from .metrics import (
     PrometheusMetricsRegistry,
     metrics_enabled_from_env,
 )
+from .model_router.bindings import RoutedTransport
+from .model_router.evidence import with_route_section
 from .model_router.routes import RouteSurface, request_task
 from .mtls import ServiceMTLS, parse_service_mtls_config
 from .openhim_mediator import (
@@ -188,6 +190,7 @@ from .openhim_mediator import (
 )
 from .operational import OperationalCategory, OperationalEvent, OperationalState
 from .privacy_gateway import (
+    HttpExternalLLMTransport,  # noqa: F401 - 4.x import path, kept public
     InMemoryReidentificationStore,
     PrivacyGateway,
     PrivacyGatewayAuditTrail,
@@ -195,6 +198,7 @@ from .privacy_gateway import (
     PrivacyGatewayError,
     PrivacyGatewayPolicy,
     PrivacyTransportError,
+    coerce_request_id,
 )
 from .privacy_gateway_routing import GATEWAY_TASK, resolve_privacy_gateway_route
 from .receipts import (
@@ -3009,6 +3013,9 @@ def create_app(
     ) -> Any:
         runtime = _get_service_runtime(request)
         task = request_task(RouteSurface.GATEWAY, request.headers)
+        # One request id for every retried attempt, so each attempt's route
+        # decision event carries the same request digest.
+        request_id = coerce_request_id(None)
 
         async def _operation() -> Dict[str, Any]:
             def _model_operation() -> Dict[str, Any]:
@@ -3020,6 +3027,7 @@ def create_app(
                         runtime,
                         request.app,
                         task,
+                        request_id=request_id,
                     ),
                 )
 
@@ -4153,12 +4161,20 @@ def _privacy_gateway_payload(
     runtime: ServiceRuntime,
     fastapi_app: FastAPI,
     task: Optional[str] = None,
+    *,
+    request_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     # Resolve the receipt key before any egress, so an unusable keyring fails
     # the request closed instead of after the prompt has left the process.
     signing_key = _receipt_signing_key(fastapi_app.state)
-    transport = _get_privacy_gateway_transport(fastapi_app, runtime, task)
     audit_trail = _get_privacy_gateway_audit_trail(fastapi_app)
+    request_id = coerce_request_id(request_id)
+    # The decision, allowed or denied, is recorded on the gateway's audit
+    # chain before any transport is called.
+    routed = _get_privacy_gateway_route(
+        fastapi_app, runtime, task, audit_trail=audit_trail, request_id=request_id
+    )
+    transport = routed.guarded_transport()
     store = _get_privacy_gateway_store(fastapi_app)
 
     def _extractor(text: str, **kwargs: Any) -> Any:
@@ -4188,9 +4204,10 @@ def _privacy_gateway_payload(
         use_smart_merging=payload.use_smart_merging,
         lang=payload.lang,
         normalize_accents=payload.normalize_accents,
+        request_id=request_id,
     )
     receipt = complete_receipt(
-        result.receipt,
+        with_route_section(result.receipt, routed.evidence),
         issued_at=receipt_issued_at(time.time()),
         signing_key=signing_key,
         content={
@@ -4201,19 +4218,24 @@ def _privacy_gateway_payload(
     return result.with_receipt(receipt).to_dict()
 
 
-def _get_privacy_gateway_transport(
+def _get_privacy_gateway_route(
     fastapi_app: FastAPI,
     runtime: Optional[ServiceRuntime] = None,
     task: Optional[str] = None,
-) -> Any:
-    """Return the transport a model-router decision allows for the gateway.
+    *,
+    audit_trail: Optional[PrivacyGatewayAuditTrail] = None,
+    request_id: Optional[str] = None,
+) -> RoutedTransport:
+    """Return the model-router decision and transport for the gateway.
 
     ``app.state.model_route_table`` (with ``app.state.model_route_transports``)
     takes precedence over an injected ``app.state.privacy_gateway_transport``,
     which takes precedence over ``OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT``.
-    Route-table providers share the runtime's circuit breakers. A denial
-    raises :class:`PrivacyGatewayConfigurationError` with the router's reason
-    code before any network call.
+    Route-table providers share the runtime's circuit breakers. Every
+    decision, including a denial, is appended to ``audit_trail``'s chain as a
+    ``model_route.decision`` event. A denial raises
+    :class:`PrivacyGatewayConfigurationError` with the router's reason code
+    before any network call.
     """
     state = fastapi_app.state
     route_table = getattr(state, "model_route_table", None)
@@ -4228,7 +4250,9 @@ def _get_privacy_gateway_transport(
             else None
         ),
         config=runtime.config if runtime is not None else None,
-    ).guarded_transport()
+        audit_sink=audit_trail,
+        request_id=request_id,
+    )
 
 
 def _get_privacy_gateway_audit_trail(

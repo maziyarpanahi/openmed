@@ -30,7 +30,7 @@ import json
 import re
 import time
 from collections.abc import AsyncIterable, AsyncIterator, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Optional, cast
 
 from fastapi import FastAPI, Request
@@ -41,6 +41,7 @@ from openmed.guard.operational_limits import OperationalLimits
 
 from ..auth import ServiceAuth, ServiceAuthConfig
 from ..model_router.bindings import ModelRouteDenied, RoutedTransport
+from ..model_router.evidence import RouteEvidence
 from ..model_router.routes import RouteSurface, RouteTable, request_task
 from ..privacy_gateway import (
     DEFAULT_PRIVACY_GATEWAY_MIN_CONFIDENCE,
@@ -207,7 +208,8 @@ class RedactedChatRequest:
 
     ``receipt_id`` names the policy receipt the response will carry, and
     ``entity_counts`` holds the redacted entities by category; both are
-    value-free.
+    value-free. ``route`` holds the route decision once the request has been
+    routed, so the receipt can name the provider and route table.
     """
 
     payload: Mapping[str, Any]
@@ -219,6 +221,7 @@ class RedactedChatRequest:
     placeholder_map: Mapping[str, str] = field(repr=False)
     receipt_id: str = field(default_factory=new_receipt_id)
     entity_counts: Mapping[str, int] = field(default_factory=dict)
+    route: Optional[RouteEvidence] = None
 
 
 class _IncrementalRestorer:
@@ -309,6 +312,10 @@ class PrivacyProxy:
         resilience: Optional resilience manager. With ``route_table``, its
             circuit breakers decide fallback between a route's providers and
             record every upstream call.
+        audit_sink: Optional audit chain or sink (for example
+            ``CoreAuditSink(chain)``) that receives one value-free
+            ``model_route.decision`` event for every routing decision,
+            including denials.
 
     Raises:
         ValueError: If ``transport`` and ``route_table`` are both set, or
@@ -329,6 +336,7 @@ class PrivacyProxy:
         upstreams: Optional[Mapping[str, ChatTransport]] = None,
         resilience: Optional[ResilienceManager] = None,
         receipt_id_factory: Callable[[], str] = new_receipt_id,
+        audit_sink: Any = None,
     ) -> None:
         if route_table is not None and transport is not None:
             raise ValueError("privacy proxy takes a transport or a route table")
@@ -337,8 +345,14 @@ class PrivacyProxy:
         if resilience is not None and route_table is None:
             raise ValueError("privacy proxy resilience requires a route table")
         self.route_table = route_table
+        self.audit_sink = audit_sink
         self._route_binding = (
-            proxy_route_binding(route_table, upstreams, resilience=resilience)
+            proxy_route_binding(
+                route_table,
+                upstreams,
+                resilience=resilience,
+                audit_sink=audit_sink,
+            )
             if route_table is not None
             else None
         )
@@ -404,6 +418,7 @@ class PrivacyProxy:
             redaction_model=self.redaction_model,
             entity_counts=dict(prepared.entity_counts),
             placeholder_count=len(prepared.placeholder_map),
+            route=prepared.route,
         )
 
     def route(
@@ -417,7 +432,10 @@ class PrivacyProxy:
 
         :meth:`prepare` runs the outbound tripwire on every redacted text leaf
         and refuses the request when it finds anything, so the decision is
-        resolved with ``tripwire_passed=True``.
+        resolved with ``tripwire_passed=True``. With an audit sink, the
+        decision is recorded before this method returns or raises; attach
+        ``routed.evidence`` to the request (``dataclasses.replace(prepared,
+        route=routed.evidence)``) so its receipt names the route.
 
         Args:
             prepared: The redacted request.
@@ -441,11 +459,14 @@ class PrivacyProxy:
             active_transport = transport or self.transport
             if isinstance(active_transport, _MissingTransport):
                 raise PrivacyProxyConfigurationError()
-            binding = injected_transport_binding(active_transport)
+            binding = injected_transport_binding(
+                active_transport, audit_sink=self.audit_sink
+            )
         try:
             return binding.select(
                 proxy_route_context(prepared.model, task=task, tripwire_passed=True),
                 api_shapes=CHAT_COMPLETIONS_API_SHAPES,
+                request_id=prepared.request_id,
             )
         except ModelRouteDenied as exc:
             raise PrivacyProxyConfigurationError(reason_code=exc.reason_code) from None
@@ -732,6 +753,7 @@ def create_app(
     upstreams: Optional[Mapping[str, ChatTransport]] = None,
     resilience: Optional[ResilienceManager] = None,
     receipt_signing_keyring: Optional[SigningKeyResolver] = None,
+    audit_sink: Any = None,
 ) -> FastAPI:
     """Create an import-safe local privacy-proxy FastAPI application.
 
@@ -779,6 +801,9 @@ def create_app(
             receipts. Defaults to the shared
             ``OPENMED_SERVICE_RECEIPT_SIGNING_*`` settings; without either,
             receipts are unsigned.
+        audit_sink: Optional audit chain or sink that receives one
+            value-free ``model_route.decision`` event per routing decision,
+            including denials. Each receipt then names the event's entry hash.
 
     Returns:
         The configured FastAPI application.
@@ -810,6 +835,7 @@ def create_app(
         route_table=route_table,
         upstreams=upstreams,
         resilience=resilience,
+        audit_sink=audit_sink,
     )
     fastapi_app.state.privacy_proxy = proxy
     fastapi_app.state.privacy_proxy_transport = transport
@@ -887,6 +913,7 @@ def create_app(
                 transport=active_transport,
                 task=request_task(RouteSurface.PROXY, request.headers),
             )
+            prepared = replace(prepared, route=routed.evidence)
             result = await active_proxy.call(prepared, routed=routed)
             if prepared.stream:
                 return StreamingResponse(

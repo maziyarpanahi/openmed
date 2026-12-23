@@ -12,6 +12,10 @@ chat-completions API shape (``openai_chat`` or ``openmed_local``).
 A proxy created with an injected transport and no route table keeps working:
 the transport becomes the ``local_only`` provider ``injected-transport`` that
 serves every task and model alias.
+
+With an audit sink, every decision, including a denial, is appended to it as
+a value-free ``model_route.decision`` event (see
+:mod:`openmed.service.model_router.evidence`).
 """
 
 from __future__ import annotations
@@ -79,6 +83,7 @@ def proxy_route_binding(
     upstreams: Optional[Mapping[str, Any]] = None,
     *,
     resilience: Optional["ResilienceManager"] = None,
+    audit_sink: Any = None,
 ) -> RouteBinding:
     """Bind a route table to the proxy's upstream transports.
 
@@ -88,6 +93,7 @@ def proxy_route_binding(
             declared provider.
         resilience: Optional resilience manager whose breakers decide
             fallback and record every upstream call.
+        audit_sink: Optional audit chain or sink that records every decision.
 
     Returns:
         The binding the proxy resolves requests with.
@@ -97,20 +103,29 @@ def proxy_route_binding(
             keyed by an undeclared provider id.
     """
 
-    return RouteBinding(route_table, upstreams, resilience=resilience)
+    return RouteBinding(
+        route_table, upstreams, resilience=resilience, audit_sink=audit_sink
+    )
 
 
-def injected_transport_binding(transport: Any) -> RouteBinding:
+def injected_transport_binding(
+    transport: Any, *, audit_sink: Any = None
+) -> RouteBinding:
     """Bind an injected transport as the proxy's ``local_only`` provider.
 
     Args:
         transport: The in-process transport.
+        audit_sink: Optional audit chain or sink that records every decision.
 
     Returns:
         A binding whose single route serves every task and model alias.
     """
 
-    return RouteBinding(_injected_table(), {INJECTED_TRANSPORT_PROVIDER_ID: transport})
+    return RouteBinding(
+        _injected_table(),
+        {INJECTED_TRANSPORT_PROVIDER_ID: transport},
+        audit_sink=audit_sink,
+    )
 
 
 @functools.lru_cache(maxsize=1)

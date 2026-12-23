@@ -365,6 +365,27 @@ class PrivacyGatewayAuditTrail:
                 PRIVACY_GATEWAY_EVENT_PREFIX + str(status), payload
             )
 
+    def append_event(
+        self, event_type: str, payload: Mapping[str, Any]
+    ) -> AuditEventEntry:
+        """Append another registered event to the trail's chain under its lock.
+
+        The model router uses it to record each gateway route decision as a
+        ``model_route.decision`` event next to the request's gateway event.
+
+        Args:
+            event_type: Registered dotted event type.
+            payload: Allowlisted, value-free event payload.
+
+        Returns:
+            The appended :class:`~openmed.core.audit_chain.AuditEventEntry`.
+
+        Raises:
+            AuditEventError: If the event is not registered or not value-free.
+        """
+        with self._lock:
+            return self._chain.append_event(event_type, payload)
+
     @property
     def records(self) -> tuple[AuditEventEntry, ...]:
         """Return the chain's ``privacy_gateway.*`` event entries in order."""

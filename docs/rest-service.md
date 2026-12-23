@@ -498,6 +498,16 @@ with the router's reason, for example `no_route`, `task_not_allowed`,
 such as `endpoint_address_not_permitted` for a legacy endpoint that cannot be
 declared. It makes no network call and runs no detector.
 
+Every decision, allowed or denied, is appended to the gateway's audit chain
+(`app.state.privacy_gateway_audit_trail`) as a value-free
+`model_route.decision` event before any transport is called; see
+[route decisions on the audit chain](service/privacy-proxy.md#route-decisions-on-the-audit-chain)
+for its fields. The service retries a failed gateway operation, so a request
+can leave one decision event per attempt; every attempt carries the same
+`request_digest`. An allowed decision that cannot be recorded is refused with
+reason `route_audit_unavailable`. The MCP privacy-gateway tool resolves the
+same decision but keeps no audit chain, so it records no decision event.
+
 The request body never accepts an arbitrary URL. The gateway redacts locally,
 forwards only the redacted prompt, keeps the placeholder map in process memory
 for that request, runs an independent outbound tripwire scan, and records only
@@ -1386,10 +1396,22 @@ Successful response shape:
       "external_response": "hmac-sha256:...",
       "placeholders": "sha256:...",
       "redacted_prompt": "hmac-sha256:...",
+      "route.decision_event": "sha256:...",
+      "route.table": "sha256:...",
       "transport_endpoint": "sha256:..."
     },
-    "labels": {"transport": "http"},
-    "flags": {"placeholders_validated": true, "tripwire_clear": true},
+    "labels": {
+      "route.egress_class": "public_internet",
+      "route.provider_id": "legacy-privacy-gateway",
+      "route.reason_code": "route_matched",
+      "route.route_id": "legacy-privacy-gateway",
+      "transport": "http"
+    },
+    "flags": {
+      "placeholders_validated": true,
+      "route.shadow": false,
+      "tripwire_clear": true
+    },
     "evidence": [],
     "issued_at": "2026-12-23T00:00:00Z",
     "signature": {"algorithm": "HMAC-SHA256", "key_id": "...", "value": "..."},
@@ -1409,6 +1431,14 @@ model response and an HMAC-SHA256 signature, so it can be verified offline with
 `verify_policy_receipt(receipt, key)`. It never holds the prompt, the response,
 placeholder tokens or the values they replace. The service resolves the
 signing key before any egress, so an unusable keyring fails the request closed.
+
+The `route.*` keys are the route section: the provider id, egress class,
+reason code and route id the model router chose, the fallback reason and the
+passed-over provider when a fallback served the request, the route-table
+digest, the entry hash of the request's `model_route.decision` event and the
+shadow flag. The keys are the same as in the
+[privacy proxy receipt](service/privacy-proxy.md#policy-receipts), and
+`openmed.service.model_router.receipt_route_section(receipt)` reads them back.
 
 A request that policy or the outbound tripwire blocks answers with an error
 and no receipt, and nothing is forwarded. The block is still appended to the

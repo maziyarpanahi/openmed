@@ -144,6 +144,7 @@ of these reasons, and never echoes the model alias or message text:
 | `invalid_context` | The model alias is malformed for the router. |
 | `api_shape_unsupported` | The routed provider does not speak `openai_chat` or `openmed_local`. |
 | `provider_transport_missing` | No upstream transport is bound to the routed provider. |
+| `route_audit_unavailable` | An audit sink is configured and the decision could not be recorded on it. |
 
 Pass `create_app(resilience=ResilienceManager(...))` with a route table to
 run every upstream call through a circuit breaker per provider. Each call is
@@ -161,6 +162,33 @@ mutually exclusive, and every `upstreams` key must be a declared provider.
 `PrivacyProxy.call(prepared, routed=...)` calls that transport without
 resolving again. `decision.to_safe_dict()` holds the outcome, reason code,
 route id, provider id, egress class and table digest, never request content.
+
+### Route decisions on the audit chain
+
+Pass `create_app(audit_sink=...)` to record every routing decision, allowed
+or denied, on a [tamper-evident audit chain](../security/tamper-evident-audit-log.md).
+The sink is an `openmed.core.audit_chain.AuditChain`, an
+`openmed.compliance.audit_chain.CoreAuditSink`, or any object with an
+`append_event(event_type, payload)` method. Each decision appends one
+`model_route.decision` event:
+
+| Field | Value |
+| --- | --- |
+| `surface`, `task`, `data_class` | The route context. A task outside the task vocabulary is recorded as `null`. |
+| `outcome`, `reason_code` | `allow` or `deny`, and the router's reason code. |
+| `refusal_code` | For an allowed decision the proxy still refuses: `api_shape_unsupported` or `provider_transport_missing`. Otherwise `null`. |
+| `route_id`, `provider_id`, `egress_class` | The route and provider the decision names, or `null` for a denial. |
+| `fallback_reason`, `fallback_from` | Set when a fallback provider serves the request. |
+| `table_digest` | Digest of the route table that decided. |
+| `request_digest` | Domain-separated digest of the request id, never the id itself. |
+| `timestamp` | UTC time to the second. |
+
+The event never holds the model alias, the endpoint, the credential file or
+any request text, and the chain refuses any other field. A denied request is
+recorded before the `503` is returned. An allowed decision that cannot be
+recorded is refused with `route_audit_unavailable` before any transport is
+called. Without an audit sink nothing is recorded; the proxy keeps no
+in-memory chain of its own.
 
 ## Policy receipts
 
@@ -198,10 +226,24 @@ Every successful chat completion carries a value-free
   "digests": {
     "redacted_request": "hmac-sha256:...",
     "redaction_model": "sha256:...",
+    "route.decision_event": "sha256:...",
+    "route.table": "sha256:...",
     "transport_response": "hmac-sha256:..."
   },
-  "labels": {"receipt_id": "rcpt_...", "route": "chat_completions"},
-  "flags": {"reply_restored": true, "stream": false, "tripwire_clear": true},
+  "labels": {
+    "receipt_id": "rcpt_...",
+    "route": "chat_completions",
+    "route.egress_class": "loopback",
+    "route.provider_id": "lab-gpu",
+    "route.reason_code": "route_matched",
+    "route.route_id": "large-chat"
+  },
+  "flags": {
+    "reply_restored": true,
+    "route.shadow": false,
+    "stream": false,
+    "tripwire_clear": true
+  },
   "issued_at": "2026-12-23T00:00:00Z",
   "signature": {"algorithm": "HMAC-SHA256", "key_id": "...", "value": "..."},
   "schema_version": 1
@@ -219,6 +261,25 @@ rejected with an error instead, so a receipted response always has
 stops the request before the transport is called, so `tripwire_clear` is
 always `true`. Receipts never hold the prompt, the completion, placeholder
 tokens or the values they replace.
+
+The `route.*` keys are the route section: the model-router decision that
+chose the upstream. Like every other receipt member they are covered by the
+signature.
+
+| Key | Meaning |
+| --- | --- |
+| `labels["route.provider_id"]` | Provider that served the request. |
+| `labels["route.egress_class"]` | Its egress class. |
+| `labels["route.reason_code"]` | `route_matched`, or `fallback_selected` when a fallback served it. |
+| `labels["route.route_id"]` | Route that matched. |
+| `labels["route.fallback_reason"]`, `labels["route.fallback_from"]` | Present only for a fallback: why, and which provider was passed over. |
+| `digests["route.table"]` | Digest of the route table that decided. |
+| `digests["route.decision_event"]` | Entry hash of the `model_route.decision` event, when an audit sink is configured. |
+| `flags["route.shadow"]` | Whether a shadow challenger also saw the request. |
+
+`openmed.service.model_router.receipt_route_section(receipt)` reads the
+section back as a dict. `labels.route` without a dot is the proxy endpoint
+(`chat_completions`), not the model route.
 
 Receipts are signed with the REST service's receipt signing key settings
 (`OPENMED_SERVICE_RECEIPT_SIGNING_SECRET`, its `_FILE` form, or

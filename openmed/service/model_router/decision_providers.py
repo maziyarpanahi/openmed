@@ -50,6 +50,11 @@ from typing import TYPE_CHECKING, Any, Final, Optional
 from urllib.parse import urlsplit
 
 from openmed.service.egress import EgressDestinationError, parse_destination
+from openmed.service.model_router.evidence import (
+    ROUTE_AUDIT_UNAVAILABLE,
+    RouteEvidenceError,
+    record_route_decision,
+)
 from openmed.service.model_router.providers import (
     _FIELDS as _PROVIDER_FIELDS,
 )
@@ -68,6 +73,7 @@ from openmed.service.model_router.routes import (
     DataClass,
     RouteContext,
     RouteDecision,
+    RouteOutcome,
     RouteSurface,
     RouteTable,
 )
@@ -103,6 +109,7 @@ DECISION_ROUTE_DENIAL_CODES: Final = frozenset(
         "egress_class_mismatch",
         "invalid_request",
         "provider_not_routed",
+        ROUTE_AUDIT_UNAVAILABLE,
         "safety_sweep_tripped",
         "unswept_media",
     }
@@ -586,6 +593,11 @@ class RoutedDecisionBackend:
             by default.
         config: Passed to :meth:`RouteTable.resolve`; its ``local_only``
             flag turns offline mode on.
+        audit_sink: Optional audit chain or sink that receives one value-free
+            ``model_route.decision`` event per call, allowed or refused (see
+            :func:`~openmed.service.model_router.evidence.record_route_decision`).
+            An allowed call whose event cannot be recorded is refused with
+            ``route_audit_unavailable``.
 
     Raises:
         TypeError: If an argument has the wrong type.
@@ -600,6 +612,7 @@ class RoutedDecisionBackend:
         tripwire: Optional[Tripwire] = None,
         provider_available: Optional[Callable[[str], bool]] = None,
         config: Any = None,
+        audit_sink: Any = None,
     ) -> None:
         if not isinstance(provider, DecisionProvider):
             raise TypeError("provider must be a DecisionProvider")
@@ -621,6 +634,7 @@ class RoutedDecisionBackend:
         self._tripwire = tripwire
         self._provider_available = provider_available
         self._config = config
+        self._audit_sink = audit_sink
         self.identity = provider.backend.identity
 
     @property
@@ -675,21 +689,38 @@ class RoutedDecisionBackend:
                 raise self._denial("safety_sweep_tripped")
             data_class = DataClass.REDACTED_TEXT
             tripwire_passed = True
+        context = RouteContext(
+            surface=DECISION_ROUTE_SURFACE,
+            task=DECISION_ROUTE_TASK,
+            model=self._model,
+            data_class=data_class,
+            tripwire_passed=tripwire_passed,
+        )
         decision = self._table.resolve(
-            RouteContext(
-                surface=DECISION_ROUTE_SURFACE,
-                task=DECISION_ROUTE_TASK,
-                model=self._model,
-                data_class=data_class,
-                tripwire_passed=tripwire_passed,
-            ),
+            context,
             provider_available=self._provider_available,
             config=self._config,
         )
         if not decision.allowed:
-            raise self._denial(decision.reason_code, route_id=decision.route_id)
+            raise self._denial(
+                decision.reason_code,
+                route_id=decision.route_id,
+                decision=decision,
+                context=context,
+            )
         if decision.provider_id != provider.provider_id:
-            raise self._denial("provider_not_routed", route_id=decision.route_id)
+            raise self._denial(
+                "provider_not_routed",
+                route_id=decision.route_id,
+                decision=decision,
+                context=context,
+            )
+        try:
+            record_route_decision(self._audit_sink, decision, context=context)
+        except RouteEvidenceError:
+            raise self._denial(
+                ROUTE_AUDIT_UNAVAILABLE, route_id=decision.route_id, record=False
+            ) from None
         return decision
 
     def score(self, request: DecisionRequest) -> DecisionBackendOutput:
@@ -720,7 +751,13 @@ class RoutedDecisionBackend:
         return False
 
     def _denial(
-        self, reason_code: str, *, route_id: Optional[str] = None
+        self,
+        reason_code: str,
+        *,
+        route_id: Optional[str] = None,
+        decision: Optional[RouteDecision] = None,
+        context: Optional[RouteContext] = None,
+        record: bool = True,
     ) -> DecisionRouteDeniedError:
         error = DecisionRouteDeniedError(
             reason_code,
@@ -728,6 +765,8 @@ class RoutedDecisionBackend:
             route_id=route_id,
             table_digest=self._table.digest,
         )
+        if record and self._audit_sink is not None:
+            self._record_refusal(error, decision, context)
         _LOGGER.info(
             "decision route denied (reason_code=%s, provider_id=%s, route_id=%s)",
             error.reason_code,
@@ -735,6 +774,39 @@ class RoutedDecisionBackend:
             error.route_id,
         )
         return error
+
+    def _record_refusal(
+        self,
+        error: DecisionRouteDeniedError,
+        decision: Optional[RouteDecision],
+        context: Optional[RouteContext],
+    ) -> None:
+        """Record a refused call; a recording failure never changes the refusal."""
+
+        if decision is None:
+            # Refused before the table was asked (request checks, egress
+            # mismatch, safety sweep): record a deny with that reason.
+            decision = RouteDecision(
+                outcome=RouteOutcome.DENY,
+                reason_code=error.reason_code,
+                table_digest=self._table.digest,
+            )
+            refusal = None
+        else:
+            refusal = error.reason_code if decision.allowed else None
+        if context is None:
+            context = RouteContext(
+                surface=DECISION_ROUTE_SURFACE,
+                task=DECISION_ROUTE_TASK,
+                model=None,
+                data_class=None,
+            )
+        try:
+            record_route_decision(
+                self._audit_sink, decision, context=context, refusal_code=refusal
+            )
+        except RouteEvidenceError:
+            pass
 
 
 class RoutedQuestionSetDecisionBackend(RoutedDecisionBackend):
@@ -762,6 +834,7 @@ def route_decision_backend(
     tripwire: Optional[Tripwire] = None,
     provider_available: Optional[Callable[[str], bool]] = None,
     config: Any = None,
+    audit_sink: Any = None,
 ) -> RoutedDecisionBackend:
     """Wrap a provider's backend so every call is routed first.
 
@@ -775,6 +848,8 @@ def route_decision_backend(
             :meth:`RouteTable.resolve`.
         config: OpenMed config for offline mode; see
             :meth:`RouteTable.resolve`.
+        audit_sink: Optional audit chain or sink that records every routing
+            decision as a ``model_route.decision`` event.
 
     Returns:
         A :class:`RoutedQuestionSetDecisionBackend` when the wrapped backend
@@ -796,6 +871,7 @@ def route_decision_backend(
         tripwire=tripwire,
         provider_available=provider_available,
         config=config,
+        audit_sink=audit_sink,
     )
 
 
@@ -804,6 +880,7 @@ def routed_service_backend(
     table: Optional[RouteTable],
     *,
     provider_id: Optional[str] = None,
+    audit_sink: Any = None,
 ) -> DecisionBackend:
     """Return the backend a service surface should call.
 
@@ -817,6 +894,8 @@ def routed_service_backend(
         table: The service route table, or ``None``.
         provider_id: Provider id the table declares for the backend; the
             backend's ``identity.backend_id`` by default.
+        audit_sink: Optional audit chain or sink that records every routing
+            decision as a ``model_route.decision`` event.
 
     Returns:
         The backend to call.
@@ -847,7 +926,7 @@ def routed_service_backend(
         )
     else:
         provider = local_decision_provider(pid, backend)  # type: ignore[arg-type]
-    return route_decision_backend(provider, table)
+    return route_decision_backend(provider, table, audit_sink=audit_sink)
 
 
 def _request_texts(request: DecisionRequest) -> Iterator[str]:
