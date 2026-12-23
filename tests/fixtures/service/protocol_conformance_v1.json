@@ -60,6 +60,9 @@
         "redacted_text": "sha256:3cacce399d103bec5ffd480cf79370482d8532c5ab4934b562fa011f3479f252",
         "method": "mask",
         "entity_count": 3,
+        "receipt.receipt_type": "deidentification",
+        "receipt.decision": "completed",
+        "receipt.source_schema": "openmed.deidentification_result.v1",
         "spans": [
           {"text": "sha256:646d2326980a08e109c245cebc2aa83c42153bdb5486510324f984b67ee8c12e", "label": "NAME", "entity_type": "NAME", "canonical_label": "PERSON", "action": "mask", "start": 8, "end": 26, "confidence": 0.98, "replacement": "sha256:b075ed5998d15b7395ce1a6e7425c457374b326ad885c5518dfe2dc19975f698"},
           {"text": "sha256:5ef9fc872f1b5493ea25865e670d31ea1ff2c1654af3b3c11a08b4714f50007c", "label": "ID_NUM", "entity_type": "ID_NUM", "canonical_label": "ID_NUM", "action": "mask", "start": 32, "end": 51, "confidence": 0.95, "replacement": "sha256:cb2324d0c59da4a9b025babb6571500b48c76451a742aa142d8e2620710657d6"},
@@ -88,6 +91,9 @@
         "fragment_count": 3,
         "chunk_count": 5,
         "audit_record": {"fragment_count": 3, "span_count": 3},
+        "receipt.receipt_type": "deidentification",
+        "receipt.decision": "completed",
+        "receipt.source_schema": "openmed.deidentification_stream.v1",
         "spans": [
           {"entity_type": "NAME", "canonical_label": "PERSON", "policy_label": "DIRECT_IDENTIFIER", "action": "mask", "start": 8, "end": 26, "score": 0.98, "text_hash": "hmac-sha256:159bcb7a48199787591d5b873ea5d25d32c5563f9450924b76897b3b36e3cb2b", "replacement": "sha256:b075ed5998d15b7395ce1a6e7425c457374b326ad885c5518dfe2dc19975f698"},
           {"entity_type": "ID_NUM", "canonical_label": "ID_NUM", "policy_label": "DIRECT_IDENTIFIER", "action": "mask", "start": 32, "end": 51, "score": 0.95, "text_hash": "hmac-sha256:54bfb35f1062eb94ae6fc7f6054714cc18f1bfb43a579053da2d813b1acee027", "replacement": "sha256:cb2324d0c59da4a9b025babb6571500b48c76451a742aa142d8e2620710657d6"},

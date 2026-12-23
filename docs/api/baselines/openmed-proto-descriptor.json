@@ -253,6 +253,12 @@
           "number": 9,
           "type": "message",
           "type_name": "google.protobuf.Struct"
+        },
+        {
+          "name": "receipt",
+          "number": 10,
+          "type": "message",
+          "type_name": "openmed.service.v1.PolicyReceipt"
         }
       ]
     },
@@ -308,6 +314,12 @@
           "number": 4,
           "type": "message",
           "type_name": "google.protobuf.Struct"
+        },
+        {
+          "name": "receipt",
+          "number": 5,
+          "type": "message",
+          "type_name": "openmed.service.v1.PolicyReceipt"
         }
       ]
     },
@@ -628,6 +640,279 @@
           "number": 15,
           "type": "message",
           "type_name": "google.protobuf.Struct"
+        }
+      ]
+    },
+    {
+      "name": "openmed.service.v1.PolicyReceipt",
+      "fields": [
+        {
+          "name": "schema_version",
+          "number": 1,
+          "type": "int32"
+        },
+        {
+          "name": "receipt_type",
+          "number": 2,
+          "type": "string"
+        },
+        {
+          "name": "decision",
+          "number": 3,
+          "type": "string"
+        },
+        {
+          "name": "source_schema",
+          "number": 4,
+          "type": "string",
+          "proto3_optional": true
+        },
+        {
+          "name": "policy",
+          "number": 5,
+          "type": "message",
+          "type_name": "openmed.service.v1.ReceiptPolicy"
+        },
+        {
+          "name": "reason_codes",
+          "number": 6,
+          "type": "string",
+          "cardinality": "repeated"
+        },
+        {
+          "name": "counts",
+          "number": 7,
+          "type": "message",
+          "type_name": "openmed.service.v1.PolicyReceipt.CountsEntry",
+          "cardinality": "repeated"
+        },
+        {
+          "name": "count_bands",
+          "number": 8,
+          "type": "message",
+          "type_name": "openmed.service.v1.PolicyReceipt.CountBandsEntry",
+          "cardinality": "repeated"
+        },
+        {
+          "name": "digests",
+          "number": 9,
+          "type": "message",
+          "type_name": "openmed.service.v1.PolicyReceipt.DigestsEntry",
+          "cardinality": "repeated"
+        },
+        {
+          "name": "labels",
+          "number": 10,
+          "type": "message",
+          "type_name": "openmed.service.v1.PolicyReceipt.LabelsEntry",
+          "cardinality": "repeated"
+        },
+        {
+          "name": "flags",
+          "number": 11,
+          "type": "message",
+          "type_name": "openmed.service.v1.PolicyReceipt.FlagsEntry",
+          "cardinality": "repeated"
+        },
+        {
+          "name": "evidence",
+          "number": 12,
+          "type": "message",
+          "type_name": "openmed.service.v1.ReceiptEvidenceRef",
+          "cardinality": "repeated"
+        },
+        {
+          "name": "issued_at",
+          "number": 13,
+          "type": "string",
+          "proto3_optional": true
+        },
+        {
+          "name": "signature",
+          "number": 14,
+          "type": "message",
+          "type_name": "openmed.service.v1.ReceiptSignature"
+        }
+      ]
+    },
+    {
+      "name": "openmed.service.v1.PolicyReceipt.CountBandsEntry",
+      "fields": [
+        {
+          "name": "key",
+          "number": 1,
+          "type": "string"
+        },
+        {
+          "name": "value",
+          "number": 2,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "openmed.service.v1.PolicyReceipt.CountsEntry",
+      "fields": [
+        {
+          "name": "key",
+          "number": 1,
+          "type": "string"
+        },
+        {
+          "name": "value",
+          "number": 2,
+          "type": "int64"
+        }
+      ]
+    },
+    {
+      "name": "openmed.service.v1.PolicyReceipt.DigestsEntry",
+      "fields": [
+        {
+          "name": "key",
+          "number": 1,
+          "type": "string"
+        },
+        {
+          "name": "value",
+          "number": 2,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "openmed.service.v1.PolicyReceipt.FlagsEntry",
+      "fields": [
+        {
+          "name": "key",
+          "number": 1,
+          "type": "string"
+        },
+        {
+          "name": "value",
+          "number": 2,
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "openmed.service.v1.PolicyReceipt.LabelsEntry",
+      "fields": [
+        {
+          "name": "key",
+          "number": 1,
+          "type": "string"
+        },
+        {
+          "name": "value",
+          "number": 2,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "openmed.service.v1.ReceiptEvidenceLocation",
+      "fields": [
+        {
+          "name": "start",
+          "number": 1,
+          "type": "int64"
+        },
+        {
+          "name": "end",
+          "number": 2,
+          "type": "int64"
+        }
+      ]
+    },
+    {
+      "name": "openmed.service.v1.ReceiptEvidenceRef",
+      "fields": [
+        {
+          "name": "schema_version",
+          "number": 1,
+          "type": "int32"
+        },
+        {
+          "name": "kind",
+          "number": 2,
+          "type": "string"
+        },
+        {
+          "name": "evidence_type",
+          "number": 3,
+          "type": "string"
+        },
+        {
+          "name": "digest",
+          "number": 4,
+          "type": "string"
+        },
+        {
+          "name": "media_type",
+          "number": 5,
+          "type": "string",
+          "proto3_optional": true
+        },
+        {
+          "name": "evidence_schema",
+          "number": 6,
+          "type": "string",
+          "proto3_optional": true
+        },
+        {
+          "name": "locator",
+          "number": 7,
+          "type": "string",
+          "proto3_optional": true
+        },
+        {
+          "name": "location",
+          "number": 8,
+          "type": "message",
+          "type_name": "openmed.service.v1.ReceiptEvidenceLocation"
+        }
+      ]
+    },
+    {
+      "name": "openmed.service.v1.ReceiptPolicy",
+      "fields": [
+        {
+          "name": "policy_id",
+          "number": 1,
+          "type": "string"
+        },
+        {
+          "name": "version",
+          "number": 2,
+          "type": "string",
+          "proto3_optional": true
+        },
+        {
+          "name": "digest",
+          "number": 3,
+          "type": "string",
+          "proto3_optional": true
+        }
+      ]
+    },
+    {
+      "name": "openmed.service.v1.ReceiptSignature",
+      "fields": [
+        {
+          "name": "algorithm",
+          "number": 1,
+          "type": "string"
+        },
+        {
+          "name": "key_id",
+          "number": 2,
+          "type": "string"
+        },
+        {
+          "name": "value",
+          "number": 3,
+          "type": "string"
         }
       ]
     }

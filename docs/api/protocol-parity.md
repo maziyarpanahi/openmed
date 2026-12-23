@@ -18,7 +18,14 @@ path or fixed explanation; the document never contains request content.
   `model_name`). Response fields name the path on each transport and how a
   conformance check compares them: offsets and counts as integers, labels and
   actions as codes, text as a SHA-256 digest, keyed span hashes as opaque
-  values.
+  values. A `null` path means the transport does not return the field; the
+  `receipt.*` rows of `deidentify` are `null` for GraphQL, which returns no
+  policy receipt yet.
+- **Policy receipts.** REST `/pii/deidentify` and gRPC `Deidentify` return
+  the same value-free [policy receipt](./policy-receipts.md) for the same
+  input. A REST stream sends its receipt as a last `type=receipt` line; a gRPC
+  stream sets it on the final message only, and a gRPC stream that fails ends
+  with a status and no receipt.
 - **Codes.** For each transport, every error code with its status and
   canonical category. REST codes that only routes outside the shared
   operations emit (bulk data, grounding, the privacy gateway and proxy) are

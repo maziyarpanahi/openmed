@@ -4,21 +4,39 @@ Every server built here installs
 :class:`~openmed.service.grpc_policy.GrpcSecurityInterceptor` ahead of any
 caller interceptors and applies the message-size limits of its
 :class:`~openmed.service.grpc_policy.GrpcLimits`.
+
+``Deidentify`` responses and the final ``StreamDeidentify`` message carry a
+value-free :class:`PolicyReceipt` built exactly as the REST routes build theirs
+and signed with the same receipt key settings
+(``OPENMED_SERVICE_RECEIPT_SIGNING_*``). :func:`policy_receipt_to_dict` turns
+the message back into the canonical JSON envelope for
+:func:`~openmed.core.schemas.policy_receipt.verify_policy_receipt`.
 """
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping, Sequence
 from concurrent import futures
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 import grpc
 from google.protobuf import struct_pb2
 
 from openmed.core.capabilities import capability_descriptor
+from openmed.core.deidentification_receipt import (
+    OUTPUT_TEXT_DIGEST,
+    content_digest_hasher,
+)
+from openmed.core.policy import canonical_policy_name, load_policy
 from openmed.core.streaming import deidentify_stream
 
-from .app import _analyze_payload, _pii_deidentify_payload, _pii_extract_payload
+from .app import (
+    _analyze_payload,
+    _pii_deidentify_payload,
+    _pii_extract_payload,
+    _with_deidentification_receipt,
+)
 from .compatibility import (
     CURRENT_CONTRACT,
     PEER_CONTRACT_METADATA_KEY,
@@ -57,8 +75,15 @@ from .grpc_security import (
     resolve_grpc_listener,
 )
 from .proto.generated import openmed_pb2, openmed_pb2_grpc
+from .receipts import (
+    RECEIPT_MEMBER,
+    receipt_issued_at,
+    receipt_signing_keyring_from_env,
+    stream_deidentification_receipt,
+)
 from .runtime import ModelNotServedError, ServiceRuntime
 from .schemas import AnalyzeRequest, PIIDeidentifyRequest, PIIExtractRequest
+from .signing_keys import SigningKey, SigningKeyError, SigningKeyResolver
 
 DEFAULT_GRPC_ADDRESS = "127.0.0.1:50051"
 DEFAULT_GRPC_MAX_WORKERS = 10
@@ -75,6 +100,7 @@ class OpenMedGrpcServicer(openmed_pb2_grpc.OpenMedServiceServicer):
         *,
         limits: GrpcLimits | None = None,
         admission: CallAdmission | None = None,
+        receipt_signing_keyring: SigningKeyResolver | None = None,
     ) -> None:
         """Create the servicer.
 
@@ -84,12 +110,24 @@ class OpenMedGrpcServicer(openmed_pb2_grpc.OpenMedServiceServicer):
                 model work; defaults to :meth:`GrpcLimits.from_env`.
             admission: Admission gate shared with the drain coordinator. Once
                 it closes, new calls end with ``UNAVAILABLE`` and a retry hint.
+            receipt_signing_keyring: Keyring whose active key signs policy
+                receipts; defaults to the ``OPENMED_SERVICE_RECEIPT_SIGNING_*``
+                settings the REST service reads. Without one, receipts are
+                unsigned.
+
+        Raises:
+            SigningKeyError: If the receipt signing settings are inconsistent.
         """
         self.runtime = runtime or ServiceRuntime.from_env()
         self.limits = (
             limits if limits is not None else GrpcLimits.from_env(runtime=self.runtime)
         )
         self.admission = admission or CallAdmission()
+        self.receipt_signing = (
+            receipt_signing_keyring
+            if receipt_signing_keyring is not None
+            else receipt_signing_keyring_from_env()
+        )
 
     def Analyze(self, request, context):
         """Run the OpenMed analyze endpoint over gRPC."""
@@ -161,6 +199,18 @@ class OpenMedGrpcServicer(openmed_pb2_grpc.OpenMedServiceServicer):
             abort_rpc(context, exc.reason)
         except ValueError:
             abort_rpc(context, REASON_INVALID_REQUEST)
+        try:
+            signing_key = self._receipt_signing_key()
+            policy_profile = (
+                load_policy(canonical_policy_name(payload.policy))
+                if payload.policy
+                else None
+            )
+        except _ReceiptKeyUnavailable:
+            abort_rpc(context, REASON_INTERNAL_ERROR)
+        except ValueError:
+            abort_rpc(context, REASON_INVALID_REQUEST)
+        receipt = _StreamReceipt(payload, policy_profile, signing_key)
 
         # Admission failures (warm-pool capacity, an open circuit breaker, a
         # model loader error) map exactly as they do for unary RPCs; nothing
@@ -202,7 +252,15 @@ class OpenMedGrpcServicer(openmed_pb2_grpc.OpenMedServiceServicer):
                     # core buffer, so no unsafe partial tail reaches the client.
                     terminated = True
                     break
-                yield _stream_response(event)
+                response = _stream_response(event)
+                receipt.observe(response)
+                if response.final:
+                    # The receipt rides on the final message only; a stream
+                    # that fails ends with a status and carries none.
+                    response.receipt.CopyFrom(
+                        policy_receipt_message(receipt.build(event))
+                    )
+                yield response
         except ValueError:
             abort_rpc(context, REASON_INVALID_REQUEST)
         except Exception:
@@ -241,13 +299,28 @@ class OpenMedGrpcServicer(openmed_pb2_grpc.OpenMedServiceServicer):
     def _deidentify(self, request) -> openmed_pb2.DeidentifyResponse:
         self.limits.check_text(request.text)
         payload = _parse_request(_deidentify_request_from_proto, request)
-        return _deidentify_response(
-            self.runtime.run_model_request(
-                payload.model_name,
-                payload.keep_alive,
-                lambda: _pii_deidentify_payload(payload, self.runtime),
-            )
+        # Resolve the receipt key before inference, as REST does, so an
+        # unavailable keyring fails the call without running the model.
+        signing_key = self._receipt_signing_key()
+        body = self.runtime.run_model_request(
+            payload.model_name,
+            payload.keep_alive,
+            lambda: _pii_deidentify_payload(payload, self.runtime),
         )
+        # The same helper builds the REST receipt, so both surfaces return the
+        # same receipt for the same input.
+        return _deidentify_response(
+            _with_deidentification_receipt(signing_key, payload, body)
+        )
+
+    def _receipt_signing_key(self) -> Optional[SigningKey]:
+        """Return the active receipt key, or ``None`` when unconfigured."""
+        if self.receipt_signing is None:
+            return None
+        try:
+            return self.receipt_signing.current().signing_key()
+        except SigningKeyError:
+            raise _ReceiptKeyUnavailable() from None
 
 
 class GrpcDrainParticipant(DrainParticipant):
@@ -323,6 +396,7 @@ def create_grpc_server(
     listener: GrpcListener | None = None,
     options: Sequence[tuple[str, Any]] = (),
     admission: CallAdmission | None = None,
+    receipt_signing_keyring: SigningKeyResolver | None = None,
 ) -> ReadinessGrpcServer:
     """Create an unbound grpcio server with OpenMed and not-serving health.
 
@@ -354,6 +428,9 @@ def create_grpc_server(
             options from :meth:`GrpcCredentialReloader.server_options`. They
             are applied after the policy's message-size limits.
         admission: Optional admission gate to share with other surfaces.
+        receipt_signing_keyring: Keyring whose active key signs the policy
+            receipts on ``Deidentify`` and ``StreamDeidentify``; defaults to
+            the ``OPENMED_SERVICE_RECEIPT_SIGNING_*`` settings.
 
     Returns:
         A server with no listener whose standard health service reports not
@@ -379,7 +456,12 @@ def create_grpc_server(
         interceptors=(security, *interceptors),
         options=(*policy.limits.server_options(), *options),
     )
-    servicer = OpenMedGrpcServicer(runtime, limits=policy.limits, admission=admission)
+    servicer = OpenMedGrpcServicer(
+        runtime,
+        limits=policy.limits,
+        admission=admission,
+        receipt_signing_keyring=receipt_signing_keyring,
+    )
     openmed_pb2_grpc.add_OpenMedServiceServicer_to_server(servicer, server)
     readiness = ReadinessGrpcServer(
         server,
@@ -555,9 +637,72 @@ def capabilities_response(
     )
 
 
+class _ReceiptKeyUnavailable(Exception):
+    """The configured receipt signing key could not be read."""
+
+
+class _StreamReceipt:
+    """Accumulate value-free stream facts for the final message's receipt."""
+
+    def __init__(
+        self,
+        payload: PIIDeidentifyRequest,
+        policy_profile: Any,
+        signing_key: Optional[SigningKey],
+    ) -> None:
+        self.payload = payload
+        self.policy_profile = policy_profile
+        self.signing_key = signing_key
+        self.fragments = 0
+        secret = signing_key.secret if signing_key is not None else None
+        self.output = (
+            content_digest_hasher(secret, OUTPUT_TEXT_DIGEST)
+            if secret is not None
+            else None
+        )
+
+    def observe(self, response: Any) -> None:
+        text = response.redacted_text
+        if text:
+            self.fragments += 1
+            if self.output is not None:
+                self.output.update(text.encode("utf-8"))
+
+    def build(self, event: Any) -> Mapping[str, Any]:
+        payload = self.payload
+        profile = self.policy_profile
+        return stream_deidentification_receipt(
+            input_text=payload.text,
+            output_digest=(
+                f"hmac-sha256:{self.output.hexdigest()}"
+                if self.output is not None
+                else None
+            ),
+            spans=tuple(getattr(event, "spans", ()) or ()),
+            completed=True,
+            failure_code=None,
+            chunks=self.fragments,
+            method="shift_dates" if payload.shift_dates else payload.method,
+            policy=profile,
+            language=payload.lang,
+            model_name=payload.model_name,
+            use_safety_sweep=bool(
+                payload.use_safety_sweep
+                or (profile is not None and profile.safety_sweep_mandatory)
+            ),
+            # DeidentifyStreamResponse has no mapping field, so a gRPC
+            # stream never returns one.
+            mapping_returned=False,
+            issued_at=receipt_issued_at(time.time()),
+            signing_key=self.signing_key,
+        ).to_dict()
+
+
 def _run_unary(context: grpc.ServicerContext, operation: Callable[[], Any]) -> Any:
     try:
         return operation()
+    except _ReceiptKeyUnavailable:
+        abort_rpc(context, REASON_INTERNAL_ERROR)
     except ServiceShuttingDownError as exc:
         _abort_shutting_down(context, exc.retry_after_seconds)
     except GrpcPolicyError as exc:
@@ -716,7 +861,136 @@ def _deidentify_response(
     mapping = payload.get("mapping")
     if isinstance(mapping, Mapping):
         response.mapping.CopyFrom(_struct_from_mapping(mapping))
+    receipt = payload.get(RECEIPT_MEMBER)
+    if isinstance(receipt, Mapping):
+        response.receipt.CopyFrom(policy_receipt_message(receipt))
     return response
+
+
+def policy_receipt_message(receipt: Mapping[str, Any]) -> openmed_pb2.PolicyReceipt:
+    """Convert a canonical policy receipt JSON object to its protobuf message.
+
+    Args:
+        receipt: ``PolicyReceipt.to_dict()`` output.
+
+    Returns:
+        The ``openmed.service.v1.PolicyReceipt`` message. JSON nulls become
+        unset optional or message fields.
+    """
+
+    message = openmed_pb2.PolicyReceipt(
+        schema_version=int(receipt.get("schema_version") or 0),
+        receipt_type=str(receipt.get("receipt_type") or ""),
+        decision=str(receipt.get("decision") or ""),
+        reason_codes=[str(code) for code in receipt.get("reason_codes") or ()],
+    )
+    for name in ("source_schema", "issued_at"):
+        value = receipt.get(name)
+        if value is not None:
+            setattr(message, name, str(value))
+    policy = receipt.get("policy")
+    if isinstance(policy, Mapping):
+        message.policy.policy_id = str(policy.get("policy_id") or "")
+        for name in ("version", "digest"):
+            if policy.get(name) is not None:
+                setattr(message.policy, name, str(policy[name]))
+    for name, value in (receipt.get("counts") or {}).items():
+        message.counts[str(name)] = int(value)
+    for member in ("count_bands", "digests", "labels"):
+        target = getattr(message, member)
+        for name, value in (receipt.get(member) or {}).items():
+            target[str(name)] = str(value)
+    for name, value in (receipt.get("flags") or {}).items():
+        message.flags[str(name)] = bool(value)
+    for item in receipt.get("evidence") or ():
+        evidence = message.evidence.add(
+            schema_version=int(item.get("schema_version") or 0),
+            kind=str(item.get("kind") or ""),
+            evidence_type=str(item.get("evidence_type") or ""),
+            digest=str(item.get("digest") or ""),
+        )
+        for name in ("media_type", "evidence_schema", "locator"):
+            if item.get(name) is not None:
+                setattr(evidence, name, str(item[name]))
+        location = item.get("location")
+        if isinstance(location, Mapping):
+            evidence.location.start = int(location.get("start") or 0)
+            evidence.location.end = int(location.get("end") or 0)
+    signature = receipt.get("signature")
+    if isinstance(signature, Mapping):
+        message.signature.algorithm = str(signature.get("algorithm") or "")
+        message.signature.key_id = str(signature.get("key_id") or "")
+        message.signature.value = str(signature.get("value") or "")
+    return message
+
+
+def policy_receipt_to_dict(message: Any) -> dict[str, Any]:
+    """Convert a ``PolicyReceipt`` message back to the canonical JSON object.
+
+    The result equals the ``PolicyReceipt.to_dict()`` output the server
+    signed, so
+    :func:`~openmed.core.schemas.policy_receipt.verify_policy_receipt` checks
+    it directly.
+
+    Args:
+        message: An ``openmed.service.v1.PolicyReceipt`` message.
+
+    Returns:
+        The canonical receipt JSON object.
+    """
+
+    def optional(owner: Any, name: str) -> Optional[str]:
+        return getattr(owner, name) if owner.HasField(name) else None
+
+    evidence = []
+    for item in message.evidence:
+        ref: dict[str, Any] = {
+            "schema_version": item.schema_version,
+            "kind": item.kind,
+            "evidence_type": item.evidence_type,
+            "digest": item.digest,
+        }
+        for name in ("media_type", "evidence_schema", "locator"):
+            if item.HasField(name):
+                ref[name] = getattr(item, name)
+        if item.HasField("location"):
+            ref["location"] = {
+                "start": item.location.start,
+                "end": item.location.end,
+            }
+        evidence.append(ref)
+    return {
+        "count_bands": dict(message.count_bands),
+        "counts": {name: int(value) for name, value in message.counts.items()},
+        "decision": message.decision,
+        "digests": dict(message.digests),
+        "evidence": evidence,
+        "flags": {name: bool(value) for name, value in message.flags.items()},
+        "issued_at": optional(message, "issued_at"),
+        "labels": dict(message.labels),
+        "policy": (
+            {
+                "digest": optional(message.policy, "digest"),
+                "policy_id": message.policy.policy_id,
+                "version": optional(message.policy, "version"),
+            }
+            if message.HasField("policy")
+            else None
+        ),
+        "reason_codes": list(message.reason_codes),
+        "receipt_type": message.receipt_type,
+        "schema_version": message.schema_version,
+        "signature": (
+            {
+                "algorithm": message.signature.algorithm,
+                "key_id": message.signature.key_id,
+                "value": message.signature.value,
+            }
+            if message.HasField("signature")
+            else None
+        ),
+        "source_schema": optional(message, "source_schema"),
+    }
 
 
 def _stream_response(event: Any) -> openmed_pb2.DeidentifyStreamResponse:
@@ -847,5 +1121,7 @@ __all__ = [
     "GrpcDrainParticipant",
     "OpenMedGrpcServicer",
     "create_grpc_server",
+    "policy_receipt_message",
+    "policy_receipt_to_dict",
     "serve",
 ]

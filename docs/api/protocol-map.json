@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "contract": "openmed.service.protocol-map",
-  "contract_version": "1.0.1",
+  "contract_version": "1.1.0",
   "description": "Operation, field and outcome equivalence between the OpenMed REST, GraphQL and gRPC service transports. Every entry is an identifier, status, code, field path or fixed explanation; nothing in this document is request content.",
   "categories": [
     "unauthenticated",
@@ -122,7 +122,10 @@
         {"field": "spans[].start", "normalize": "offset", "rest": "pii_entities[].start", "graphql": "spans[].start", "grpc": "pii_entities[].start"},
         {"field": "spans[].end", "normalize": "offset", "rest": "pii_entities[].end", "graphql": "spans[].end", "grpc": "pii_entities[].end"},
         {"field": "spans[].confidence", "normalize": "score", "rest": "pii_entities[].confidence", "graphql": "spans[].score", "grpc": "pii_entities[].confidence"},
-        {"field": "spans[].replacement", "normalize": "digest", "rest": "pii_entities[].redacted_text", "graphql": "spans[].replacement", "grpc": "pii_entities[].redacted_text"}
+        {"field": "spans[].replacement", "normalize": "digest", "rest": "pii_entities[].redacted_text", "graphql": "spans[].replacement", "grpc": "pii_entities[].redacted_text"},
+        {"field": "receipt.receipt_type", "normalize": "code", "rest": "receipt.receipt_type", "graphql": null, "grpc": "receipt.receipt_type", "note": "GraphQL returns no policy receipt yet."},
+        {"field": "receipt.decision", "normalize": "code", "rest": "receipt.decision", "graphql": null, "grpc": "receipt.decision"},
+        {"field": "receipt.source_schema", "normalize": "code", "rest": "receipt.source_schema", "graphql": null, "grpc": "receipt.source_schema"}
       ]
     },
     {
@@ -134,6 +137,7 @@
         "framing": "ndjson",
         "fragment": "type=chunk, redacted_text",
         "final": "type=final, spans, audit",
+        "receipt": "type=receipt, receipt; the last line after final or an in-band error",
         "error": "type=error, error.code"
       },
       "graphql": {"supported": false, "reason": "GraphQL subscriptions are disabled, so there is no streaming GraphQL operation."},
@@ -141,7 +145,8 @@
         "method": "/openmed.service.v1.OpenMedService/StreamDeidentify",
         "framing": "server_stream",
         "fragment": "redacted_text",
-        "final": "final=true, spans, audit_record",
+        "final": "final=true, spans, audit_record, receipt",
+        "receipt": "receipt on the final message only; a failed stream ends with a status and no receipt",
         "error": "status, openmed-reason"
       },
       "request_fields": [
@@ -172,7 +177,10 @@
         {"field": "final.spans[].end", "normalize": "offset", "rest": "spans[].end", "grpc": "spans[].end"},
         {"field": "final.spans[].score", "normalize": "score", "rest": "spans[].score", "grpc": "spans[].score"},
         {"field": "final.spans[].text_hash", "normalize": "opaque", "rest": "spans[].text_hash", "grpc": "spans[].text_hash"},
-        {"field": "final.spans[].replacement", "normalize": "digest", "rest": "spans[].replacement", "grpc": "spans[].replacement"}
+        {"field": "final.spans[].replacement", "normalize": "digest", "rest": "spans[].replacement", "grpc": "spans[].replacement"},
+        {"field": "receipt.receipt_type", "normalize": "code", "rest": "receipt.receipt_type", "grpc": "receipt.receipt_type"},
+        {"field": "receipt.decision", "normalize": "code", "rest": "receipt.decision", "grpc": "receipt.decision"},
+        {"field": "receipt.source_schema", "normalize": "code", "rest": "receipt.source_schema", "grpc": "receipt.source_schema"}
       ]
     }
   ],
