@@ -1,4 +1,4 @@
-"""Parity checks for the TypeScript REST client SDK."""
+"""Parity checks for the generated TypeScript REST client SDK."""
 
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 OPENAPI_PATH = ROOT / "docs/api/openapi.json"
 SDK_ROOT = ROOT / "clients/typescript"
-SDK_SOURCE_PATH = SDK_ROOT / "src/index.ts"
+SDK_SOURCE_PATH = SDK_ROOT / "src/rest.generated.ts"
+SDK_RUNTIME_PATH = SDK_ROOT / "src/runtime.ts"
 SDK_README_PATH = SDK_ROOT / "README.md"
 SDK_TSCONFIG_PATH = SDK_ROOT / "tsconfig.json"
 SDK_PACKAGE_PATH = SDK_ROOT / "package.json"
@@ -21,13 +22,13 @@ CLIENT_METHOD_BY_PATH = {
     "/v1/workflows/preflight": "workflowPreflight",
     "/v1/workflows/preview": "workflowPreview",
     "/v1/workflows/status": "workflowStatus",
-    "/v1/workflows/review-receipts": "workflowSubmitReceipt",
+    "/v1/workflows/review-receipts": "workflowReviewReceipts",
     "/v1/workflows/cancel": "workflowCancel",
     "/brief": "brief",
     "/analyze": "analyze",
-    "/cohort/resolve": "resolveCohort",
-    "/v1/decisions": "decision",
-    "/v1/systemone": "systemOne",
+    "/cohort/resolve": "cohortResolve",
+    "/v1/decisions": "fixedOptionDecision",
+    "/v1/systemone": "privateSystemOne",
     "/fhir/smart-backend/ingestions": "startSmartBackendIngestion",
     "/fhir/smart-backend/ingestions/{job_id}": "smartBackendIngestionStatus",
     "/fhir/smart-backend/ingestions/{job_id}/summary": ("smartBackendIngestionSummary"),
@@ -39,15 +40,15 @@ CLIENT_METHOD_BY_PATH = {
     "/models/loaded": "loadedModels",
     "/v1/capabilities": "capabilities",
     "/models/unload": "unloadModels",
-    "/omop/load": "loadOmop",
-    "/pii/deidentify": "deidentify",
-    "/pii/deidentify/stream": "deidentifyStream",
-    "/pii/extract": "extractPii",
-    "/pii/extract/stream": "extractPiiStream",
-    "/privacy-gateway/complete": "privacyGateway",
+    "/omop/load": "omopLoad",
+    "/pii/deidentify": "piiDeidentify",
+    "/pii/deidentify/stream": "piiDeidentifyStream",
+    "/pii/extract": "piiExtract",
+    "/pii/extract/stream": "piiExtractStream",
+    "/privacy-gateway/complete": "privacyGatewayComplete",
     "/profile": "profile",
     "/readyz": "readyz",
-    "/v1/journey/resources": "journeyResources",
+    "/v1/journey/resources": "listJourneyResources",
 }
 
 
@@ -72,34 +73,39 @@ def test_typescript_client_covers_openapi_paths_and_request_fields() -> None:
                 )
 
 
-def test_typescript_decision_bodies_have_one_method_per_shape() -> None:
+def test_typescript_decision_shapes_share_one_generated_method() -> None:
     source = SDK_SOURCE_PATH.read_text(encoding="utf-8")
 
-    for method_name, request_type, response_type in (
-        ("decision", "FixedOptionDecisionRequest", "FixedOptionDecisionResult"),
-        ("openaiDecisions", "OpenAIDecisionsRequest", "OpenAIDecisionsResponse"),
-    ):
-        assert re.search(
-            rf"async {method_name}\(\s*request: {request_type},\s*\): "
-            rf"Promise<{response_type}> \{{\s*return this\.post\(\"/v1/decisions\"",
-            source,
-        ), f"{method_name} must post {request_type} to /v1/decisions."
+    assert (
+        "export type FixedOptionDecisionBody =\n"
+        "  | FixedOptionDecisionRequest\n"
+        "  | OpenAIDecisionsRequest;\n"
+    ) in source
+    assert re.search(
+        r"async fixedOptionDecision\(\s*body: FixedOptionDecisionBody,\s*"
+        r"params\?: FixedOptionDecisionParams,\s*options\?: RequestOptions,\s*\): "
+        r"Promise<FixedOptionDecisionResponse> \{\s*return this\.call<"
+        r"FixedOptionDecisionResponse>\(\s*\{\s*method: \"POST\",\s*"
+        r"path: \"/v1/decisions\"",
+        source,
+    )
 
 
 def test_typescript_decision_schema_versions_match_the_contract() -> None:
     from openmed.structured.decision import SUPPORTED_DECISION_SCHEMA_VERSIONS
 
     source = SDK_SOURCE_PATH.read_text(encoding="utf-8")
-    match = re.search(
-        r"export type DecisionSchemaVersion =(?P<body>[^;]*);",
+    request = re.search(
+        r"^export interface FixedOptionDecisionRequest \{\n(?P<body>.*?)^\}",
         source,
+        re.MULTILINE | re.DOTALL,
     )
+    assert request is not None
+    match = re.search(r"^  schema_version\?: (?P<body>[^;]*);", request["body"], re.M)
     assert match is not None
     assert set(re.findall(r'"([0-9.]+)"', match.group("body"))) == set(
         SUPPORTED_DECISION_SCHEMA_VERSIONS
     )
-    assert "schema_version?: DecisionSchemaVersion;" in source
-    assert "schema_version: DecisionSchemaVersion;" in source
 
 
 def test_typescript_client_package_is_dependency_light_and_strict() -> None:
@@ -127,6 +133,8 @@ def test_typescript_client_api_baseline_is_committed_and_gated_in_ci() -> None:
     for declaration_file in (
         "index.d.ts",
         "journey-workflows.generated.d.ts",
+        "rest.generated.d.ts",
+        "runtime.d.ts",
         "workflow-client.d.ts",
     ):
         assert f"\n// {declaration_file}\n" in baseline, declaration_file
@@ -134,7 +142,14 @@ def test_typescript_client_api_baseline_is_committed_and_gated_in_ci() -> None:
         assert re.search(rf"^ {{4}}{method_name}\(", baseline, re.MULTILINE), (
             method_name
         )
-    for script in ("typecheck", "build", "test:workflow", "test:api", "api:check"):
+    for script in (
+        "typecheck",
+        "build",
+        "test:workflow",
+        "test:rest",
+        "test:api",
+        "api:check",
+    ):
         assert f"npm --prefix clients/typescript run {script}" in commands, script
     assert "npm ci --prefix clients/typescript" in commands
 
@@ -173,7 +188,7 @@ def test_typescript_pii_languages_match_core_and_openapi() -> None:
 
 
 def test_typescript_client_error_mapping_is_implemented_and_documented() -> None:
-    source = SDK_SOURCE_PATH.read_text(encoding="utf-8")
+    source = SDK_RUNTIME_PATH.read_text(encoding="utf-8")
     readme = SDK_README_PATH.read_text(encoding="utf-8")
 
     assert "class OpenMedApiError extends Error" in source

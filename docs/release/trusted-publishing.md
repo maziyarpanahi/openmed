@@ -122,9 +122,11 @@ the provider setup and supported runner requirements.
 
 ## TypeScript REST client workflow contract
 
-The hand-written REST client in `clients/typescript` is published as the scoped
-package `@openmed/rest-client` from the same tag workflow, by two jobs that are
-independent of the PyPI and `openmed` npm uploads.
+The REST client in `clients/typescript`, generated from `docs/api/openapi.json`
+by `scripts/generate_rest_clients.py`, is published as the scoped package
+`@openmed/rest-client` from the same tag workflow, by two jobs that are
+independent of the PyPI and `openmed` npm uploads. The committed generated
+source is what gets built; the release jobs do not regenerate it.
 
 - `clients/typescript/package.json`, `openmed/__about__.py`, and the `v*` tag
   must contain the same semantic version; the release preflight

@@ -46,9 +46,9 @@ const { receipt, ...mutation } = review;
 test("existing receipt retains exact v2 metadata", async () => {
   const calls = [];
   const client = new OpenMedClient({ baseUrl: "http://test.example", fetch: async (_, init) => { calls.push(init); return response(); } });
-  await client.workflowSubmitReceipt(review);
+  await client.workflowReviewReceipts(review);
   assert.equal(calls[0].body, vectors.receipt_request_json);
-  await assert.rejects(client.workflowSubmitReceipt({ ...review, receipt: { ...receipt, expires_at: BigInt("9223372036854775807") } }), error => error.code === "workflow_invalid_request" && error.mutationOutcome === "not_attempted");
+  await assert.rejects(client.workflowReviewReceipts({ ...review, receipt: { ...receipt, expires_at: BigInt("9223372036854775807") } }), error => error.code === "workflow_invalid_request" && error.mutationOutcome === "not_attempted");
   await assert.rejects(client.workflowCancel(reference), error => error.mutationOutcome === "not_attempted");
   assert.equal(calls.length, 1);
 });
@@ -144,7 +144,7 @@ for (const operation of ["receipt", "cancel"]) test("successful " + operation + 
     const body=JSON.parse(good); body.receipt_digest="sha256:"+"0".repeat(64);
     let calls=0;
     const client=new OpenMedClient({baseUrl:"http://test.example",fetch:async()=>{calls++;return response(JSON.stringify(body));}});
-    await assert.rejects(operation === "receipt" ? client.workflowSubmitReceipt(review) : client.workflowCancel(mutation),error=>error instanceof WorkflowClientError && error.mutationOutcome === "unknown");
+    await assert.rejects(operation === "receipt" ? client.workflowReviewReceipts(review) : client.workflowCancel(mutation),error=>error instanceof WorkflowClientError && error.mutationOutcome === "unknown");
     assert.equal(calls,1);
 });
 

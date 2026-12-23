@@ -269,13 +269,14 @@ def test_rest_client_metadata_check_rejects_unpublishable_changes(change, field)
     assert _rest_client_metadata_failures(package, _release_version()) == [field]
 
 
-def test_rest_client_readme_documents_the_published_hand_written_client():
+def test_rest_client_readme_documents_the_published_generated_client():
     readme = REST_CLIENT_README.read_text(encoding="utf-8")
 
     assert "npm install @openmed/rest-client" in readme
     assert "npm install @openmed/rest-client@" not in readme
-    assert "written by hand" in readme
-    assert "replaces it in a later major release" in readme
+    assert "generated from the service's OpenAPI document" in readme
+    assert "scripts/generate_rest_clients.py" in readme
+    assert "written by hand" not in readme
 
 
 def _npm_pack_files(package_dir: Path) -> list[str]:
