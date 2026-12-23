@@ -54,6 +54,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `loopback` providers are eligible, everything else is denied with
   `offline_mode` ahead of any allow rule, and `openmed router explain` shows
   the mode and gains `--offline` to preview it (#5145).
+- Route privacy-proxy requests through the model router:
+  `openmed.service.privacy_proxy.create_app` takes a `route_table` and
+  per-provider `upstreams`, resolves each request's `model` to a
+  `RouteDecision` on the `proxy` surface before any transport call, and
+  refuses a denied request with `503 privacy_proxy_not_configured` and the
+  router's reason code (for example `no_route`, `task_not_allowed`,
+  `offline_mode`, `api_shape_unsupported` or `provider_transport_missing`).
+  The task comes from the `x-openmed-task` header, the decision is resolved
+  after the outbound tripwire passed, and `create_app(resilience=...)` runs
+  upstream calls through a circuit breaker per provider so an open primary
+  fails over without widening the egress class. An injected `transport` keeps
+  working as the `local_only` provider `injected-transport`.
+  `openmed.service.model_router.bindings` adds `RouteBinding`,
+  `RoutedTransport.run` and the value-free `ModelRouteDenied` error that the
+  other surfaces reuse (#5143).
 
 ## [4.3.0] - 2026-12-22
 

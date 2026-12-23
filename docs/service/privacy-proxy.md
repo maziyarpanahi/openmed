@@ -59,6 +59,109 @@ asynchronous iterable of either. Placeholder tokens split across chunks are
 buffered until they can be restored; the replacement map itself is never sent
 as an event.
 
+## Model routing
+
+Every completion request is resolved to a model-router decision before any
+transport is called. The decision uses the `proxy` surface, the task named by
+the `x-openmed-task` header (`chat` when the header is absent), the request's
+`model` field as the model alias, and the `redacted_text` data class, because
+only the redacted payload leaves the proxy. Routing happens after the outbound
+tripwire has passed on every redacted text leaf, so the decision may pick a
+`private_network` or `public_internet` provider. See
+[egress policy](../serving/egress-policy.md#model-routes-and-route-decisions)
+for the route-table format.
+
+Pass a route table and one upstream transport per provider id. Two models can
+then reach two different providers:
+
+```python
+from typing import Any
+
+from openmed.service.model_router import RouteTable
+from openmed.service.privacy_proxy import create_app
+
+
+def small_transport(payload: dict[str, Any], **_: Any) -> str:
+    ...  # Call an on-device model with the redacted payload.
+
+
+def lab_gpu_transport(payload: dict[str, Any], **_: Any) -> dict[str, Any]:
+    ...  # Post the redacted payload to the lab GPU server.
+
+
+table = RouteTable.from_mapping(
+    {
+        "providers": [
+            {
+                "provider_id": "local-small",
+                "api_shape": "openmed_local",
+                "egress_class": "local_only",
+            },
+            {
+                "provider_id": "lab-gpu",
+                "api_shape": "openai_chat",
+                "egress_class": "private_network",
+                "endpoint": "http://10.0.0.7:8000/v1/chat/completions",
+            },
+        ],
+        "routes": [
+            {
+                "route_id": "small-chat",
+                "surface": "proxy",
+                "tasks": ["chat"],
+                "models": ["small"],
+                "providers": ["local-small"],
+                "data_class": "redacted_text",
+            },
+            {
+                "route_id": "large-chat",
+                "surface": "proxy",
+                "tasks": ["chat"],
+                "models": ["large"],
+                "providers": ["lab-gpu"],
+                "data_class": "redacted_text",
+            },
+        ],
+    }
+)
+app = create_app(
+    route_table=table,
+    upstreams={"local-small": small_transport, "lab-gpu": lab_gpu_transport},
+)
+```
+
+A request is refused before any transport call when the router denies it or
+cannot serve it. The response is `503 privacy_proxy_not_configured` with one
+of these reasons, and never echoes the model alias or message text:
+
+| Reason | Meaning |
+| --- | --- |
+| `no_route` | No route serves the request's model alias. |
+| `task_not_allowed` | The `x-openmed-task` value is outside the task vocabulary, or no route for the alias lists it. |
+| `data_class_not_allowed` | A route serves the alias but does not accept redacted text. |
+| `offline_mode` | `OPENMED_OFFLINE` is on and the route's provider is not `local_only` or `loopback`. |
+| `no_eligible_fallback` | The route's first provider has an open circuit and no listed fallback is available without a broader egress class. |
+| `invalid_context` | The model alias is malformed for the router. |
+| `api_shape_unsupported` | The routed provider does not speak `openai_chat` or `openmed_local`. |
+| `provider_transport_missing` | No upstream transport is bound to the routed provider. |
+
+Pass `create_app(resilience=ResilienceManager(...))` with a route table to
+run every upstream call through a circuit breaker per provider. Each call is
+checked against the breaker and its outcome recorded, and it is never
+retried. When a route's first provider has an open circuit, the next listed
+provider whose egress class is no broader serves the request, and the
+decision carries `fallback_selected`.
+
+`create_app(transport=...)` without a route table keeps working: the injected
+transport becomes the `local_only` provider `injected-transport`, with one
+route that serves every model alias. `transport` and `route_table` are
+mutually exclusive, and every `upstreams` key must be a declared provider.
+
+`PrivacyProxy.route(prepared)` returns the decision and its transport, and
+`PrivacyProxy.call(prepared, routed=...)` calls that transport without
+resolving again. `decision.to_safe_dict()` holds the outcome, reason code,
+route id, provider id, egress class and table digest, never request content.
+
 ## Inbound protections
 
 `create_app` uses the same inbound controls as the REST service. They run in
@@ -137,11 +240,12 @@ replacement map.
 | 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response` |
 | 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk` and restoration reasons |
 | 502 | `privacy_proxy_error` | `privacy_proxy_error` (unexpected failure) |
-| 503 | `privacy_proxy_not_configured` | `missing_transport` |
+| 503 | `privacy_proxy_not_configured` | `missing_transport` and the model-router reasons listed under [Model routing](#model-routing) |
 | Stream event | `privacy_proxy_timeout` | `stream_duration_exceeded` |
 
-These checks cover inbound requests only. The transport you inject still
-decides where redacted payloads go.
+These checks cover inbound requests only. With a route table, the model router
+decides which provider receives the redacted payload. An injected transport
+still decides where redacted payloads go.
 
 This is a privacy boundary, not a compliance certification or a clinical
 decision system. Use synthetic fixtures in development and validate residual

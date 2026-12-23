@@ -23,7 +23,7 @@ import re
 import time
 from collections.abc import AsyncIterable, AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Optional, cast
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -32,6 +32,8 @@ from openmed.core.errors import LegacyRootedError
 from openmed.guard.operational_limits import OperationalLimits
 
 from ..auth import ServiceAuth, ServiceAuthConfig
+from ..model_router.bindings import ModelRouteDenied, RoutedTransport
+from ..model_router.routes import RouteSurface, RouteTable, request_task
 from ..privacy_gateway import (
     DEFAULT_PRIVACY_GATEWAY_MIN_CONFIDENCE,
     PrivacyGatewayError,
@@ -53,6 +55,13 @@ from .inbound import (
     InboundRestorationState,
 )
 from .outbound import UnsupportedContentTypeError, _normalize_content_type
+from .routing import (
+    CHAT_COMPLETIONS_API_SHAPES,
+    PROXY_TASK,
+    injected_transport_binding,
+    proxy_route_binding,
+    proxy_route_context,
+)
 from .settings import (
     PrivacyProxyLimits,
     privacy_proxy_limits_from_env,
@@ -60,6 +69,9 @@ from .settings import (
     resolve_auth_config,
     resolve_trusted_hosts,
 )
+
+if TYPE_CHECKING:
+    from ..resilience import ResilienceManager
 
 DEFAULT_MODEL = "openmed-local"
 DEFAULT_REDACTION_MODEL = "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1"
@@ -109,7 +121,11 @@ class _UnsupportedRequestMediaTypeError(PrivacyProxyRequestError):
 
 
 class PrivacyProxyConfigurationError(PrivacyProxyError):
-    """Raised when no local transport has been injected."""
+    """Raised when no transport is configured or the model router denies a call.
+
+    The reason is ``missing_transport`` or the router's reason code, such as
+    ``no_route``.
+    """
 
     status_code = 503
     error_code = "privacy_proxy_not_configured"
@@ -243,7 +259,33 @@ class _StreamState:
 
 
 class PrivacyProxy:
-    """Redact chat requests before an injected transport and restore locally."""
+    """Redact chat requests, route them, call the upstream and restore locally.
+
+    Every request is resolved to a model-router decision before any transport
+    is called. With ``route_table``, the decision picks the provider and its
+    transport from ``upstreams``. With only ``transport``, the injected
+    transport serves every task and model alias as the ``local_only`` provider
+    ``injected-transport``.
+
+    Args:
+        transport: Injected in-process transport. Mutually exclusive with
+            ``route_table``.
+        extractor: PHI extractor used to redact request text.
+        tripwire_extractor: Residual-PHI check run on redacted text.
+        policy: Privacy-gateway policy applied to detected entities.
+        redaction_model: Model name passed to the default extractor.
+        limits: Message, text and streaming bounds.
+        route_table: Model-router table that decides every request.
+        upstreams: Transport for each provider id in ``route_table``.
+        resilience: Optional resilience manager. With ``route_table``, its
+            circuit breakers decide fallback between a route's providers and
+            record every upstream call.
+
+    Raises:
+        ValueError: If ``transport`` and ``route_table`` are both set, or
+            ``upstreams`` or ``resilience`` is set without ``route_table``.
+        ModelProviderError: If ``upstreams`` names an undeclared provider.
+    """
 
     def __init__(
         self,
@@ -254,7 +296,22 @@ class PrivacyProxy:
         policy: Optional[PrivacyGatewayPolicy] = None,
         redaction_model: str = DEFAULT_REDACTION_MODEL,
         limits: Optional[PrivacyProxyLimits] = None,
+        route_table: Optional[RouteTable] = None,
+        upstreams: Optional[Mapping[str, ChatTransport]] = None,
+        resilience: Optional[ResilienceManager] = None,
     ) -> None:
+        if route_table is not None and transport is not None:
+            raise ValueError("privacy proxy takes a transport or a route table")
+        if upstreams is not None and route_table is None:
+            raise ValueError("privacy proxy upstreams require a route table")
+        if resilience is not None and route_table is None:
+            raise ValueError("privacy proxy resilience requires a route table")
+        self.route_table = route_table
+        self._route_binding = (
+            proxy_route_binding(route_table, upstreams, resilience=resilience)
+            if route_table is not None
+            else None
+        )
         self.transport: ChatTransport = transport or _MissingTransport()
         self.extractor = extractor or _default_extractor
         self.tripwire_extractor = tripwire_extractor or safety_sweep_tripwire
@@ -266,8 +323,10 @@ class PrivacyProxy:
 
     @property
     def configured(self) -> bool:
-        """Return whether a transport other than the fail-closed default exists."""
-        return not isinstance(self.transport, _MissingTransport)
+        """Return whether a route table or a non-default transport exists."""
+        return self.route_table is not None or not isinstance(
+            self.transport, _MissingTransport
+        )
 
     def prepare(
         self,
@@ -302,18 +361,78 @@ class PrivacyProxy:
             placeholder_map=placeholder_map,
         )
 
+    def route(
+        self,
+        prepared: RedactedChatRequest,
+        *,
+        transport: Optional[ChatTransport] = None,
+        task: Any = PROXY_TASK,
+    ) -> RoutedTransport:
+        """Resolve one prepared request to a route decision and its transport.
+
+        :meth:`prepare` runs the outbound tripwire on every redacted text leaf
+        and refuses the request when it finds anything, so the decision is
+        resolved with ``tripwire_passed=True``.
+
+        Args:
+            prepared: The redacted request.
+            transport: Injected transport to use instead of ``self.transport``
+                when no route table is configured.
+            task: Task the request names, usually ``request_task("proxy",
+                headers)``; ``chat`` by default.
+
+        Returns:
+            The ``allow`` decision and the transport that serves it.
+
+        Raises:
+            PrivacyProxyConfigurationError: Before any transport call, with
+                ``missing_transport`` when nothing is configured, or with the
+                router's reason code (for example ``no_route``) when the
+                request is denied. The error carries no request content.
+        """
+        if self._route_binding is not None:
+            binding = self._route_binding
+        else:
+            active_transport = transport or self.transport
+            if isinstance(active_transport, _MissingTransport):
+                raise PrivacyProxyConfigurationError()
+            binding = injected_transport_binding(active_transport)
+        try:
+            return binding.select(
+                proxy_route_context(prepared.model, task=task, tripwire_passed=True),
+                api_shapes=CHAT_COMPLETIONS_API_SHAPES,
+            )
+        except ModelRouteDenied as exc:
+            raise PrivacyProxyConfigurationError(reason_code=exc.reason_code) from None
+
     async def call(
         self,
         prepared: RedactedChatRequest,
         *,
         transport: Optional[ChatTransport] = None,
+        routed: Optional[RoutedTransport] = None,
     ) -> Any:
-        """Call the configured transport with only the redacted request."""
-        active_transport = transport or self.transport
-        if isinstance(active_transport, _MissingTransport):
-            raise PrivacyProxyConfigurationError()
+        """Call the routed transport with only the redacted request.
+
+        Args:
+            prepared: The redacted request.
+            transport: Injected transport, used when no route table is
+                configured.
+            routed: A decision already made by :meth:`route`; when omitted,
+                the request is routed here first.
+
+        Returns:
+            The transport result.
+
+        Raises:
+            PrivacyProxyConfigurationError: When routing refuses the request.
+            PrivacyProxyTransportError: When the transport fails.
+        """
+        if routed is None:
+            routed = self.route(prepared, transport=transport)
+        active_transport = routed.transport
         try:
-            result = _invoke_transport(active_transport, prepared)
+            result = routed.run(lambda: _invoke_transport(active_transport, prepared))
             if inspect.isawaitable(result):
                 result = await result
             return result
@@ -477,6 +596,9 @@ def create_app(
     operational_limits: Optional[OperationalLimits] = None,
     limits: Optional[PrivacyProxyLimits] = None,
     auth_config: Optional[ServiceAuthConfig] = None,
+    route_table: Optional[RouteTable] = None,
+    upstreams: Optional[Mapping[str, ChatTransport]] = None,
+    resilience: Optional[ResilienceManager] = None,
 ) -> FastAPI:
     """Create an import-safe local privacy-proxy FastAPI application.
 
@@ -485,6 +607,15 @@ def create_app(
     synchronous or asynchronous iterable of text chunks or OpenAI-style
     response chunks.  Omitting it leaves the app healthy but makes completion
     requests fail closed without attempting any network call.
+
+    Every completion request is resolved to a model-router decision on the
+    ``proxy`` surface before any transport is called.  With ``route_table``,
+    the decision picks the provider and its transport from ``upstreams``; a
+    denied request returns ``503 privacy_proxy_not_configured`` with the
+    router's reason code and calls nothing.  The task comes from the
+    ``x-openmed-task`` header, ``chat`` when it is absent.  With only
+    ``transport``, the transport serves every task and model alias as the
+    ``local_only`` provider ``injected-transport``.
 
     Untrusted ``Host`` headers, missing or invalid credentials (when auth is
     enabled) and oversized bodies are rejected in that order, before the body
@@ -505,13 +636,21 @@ def create_app(
             ``OPENMED_PRIVACY_PROXY_MAX_*`` settings.
         auth_config: Authentication settings. Defaults to the shared
             ``OPENMED_SERVICE_AUTH_*`` settings, which are off unless enabled.
+        route_table: Model-router table that decides every request. Mutually
+            exclusive with ``transport``.
+        upstreams: Transport for each provider id in ``route_table``.
+        resilience: Optional resilience manager whose circuit breakers decide
+            fallback between a route's providers and record every upstream
+            call. Requires ``route_table``.
 
     Returns:
         The configured FastAPI application.
 
     Raises:
-        ValueError: If a security setting is invalid. Messages name the
-            setting and never echo its value.
+        ValueError: If a security setting is invalid, or if ``transport`` and
+            ``route_table`` are both set. Messages name the setting and never
+            echo its value.
+        ModelProviderError: If ``upstreams`` names an undeclared provider.
     """
     hosts = resolve_trusted_hosts(trusted_hosts)
     request_limits = operational_limits or privacy_proxy_request_limits_from_env()
@@ -531,6 +670,9 @@ def create_app(
         policy=policy,
         redaction_model=redaction_model,
         limits=limits or privacy_proxy_limits_from_env(),
+        route_table=route_table,
+        upstreams=upstreams,
+        resilience=resilience,
     )
     fastapi_app.state.privacy_proxy = proxy
     fastapi_app.state.privacy_proxy_transport = transport
@@ -564,7 +706,8 @@ def create_app(
                 "privacy_proxy_transport",
                 None,
             )
-            is not None,
+            is not None
+            or proxy.route_table is not None,
         }
 
     async def chat_completions(request: Request) -> Any:
@@ -588,16 +731,18 @@ def create_app(
                 "privacy_proxy_transport",
                 active_proxy.transport,
             )
-            if active_transport is None:
+            if active_transport is None and active_proxy.route_table is None:
                 raise PrivacyProxyConfigurationError()
             prepared = active_proxy.prepare(
                 payload,
                 request_id_header=request.headers.get(_REQUEST_ID_HEADER),
             )
-            result = await active_proxy.call(
+            routed = active_proxy.route(
                 prepared,
                 transport=active_transport,
+                task=request_task(RouteSurface.PROXY, request.headers),
             )
+            result = await active_proxy.call(prepared, routed=routed)
             if prepared.stream:
                 return StreamingResponse(
                     _stream_body(active_proxy, result, prepared),
