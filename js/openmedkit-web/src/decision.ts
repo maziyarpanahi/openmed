@@ -11,6 +11,7 @@
  * prompt or examples. Results are assistive review artifacts and never
  * authorize an autonomous clinical action.
  */
+import { requireCapabilityAccess, type ReviewOptions } from "./disclaimer";
 import type {
   OrtInferenceSession,
   OrtTensorConstructor,
@@ -502,8 +503,17 @@ export class EncoderDecisionRuntime {
    * its JSON text, or a {@link DecisionRequest}. Contract violations reject
    * with a {@link DecisionRuntimeError}; abstentions, denials, refusals and
    * failures are typed result states, never fabricated selections.
+   *
+   * Decisions are a restricted capability. Before reading the request, the
+   * call rejects with a `CapabilityReviewError` unless `review` sets
+   * `clinicianMode: true` and carries an acknowledgement of the current
+   * restricted notice.
+   *
+   * @param request - The decision request.
+   * @param review - The host's clinician mode and notice acknowledgement.
    */
-  async decide(request: unknown): Promise<DecisionResult> {
+  async decide(request: unknown, review?: ReviewOptions): Promise<DecisionResult> {
+    requireCapabilityAccess("decisions", review);
     const parsed = request instanceof DecisionRequest ? request : parseDecisionRequest(request);
     const access = decideAccess(this.#policy, parsed, this.identity.kind);
     const profile = this.#profiles.get(parsed.calibrationId);

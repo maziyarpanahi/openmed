@@ -28,6 +28,12 @@ jobs:
           HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
         run: python scripts/manifest/generate_manifest.py --output models.jsonl
 
+      # New rows otherwise lack the capability and tier that the registry
+      # coherence gate requires. Unknown family/task pairs stay undeclared
+      # and keep failing that gate until a maintainer reviews them.
+      - name: Apply reviewed intended-use rules
+        run: python -m scripts.manifest.backfill_regulatory_tier
+
       - name: Validate regenerated manifest
         run: python -m scripts.manifest.validate_manifest
 

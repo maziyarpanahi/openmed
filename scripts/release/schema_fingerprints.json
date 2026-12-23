@@ -295,9 +295,10 @@
     "schema_version": 1
   },
   "openmed/core/schemas/json/capability_descriptor.schema.json": {
-    "fingerprint": "sha256:27273a51baf3d07d9dc7d3f3a1282c9c8130a59c39dfc1fa6c4a119c5e5f6bc8",
+    "fingerprint": "sha256:eb25335435c88d496f7f76e2f78a8169282573d3982a2351d12fe5fa5a8f81c0",
     "properties": [
       "backends",
+      "capabilities",
       "digest",
       "policy_profiles",
       "schema",
@@ -942,6 +943,42 @@
     ],
     "schema_version": "1.0.0"
   },
+  "openmed/core/schemas/json/corrective_action.schema.json": {
+    "fingerprint": "sha256:806749f1f426169c7840277f4faa643c0cf9a67a000eb8fc44ebc7708a8d6a24",
+    "properties": [
+      "after_evidence_digest",
+      "artifact_digests",
+      "before_evidence_digest",
+      "capabilities",
+      "corrections",
+      "preventive_actions",
+      "record_id",
+      "release_tags",
+      "root_cause",
+      "schema_version",
+      "severity",
+      "source",
+      "state",
+      "versions"
+    ],
+    "required": [
+      "after_evidence_digest",
+      "artifact_digests",
+      "before_evidence_digest",
+      "capabilities",
+      "corrections",
+      "preventive_actions",
+      "record_id",
+      "release_tags",
+      "root_cause",
+      "schema_version",
+      "severity",
+      "source",
+      "state",
+      "versions"
+    ],
+    "schema_version": "1.0.0"
+  },
   "openmed/core/schemas/json/decision_openai_request.schema.json": {
     "fingerprint": "sha256:6165dfef9aab5f3d0c26a6255a047e2cd83670751dfaee371b755c7b23165279",
     "properties": [
@@ -1509,6 +1546,20 @@
     ],
     "schema_version": "1.0.0"
   },
+  "openmed/core/schemas/json/g1a_certification.schema.json": {
+    "fingerprint": "sha256:00b65986a925336301269ac1e0ea7ba9dbf67f47b2c781a66c7ccc8ea7e33067",
+    "properties": [
+      "certification",
+      "digest",
+      "signature"
+    ],
+    "required": [
+      "certification",
+      "digest",
+      "signature"
+    ],
+    "schema_version": null
+  },
   "openmed/core/schemas/json/golden_journey.schema.json": {
     "fingerprint": "sha256:5965ebcbd7e02e2e8653c93ba3d32264451e6ec60cd70c0c3322dc1d25afe2b6",
     "properties": [
@@ -1980,6 +2031,33 @@
       "stage_manifest_id"
     ],
     "schema_version": 1
+  },
+  "openmed/core/schemas/json/intended_use.schema.json": {
+    "fingerprint": "sha256:d9d99357e226cff61e34dc99a6a704baeb00acc2a43591f04bd9a1a4f707e678",
+    "properties": [
+      "autonomous_clinical_action",
+      "excluded_uses",
+      "human_oversight",
+      "input_modalities",
+      "intended_users",
+      "languages",
+      "purpose",
+      "regulatory_tier",
+      "schema_version",
+      "summary"
+    ],
+    "required": [
+      "autonomous_clinical_action",
+      "excluded_uses",
+      "human_oversight",
+      "input_modalities",
+      "intended_users",
+      "languages",
+      "purpose",
+      "regulatory_tier",
+      "schema_version"
+    ],
+    "schema_version": "1.0.0"
   },
   "openmed/core/schemas/json/journey_clinical_artifact.schema.json": {
     "fingerprint": "sha256:99003cbd987028d4e5c85379e6453a5ba39cdced3e4e2fc8ec85e51c3e8f27cc",
@@ -3156,7 +3234,7 @@
     "schema_version": 1
   },
   "openmed/core/schemas/json/service_job_record.schema.json": {
-    "fingerprint": "sha256:1fe833bc7f8aa27826af0f8d02fcbf4f90d65e54dd9a847adbf7ca9a7ed6d282",
+    "fingerprint": "sha256:af9ea746391bc17a4b7433a3c853685a8d1de84c24a22808053adec0de34d65c",
     "properties": [
       "completed_at",
       "created_at",
@@ -3341,8 +3419,22 @@
     ],
     "schema_version": "openmed.session.lifecycle.v1"
   },
+  "openmed/core/schemas/json/shadow_comparison.schema.json": {
+    "fingerprint": "sha256:484f9e34411b958c16de744e300224bbf543cb9d992f7fd10dac9458fe2b0038",
+    "properties": [
+      "by_canonical_label",
+      "by_policy_label",
+      "missed_direct_identifiers"
+    ],
+    "required": [
+      "by_canonical_label",
+      "by_policy_label",
+      "missed_direct_identifiers"
+    ],
+    "schema_version": "1.0.0"
+  },
   "openmed/core/schemas/json/span.schema.json": {
-    "fingerprint": "sha256:c996e49b36c73a3f694cf307b8447535234331ff34624a1019f4f62ce0b056f2",
+    "fingerprint": "sha256:c6c3f3ffdf8fcb909b25a5a6085962cfaddfbfd8e15988a5240543f81f0e9999",
     "properties": [
       "action",
       "canonical_label",
@@ -3537,8 +3629,43 @@
     ],
     "schema_version": "1.0.0"
   },
+  "openmed/core/schemas/json/validation_evidence_pack.schema.json": {
+    "fingerprint": "sha256:d119d51a6a97dbaad09bf54268b9e35c4a386b64e97cb0c9e1149d536cc51519",
+    "properties": [
+      "capability",
+      "claims",
+      "exceptions",
+      "frozen_inputs",
+      "generated_at",
+      "intended_use_digest",
+      "journey_release",
+      "lanes",
+      "licenses",
+      "limitations",
+      "regulatory_tier",
+      "schema_version",
+      "signature",
+      "version"
+    ],
+    "required": [
+      "capability",
+      "claims",
+      "exceptions",
+      "frozen_inputs",
+      "generated_at",
+      "intended_use_digest",
+      "lanes",
+      "licenses",
+      "limitations",
+      "regulatory_tier",
+      "schema_version",
+      "signature",
+      "version"
+    ],
+    "schema_version": "1.0.0"
+  },
   "openmed/core/settings.schema.json": {
-    "fingerprint": "sha256:d9d13645f50057066a5a5a62d23c38c7be3d12df1f9b41ccc837ed5e104719fd",
+    "fingerprint": "sha256:fb551c4859f198413483de2b09c1fd4989c365b546fbd91dbadf8503c612cdc2",
     "properties": [
       "core",
       "eval_datasets",

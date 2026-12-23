@@ -1,0 +1,178 @@
+[
+  {
+    "id": "E2",
+    "surfaces": [
+      "python",
+      "json-schema",
+      "web"
+    ],
+    "symbols": {
+      "openmed/core/schemas/json/span.schema.json": [
+        "evidence"
+      ],
+      "js/openmedkit-web/src/types.ts": [
+        "evidence"
+      ]
+    },
+    "replacement": "Typed EvidenceRef entries",
+    "status": "deprecated",
+    "migration_anchor": "docs/migration/4.2-to-4.3.md#free-form-span-evidence"
+  },
+  {
+    "id": "P3",
+    "surfaces": [
+      "python"
+    ],
+    "symbols": {
+      "openmed/compliance/audit_chain.py": [
+        "HashChainAuditLog"
+      ]
+    },
+    "replacement": "openmed.core.audit_chain.AuditChain",
+    "status": "deprecated",
+    "migration_anchor": "docs/migration.md#audit-chain",
+    "since": "4.3",
+    "remove_in": "5.0"
+  },
+  {
+    "id": "P5",
+    "surfaces": [
+      "rest"
+    ],
+    "symbols": {
+      "docs/api/openapi.json": [
+        "POST /pii/deidentify",
+        "POST /v1/decisions"
+      ]
+    },
+    "replacement": "Policy receipts attached to de-identification and decision responses",
+    "status": "deprecated",
+    "migration_anchor": "docs/migration.md#policy-receipts"
+  },
+  {
+    "id": "G2",
+    "surfaces": [
+      "typescript",
+      "go"
+    ],
+    "symbols": {
+      "clients/typescript/src/index.ts": [
+        "OpenMedClient"
+      ],
+      "clients/go/client.go": [
+        "Client"
+      ]
+    },
+    "replacement": "Clients generated from the OpenAPI contract",
+    "status": "deprecated",
+    "migration_anchor": "docs/migration.md#generated-clients"
+  },
+  {
+    "id": "C2",
+    "surfaces": [
+      "python"
+    ],
+    "symbols": {
+      "openmed/service/request_limits.py": [
+        "request_limits_from_env",
+        "request_body_read_limits_from_env",
+        "server_connection_limits_from_env"
+      ],
+      "openmed/service/logging.py": [
+        "service_log_config_from_env"
+      ],
+      "openmed/service/tracing.py": [
+        "service_trace_config_from_env",
+        "service_tracing_from_env"
+      ]
+    },
+    "replacement": "Validated service settings loader",
+    "status": "deprecated",
+    "migration_anchor": "docs/migration.md#service-settings",
+    "since": "4.3",
+    "remove_in": "5.0"
+  },
+  {
+    "id": "android-mlx",
+    "surfaces": [
+      "android"
+    ],
+    "symbols": {
+      "android/openmedkit/src/main/kotlin/com/openmed/openmedkit/OpenMedKit.kt": [
+        "OpenMedMLXModelCacheState",
+        "downloadMLXModel",
+        "cachedMLXModelDirectory",
+        "isMLXModelCached",
+        "mlxModelCacheState"
+      ]
+    },
+    "replacement": "Format-aware Android model acquisition API",
+    "status": "deprecated",
+    "migration_anchor": "docs/migration.md#android-model-acquisition"
+  },
+  {
+    "id": "mcp-non-loopback-bind",
+    "surfaces": [
+      "mcp"
+    ],
+    "symbols": {
+      "openmed/mcp/server.py": [
+        "_allow_non_loopback_bind"
+      ]
+    },
+    "replacement": "Loopback bind behind an authenticated reverse proxy, or stdio",
+    "status": "deprecated",
+    "migration_anchor": "docs/migration.md#mcp-non-loopback-http-binds"
+  },
+  {
+    "id": "mcp-auth-config-alias",
+    "surfaces": [
+      "python",
+      "mcp"
+    ],
+    "symbols": {
+      "openmed/mcp/server.py": [
+        "create_mcp_server.auth_config"
+      ]
+    },
+    "since": "4.3",
+    "remove_in": "5.0",
+    "replacement": "create_mcp_server(authorization_config=config)",
+    "status": "deprecated",
+    "migration_anchor": "docs/mcp-clients.md#python-authorization-configuration"
+  },
+  {
+    "id": "fhir-bulk-module",
+    "surfaces": [
+      "python"
+    ],
+    "symbols": {
+      "openmed/interop/fhir_bulk.py": [
+        "__module__"
+      ]
+    },
+    "since": "4.3",
+    "remove_in": "5.0",
+    "replacement": "openmed.interop.fhir.bulk",
+    "status": "deprecated",
+    "migration_anchor": "docs/migration.md#fhir-bulk-import-path"
+  },
+  {
+    "id": "shift-dates-alias",
+    "surfaces": [
+      "python",
+      "rest",
+      "mcp"
+    ],
+    "symbols": {
+      "openmed/core/pii.py": [
+        "deidentify.shift_dates"
+      ]
+    },
+    "since": "4.3",
+    "remove_in": "5.0",
+    "replacement": "deidentify(method=\"shift_dates\")",
+    "status": "deprecated",
+    "migration_anchor": "docs/migration.md#date-shift-boolean-alias"
+  }
+]
