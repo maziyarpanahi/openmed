@@ -29,6 +29,8 @@ PROBE_PATHS = frozenset({"/health", "/livez", "/readyz"})
 GLOBAL_THROTTLE_KEY = "global"
 # Idle buckets examined per admission once the key bound is reached.
 _EVICTION_SCAN_LIMIT = 32
+# Retry delay sent while no replica count has been read yet.
+_UNKNOWN_SHARE_RETRY_SECONDS = 1.0
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 ErrorResponseFactory = Callable[..., Response]
 CallNext = Callable[[Request], Awaitable[Response]]
@@ -239,13 +241,24 @@ class ReplicaDividedRateLimiter:
     about 10 each. The burst share never drops below one token, because a zero
     burst would turn limiting off.
 
-    The share is recomputed when the count changes, and buckets are kept across
-    the change. A provider that raises or returns a count below one leaves the
-    last share in force, so a membership fault never disables limiting.
+    No request is admitted before the first valid count, which must be a
+    positive integer. A replica cannot know its share without one, and starting
+    from the whole budget would let every replica admit the full cluster rate.
 
-    Dividing is exact only when traffic is spread evenly across replicas: a
-    client pinned to one replica gets that replica's share, not the cluster
-    limit. Buckets in shared state remove that restriction.
+    The share is recomputed when the count changes, and buckets are kept across
+    the change. After the first valid count, a provider that raises or returns
+    anything else leaves the last share in force, so a membership fault never
+    disables limiting. :attr:`replica_count_failures` counts these reads.
+
+    The shares do not always add up to the cluster budget:
+
+    * A client pinned to one replica gets that replica's share, not the cluster
+      limit. Buckets in shared state remove that restriction.
+    * While the provider fails, the count can be stale. The cluster can then
+      admit more than its budget if replicas have joined, and less if replicas
+      have left.
+    * With more replicas than burst tokens, the floor of one token makes the
+      burst shares add up to more than the cluster burst.
 
     ``replica_count`` runs on every admission and must return quickly without
     blocking, for example by reading a cached membership view. An idle replica
@@ -271,37 +284,40 @@ class ReplicaDividedRateLimiter:
 
         self.cluster_requests_per_second = float(cluster_requests_per_second)
         self.cluster_burst_size = int(cluster_burst_size)
-        # Starts as one replica holding the whole budget; refresh() divides it.
+        # Holds no share until refresh() has read a valid replica count.
         self._limiter = TokenBucketRateLimiter(
-            requests_per_second=self.cluster_requests_per_second,
-            burst_size=self.cluster_burst_size,
+            requests_per_second=0.0,
+            burst_size=0,
             max_keys=max_keys,
             clock=clock,
         )
         self._replica_count = replica_count
         self._share_lock = threading.Lock()
-        self._replicas = 1
+        self._replicas: Optional[int] = None
         self._replica_count_failures = 0
         self.refresh()
 
     @property
     def enabled(self) -> bool:
         """Return whether rate limiting is active."""
-        return self._limiter.enabled
+        return self.cluster_requests_per_second > 0 and self.cluster_burst_size > 0
 
     @property
-    def replicas(self) -> int:
-        """Return the replica count the current share was computed for."""
+    def replicas(self) -> Optional[int]:
+        """Return the replica count of the current share.
+
+        ``None`` means that no valid count has been read yet.
+        """
         return self._replicas
 
     @property
     def requests_per_second(self) -> float:
-        """Return this replica's share of the cluster rate."""
+        """Return this replica's share of the cluster rate, ``0`` before a count."""
         return self._limiter.requests_per_second
 
     @property
     def burst_size(self) -> int:
-        """Return this replica's share of the cluster burst."""
+        """Return this replica's share of the cluster burst, ``0`` before a count."""
         return self._limiter.burst_size
 
     @property
@@ -311,21 +327,29 @@ class ReplicaDividedRateLimiter:
 
     @property
     def replica_count_failures(self) -> int:
-        """Return how many times the provider gave no usable replica count."""
+        """Return how many times the provider gave no valid replica count."""
         return self._replica_count_failures
 
     async def consume(self, key: str = GLOBAL_THROTTLE_KEY) -> RateLimitDecision:
-        """Consume one token for *key* from this replica's share."""
+        """Consume one token for *key* from this replica's share.
+
+        The request is refused while no valid replica count has been read.
+        """
         self.refresh()
+        if self._share_is_unknown():
+            return _unknown_share_refusal()
         return await self._limiter.consume(key)
 
     def try_consume(self, key: str = GLOBAL_THROTTLE_KEY) -> RateLimitDecision:
         """Consume one token for *key* without awaiting.
 
         This is the thread-safe entry point for synchronous servers such as
-        the gRPC service, whose handlers run on worker threads.
+        the gRPC service, whose handlers run on worker threads. The request is
+        refused while no valid replica count has been read.
         """
         self.refresh()
+        if self._share_is_unknown():
+            return _unknown_share_refusal()
         return self._limiter.try_consume(key)
 
     def refresh(self) -> None:
@@ -338,26 +362,46 @@ class ReplicaDividedRateLimiter:
         # counts and the older one is applied last, the next admission reads
         # the count again and corrects the share.
         try:
-            replicas = int(self._replica_count())
+            replicas = _valid_replica_count(self._replica_count())
         except Exception:
-            # Keep the last share: failing open here would remove the limit.
-            replicas = 0
+            replicas = None
         with self._share_lock:
-            if replicas < 1:
+            if replicas is None:
+                # Keep what is in force: the last share, or no share at all
+                # before the first valid count. Neither removes the limit.
                 self._replica_count_failures += 1
                 return
             if replicas == self._replicas:
                 return
-            self._replicas = replicas
             self._limiter.reconfigure(
                 requests_per_second=self.cluster_requests_per_second / replicas,
                 burst_size=self._burst_share(replicas),
             )
+            # Set last, so nothing is admitted before the share is in place.
+            self._replicas = replicas
+
+    def _share_is_unknown(self) -> bool:
+        # A disabled cluster budget has nothing to divide, so it needs no count.
+        return self.enabled and self._replicas is None
 
     def _burst_share(self, replicas: int) -> int:
         if self.cluster_burst_size == 0:
             return 0
         return max(1, self.cluster_burst_size // replicas)
+
+
+def _valid_replica_count(value: Any) -> Optional[int]:
+    """Return *value* if it is a positive integer, else ``None``."""
+    # bool is a subclass of int, but a flag is not a count.
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return None
+    return value
+
+
+def _unknown_share_refusal() -> RateLimitDecision:
+    return RateLimitDecision(
+        allowed=False, retry_after_seconds=_UNKNOWN_SHARE_RETRY_SECONDS
+    )
 
 
 @dataclass

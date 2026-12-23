@@ -1023,12 +1023,73 @@ def test_disabled_cluster_budget_stays_disabled_in_divided_mode() -> None:
     assert _admitted(limiter, attempts=50) == 50
 
 
-@pytest.mark.parametrize("fault", [RuntimeError("membership down"), 0, -3, None])
-def test_replica_count_fault_keeps_the_last_share(fault: Any) -> None:
+# Everything a provider can do other than return a positive integer.
+_REPLICA_COUNT_FAULTS = [RuntimeError("membership down"), 0, -3, None, True, 4.0, "4"]
+
+
+@pytest.mark.parametrize("fault", _REPLICA_COUNT_FAULTS)
+def test_no_request_is_admitted_before_the_first_valid_count(fault: Any) -> None:
+    clock = _FakeClock()
+    limiter = _divided(_FakeReplicas(fault), clock)
+
+    refusal = limiter.try_consume("client")
+    clock.advance(60.0)
+
+    # Refused, not given the whole budget of 40, however long the fault lasts.
+    assert refusal == RateLimitDecision(allowed=False, retry_after_seconds=1.0)
+    assert _admitted(limiter) == 0
+    assert limiter.enabled is True
+    assert limiter.replicas is None
+    assert (limiter.requests_per_second, limiter.burst_size) == (0.0, 0)
+    # One read when it was built, one for the refusal, and 200 more.
+    assert limiter.replica_count_failures == 202
+
+
+def test_first_valid_count_after_a_failed_start_sets_the_share() -> None:
+    replicas = _FakeReplicas(RuntimeError("membership down"))
+    limiter = _divided(replicas, _FakeClock())
+    assert _admitted(limiter, attempts=5) == 0
+
+    replicas.count = 4
+
+    # The next request reads the count and gets this replica's share, not 40.
+    assert _admitted(limiter) == 10
+    assert limiter.replicas == 4
+    assert limiter.requests_per_second == 10.0
+
+
+def test_async_consume_is_refused_before_the_first_valid_count() -> None:
+    replicas = _FakeReplicas(None)
+    limiter = _divided(replicas, _FakeClock())
+
+    refusal = asyncio.run(limiter.consume("client"))
+    replicas.count = 4
+    admitted = asyncio.run(limiter.consume("client"))
+
+    assert refusal == RateLimitDecision(allowed=False, retry_after_seconds=1.0)
+    assert admitted.allowed is True
+
+
+def test_disabled_cluster_budget_needs_no_replica_count() -> None:
+    limiter = _divided(
+        _FakeReplicas(RuntimeError("membership down")),
+        _FakeClock(),
+        requests_per_second=0.0,
+        burst_size=0,
+    )
+
+    # There is no limit to divide, so an unknown count refuses nothing.
+    assert limiter.enabled is False
+    assert _admitted(limiter, attempts=50) == 50
+
+
+@pytest.mark.parametrize("fault", _REPLICA_COUNT_FAULTS)
+def test_replica_count_fault_after_start_keeps_the_last_share(fault: Any) -> None:
     clock = _FakeClock()
     replicas = _FakeReplicas(4)
     limiter = _divided(replicas, clock)
     assert _admitted(limiter) == 10
+    assert limiter.replica_count_failures == 0
 
     replicas.count = fault
     clock.advance(1.0)
@@ -1036,15 +1097,48 @@ def test_replica_count_fault_keeps_the_last_share(fault: Any) -> None:
     # Limiting continues at the last known share instead of turning off.
     assert _admitted(limiter) == 10
     assert limiter.replicas == 4
-    assert limiter.replica_count_failures > 0
+    assert limiter.replica_count_failures == 200
 
 
-def test_replica_count_fault_at_start_limits_as_one_replica() -> None:
-    limiter = _divided(_FakeReplicas(RuntimeError("membership down")), _FakeClock())
+def test_share_follows_the_count_again_after_a_later_fault() -> None:
+    clock = _FakeClock()
+    replicas = _FakeReplicas(4)
+    limiter = _divided(replicas, clock)
+    replicas.count = RuntimeError("membership down")
+    assert _admitted(limiter) == 10
+    failures = limiter.replica_count_failures
 
-    assert limiter.replicas == 1
-    assert limiter.replica_count_failures == 1
-    assert _admitted(limiter) == 40
+    replicas.count = 2
+    limiter.refresh()
+    clock.advance(1.0)
+
+    assert _admitted(limiter) == 20
+    assert limiter.replicas == 2
+    assert limiter.replica_count_failures == failures
+
+
+def test_stale_count_can_admit_more_than_the_cluster_budget() -> None:
+    clock = _FakeClock()
+    early = _FakeReplicas(2)
+    first_two = [_divided(early, clock) for _ in range(2)]
+    early.count = RuntimeError("membership down")
+    # Two more replicas join, and only they can read the new count.
+    late_two = [_divided(_FakeReplicas(4), clock) for _ in range(2)]
+
+    # Documented limit: 20 + 20 + 10 + 10 for a cluster burst of 40.
+    assert [_admitted(limiter) for limiter in first_two + late_two] == [20, 20, 10, 10]
+
+
+def test_burst_floor_can_add_up_to_more_than_the_cluster_burst() -> None:
+    clock = _FakeClock()
+    replicas = _FakeReplicas(8)
+    cluster = [
+        _divided(replicas, clock, requests_per_second=4.0, burst_size=2)
+        for _ in range(8)
+    ]
+
+    # Documented limit: one token each for a cluster burst of 2.
+    assert [_admitted(limiter) for limiter in cluster] == [1] * 8
 
 
 def test_divided_limiter_async_consume_uses_the_same_share() -> None:
@@ -1072,6 +1166,41 @@ def test_divided_limiter_rejects_a_negative_cluster_budget() -> None:
             cluster_burst_size=-1,
             replica_count=replicas,
         )
+
+
+def test_service_throttle_refuses_until_the_replica_count_is_known() -> None:
+    replicas = _FakeReplicas(RuntimeError("membership down"))
+    config = service_runtime.ServiceThrottleConfig(
+        rate_limit_rps=4.0, rate_limit_burst=4
+    )
+    throttle = ServiceThrottle(
+        config,
+        error_response=lambda status, *_args, **_kwargs: Response(status_code=status),
+        rate_limit_backend=ReplicaDividedRateLimiter(
+            cluster_requests_per_second=config.rate_limit_rps,
+            cluster_burst_size=config.rate_limit_burst,
+            replica_count=replicas,
+            clock=_FakeClock(),
+        ),
+    )
+    handled = []
+
+    async def call_next(request: Any) -> Response:
+        handled.append(request)
+        return Response(status_code=200)
+
+    async def scenario() -> tuple[Response, Response]:
+        before = await throttle.dispatch(_throttled_request(), call_next)
+        assert handled == []
+        replicas.count = 2
+        return before, await throttle.dispatch(_throttled_request(), call_next)
+
+    before, after = asyncio.run(scenario())
+
+    assert before.status_code == 429
+    assert before.headers["Retry-After"] == "1"
+    assert after.status_code == 200
+    assert len(handled) == 1
 
 
 def test_service_throttle_shares_one_cluster_budget_across_replicas() -> None:
