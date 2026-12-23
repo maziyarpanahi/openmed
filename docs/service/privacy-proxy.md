@@ -59,6 +59,24 @@ asynchronous iterable of either. Placeholder tokens split across chunks are
 buffered until they can be restored; the replacement map itself is never sent
 as an event.
 
+## Tool calls
+
+The proxy keeps OpenAI tool-call metadata as a protocol boundary rather than
+free text. Function `name` values under `tools`, `tool_calls` and legacy
+`function_call`, plus call `id` and `tool_call_id`, are forwarded byte for
+byte so calls remain linked to their results. Values inside
+`function.arguments` are not: the field must contain a JSON string. The proxy
+parses it, redacts every string leaf, and writes the result back as compact,
+deterministically ordered JSON. Missing, non-string, malformed or
+NaN-bearing arguments are rejected before the transport with HTTP 400 and
+reason `tool_arguments_invalid`; the response does not echo the argument
+value.
+
+For non-streaming responses, tool-call arguments are restored structurally
+rather than with raw text substitution, so quotes, backslashes and other JSON
+escapes remain valid. An invalid transport response fails closed with HTTP
+502 and the same reason.
+
 ## Inbound protections
 
 `create_app` uses the same inbound controls as the REST service. They run in
@@ -189,11 +207,11 @@ with the Messages-shaped error as its data, that a Messages stream ends with.
 | 400 | `bad_request` | Untrusted `Host` header (shared service envelope) |
 | 401 / 403 / 429 | `authentication_required`, `invalid_credentials`, `forbidden`, `auth_rate_limited` | Shared service auth envelope |
 | 413 | `request_size_exceeded` | Body over the byte limit (shared operational-limit envelope) |
-| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid` |
+| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid`, `tool_arguments_invalid` |
 | 413 | `privacy_proxy_limit_exceeded` | `message_count_exceeded`, `text_length_exceeded` |
 | 400 | `privacy_proxy_redaction_failed` | `redaction_failed`, `outbound_tripwire_detected`, `placeholder_collision` and policy reasons |
 | 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response`, and the Messages upstream reasons listed under [Messages API upstream](#messages-api-upstream) |
-| 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk` and restoration reasons |
+| 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk`, `tool_arguments_invalid` and restoration reasons |
 | 502 | `privacy_proxy_error` | `privacy_proxy_error` (unexpected failure) |
 | 503 | `privacy_proxy_not_configured` | `missing_transport`, `upstream_credential_unavailable` |
 | 503 | `privacy_proxy_upstream_denied` | `egress_denied` (egress policy refused the upstream call) |
@@ -354,6 +372,25 @@ files return 503 `privacy_proxy_not_configured` with
 forwarded, since they can echo request text. Errors and logs carry reason
 codes and a SHA-256 digest of the base URL only; the HTTP client's own
 request logs are suppressed during upstream calls.
+
+## Verifying what leaves the proxy
+
+`tests/unit/service/privacy_proxy/test_egress_sentinels.py` plants a
+synthetic sentinel corpus (names, a record number, a phone number, an email
+address, a date and a secret) in every request location of both API shapes:
+system prompts, user text, multi-part text, tool-call arguments and
+`tool_use` inputs, tool results, earlier turns, request metadata, inbound
+headers and streaming requests. It captures everything the upstream receives,
+through an injected transport and through `httpx.MockTransport` behind the
+Messages API upstream (URL, headers and body), and fails if any sentinel
+appears, compared case-folded and with whitespace collapsed or removed. JSON
+held in strings, such as tool-call arguments, is decoded and searched too.
+Failures name the location path and sentinel id, never the value. The suite
+runs offline and refuses real socket connections.
+
+Tool-call and tool-use identifiers (`id`, `tool_call_id`, `tool_use_id`) and
+function and tool names are forwarded byte for byte so that calls and results
+stay linked. Do not put identifiers in them.
 
 This is a privacy boundary, not a compliance certification or a clinical
 decision system. Use synthetic fixtures in development and validate residual
