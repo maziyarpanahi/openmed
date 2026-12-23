@@ -522,7 +522,8 @@ def graphql_document(operation: ProtocolOperation) -> str:
     collections: dict[str, list[str]] = {}
     for mapping in operation.response_fields:
         path = mapping.paths["graphql"]
-        assert path is not None
+        if path is None:
+            continue
         if "[]." in path:
             collection, leaf = path.split("[].", 1)
             collections.setdefault(collection, []).append(leaf)
@@ -635,6 +636,28 @@ def normalize_value(kind: Optional[str], value: Any) -> Any:
     return str(value)
 
 
+def lookup(payload: Mapping[str, Any], path: str) -> Any:
+    """Read a dotted response path such as ``receipt.decision``."""
+    value: Any = payload
+    for part in path.split("."):
+        if not isinstance(value, Mapping):
+            return None
+        value = value.get(part)
+    return value
+
+
+def expected_for(
+    operation: ProtocolOperation, transport: str, expected: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Drop expected fields the map declares absent on ``transport``."""
+    absent = {
+        mapping.field.removeprefix("final.")
+        for mapping in operation.response_fields
+        if mapping.paths.get(transport) is None
+    }
+    return {key: value for key, value in expected.items() if key not in absent}
+
+
 def normalize(
     operation: ProtocolOperation, transport: str, payload: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -647,7 +670,9 @@ def normalize(
             continue
         canonical = mapping.field.removeprefix("final.")
         if "[]." not in path:
-            result[canonical] = normalize_value(mapping.normalize, payload.get(path))
+            result[canonical] = normalize_value(
+                mapping.normalize, lookup(payload, path)
+            )
             continue
         collection, leaf = path.split("[].", 1)
         canonical_leaf = canonical.split("[].", 1)[1]
@@ -683,12 +708,21 @@ def stream_result(
         ]
         finals = [event for event in messages if event["type"] == "final"]
         assert not [event for event in messages if event["type"] == "error"]
+        # The REST receipt is its own last line; gRPC sets it on the final
+        # message. Fold it into the final payload so both normalize alike.
+        receipts = [event for event in messages if event["type"] == "receipt"]
+        assert len(receipts) == 1 and messages[-1] is receipts[0]
+        assert len(finals) == 1
+        finals = [{**finals[0], "receipt": receipts[0]["receipt"]}]
         audit_key = "audit"
     else:
         fragments = [
             message["redacted_text"] for message in messages if message["redacted_text"]
         ]
         finals = [message for message in messages if message.get("final")]
+        assert [bool(message.get("receipt")) for message in messages] == [
+            bool(message.get("final")) for message in messages
+        ]
         audit_key = "audit_record"
     assert len(finals) == 1
     result = normalize(operation, transport, finals[0])
@@ -890,7 +924,7 @@ def test_successful_operations_normalize_identically(
 
     assert set(normalized) == set(transports_of(operation))
     for transport, value in normalized.items():
-        assert value == expected, transport
+        assert value == expected_for(operation, transport, expected), transport
     reference = json.dumps(next(iter(invocations.values())), sort_keys=True)
     for transport, calls in invocations.items():
         assert len(calls) == 1, transport
@@ -922,8 +956,7 @@ def test_stream_deidentify_normalizes_identically(
     assert set(results) == {"rest", "grpc"}
     for transport, result in results.items():
         assert result == {
-            key: expected[key]
-            for key in ("redacted_text", "fragment_count", "audit_record", "spans")
+            key: value for key, value in expected.items() if key != "chunk_count"
         }, transport
     assert invocations["rest"] == invocations["grpc"]
     chunk_count = expected["chunk_count"]

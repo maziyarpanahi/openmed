@@ -184,6 +184,20 @@ and in `openmed/interop/tools.json`:
 The MCP server holds no receipt key, so both receipts are unsigned
 (`"signature": null`, no content digests).
 
+## gRPC responses
+
+The gRPC `Deidentify` and `StreamDeidentify` RPCs return the receipt as an
+`openmed.service.v1.PolicyReceipt` message that mirrors this envelope member
+for member: `DeidentifyResponse.receipt` on every response, and
+`DeidentifyStreamResponse.receipt` on the final stream message only. An unset
+optional or message field is the JSON `null`. The receipt is built exactly as
+the REST receipt for the same input and signed with the same receipt key
+settings, so it matches the REST receipt apart from `issued_at` and the
+signature. A failed gRPC stream ends with a status and carries no receipt.
+`openmed.service.grpc_server.policy_receipt_to_dict` converts the message
+back to the JSON object that `verify_policy_receipt` checks. See
+[gRPC policy receipts](../serving/grpc.md#policy-receipts).
+
 ## Projections
 
 Bespoke receipts keep their own shape and project onto the envelope. A class
@@ -222,6 +236,7 @@ adding parallel envelopes:
   round evidence cite artifacts through digest-kind `EvidenceRef` values
   (#5309, #5310, #5311).
 - De-identification results carry a `PolicyReceipt` (#5107); the REST
-  de-identification routes and the privacy gateway return one (#5108, #5110).
+  de-identification routes, the MCP tools, the gRPC RPCs and the privacy
+  gateway return one (#5108, #5111, #5165, #5110).
 - `OpenMedSpan.evidence` becomes a list of `EvidenceRef` locators, with
   further located kinds (#5261, #5092, #5100).

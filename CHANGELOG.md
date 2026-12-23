@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails when an `announced_breaks` entry, a REST break-allowlist entry or a
   removed ledger entry does not link to a section of it. The removals ledger
   accepts a `removed` status for entries that 5.0 deleted (#5099).
+- The gRPC `Deidentify` and `StreamDeidentify` RPCs return a value-free
+  `PolicyReceipt` message, a new `openmed.proto` message that mirrors the
+  receipt JSON envelope: `DeidentifyResponse.receipt` on every response and
+  `DeidentifyStreamResponse.receipt` on the final stream message only. It
+  matches the REST receipt for the same input and is signed with the same
+  receipt key settings; `create_grpc_server` and `OpenMedGrpcServicer` accept
+  `receipt_signing_keyring`, and `policy_receipt_to_dict` converts the message
+  back for `verify_policy_receipt`. A configured key that cannot be read fails
+  both RPCs with `INTERNAL` before any model work (#5165).
 
 ### Changed
 
