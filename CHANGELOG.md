@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed ledger entry does not link to a section of it. The removals ledger
   accepts a `removed` status for entries that 5.0 deleted (#5099).
 
+### Changed
+
+- OpenMedKit Swift types span evidence as `EvidenceRef` locators:
+  `OpenMedContractSpan.evidence` is `[OpenMedEvidenceRef]` instead of a
+  free-form mapping, de-identification records, policy actions and PII pack
+  spans carry one keyed `text_span` locator each, and a stored 4.x span still
+  decodes with an empty list and a `legacyMapping` decoding note. Shared
+  vectors in `tests/fixtures/parity/evidence_ref_v1.json` (#6007).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

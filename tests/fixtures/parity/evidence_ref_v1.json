@@ -1,0 +1,406 @@
+{
+  "schema": "openmed.evidence_ref_vectors",
+  "version": 1,
+  "synthetic_only": true,
+  "description": "Synthetic EvidenceRef vectors for the native kits. Every reference, reason code and digest is produced by openmed.core.schemas.evidence_ref.EvidenceRef. Regenerate with python scripts/parity/generate_evidence_ref_vectors.py --write.",
+  "reference": "openmed.core.schemas.evidence_ref.EvidenceRef",
+  "test_keys": [
+    {
+      "key_id": "test-only",
+      "test_only": true,
+      "encoding": "utf-8",
+      "material": "OpenMed evidence vectors v1: test only, never production",
+      "note": "Published test material. Never key real text with it."
+    }
+  ],
+  "offset_unit": "unicode_scalar",
+  "text_digest": "hmac-sha256 of the covered text encoded as UTF-8, keyed with the test key material encoded as UTF-8",
+  "legacy_reading": "A span whose evidence is a JSON object (the 4.x free-form mapping) decodes with an empty evidence list and the legacy_mapping note.",
+  "valid": [
+    {
+      "id": "digest_minimal",
+      "json": "{\"digest\":\"sha256:99d35512273e0bf7ceb7a67b0ec97805a5c6cfb2b30a8852e5c452c6cf6a108f\",\"evidence_type\":\"round_manifest\",\"kind\":\"digest\",\"schema_version\":1}",
+      "ref_digest": "sha256:2d656f7bbcf320e705b4b98e0991e25e01dd1bc75178229a13c9b817d4ded7a1"
+    },
+    {
+      "id": "digest_all_members",
+      "json": "{\"digest\":\"sha256:5f6801ddd4c0b4c44396d89be431af78bb7a52e920e4b0b64ec958dc8ba042f9\",\"evidence_schema\":\"openmed.training.federated_round.v1\",\"evidence_type\":\"round_manifest\",\"kind\":\"digest\",\"locator\":\"art_SyntheticLocator0001\",\"media_type\":\"application/json\",\"schema_version\":1}",
+      "ref_digest": "sha256:a8b4e5d8141aac37ee44d4ad95c20fd3cbe3a24d1be3a65cd5a03149d78c748e"
+    },
+    {
+      "id": "digest_keyed",
+      "json": "{\"digest\":\"hmac-sha256:6dd98b06ad82f8ed49cfbe8144aa17ccab6e8871ec25909ce774250cde93ecfc\",\"evidence_type\":\"model_card\",\"kind\":\"digest\",\"schema_version\":1}",
+      "ref_digest": "sha256:db9d5f3883dc560a6e0d8f54029735197c6db60d01559e5bf6486782ded149b6"
+    },
+    {
+      "id": "text_span_minimal",
+      "json": "{\"digest\":\"hmac-sha256:7ad654427dc357f952cff5cd6488438bcc260accca21e7aa016c7d35e0741f88\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":13,\"start\":4},\"schema_version\":1}",
+      "ref_digest": "sha256:0ea4f0e619c3bb5dd4e3992fa9e0789f9a060b3b9211da6fe281e67c75f7e864"
+    },
+    {
+      "id": "text_span_with_locator",
+      "json": "{\"digest\":\"hmac-sha256:eebed6a5dd66615010dd97f4f5fcb700d7801ef6d544ebfee440b42097de498f\",\"evidence_type\":\"page_text\",\"kind\":\"text_span\",\"location\":{\"end\":1,\"start\":0},\"locator\":\"doc_SyntheticDocument01\",\"schema_version\":1}",
+      "ref_digest": "sha256:d4329d9ebe0257a6fcea2ac6772affcc2d38857e77a7cd4660ef450c18149917"
+    },
+    {
+      "id": "text_span_max_offsets",
+      "json": "{\"digest\":\"sha256:8bc61b86bd561dc3b41c7462ca5623a44101d0bec39ace2247d5a3ca44a48d23\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9007199254740991,\"start\":9007199254740990},\"schema_version\":1}",
+      "ref_digest": "sha256:a2667456a02917cb99bf849aa9c40bc34ccb674c7bc57206dd4e51af32f26ee4"
+    }
+  ],
+  "invalid": [
+    {
+      "id": "not_json",
+      "json": "{",
+      "reason_code": "record_invalid",
+      "field": null
+    },
+    {
+      "id": "not_object",
+      "json": "[]",
+      "reason_code": "record_invalid",
+      "field": null
+    },
+    {
+      "id": "duplicate_member",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":2},\"schema_version\":1,\"kind\":\"text_span\"}",
+      "reason_code": "record_invalid",
+      "field": null
+    },
+    {
+      "id": "float_offset",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":2.0},\"schema_version\":1}",
+      "reason_code": "record_invalid",
+      "field": null
+    },
+    {
+      "id": "unknown_member",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":2},\"schema_version\":1,\"text\":\"SYNTHETIC-SURFACE-TEXT\"}",
+      "reason_code": "field_unknown",
+      "field": null
+    },
+    {
+      "id": "missing_digest",
+      "json": "{\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":2},\"schema_version\":1}",
+      "reason_code": "field_missing",
+      "field": "digest"
+    },
+    {
+      "id": "missing_schema_version",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":2}}",
+      "reason_code": "field_missing",
+      "field": "schema_version"
+    },
+    {
+      "id": "null_media_type",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":2},\"media_type\":null,\"schema_version\":1}",
+      "reason_code": "field_null",
+      "field": "media_type"
+    },
+    {
+      "id": "schema_version_2",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":2},\"schema_version\":2}",
+      "reason_code": "schema_version_unsupported",
+      "field": "schema_version"
+    },
+    {
+      "id": "schema_version_boolean",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":2},\"schema_version\":true}",
+      "reason_code": "schema_version_unsupported",
+      "field": "schema_version"
+    },
+    {
+      "id": "kind_unknown",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"page_box\",\"location\":{\"end\":9,\"start\":2},\"schema_version\":1}",
+      "reason_code": "kind_unsupported",
+      "field": "kind"
+    },
+    {
+      "id": "kind_not_string",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":1,\"location\":{\"end\":9,\"start\":2},\"schema_version\":1}",
+      "reason_code": "kind_unsupported",
+      "field": "kind"
+    },
+    {
+      "id": "evidence_type_uppercase",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"Text\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":2},\"schema_version\":1}",
+      "reason_code": "token_invalid",
+      "field": "evidence_type"
+    },
+    {
+      "id": "evidence_type_non_ascii",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"t\\u00e9xt\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":2},\"schema_version\":1}",
+      "reason_code": "token_invalid",
+      "field": "evidence_type"
+    },
+    {
+      "id": "digest_uppercase_hex",
+      "json": "{\"digest\":\"sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":2},\"schema_version\":1}",
+      "reason_code": "digest_invalid",
+      "field": "digest"
+    },
+    {
+      "id": "digest_unknown_algorithm",
+      "json": "{\"digest\":\"md5:00000000000000000000000000000000\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":2},\"schema_version\":1}",
+      "reason_code": "digest_invalid",
+      "field": "digest"
+    },
+    {
+      "id": "media_type_uppercase",
+      "json": "{\"digest\":\"sha256:68828f0b413235f5c2d7d6803a3570a7e3ebd0fd4481be30f82aa490082d788b\",\"evidence_type\":\"round_manifest\",\"kind\":\"digest\",\"media_type\":\"Application/JSON\",\"schema_version\":1}",
+      "reason_code": "media_invalid",
+      "field": "media_type"
+    },
+    {
+      "id": "evidence_schema_invalid",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_schema\":\"Openmed\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":2},\"schema_version\":1}",
+      "reason_code": "schema_invalid",
+      "field": "evidence_schema"
+    },
+    {
+      "id": "locator_path",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":2},\"locator\":\"/synthetic/path/file.json\",\"schema_version\":1}",
+      "reason_code": "locator_invalid",
+      "field": "locator"
+    },
+    {
+      "id": "locator_url",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":2},\"locator\":\"https://example.invalid/synthetic\",\"schema_version\":1}",
+      "reason_code": "locator_invalid",
+      "field": "locator"
+    },
+    {
+      "id": "digest_with_location",
+      "json": "{\"digest\":\"sha256:68828f0b413235f5c2d7d6803a3570a7e3ebd0fd4481be30f82aa490082d788b\",\"evidence_type\":\"round_manifest\",\"kind\":\"digest\",\"location\":{\"end\":1,\"start\":0},\"media_type\":\"application/json\",\"schema_version\":1}",
+      "reason_code": "location_not_allowed",
+      "field": "location"
+    },
+    {
+      "id": "text_span_without_location",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"schema_version\":1}",
+      "reason_code": "location_invalid",
+      "field": "location"
+    },
+    {
+      "id": "location_empty_range",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":5,\"start\":5},\"schema_version\":1}",
+      "reason_code": "location_invalid",
+      "field": "location"
+    },
+    {
+      "id": "location_negative_start",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":3,\"start\":-1},\"schema_version\":1}",
+      "reason_code": "location_invalid",
+      "field": "location"
+    },
+    {
+      "id": "location_extra_member",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":1,\"page\":1,\"start\":0},\"schema_version\":1}",
+      "reason_code": "location_invalid",
+      "field": "location"
+    },
+    {
+      "id": "location_not_object",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":[0,1],\"schema_version\":1}",
+      "reason_code": "location_invalid",
+      "field": "location"
+    },
+    {
+      "id": "location_beyond_safe_integer",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9007199254740992,\"start\":0},\"schema_version\":1}",
+      "reason_code": "location_invalid",
+      "field": "location"
+    },
+    {
+      "id": "location_boolean_start",
+      "json": "{\"digest\":\"hmac-sha256:c43dd7fb5369e529bf13fcb53c141438701b6332bb7d0bc499295b131ffcf099\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":1,\"start\":false},\"schema_version\":1}",
+      "reason_code": "location_invalid",
+      "field": "location"
+    }
+  ],
+  "text_locators": [
+    {
+      "id": "ascii_name",
+      "text": "Patient Quorble Zyxwick seen today.",
+      "start": 8,
+      "end": 23,
+      "evidence_type": "text",
+      "locator": null,
+      "expected": "{\"digest\":\"hmac-sha256:ed0b7810956de1465ba13ffa62d636f94eb5eafc08c4220efdf7a6e4bd943674\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":23,\"start\":8},\"schema_version\":1}"
+    },
+    {
+      "id": "astral_prefix",
+      "text": "Note \ud83e\ude7a for Zyx Quorble, MRN SYN-0042.",
+      "start": 11,
+      "end": 22,
+      "evidence_type": "text",
+      "locator": null,
+      "expected": "{\"digest\":\"hmac-sha256:614468f4b09ef3ed70a995cd3e918a299768369d0d9dc080eae42b20edf8e1f6\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":22,\"start\":11},\"schema_version\":1}"
+    },
+    {
+      "id": "combining_marks",
+      "text": "Seen by Rene\u0301e Quorble on rounds.",
+      "start": 8,
+      "end": 14,
+      "evidence_type": "text",
+      "locator": "doc_SyntheticDocument01",
+      "expected": "{\"digest\":\"hmac-sha256:202508701a3740c8ea2616d4e6ef13875a89c671c2f87911801743146594a82f\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":14,\"start\":8},\"locator\":\"doc_SyntheticDocument01\",\"schema_version\":1}"
+    },
+    {
+      "id": "whole_text",
+      "text": "SYN-0042",
+      "start": 0,
+      "end": 8,
+      "evidence_type": "identifier_text",
+      "locator": null,
+      "expected": "{\"digest\":\"hmac-sha256:c98cbb94c707a1bc8613b2fbaf56eacb56edec36214e534b176de258cee917e4\",\"evidence_type\":\"identifier_text\",\"kind\":\"text_span\",\"location\":{\"end\":8,\"start\":0},\"schema_version\":1}"
+    }
+  ],
+  "legacy_spans": [
+    {
+      "id": "empty_mapping",
+      "span": {
+        "schema_version": 1,
+        "doc_id": "synthetic-legacy-001",
+        "start": 8,
+        "end": 23,
+        "text_hash": "hmac-sha256:df1b3fbf56dbe570f0d6c7a9ba9205fde3df90754de17fbc83ad7e6306cd78c1",
+        "entity_type": "full_name",
+        "canonical_label": "FIRST_NAME",
+        "policy_label": "DIRECT_IDENTIFIER",
+        "regulatory_tags": [
+          "hipaa:names"
+        ],
+        "score": 0.97,
+        "detector": "synthetic-detector",
+        "evidence": {},
+        "action": "mask",
+        "replacement": "[FIRST_NAME]",
+        "reversible_id": null,
+        "section": null,
+        "metadata": {
+          "source": "synthetic"
+        }
+      },
+      "expected_evidence": [],
+      "expected_note": "legacy_mapping"
+    },
+    {
+      "id": "detector_rationale",
+      "span": {
+        "schema_version": 1,
+        "doc_id": "synthetic-legacy-002",
+        "start": 8,
+        "end": 23,
+        "text_hash": "hmac-sha256:df1b3fbf56dbe570f0d6c7a9ba9205fde3df90754de17fbc83ad7e6306cd78c1",
+        "entity_type": "full_name",
+        "canonical_label": "FIRST_NAME",
+        "policy_label": "DIRECT_IDENTIFIER",
+        "regulatory_tags": [
+          "hipaa:names"
+        ],
+        "score": 0.97,
+        "detector": "synthetic-detector",
+        "evidence": {
+          "rule": "synthetic_rule",
+          "patterns_version": "synthetic-1",
+          "custom_recognizer": false,
+          "structure_valid": true,
+          "validator": "synthetic_validator",
+          "sources": [
+            "synthetic-detector"
+          ],
+          "threshold": 0.5
+        },
+        "action": "mask",
+        "replacement": "[FIRST_NAME]",
+        "reversible_id": null,
+        "section": null,
+        "metadata": {
+          "source": "synthetic"
+        }
+      },
+      "expected_evidence": [],
+      "expected_note": "legacy_mapping"
+    },
+    {
+      "id": "typed_refs_member",
+      "span": {
+        "schema_version": 1,
+        "doc_id": "synthetic-legacy-003",
+        "start": 8,
+        "end": 23,
+        "text_hash": "hmac-sha256:df1b3fbf56dbe570f0d6c7a9ba9205fde3df90754de17fbc83ad7e6306cd78c1",
+        "entity_type": "full_name",
+        "canonical_label": "FIRST_NAME",
+        "policy_label": "DIRECT_IDENTIFIER",
+        "regulatory_tags": [
+          "hipaa:names"
+        ],
+        "score": 0.97,
+        "detector": "synthetic-detector",
+        "evidence": {
+          "refs": [
+            {
+              "digest": "hmac-sha256:df1b3fbf56dbe570f0d6c7a9ba9205fde3df90754de17fbc83ad7e6306cd78c1",
+              "evidence_type": "text",
+              "kind": "text_span",
+              "schema_version": 1,
+              "location": {
+                "end": 23,
+                "start": 8
+              }
+            }
+          ],
+          "rule": "synthetic_rule"
+        },
+        "action": "mask",
+        "replacement": "[FIRST_NAME]",
+        "reversible_id": null,
+        "section": null,
+        "metadata": {
+          "source": "synthetic"
+        }
+      },
+      "expected_evidence": [],
+      "expected_note": "legacy_mapping"
+    },
+    {
+      "id": "nested_values",
+      "span": {
+        "schema_version": 1,
+        "doc_id": "synthetic-legacy-004",
+        "start": 8,
+        "end": 23,
+        "text_hash": "hmac-sha256:df1b3fbf56dbe570f0d6c7a9ba9205fde3df90754de17fbc83ad7e6306cd78c1",
+        "entity_type": "full_name",
+        "canonical_label": "FIRST_NAME",
+        "policy_label": "DIRECT_IDENTIFIER",
+        "regulatory_tags": [
+          "hipaa:names"
+        ],
+        "score": 0.97,
+        "detector": "synthetic-detector",
+        "evidence": {
+          "window": [
+            4,
+            24
+          ],
+          "nested": {
+            "weight": 0.5,
+            "note": null
+          }
+        },
+        "action": "mask",
+        "replacement": "[FIRST_NAME]",
+        "reversible_id": null,
+        "section": null,
+        "metadata": {
+          "source": "synthetic"
+        }
+      },
+      "expected_evidence": [],
+      "expected_note": "legacy_mapping"
+    }
+  ]
+}

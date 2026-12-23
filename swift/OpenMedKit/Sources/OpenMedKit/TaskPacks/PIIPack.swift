@@ -16,6 +16,9 @@
         public let end: Int
         /// Model confidence (0.0 to 1.0).
         public let confidence: Float
+        /// One `text_span` ``OpenMedEvidenceRef`` locator for `[start, end)`;
+        /// its digest is a keyed hash, never the covered text.
+        public let evidence: [OpenMedEvidenceRef]
 
         /// The Swift range these scalar offsets cover in `source`.
         public func range(in source: String) -> Range<String.Index>? {
@@ -137,7 +140,9 @@
                         canonicalLabel: Policy.canonicalLabel(for: $0.label),
                         start: $0.start,
                         end: $0.end,
-                        confidence: $0.confidence
+                        confidence: $0.confidence,
+                        evidence: OpenMedEvidenceRef.processTextLocator(in: text, start: $0.start, end: $0.end)
+                            .map { [$0] } ?? []
                     )
                 },
                 sourceModelID: candidate.repoID,

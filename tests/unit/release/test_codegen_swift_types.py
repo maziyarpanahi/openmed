@@ -73,20 +73,35 @@ def _struct(source: str, name: str) -> str:
     return source[start : source.index("\n}\n", start)]
 
 
+def _model(schema_dir: Path | None = None) -> Any:
+    return contract_schema.load_contract_model(
+        schema_dir or SCHEMA_DIR, typed_evidence=emit_swift_types.TYPED_EVIDENCE
+    )
+
+
+def _span_v2(document: dict[str, Any]) -> None:
+    # The 5.0 span schema shape: evidence is an array of EvidenceRef objects.
+    document["schema_version"] = 2
+    document["properties"]["schema_version"]["const"] = 2
+    document["properties"]["evidence"] = {
+        "type": "array",
+        "items": {"$ref": "evidence_ref.schema.json"},
+    }
+
+
 def test_committed_swift_contract_types_are_current() -> None:
     result = _run("--check")
 
     assert result.returncode == 0, result.stderr
-    assert GENERATED.read_text(encoding="utf-8") == emit_swift_types.render(
-        contract_schema.load_contract_model()
-    )
+    assert emit_swift_types.TYPED_EVIDENCE is True
+    assert GENERATED.read_text(encoding="utf-8") == emit_swift_types.render(_model())
 
 
 def test_generation_is_deterministic_and_covers_every_core_schema() -> None:
-    model = contract_schema.load_contract_model()
+    model = _model()
     first = emit_swift_types.render(model)
 
-    assert first == emit_swift_types.render(contract_schema.load_contract_model())
+    assert first == emit_swift_types.render(_model())
     assert first.endswith("}\n")
     for record in model.records:
         assert (
@@ -117,8 +132,50 @@ def test_nullable_required_fields_keep_explicit_nulls() -> None:
     assert "try container.encodeNil(forKey: .score)" in span
     assert "decodeIfPresent" not in span and "encodeIfPresent" not in span
     assert 'case textHash = "text_hash"' in span
-    assert "public let evidence: [String: OpenMedContractJSONValue]" in span
     assert "rejectUndeclaredKeys(" in span
+
+
+def test_span_evidence_is_typed_with_a_legacy_decoding_note() -> None:
+    span = _struct(GENERATED.read_text(encoding="utf-8"), "OpenMedContractSpan")
+    relation = _struct(GENERATED.read_text(encoding="utf-8"), "OpenMedContractRelation")
+
+    assert "public let evidence: [OpenMedEvidenceRef]" in span
+    assert "evidence: [OpenMedEvidenceRef]," in span
+    assert "public let evidenceDecodingNote: OpenMedEvidenceDecodingNote?" in span
+    assert "self.evidenceDecodingNote = nil" in span
+    assert (
+        "let evidence = try OpenMedEvidenceRef.decodeContractEvidence("
+        "from: container, forKey: .evidence)"
+    ) in span
+    assert "self.evidenceDecodingNote = evidence.note" in span
+    assert "case evidenceDecodingNote" not in span
+    assert "[String: OpenMedContractJSONValue]" not in span.split("metadata")[0]
+    # Relation evidence is not span evidence and keeps its schema type.
+    assert "public let evidence: [String: OpenMedContractJSONValue]" in relation
+    # Schema version 1 is current, so no legacy version check is emitted yet.
+    assert "guard self.schemaVersion == 1 else {" in span
+    assert "decodedSchemaVersion" not in span
+
+
+def test_span_v2_schema_keeps_4x_payloads_decodable(tmp_path: Path) -> None:
+    schema_dir = _schemas_with(tmp_path, "span", _span_v2)
+    span = _struct(emit_swift_types.render(_model(schema_dir)), "OpenMedContractSpan")
+
+    assert "public let evidence: [OpenMedEvidenceRef]" in span
+    assert (
+        "let decodedSchemaVersion = try container.decode(Int.self, "
+        "forKey: .schemaVersion)"
+    ) in span
+    assert "guard decodedSchemaVersion == 2" in span
+    assert (
+        "|| (self.evidenceDecodingNote != nil && [1].contains(decodedSchemaVersion))"
+    ) in span
+    assert 'debugDescription: "schema_version must be 2"' in span
+    assert "self.schemaVersion = 2" in span
+    # The version is checked after the evidence member is decoded.
+    assert span.index("self.evidenceDecodingNote = evidence.note") < span.index(
+        "guard decodedSchemaVersion == 2"
+    )
 
 
 def test_constants_are_fixed_and_checked_on_decode() -> None:
@@ -153,7 +210,7 @@ def test_adding_a_property_changes_output_and_fails_check(tmp_path: Path) -> Non
         document["required"].append("synthetic_count")
 
     schema_dir = _schemas_with(tmp_path, "relation", add)
-    rendered = emit_swift_types.render(contract_schema.load_contract_model(schema_dir))
+    rendered = emit_swift_types.render(_model(schema_dir))
 
     relation = _struct(rendered, "OpenMedContractRelation")
     assert "public let syntheticCount: Int" in relation
@@ -176,7 +233,7 @@ def test_optional_property_uses_if_present_coding(tmp_path: Path) -> None:
 
     schema_dir = _schemas_with(tmp_path, "code", add)
     code = _struct(
-        emit_swift_types.render(contract_schema.load_contract_model(schema_dir)),
+        emit_swift_types.render(_model(schema_dir)),
         "OpenMedContractCode",
     )
 
@@ -193,7 +250,7 @@ def test_swift_keywords_are_escaped(tmp_path: Path) -> None:
 
     schema_dir = _schemas_with(tmp_path, "provenance", add)
     provenance = _struct(
-        emit_swift_types.render(contract_schema.load_contract_model(schema_dir)),
+        emit_swift_types.render(_model(schema_dir)),
         "OpenMedContractProvenance",
     )
 
@@ -213,7 +270,7 @@ def test_enum_case_name_collisions_fail_closed(tmp_path: Path) -> None:
     schema_dir = _schemas_with(tmp_path, "audit", add)
 
     with pytest.raises(contract_schema.ContractSchemaError) as raised:
-        emit_swift_types.render(contract_schema.load_contract_model(schema_dir))
+        emit_swift_types.render(_model(schema_dir))
 
     assert raised.value.code == "enum_case_name_collision"
     assert "a_b" not in str(raised.value)
@@ -221,7 +278,7 @@ def test_enum_case_name_collisions_fail_closed(tmp_path: Path) -> None:
 
 def test_swift_decode_tests_cover_every_core_schema_and_the_parity_fixture() -> None:
     source = SWIFT_TEST.read_text(encoding="utf-8")
-    model = contract_schema.load_contract_model()
+    model = _model()
 
     for record in model.roots:
         assert (
