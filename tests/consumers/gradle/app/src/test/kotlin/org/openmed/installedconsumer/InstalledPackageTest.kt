@@ -1,8 +1,13 @@
 package org.openmed.installedconsumer
 
-import com.openmed.openmedkit.OpenMedMLXModelCacheState
 import com.openmed.openmedkit.OpenMedModelStore
 import com.openmed.openmedkit.UnicodeOffsetContract
+import com.openmed.openmedkit.artifact.ArtifactAcquisitionReason
+import com.openmed.openmedkit.artifact.ArtifactAcquisitionResult
+import com.openmed.openmedkit.artifact.ArtifactCacheState
+import com.openmed.openmedkit.artifact.ArtifactFormat
+import com.openmed.openmedkit.artifact.ArtifactRef
+import com.openmed.openmedkit.artifact.ArtifactRuntime
 import com.openmed.openmedkit.cache.ModelCache
 import com.openmed.openmedkit.catalog.ModelCatalogEntry
 import com.openmed.openmedkit.download.HuggingFaceModelClient
@@ -172,17 +177,21 @@ class InstalledPackageTest {
     }
 
     @Test
-    fun legacyMlxStoreIsMarkerOnlyAndDownloadIsUnsupported() {
-        val repoId = contract.obj("model_fixture").string("repo_id")
+    fun formatAwareStoreIsOfflineAndRefusesAppleOnlyFormats() {
+        val onnx = ArtifactRef(
+            repoId = contract.obj("model_fixture").string("repo_id"),
+            format = ArtifactFormat.ONNX,
+            runtime = ArtifactRuntime.ONNX_RUNTIME,
+            digest = "sha256:" + "0".repeat(64),
+        )
         withTempDirectory { root ->
-            assertEquals(
-                OpenMedMLXModelCacheState.missing,
-                MigrationExamples.legacyStoreState(repoId, root),
-            )
-            val error = assertFailsWith<UnsupportedOperationException> {
-                OpenMedModelStore.downloadMLXModel(repoId, cacheDirectory = root)
-            }
-            assertEquals("unsupported_on_android", MigrationExamples.incompatibilityCode(error))
+            assertEquals(ArtifactCacheState.MISSING, MigrationExamples.artifactState(onnx, root))
+            assertEquals(null, OpenMedModelStore.cachedArtifact(onnx, root), "unexpected_cache_hit")
+
+            val mlx = onnx.copy(format = ArtifactFormat.MLX, runtime = ArtifactRuntime.MLX)
+            val refused = MigrationExamples.acquireOffline(mlx, root)
+            assertTrue(refused is ArtifactAcquisitionResult.Unsupported, "apple_only_format_accepted")
+            assertEquals(ArtifactAcquisitionReason.FORMAT_NOT_ANDROID_RUNNABLE, refused.reason)
         }
     }
 

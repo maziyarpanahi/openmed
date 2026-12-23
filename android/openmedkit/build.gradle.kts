@@ -356,6 +356,10 @@ tasks.withType<Test>().configureEach {
     inputs.dir(layout.projectDirectory.dir("src/androidTest/assets/emulator-lane"))
         .withPropertyName("emulatorLaneFixture")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    // ApiParityTest reads the public API baseline that apiCheck keeps current.
+    inputs.file(layout.projectDirectory.file("api/openmedkit.api"))
+        .withPropertyName("publicApiBaseline")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.file(coldStartBudgetReport)
 
     doFirst {

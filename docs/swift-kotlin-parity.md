@@ -19,22 +19,24 @@ so API drift is caught in tests instead of downstream apps.
 | `OpenMedModelStore.listCachedModels(cacheDirectory:)` | `ModelCache.isAvailable(repoId)`, `ModelCache.sizeBytes(repoId)` | Present; Swift lists every snapshot with its state, size and modification date |
 | `OpenMedModelStore.totalCacheSizeBytes(cacheDirectory:)` | `ModelCache.totalSizeBytes()` | Present; Swift counts every regular file under the cache root, Android counts ready models |
 | `OpenMedModelStore.deleteModel(repoID:revision:cacheDirectory:)` | `ModelCache.evict(repoId)` | Present; Swift has no lease protection yet (#3644) |
-| `OpenMedModelStore.downloadMLXModel(repoID:revision:cacheDirectory:)` | `OpenMedModelStore.acquireArtifact(request, cacheDirectory)` | Android acquires ONNX or TFLite artifacts; the MLX-named member stays deprecated for source compatibility and never downloads |
+| `OpenMedModelStore.downloadMLXModel(repoID:revision:cacheDirectory:)` | `OpenMedModelStore.acquireArtifact(request, cacheDirectory)` | Apple-only MLX API; Android acquires ONNX or TFLite artifacts and has no MLX-named member since 5.0 |
 | `OpenMedModelStore.startMLXModelDownload(repoID:revision:cacheDirectory:)` and `OpenMedModelDownloadTask.progress` / `cancel()` | `ModelTransferControl` cancellation and `ModelDownloadLogger` events | Present; Swift reports per-file and total byte progress and removes its partial files on cancel |
-| `OpenMedModelStore.cachedMLXModelDirectory(repoID:revision:cacheDirectory:)` | `OpenMedModelStore.cachedArtifact(ref, cacheDirectory)?.directory` | Present; MLX-named member deprecated |
-| `OpenMedModelStore.isMLXModelCached(repoID:revision:cacheDirectory:)` | `OpenMedModelStore.artifactCacheState(ref, cacheDirectory)` | Present; MLX-named member deprecated |
-| `OpenMedModelStore.mlxModelCacheState(repoID:revision:cacheDirectory:)` | `OpenMedModelStore.artifactCacheState(ref, cacheDirectory)` | Present; MLX-named member deprecated |
+| `OpenMedModelStore.cachedMLXModelDirectory(repoID:revision:cacheDirectory:)` | `OpenMedModelStore.cachedArtifact(ref, cacheDirectory)?.directory` | Apple-only MLX API; format-aware counterpart on Android |
+| `OpenMedModelStore.isMLXModelCached(repoID:revision:cacheDirectory:)` | `OpenMedModelStore.artifactCacheState(ref, cacheDirectory)` | Apple-only MLX API; format-aware counterpart on Android |
+| `OpenMedModelStore.mlxModelCacheState(repoID:revision:cacheDirectory:)` | `OpenMedModelStore.artifactCacheState(ref, cacheDirectory)` | Apple-only MLX API; format-aware counterpart on Android |
 | `OpenMedModelStore.downloadCoreMLModel(repoID:revision:cacheDirectory:)` and `coreMLModelCacheState(repoID:revision:cacheDirectory:)` | `OpenMedModelStore.acquireArtifact(request, cacheDirectory)` | Swift-only format: Android acquires ONNX or TFLite; both report `missing`, `partial` and `ready` |
-| `OpenMedMLXModelCacheState.missing` | `ArtifactCacheState.MISSING` | Present; MLX-named enum deprecated |
-| `OpenMedMLXModelCacheState.partial` | `ArtifactCacheState.PARTIAL` | Present; MLX-named enum deprecated |
-| `OpenMedMLXModelCacheState.ready` | `ArtifactCacheState.READY` | Present; MLX-named enum deprecated |
+| `OpenMedMLXModelCacheState.missing` | `ArtifactCacheState.MISSING` | Apple-only MLX enum; Android uses `ArtifactCacheState` |
+| `OpenMedMLXModelCacheState.partial` | `ArtifactCacheState.PARTIAL` | Apple-only MLX enum; Android uses `ArtifactCacheState` |
+| `OpenMedMLXModelCacheState.ready` | `ArtifactCacheState.READY` | Apple-only MLX enum; Android uses `ArtifactCacheState` |
 | `OpenMedModelCatalog.bundled()` | `ModelCatalog.load(context)` | Present; same row format and filter semantics, platform-runnable formats only (MLX/Core ML on Swift, ONNX/TFLite on Android) |
 | `OpenMedModelCatalog.filter(format:tier:maxParamCount:language:license:)` | `ModelCatalog.filter(format, tier, maxParamCount, language, license)` | Present; Swift covered by the shared vectors in `tests/fixtures/model_catalog/`, Kotlin by [the catalog filter vectors](#model-catalog-filters) |
 | `OpenMedModelCatalog.entry(repoID:)` | `ModelCatalog.byRepoId(repoId)` | Present |
 | `OpenMedModelStore.downloadMLXModel(entry:revision:cacheDirectory:)` | `ModelDownloader.download(entry, revision)` | Present; both refuse a reproducibility-hash mismatch before writing files and record the resolved commit sha |
 | `OpenMedModelIntegrity.reproducibilityHash(repoID:revisionSHA:released:siblings:)` | `ModelIntegrity.reproducibilityHash(repoId, revisionSha, released, siblings)` | Present; Swift matches the Python generator byte for byte, including `\uXXXX` escapes for non-ASCII sibling names (shared Python/Kotlin vectors are #5398) |
 
-Android never runs MLX artifacts. See
+The Swift MLX APIs are Apple-only. Android never runs MLX artifacts, and 5.0
+removed its MLX-named store members; `ApiParityTest` fails if a public Kotlin
+declaration is MLX-named again. See
 [Migrating from the MLX-named store](android-integration.md#migrating-from-the-mlx-named-store)
 for the format-aware replacements.
 
@@ -109,7 +111,7 @@ What fails CI:
   way the Python `api_surface_diff.py --check` gate does for Python. Write the
   symbol exactly as the gate prints it: `OpenMedKit.OpenMed.analyzeText` for
   Swift (a trailing label list such as `(_:confidenceThreshold:)` is allowed)
-  and `com.openmed.openmedkit.OpenMedModelStore.isMLXModelCached` for Kotlin.
+  and `com.openmed.openmedkit.OpenMedModelStore.artifactCacheState` for Kotlin.
 - **Additions** never need a migration entry. The Swift check lists symbols
   missing from the baseline without failing. Kotlin `apiCheck` requires an
   exact match, so run `apiDump` when you add public Kotlin API.

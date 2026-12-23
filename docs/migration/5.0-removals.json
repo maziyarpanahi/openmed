@@ -111,8 +111,8 @@
       ]
     },
     "replacement": "Format-aware Android model acquisition API",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#android-model-acquisition"
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#android-model-acquisition"
   },
   {
     "id": "mcp-non-loopback-bind",
