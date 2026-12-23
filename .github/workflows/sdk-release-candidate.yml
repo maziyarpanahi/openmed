@@ -9,6 +9,8 @@ on:
       - '.github/workflows/sdk-release-candidate.yml'
       - 'openmed/__about__.py'
       - 'openmed/eval/release_readiness.py'
+      - 'scripts/release/deprecation_gate.py'
+      - 'scripts/release/api_surface_diff.py'
       - 'CHANGELOG.md'
       - 'docs/migration/**'
       - 'docs/release/**'
@@ -17,15 +19,15 @@ on:
       version:
         description: Stable SDK version to prepare.
         required: true
-        default: 4.0.0
+        default: 4.3.0
       api_base_ref:
         description: Previous stable SDK tag.
         required: true
-        default: v3.3.0
+        default: v4.2.0
       migration_guide:
         description: Reviewed migration guide for this SDK candidate.
         required: true
-        default: docs/migration/3.3-to-4.0.md
+        default: docs/migration/4.2-to-4.3.md
 
 permissions:
   contents: read
@@ -41,9 +43,9 @@ jobs:
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
       RELEASE_BASE_REF: ${{ github.base_ref || github.ref_name }}
-      REQUESTED_VERSION: ${{ inputs.version || '4.0.0' }}
-      REQUESTED_API_BASE: ${{ inputs.api_base_ref || 'v3.3.0' }}
-      REQUESTED_MIGRATION: ${{ inputs.migration_guide || 'docs/migration/3.3-to-4.0.md' }}
+      REQUESTED_VERSION: ${{ inputs.version || '4.3.0' }}
+      REQUESTED_API_BASE: ${{ inputs.api_base_ref || 'v4.2.0' }}
+      REQUESTED_MIGRATION: ${{ inputs.migration_guide || 'docs/migration/4.2-to-4.3.md' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -77,14 +79,24 @@ jobs:
                           return value
               raise SystemExit("candidate metadata must declare a stable SDK version")
 
+          def patch_migration_guide(line):
+              guides = sorted(Path("docs/migration").glob("*-to-" + line + ".md"))
+              if len(guides) != 1:
+                  raise SystemExit("patch candidate requires one existing migration guide")
+              return guides[0].as_posix()
+
           head_source = subprocess.check_output(
               ["git", "show", os.environ["CANDIDATE_SHA"] + ":openmed/__about__.py"],
               text=True,
           )
           declared = version_from_source(head_source)
+          event = os.environ["GITHUB_EVENT_NAME"]
           release_branch = os.environ.get("RELEASE_BASE_REF", "")
           on_release_branch = release_branch.startswith("release/v")
-          if os.environ["GITHUB_EVENT_NAME"] == "pull_request" and not on_release_branch:
+          on_lts_branch = release_branch == "release/v4.3"
+          if on_lts_branch and not declared.startswith("4.3."):
+              raise SystemExit("LTS branch requires a 4.3 SDK version")
+          if event == "pull_request" and (not on_release_branch or on_lts_branch):
               base_source = subprocess.check_output(
                   ["git", "show", os.environ["PR_BASE_SHA"] + ":openmed/__about__.py"],
                   text=True,
@@ -100,27 +112,56 @@ jobs:
                   if tuple(map(int, version.split("."))) <= tuple(map(int, base.split("."))):
                       raise SystemExit("candidate version must increase over its PR base")
                   if source_line == target_line:
-                      guides = sorted(Path("docs/migration").glob("*-to-" + target_line + ".md"))
-                      if len(guides) != 1:
-                          raise SystemExit("patch candidate requires one existing migration guide")
-                      migration = guides[0].as_posix()
+                      migration = patch_migration_guide(target_line)
                   else:
                       migration = "docs/migration/" + source_line + "-to-" + target_line + ".md"
           else:
               version = (
                   os.environ["REQUESTED_VERSION"]
-                  if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+                  if event == "workflow_dispatch"
                   else declared
               )
               if declared != version:
                   raise SystemExit("requested SDK version differs from candidate metadata")
-              if on_release_branch and release_branch != "release/v" + version:
-                  raise SystemExit("release branch differs from candidate version")
               api_base = os.environ["REQUESTED_API_BASE"]
               migration = os.environ["REQUESTED_MIGRATION"]
+              if release_branch == "release/v4.3":
+                  if not version.startswith("4.3."):
+                      raise SystemExit("LTS branch requires a 4.3 patch version")
+                  if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
+                      tags = subprocess.check_output(
+                          ["git", "tag", "--merged", os.environ["CANDIDATE_SHA"]], text=True
+                      ).splitlines()
+                      target = tuple(map(int, version.split(".")))
+                      previous = [
+                          (tuple(map(int, tag[1:].split("."))), tag) for tag in tags
+                          if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag)
+                      ]
+                      prior = [item for item in previous if item[0] < target]
+                      if not prior:
+                          raise SystemExit("LTS candidate requires a prior reachable stable SDK tag")
+                      api_base = max(prior)[1]
+                      migration = "docs/migration/4.2-to-4.3.md"
+              elif on_release_branch and release_branch != "release/v" + version:
+                  raise SystemExit("release branch differs from candidate version")
               evaluate = True
+              if event == "push" and on_lts_branch:
+                  # Backports can land before the version is bumped for release.
+                  released = subprocess.run(
+                      ["git", "merge-base", "--is-ancestor", "refs/tags/v" + version, "HEAD"],
+                      stdout=subprocess.DEVNULL,
+                      stderr=subprocess.DEVNULL,
+                      check=False,
+                  )
+                  evaluate = released.returncode != 0
           if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
               raise SystemExit("invalid stable candidate version")
+          lts_patch = re.fullmatch(r"4\.3\.([1-9][0-9]*)", version)
+          if evaluate and on_lts_branch and lts_patch is None:
+              raise SystemExit("LTS release candidates need a patch version after 4.3.0")
+          if evaluate and lts_patch is not None and event != "workflow_dispatch":
+              api_base = "v4.3." + str(int(lts_patch[1]) - 1)
+              migration = patch_migration_guide("4.3")
           if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", api_base):
               raise SystemExit("invalid stable API baseline tag")
           if evaluate:
@@ -130,6 +171,7 @@ jobs:
           outputs = {
               "evaluate": str(evaluate).lower(), "version": version,
               "api_base": api_base, "migration": migration,
+              "lts_patch": str(lts_patch is not None).lower(),
           }
           with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
               for key, value in outputs.items():
@@ -140,6 +182,7 @@ jobs:
               "api_base_ref": api_base, "migration_guide": migration,
               "classification": "CANDIDATE" if evaluate else "NOT_A_CANDIDATE",
               "release_readiness_required": evaluate,
+              "lts_patch": lts_patch is not None,
           }
           Path("artifacts/sdk-readiness").mkdir(parents=True, exist_ok=True)
           Path("artifacts/sdk-readiness/scope.json").write_text(json.dumps(evidence, indent=2) + "\n")
@@ -159,6 +202,11 @@ jobs:
             "$API_BASE_REF" "$CANDIDATE_SHA" \
             --json artifacts/sdk-readiness/api-compat.json \
             --check "$MIGRATION_GUIDE"
+      - name: Check released deprecations for major candidates
+        if: steps.candidate.outputs.evaluate == 'true' && endsWith(steps.candidate.outputs.version, '.0.0')
+        env:
+          RELEASE_VERSION: ${{ steps.candidate.outputs.version }}
+        run: uv run --frozen python scripts/release/deprecation_gate.py --version "$RELEASE_VERSION" --candidate "$CANDIDATE_SHA"
       - name: Run end-to-end golden suite
         if: steps.candidate.outputs.evaluate == 'true'
         run: |
@@ -189,12 +237,19 @@ jobs:
           PY
       - name: Verify SDK readiness without model promotion
         if: steps.candidate.outputs.evaluate == 'true'
+        shell: bash
         env:
           RELEASE_VERSION: ${{ steps.candidate.outputs.version }}
           API_BASE_REF: ${{ steps.candidate.outputs.api_base }}
           MIGRATION_GUIDE: ${{ steps.candidate.outputs.migration }}
+          LTS_PATCH: ${{ steps.candidate.outputs.lts_patch }}
         run: |
+          lts_args=()
+          if [ "$LTS_PATCH" = "true" ]; then
+            lts_args+=(--lts)
+          fi
           uv run --frozen python -m openmed.eval.release_readiness \
+            "${lts_args[@]}" \
             --sdk-baseline "$API_BASE_REF" \
             --migration-guide "$MIGRATION_GUIDE" \
             --api-compat-report artifacts/sdk-readiness/api-compat.json \

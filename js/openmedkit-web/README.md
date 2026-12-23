@@ -649,3 +649,33 @@ controlled messages without incorporating the underlying error or its cause.
 Cache option keys distinguish scalar types, signed zero, arrays and plain objects,
 with sorted object keys; runtime, loader, function and opaque object identities
 remain distinct. Symbol option values are unsupported and reject before loading.
+
+### Capability intended use
+
+`getIntendedUse("deidentify")` returns an immutable local declaration with its
+regulatory tier, excluded uses and required safeguards. An unregistered capability
+returns `undefined`. Use `regulatoryObligations(tier)` when reading tier metadata
+from another source. An unknown tier receives the full restricted obligation set.
+
+Regenerate the web copy from the repository root with
+`python3 scripts/manifest/export_intended_use.py --output js/openmedkit-web/src/intended-use.json`.
+Add `--check` to detect drift. The Node test suite also checks every declaration
+against the Python source.
+
+Display `disclaimerForCapability("decisions").text` before requesting
+acknowledgement. After a reviewer explicitly accepts, call
+`acknowledgeNotice(notice, new Date())` and pass the receipt together with
+`clinicianMode: true` as the second argument to `runtime.decide(request, review)`.
+The kit rejects missing or stale acknowledgements before inference. The host
+controls the review lifetime. The kit keeps notices and receipts in memory.
+De-identification results include their notice. A deployment can strengthen
+the local PII gate with `options.review.regulatoryTier`.
+
+
+### Offline crisis guidance
+
+Call `new CrisisRouting().route(locale, signal)` with an explicit host-supplied
+boolean. Display the returned notice before results. A positive signal yields
+the generic guidance even when there are no local entries. The constructor
+accepts an optional resource-table object with the Python schema to override
+individual locales. The helper returns labels and URLs for the host to render.

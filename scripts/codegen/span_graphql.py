@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import keyword
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -41,6 +42,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 DEFAULT_SCHEMA_PATH = REPO_ROOT / "openmed/core/schemas/json/span.schema.json"
 DEFAULT_MODULE_PATH = REPO_ROOT / "openmed/service/graphql_span_fields.py"
+DEFAULT_RUNTIME_PATH = REPO_ROOT / "openmed/service/graphql_schema.py"
+_BEGIN_FIELDS = "    # BEGIN generated canonical span annotations\n"
+_END_FIELDS = "    # END generated canonical span annotations\n"
 TYPE_NAME = "OpenMedSpan"
 #: Compatibility fields outside the canonical span, with their GraphQL types.
 LEGACY_FIELDS: Mapping[str, str] = {"label": "String!", "text": "String"}
@@ -131,6 +135,35 @@ def render_module(schema: Mapping[str, Any]) -> str:
     return _MODULE_HEADER + rows + _MODULE_FOOTER
 
 
+def _render_runtime(source: str, schema: Mapping[str, Any]) -> str:
+    """Render the canonical class annotations while preserving the runtime methods."""
+    if source.count(_BEGIN_FIELDS) != 1 or source.count(_END_FIELDS) != 1:
+        raise SpanGraphQLCodegenError("missing or duplicate span annotation marker")
+    before, body = source.split(_BEGIN_FIELDS)
+    if _END_FIELDS not in body:
+        raise SpanGraphQLCodegenError("misordered span annotation markers")
+    _, after = body.split(_END_FIELDS)
+    types = {
+        "String": "str",
+        "Int": "int",
+        "Float": "float",
+        "Boolean": "bool",
+        "JSON": "JSON",
+    }
+    fields = []
+    for name, kind in canonical_fields(schema):
+        if kind.startswith("["):
+            annotation = f"list[{types[kind[1:-3]]}]"
+        elif kind.endswith("!"):
+            annotation = types[kind[:-1]]
+        else:
+            annotation = f"Optional[{types[kind]}]"
+        if not name.isidentifier() or keyword.iskeyword(name):
+            raise SpanGraphQLCodegenError("span field is not a Python identifier")
+        fields.append(f"    {name}: {annotation}\n")
+    return before + _BEGIN_FIELDS + "".join(fields) + _END_FIELDS + after
+
+
 def camel_case(name: str) -> str:
     """Return the GraphQL field name Strawberry derives from ``name``."""
     head, *rest = name.split("_")
@@ -207,6 +240,10 @@ def check(
     committed = module_path.read_text(encoding="utf-8") if module_path.exists() else ""
     if committed != render_module(schema):
         problems.append("graphql_span_fields.py differs from the span schema")
+    if module_path.resolve() == DEFAULT_MODULE_PATH:
+        runtime = DEFAULT_RUNTIME_PATH.read_text(encoding="utf-8")
+        if runtime != _render_runtime(runtime, schema):
+            problems.append("OpenMedSpanType annotations differ from the span schema")
     live_fields = live_type_fields() if live is None else live
     problems.extend(type_drift(canonical_fields(schema), live_fields))
     return problems
@@ -236,7 +273,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                     file=sys.stderr,
                 )
             return 1 if problems else 0
-        rendered = render_module(_load_schema(args.schema))
+        schema = _load_schema(args.schema)
+        rendered = render_module(schema)
+        if args.module.resolve() == DEFAULT_MODULE_PATH:
+            runtime = DEFAULT_RUNTIME_PATH.read_text(encoding="utf-8")
+            generated = _render_runtime(runtime, schema)
+            if runtime != generated:
+                DEFAULT_RUNTIME_PATH.write_text(generated, encoding="utf-8")
         current = (
             args.module.read_text(encoding="utf-8") if args.module.exists() else ""
         )
