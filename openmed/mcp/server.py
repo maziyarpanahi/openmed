@@ -127,10 +127,7 @@ from openmed.structured.decision import (
     DecisionRequest,
     decide,
 )
-from openmed.utils.deprecation import (
-    deprecated,
-    deprecated_parameter,
-)
+from openmed.utils.deprecation import deprecated
 from openmed.utils.gateway import normalize_text, validate_language
 from openmed.utils.validation import validate_model_name
 
@@ -2287,9 +2284,6 @@ def _register_prompts(server: Any) -> None:
         )
 
 
-@deprecated_parameter(
-    "auth_config", since="4.3", remove_in="5.0", replacement="authorization_config"
-)
 def create_mcp_server(
     *,
     runtime_provider: Optional[RuntimeProvider] = None,
@@ -2297,7 +2291,6 @@ def create_mcp_server(
     port: Optional[int] = None,
     streamable_http_path: str = "/mcp",
     authorization_config: Optional[MCPAuthorizationConfig] = None,
-    auth_config: Optional[MCPAuthorizationConfig] = None,
     token_verifier: Any = None,
     auth_server_provider: Any = None,
     injection_guard_mode: Optional[str] = None,
@@ -2343,12 +2336,7 @@ def create_mcp_server(
             policy_version=consent_policy_version,
             require_receipt=consent_require_receipt,
         )
-    if authorization_config is not None and auth_config is not None:
-        raise ConfigurationError(
-            "Specify one MCP authorization configuration. Remove either "
-            "authorization_config or the legacy auth_config alias."
-        )
-    gateway_config = authorization_config or auth_config
+    gateway_config = authorization_config
     if gateway_config is None:
         gateway_config = MCPAuthorizationConfig.from_env()
     if not isinstance(gateway_config, MCPAuthorizationConfig):

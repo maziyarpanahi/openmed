@@ -264,6 +264,10 @@ warns in 4.3, configures authorization exactly as before, and is scheduled for
 removal in 5.0.
 [Python authorization configuration](mcp-clients.md#python-authorization-configuration)
 
+OpenMed 5.0 removes the alias; see
+[MCP authorization alias](migration/4.3-to-5.0.md#mcp-auth-config-alias) in
+the 5.0 guide.
+
 ### Android model acquisition
 
 The Android MLX-named cache state and four model-store helpers emit compiler
