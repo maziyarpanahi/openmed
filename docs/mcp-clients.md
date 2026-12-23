@@ -1,12 +1,234 @@
 # Connect MCP clients to OpenMed
 
-OpenMed exposes its clinical NLP, PII extraction, and de-identification tools
-through the Model Context Protocol (MCP). The `openmed-mcp` server handles PHI,
-so it is local only: use stdio, or Streamable HTTP bound to a loopback address
-(`localhost`, `127.0.0.0/8` or `::1`). It refuses any other host at startup.
+OpenMed ships two Model Context Protocol (MCP) servers. They handle different
+data, so they run in different places:
+
+- `openmed-med-codes` looks up, validates and navigates medical codes. It takes
+  codes and short terms only, never patient text, so it is the server to
+  install in hosted agents and shared endpoints.
+- `openmed-mcp` exposes OpenMed's clinical NLP, PII extraction and
+  de-identification tools. It handles PHI, so it is local only: use stdio, or
+  Streamable HTTP bound to a loopback address (`localhost`, `127.0.0.0/8` or
+  `::1`). It refuses any other host at startup.
 
 All examples on this page use synthetic text. Only send real PHI to an OpenMed
 runtime that you operate and trust.
+
+## Choose a server {#choose-a-server}
+
+| | `openmed-med-codes` | `openmed-mcp` |
+| --- | --- | --- |
+| Data it handles | Codes and short clinical terms. Patient-like input is refused. | Patient text: clinical NLP, PII extraction and de-identification |
+| Tool data class | `phi_free` on every tool; read-only and closed-world | PHI-capable |
+| Transports | stdio; Streamable HTTP on any host | stdio; Streamable HTTP on loopback only |
+| Where to run | Local clients, hosted agents, shared endpoints | A machine you operate and trust, launched by a local client |
+| Hosted agents and remote connectors | Yes | No: route clinical text through the authenticated REST service |
+| Imports PHI-capable code | Never (tested in a clean interpreter) | Yes |
+| Container | Run the console script in your own image | `Dockerfile.mcp`, stdio only |
+| Registry manifest | `med-codes.server.json` | `openmed-mcp.server.json` |
+
+If a tool call could carry patient text, it belongs on `openmed-mcp` on your
+machine. If it carries only codes or a short term such as `type 2 diabetes`,
+send it to `openmed-med-codes`. Both install with `pip install "openmed[mcp]"`
+and can sit side by side in one local client:
+
+```json
+{
+  "mcpServers": {
+    "openmed": {
+      "command": "uvx",
+      "args": ["--from", "openmed[mcp]", "openmed-mcp", "--transport", "stdio"]
+    },
+    "openmed-med-codes": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "openmed[mcp]",
+        "openmed-med-codes",
+        "--vocabulary",
+        "icd10cm=/data/releases/icd10cm_order_2026.txt"
+      ]
+    }
+  }
+}
+```
+
+## med-codes: the PHI-free code server {#med-codes}
+
+`openmed-med-codes` is a separate MCP server for code lookups. It takes codes
+and short terms only, never patient text, so it may run in a hosted agent or
+listen on a network interface. Every tool is declared `phi_free`,
+read-only, idempotent and closed-world, and the server refuses to register any
+other kind of tool.
+
+The server is import-isolated from the PHI-capable side of OpenMed: importing
+or running it never loads `openmed.mcp.server`, `openmed.mcp.tool_registry`,
+`openmed.core.pii`, `openmed.clinical`, `openmed.service.privacy_gateway`,
+`openmed.agent`, `torch`, `transformers`, `onnxruntime` or `mlx`.
+`tests/unit/mcp/test_med_codes_isolation.py` checks this in a clean
+interpreter and scans every med-codes module for lazy imports too. The
+code-system URIs, aliases and restricted-system list come from
+`openmed.core.code_systems`, the same table clinical grounding uses.
+
+| Tool | Purpose |
+| --- | --- |
+| `list_vocabularies` | Loaded code systems and crosswalks, with versions, counts and `sha256:` digests |
+| `lookup_code` | Display text, billable flag, parents and synonyms of one code |
+| `validate_code` | Whether a code exists and, with `billable_only`, is billable |
+| `code_ancestors` | Every ancestor of a code, nearest first |
+| `code_children` | Direct children of a code |
+| `crosswalk_code` | Target codes from the bundled CC0 crosswalks |
+| `search_terms` | Codes whose display, synonyms or crosswalk aliases match a short term |
+
+OpenMed bundles no code-system release. Load each one from a file you
+obtained under its own license with `--vocabulary SYSTEM=PATH`; the file is
+read once at startup and never copied. Without any release the server still
+answers `crosswalk_code` and alias searches from the small CC0 crosswalks.
+
+```bash
+openmed-med-codes \
+  --vocabulary icd10cm=/data/releases/icd10cm_order_2026.txt \
+  --vocabulary hpo=/data/releases/hp.obo
+```
+
+| System key | Accepted release files |
+| --- | --- |
+| `icd10cm` | CMS ICD-10-CM order file (`.txt`) or a projection |
+| `hpo` | HPO OBO file (`.obo`) or a projection |
+| `rxnorm` | `RXNCONSO.RRF` (`SAB=RXNORM` rows only) or a projection |
+| `loinc`, `mesh`, `cvx` | A projection, for example `Loinc.csv` |
+
+A projection is a JSON, JSONL, CSV or TSV file with `code`, `display`, and
+optional `parent`, `billable` and `synonyms` columns (`|`-separated);
+common release column names such as `LOINC_NUM` and `LONG_COMMON_NAME` are
+recognized. ICD-10-CM parents are derived from code prefixes when a file does
+not list them. Restricted-license systems (SNOMED CT, CPT, UMLS) are refused at
+startup; keep them behind user-controlled, out-of-process integrations.
+
+The server defaults to stdio and also serves Streamable HTTP on any host, by
+default `127.0.0.1:8082/mcp`:
+
+```bash
+openmed-med-codes --transport streamable-http --port 8082 \
+  --vocabulary icd10cm=/data/releases/icd10cm_order_2026.txt
+```
+
+Serving a vocabulary to other hosts can count as redistributing it. Check the
+license of every release you load before you publish the endpoint, and put an
+authenticating gateway in front of it when the license requires one.
+
+### Client configuration
+
+A local client launches med-codes over stdio, like any command-map server:
+
+```json
+{
+  "mcpServers": {
+    "openmed-med-codes": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "openmed[mcp]",
+        "openmed-med-codes",
+        "--vocabulary",
+        "icd10cm=/data/releases/icd10cm_order_2026.txt"
+      ]
+    }
+  }
+}
+```
+
+Terminal clients that use a TOML server table:
+
+```toml
+[mcp_servers.openmed-med-codes]
+command = "uvx"
+args = ["--from", "openmed[mcp]", "openmed-med-codes", "--vocabulary", "hpo=/data/releases/hp.obo"]
+```
+
+For a hosted agent, run med-codes on a network interface and point the agent
+at its URL. Because the server never receives patient text, a non-loopback
+bind is allowed:
+
+```bash
+openmed-med-codes --transport streamable-http --host 0.0.0.0 --port 8082 \
+  --vocabulary icd10cm=/data/releases/icd10cm_order_2026.txt
+```
+
+```json
+{
+  "name": "openmed-med-codes",
+  "type": "http",
+  "url": "https://codes.example.org/mcp"
+}
+```
+
+A tool call carries a code or a short term only:
+
+```json
+{"name": "search_terms", "arguments": {"term": "type 2 diabetes", "limit": 3}}
+```
+
+### Input checks
+
+The server refuses patient-like input before any lookup runs:
+
+| Refusal code | When |
+| --- | --- |
+| `invalid_code_format` | A code does not match its system's format, for example `HP:` and seven digits for HPO or at most eight digits for RxNorm |
+| `input_too_long` | A term is over 120 characters or 12 words |
+| `phi_input_refused` | A term spans several lines, holds a number of six or more digits, or the deterministic safety sweep finds an SSN, email, phone number, date, record number, card number, IP address or URL in it |
+
+Refusals return `isError: true` with
+`{"error": {"code", "message", "details"}}`. The details name the argument,
+the reason and, for identifiers, only their categories, such as `["email"]`;
+they never repeat the input, and neither do the server's log lines. The sweep
+finds structured identifiers, not names, so clients must still send codes and
+short terms only, never notes.
+
+For example, a term that carries a synthetic email address is refused without
+being repeated:
+
+```json
+{
+  "error": {
+    "code": "phi_input_refused",
+    "message": "The input looks like patient text or an identifier. Send a code or a short clinical term only.",
+    "details": {
+      "argument": "term",
+      "reason": "structured_identifier",
+      "categories": ["email"]
+    }
+  }
+}
+```
+
+## Registry manifests {#registry-manifests}
+
+OpenMed ships one `server.json` manifest per server, for MCP registries and
+clients that discover servers that way:
+
+| Manifest | Server | Transports |
+| --- | --- | --- |
+| `openmed/mcp/manifests/openmed-mcp.server.json` | `io.github.maziyarpanahi/openmed-mcp` | stdio only |
+| `openmed/mcp/manifests/med-codes.server.json` | `io.github.maziyarpanahi/openmed-med-codes` | stdio and Streamable HTTP |
+
+`scripts/generate_mcp_manifests.py` writes both from their sources: the
+package version in `openmed/__about__.py`, the built-in tool registries and
+the settings schema. The manifests list environment variables by name and
+description only, never values. `README.md`, the PyPI long description,
+carries an `mcp-name:` marker for each server so a registry can check PyPI
+ownership. Run `python scripts/generate_mcp_manifests.py` after a version bump
+or a tool change; `--check` fails while a manifest is stale and
+`tests/unit/mcp/test_mcp_manifests.py` enforces it. Publishing to a registry
+is a maintainer step.
+
+## openmed-mcp: the local, PHI-capable server {#openmed-mcp}
+
+Every section from here to the end of the page covers `openmed-mcp`. It runs
+where the patient text already is: over stdio from a local client, or over
+Streamable HTTP on a loopback address. No snippet below binds it to any other
+host, and the server would refuse one.
 
 ## Install and verify
 
@@ -173,107 +395,6 @@ Hosted-assistant developer connectors cannot reach a loopback address on your
 workstation, and the PHI-capable server will not listen anywhere else. Connect
 hosted agents to the PHI-free med-codes server for code lookups, and route
 clinical text through the authenticated REST service.
-
-## PHI-free med-codes server {#med-codes}
-
-`openmed-med-codes` is a second, separate MCP server for code lookups. It takes
-codes and short terms only, never patient text, so it may run in a hosted
-agent or listen on a network interface. Every tool is declared `phi_free`,
-read-only, idempotent and closed-world, and the server refuses to register any
-other kind of tool.
-
-The server is import-isolated from the PHI-capable side of OpenMed: importing
-or running it never loads `openmed.mcp.server`, `openmed.mcp.tool_registry`,
-`openmed.core.pii`, `openmed.clinical`, `openmed.service.privacy_gateway`,
-`openmed.agent`, `torch`, `transformers`, `onnxruntime` or `mlx`.
-`tests/unit/mcp/test_med_codes_isolation.py` checks this in a clean
-interpreter and scans every med-codes module for lazy imports too. The
-code-system URIs, aliases and restricted-system list come from
-`openmed.core.code_systems`, the same table clinical grounding uses.
-
-| Tool | Purpose |
-| --- | --- |
-| `list_vocabularies` | Loaded code systems and crosswalks, with versions, counts and `sha256:` digests |
-| `lookup_code` | Display text, billable flag, parents and synonyms of one code |
-| `validate_code` | Whether a code exists and, with `billable_only`, is billable |
-| `code_ancestors` | Every ancestor of a code, nearest first |
-| `code_children` | Direct children of a code |
-| `crosswalk_code` | Target codes from the bundled CC0 crosswalks |
-| `search_terms` | Codes whose display, synonyms or crosswalk aliases match a short term |
-
-OpenMed bundles no code-system release. Load each one from a file you
-obtained under its own license with `--vocabulary SYSTEM=PATH`; the file is
-read once at startup and never copied. Without any release the server still
-answers `crosswalk_code` and alias searches from the small CC0 crosswalks.
-
-```bash
-openmed-med-codes \
-  --vocabulary icd10cm=/data/releases/icd10cm_order_2026.txt \
-  --vocabulary hpo=/data/releases/hp.obo
-```
-
-| System key | Accepted release files |
-| --- | --- |
-| `icd10cm` | CMS ICD-10-CM order file (`.txt`) or a projection |
-| `hpo` | HPO OBO file (`.obo`) or a projection |
-| `rxnorm` | `RXNCONSO.RRF` (`SAB=RXNORM` rows only) or a projection |
-| `loinc`, `mesh`, `cvx` | A projection, for example `Loinc.csv` |
-
-A projection is a JSON, JSONL, CSV or TSV file with `code`, `display`, and
-optional `parent`, `billable` and `synonyms` columns (`|`-separated);
-common release column names such as `LOINC_NUM` and `LONG_COMMON_NAME` are
-recognized. ICD-10-CM parents are derived from code prefixes when a file does
-not list them. Restricted-license systems (SNOMED CT, CPT, UMLS) are refused at
-startup; keep them behind user-controlled, out-of-process integrations.
-
-The server defaults to stdio and also serves Streamable HTTP on any host, by
-default `127.0.0.1:8082/mcp`:
-
-```bash
-openmed-med-codes --transport streamable-http --port 8082 \
-  --vocabulary icd10cm=/data/releases/icd10cm_order_2026.txt
-```
-
-Serving a vocabulary to other hosts can count as redistributing it. Check the
-license of every release you load before you publish the endpoint, and put an
-authenticating gateway in front of it when the license requires one.
-
-### Input checks
-
-The server refuses patient-like input before any lookup runs:
-
-| Refusal code | When |
-| --- | --- |
-| `invalid_code_format` | A code does not match its system's format, for example `HP:` and seven digits for HPO or at most eight digits for RxNorm |
-| `input_too_long` | A term is over 120 characters or 12 words |
-| `phi_input_refused` | A term spans several lines, holds a number of six or more digits, or the deterministic safety sweep finds an SSN, email, phone number, date, record number, card number, IP address or URL in it |
-
-Refusals return `isError: true` with
-`{"error": {"code", "message", "details"}}`. The details name the argument,
-the reason and, for identifiers, only their categories, such as `["email"]`;
-they never repeat the input, and neither do the server's log lines. The sweep
-finds structured identifiers, not names, so clients must still send codes and
-short terms only, never notes.
-
-## Registry manifests {#registry-manifests}
-
-OpenMed ships one `server.json` manifest per server, for MCP registries and
-clients that discover servers that way:
-
-| Manifest | Server | Transports |
-| --- | --- | --- |
-| `openmed/mcp/manifests/openmed-mcp.server.json` | `io.github.maziyarpanahi/openmed-mcp` | stdio only |
-| `openmed/mcp/manifests/med-codes.server.json` | `io.github.maziyarpanahi/openmed-med-codes` | stdio and Streamable HTTP |
-
-`scripts/generate_mcp_manifests.py` writes both from their sources: the
-package version in `openmed/__about__.py`, the built-in tool registries and
-the settings schema. The manifests list environment variables by name and
-description only, never values. `README.md`, the PyPI long description,
-carries an `mcp-name:` marker for each server so a registry can check PyPI
-ownership. Run `python scripts/generate_mcp_manifests.py` after a version bump
-or a tool change; `--check` fails while a manifest is stale and
-`tests/unit/mcp/test_mcp_manifests.py` enforces it. Publishing to a registry
-is a maintainer step.
 
 ## Journey workflow tools and generated clients
 

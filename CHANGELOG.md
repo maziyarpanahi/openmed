@@ -37,6 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The MCP client guide now starts with a table for choosing between the
+  PHI-free `openmed-med-codes` server (hosted agents, any transport) and the
+  local `openmed-mcp` server (stdio or loopback only), with client snippets
+  for each. The MCP threat model names the med-codes boundary and the tests
+  that hold it, the authorization matrix states that its cases cover
+  `openmed-mcp`, and `tests/unit/mcp/test_mcp_docs.py` fails on any snippet
+  that binds `openmed-mcp` beyond loopback or uses non-synthetic values
+  (#5153).
 - The terminology system URIs, aliases and restricted-system list moved to
   the dependency-free `openmed.core.code_systems`;
   `openmed.clinical.grounding.systems` re-exports the same objects. `openmed-med-codes` uses that table, so it
