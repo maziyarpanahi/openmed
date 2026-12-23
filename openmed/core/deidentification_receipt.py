@@ -22,6 +22,11 @@ has ``"signature": null``. OpenMed ships no key.
 Service surfaces (REST, gRPC, MCP) re-key the result receipt with their own
 signing key and response time through :func:`reissue_deidentification_receipt`,
 so every surface returns the same receipt body for the same input.
+
+PII extraction redacts nothing, so it has no result receipt of its own.
+:func:`build_pii_extraction_receipt` gives surfaces that return extraction
+results (the MCP ``openmed_extract_pii`` tool) a receipt of the same envelope
+that records the model, language and span counts by canonical label.
 """
 
 from __future__ import annotations
@@ -34,11 +39,13 @@ from collections.abc import Iterable, Mapping
 from typing import Any, Final, Optional
 
 from .errors import ConfigurationError
-from .labels import CANONICAL_LABELS
+from .labels import CANONICAL_LABELS, normalize_label
 from .schemas.policy_receipt import PolicyReceipt, ReceiptPolicy
 
 DEIDENTIFICATION_RECEIPT_TYPE: Final = "deidentification"
 DEIDENTIFICATION_RESULT_SCHEMA: Final = "openmed.deidentification_result.v1"
+PII_EXTRACTION_RECEIPT_TYPE: Final = "pii_extraction"
+PII_EXTRACTION_RESULT_SCHEMA: Final = "openmed.pii_extraction_result.v1"
 RECEIPT_COMPLETED: Final = "completed"
 DEFAULT_RECEIPT_KEY_ID: Final = "default"
 INPUT_TEXT_DIGEST: Final = "input_text"
@@ -305,6 +312,86 @@ def build_deidentification_receipt(
     return _keyed(receipt, original_text, deidentified_text, material, resolved_key_id)
 
 
+def build_pii_extraction_receipt(
+    *,
+    entities: Iterable[Any] = (),
+    model_name: Optional[str] = None,
+    model_revision: Optional[str] = None,
+    language: Optional[str] = None,
+    original_text: Optional[str] = None,
+    key: bytes | str | None = None,
+    key_id: str = DEFAULT_RECEIPT_KEY_ID,
+    issued_at: Optional[str] = None,
+) -> PolicyReceipt:
+    """Build the value-free receipt for one PII extraction result.
+
+    Each entity's ``canonical_label``, or else its ``label`` normalized with
+    :func:`~openmed.core.labels.normalize_label`, is counted; a label outside
+    the canonical taxonomy counts as ``unmapped``. Entity text and scores are
+    never read.
+
+    Args:
+        entities: The extracted spans, as objects or mappings.
+        model_name: The model that ran; a local path is recorded as ``local``.
+        model_revision: Optional model commit, recorded when it is a hex
+            revision.
+        language: The language code the text was processed as.
+        original_text: The input text, used only for a keyed digest when
+            ``key`` is given.
+        key: Optional receipt signing key.
+        key_id: Non-secret identifier recorded next to the signature.
+        issued_at: Optional ``YYYY-MM-DDTHH:MM:SSZ`` issue time.
+
+    Returns:
+        The receipt, signed when ``key`` is given.
+
+    Raises:
+        ConfigurationError: The key or key id is malformed.
+    """
+
+    from .audit import DetectorInfo
+    from .pii import _model_format
+
+    material, resolved_key_id = resolve_receipt_key(key, key_id)
+    lang = language.lower() if isinstance(language, str) else "en"
+    entity_list = list(entities)
+    counts: dict[str, int] = {"entities": len(entity_list)}
+    for entity in entity_list:
+        label = _entity_attribute(entity, "canonical_label")
+        if not isinstance(label, str) or label not in CANONICAL_LABELS:
+            raw = _entity_attribute(entity, "label")
+            label = normalize_label(raw, lang) if isinstance(raw, str) else None
+        if not isinstance(label, str) or label not in CANONICAL_LABELS:
+            label = UNMAPPED_LABEL
+        _increment(counts, f"entities.{label}")
+
+    labels: dict[str, str] = {}
+    if isinstance(language, str) and _LABEL_RE.fullmatch(lang):
+        labels["language"] = lang
+    flags: dict[str, bool] = {}
+    if isinstance(model_name, str) and model_name:
+        _model_labels(
+            labels,
+            DetectorInfo(
+                source="ml",
+                model_id=model_name,
+                model_format=_model_format(model_name),
+                commit=model_revision,
+            ),
+        )
+        flags["detector.ml"] = True
+    receipt = PolicyReceipt(
+        receipt_type=PII_EXTRACTION_RECEIPT_TYPE,
+        decision=RECEIPT_COMPLETED,
+        source_schema=PII_EXTRACTION_RESULT_SCHEMA,
+        counts=counts,
+        labels=labels,
+        flags=flags,
+        issued_at=issued_at,
+    )
+    return _keyed(receipt, original_text, None, material, resolved_key_id)
+
+
 def reissue_deidentification_receipt(
     receipt: PolicyReceipt | Mapping[str, Any],
     *,
@@ -429,8 +516,8 @@ def refresh_deidentification_receipt(
 
 def _keyed(
     receipt: PolicyReceipt,
-    original_text: str,
-    deidentified_text: str,
+    original_text: Optional[str],
+    deidentified_text: Optional[str],
     key: Optional[bytes],
     key_id: str,
 ) -> PolicyReceipt:
@@ -493,9 +580,12 @@ __all__ = [
     "INPUT_TEXT_DIGEST",
     "LOCAL_MODEL_LABEL",
     "OUTPUT_TEXT_DIGEST",
+    "PII_EXTRACTION_RECEIPT_TYPE",
+    "PII_EXTRACTION_RESULT_SCHEMA",
     "RECEIPT_COMPLETED",
     "UNMAPPED_LABEL",
     "build_deidentification_receipt",
+    "build_pii_extraction_receipt",
     "content_digest_hasher",
     "receipt_content_digest",
     "receipt_model_label",

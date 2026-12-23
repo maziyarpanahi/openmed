@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line or after an in-band error line, counting completed documents only. An
   unreadable receipt signing key now fails every de-identification request
   before inference (#5108).
+- The MCP tools `openmed_deidentify` and `openmed_extract_pii` move to version
+  `2.0.0` and return a required, value-free `receipt` member: the
+  de-identification result receipt, and a new `pii_extraction` receipt from
+  `build_pii_extraction_receipt` with the model, language and span counts by
+  canonical label. `openmed/interop/tools.json` carries the new contracts; the
+  receipts are unsigned because the MCP server holds no receipt key (#5111).
 
 ### Removed
 

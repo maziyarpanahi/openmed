@@ -14,7 +14,10 @@ from openmed.core.deidentification_receipt import (
     DEIDENTIFICATION_RECEIPT_TYPE,
     DEIDENTIFICATION_RESULT_SCHEMA,
     LOCAL_MODEL_LABEL,
+    PII_EXTRACTION_RECEIPT_TYPE,
     build_deidentification_receipt,
+    build_pii_extraction_receipt,
+    content_digest_hasher,
     receipt_content_digest,
     receipt_model_label,
     receipt_policy,
@@ -379,3 +382,53 @@ def test_batch_results_carry_receipts():
         "research_limited_dataset",
     ]
     assert all(result.receipt.counts["entities"] == 3 for result in results)
+
+
+def test_incremental_digest_matches_the_one_shot_digest():
+    hasher = content_digest_hasher(KEY, "output_text")
+    for fragment in ("Patient [NAME] ", "called ", "[PHONE]."):
+        hasher.update(fragment.encode("utf-8"))
+
+    assert f"hmac-sha256:{hasher.hexdigest()}" == receipt_content_digest(
+        KEY, "output_text", "Patient [NAME] called [PHONE]."
+    )
+
+
+def test_extraction_receipt_counts_canonical_labels_without_values():
+    entities = _prediction().entities
+    receipt = build_pii_extraction_receipt(
+        entities=entities,
+        model_name=MODEL,
+        model_revision="0123456789abcdef0123456789abcdef01234567",
+        language="EN",
+        original_text=TEXT,
+        key=KEY,
+        key_id="site-key",
+    )
+
+    assert receipt.receipt_type == PII_EXTRACTION_RECEIPT_TYPE
+    assert receipt.policy is None
+    assert receipt.counts["entities"] == len(entities)
+    assert sum(
+        value for name, value in receipt.counts.items() if name.startswith("entities.")
+    ) == len(entities)
+    assert receipt.labels["language"] == "en"
+    assert receipt.labels["model.revision"].startswith("0123456")
+    # Extraction emits no output text, so only the input is digested.
+    assert set(receipt.digests) == {"input_text"}
+    assert verify_policy_receipt(receipt, KEY, key_id="site-key").valid
+    assert verify_policy_receipt(receipt, OTHER_KEY).reason_code == (
+        "signature_mismatch"
+    )
+    serialized = json.dumps(receipt.to_dict())
+    for sentinel in SENTINELS:
+        assert sentinel not in serialized
+
+
+def test_extraction_receipt_without_a_label_counts_unmapped():
+    receipt = build_pii_extraction_receipt(entities=[{"start": 0, "end": 4}])
+
+    assert receipt.counts == {"entities": 1, "entities.unmapped": 1}
+    assert receipt.labels == {}
+    assert receipt.flags == {}
+    assert receipt.signature is None

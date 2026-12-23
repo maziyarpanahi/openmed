@@ -709,7 +709,13 @@ def openmed_extract_pii(
     *,
     runtime_provider: Optional[RuntimeProvider] = None,
 ) -> Dict[str, Any]:
-    """Extract PII/PHI entities and return a JSON-ready result."""
+    """Extract PII/PHI entities and return a JSON-ready result.
+
+    The result carries a value-free ``receipt`` (receipt type
+    ``pii_extraction``) with the model, language and span counts by canonical
+    label. It is unsigned: the MCP server holds no receipt key.
+    """
+    from openmed.core.deidentification_receipt import build_pii_extraction_receipt
     from openmed.service.schemas import PIIExtractRequest
 
     # Shared gateway: normalize text and guard the language before dispatch so
@@ -739,7 +745,18 @@ def openmed_extract_pii(
             normalize_accents=payload.normalize_accents,
             loader=runtime.get_loader(),
         )
-        return _result_to_dict(result)
+        response = _result_to_dict(result)
+        metadata = response.get("metadata")
+        revision = (
+            metadata.get("model_commit") if isinstance(metadata, Mapping) else None
+        )
+        response["receipt"] = build_pii_extraction_receipt(
+            entities=response.get("entities") or (),
+            model_name=str(response.get("model_name") or payload.model_name),
+            model_revision=revision if isinstance(revision, str) else None,
+            language=payload.lang,
+        ).to_dict()
+        return response
 
     response = _run_model_request(
         runtime,
@@ -766,7 +783,12 @@ def openmed_deidentify(
     *,
     runtime_provider: Optional[RuntimeProvider] = None,
 ) -> Dict[str, Any]:
-    """De-identify text by masking, removing, replacing, hashing, or shifting PII."""
+    """De-identify text by masking, removing, replacing, hashing, or shifting PII.
+
+    The result carries the de-identification result's value-free ``receipt``
+    (policy, method, model, detectors and span counts by canonical label). It
+    is unsigned: the MCP server holds no receipt key.
+    """
     from openmed.service.schemas import PIIDeidentifyRequest
 
     # Shared gateway: normalize text and guard the language before dispatch so
@@ -813,6 +835,10 @@ def openmed_deidentify(
         response = _result_to_dict(result)
         if payload.keep_mapping and getattr(result, "mapping", None):
             response["mapping"] = result.mapping
+        if not isinstance(response.get("receipt"), Mapping):
+            # A result without its own receipt (for example from a custom
+            # runtime) gets one derived from the returned fields.
+            response["receipt"] = _derived_deidentification_receipt(response, payload)
         return response
 
     response = _run_model_request(
@@ -827,6 +853,23 @@ def openmed_deidentify(
             "deprecation_notice": SHIFT_DATES_NOTICE,
         }
     return validate_registered_tool_output("openmed_deidentify", response)
+
+
+def _derived_deidentification_receipt(
+    response: Mapping[str, Any], payload: Any
+) -> Dict[str, Any]:
+    from openmed.core.deidentification_receipt import build_deidentification_receipt
+
+    method = response.get("method")
+    entities = response.get("pii_entities")
+    return build_deidentification_receipt(
+        original_text=payload.text,
+        deidentified_text=None,
+        entities=entities if isinstance(entities, list) else (),
+        method=method if isinstance(method, str) else str(payload.method),
+        language=payload.lang,
+        mapping_returned="mapping" in response,
+    ).to_dict()
 
 
 def openmed_list_models(
