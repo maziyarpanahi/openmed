@@ -187,7 +187,6 @@ from .openhim_mediator import (
 )
 from .operational import OperationalCategory, OperationalEvent, OperationalState
 from .privacy_gateway import (
-    HttpExternalLLMTransport,
     InMemoryReidentificationStore,
     PrivacyGateway,
     PrivacyGatewayAuditTrail,
@@ -196,6 +195,7 @@ from .privacy_gateway import (
     PrivacyGatewayPolicy,
     PrivacyTransportError,
 )
+from .privacy_gateway_routing import resolve_privacy_gateway_route
 from .receipts import (
     RECEIPT_MEMBER,
     RECEIPT_PREFERENCE,
@@ -4054,12 +4054,20 @@ def _privacy_gateway_payload(
 
 
 def _get_privacy_gateway_transport(fastapi_app: FastAPI) -> Any:
-    transport = getattr(fastapi_app.state, "privacy_gateway_transport", None)
-    if transport is not None:
-        return transport
-    transport = HttpExternalLLMTransport.from_env()
-    fastapi_app.state.privacy_gateway_transport = transport
-    return transport
+    """Return the transport a model-router decision allows for the gateway.
+
+    ``app.state.model_route_table`` (with ``app.state.model_route_transports``)
+    takes precedence over an injected ``app.state.privacy_gateway_transport``,
+    which takes precedence over ``OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT``.
+    A denial raises :class:`PrivacyGatewayConfigurationError` with the
+    router's reason code before any network call.
+    """
+    state = fastapi_app.state
+    return resolve_privacy_gateway_route(
+        route_table=getattr(state, "model_route_table", None),
+        transports=getattr(state, "model_route_transports", None),
+        injected_transport=getattr(state, "privacy_gateway_transport", None),
+    ).transport
 
 
 def _get_privacy_gateway_audit_trail(

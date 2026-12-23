@@ -464,9 +464,31 @@ OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT=https://llm-proxy.example.com/complete 
 python -m openmed.service.logging --host 127.0.0.1 --port 8080
 ```
 
-`POST /privacy-gateway/complete` refuses to call an external LLM unless
-`OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT` is configured by the operator or the
-FastAPI app is given an explicit `app.state.privacy_gateway_transport` callable.
+`POST /privacy-gateway/complete` resolves a model-router decision before it
+calls any transport. The decision uses the `gateway` surface, the `chat` task,
+the model alias `privacy-gateway` and the `redacted_text` data class. The
+transport comes from the first of these that is configured:
+
+1. `app.state.model_route_table`, a `RouteTable` (see
+   [egress policy](serving/egress-policy.md#model-routes-and-route-decisions)).
+   `app.state.model_route_transports` maps provider ids to transports. An
+   `openmed_local` provider with an endpoint and no credential file gets the
+   built-in HTTP transport.
+2. An explicit `app.state.privacy_gateway_transport` callable, routed as the
+   `local_only` provider `injected-transport`.
+3. `OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT`, translated into the single
+   `public_internet` provider `legacy-privacy-gateway`. Its route accepts only
+   redacted text, so existing deployments keep working under the most
+   restrictive egress assumption.
+
+With none of them, the endpoint returns `503 privacy_gateway_not_configured`
+with reason `missing_external_endpoint`. A denied route returns the same
+status and code with the router's reason (`no_route`,
+`data_class_not_allowed`, `provider_transport_missing`,
+`provider_not_declared`, or a provider reason such as
+`endpoint_address_not_permitted` for a legacy endpoint that cannot be
+declared). It makes no network call and runs no detector.
+
 The request body never accepts an arbitrary URL. The gateway redacts locally,
 forwards only the redacted prompt, keeps the placeholder map in process memory
 for that request, runs an independent outbound tripwire scan, and records only
