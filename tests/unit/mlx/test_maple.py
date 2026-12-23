@@ -125,7 +125,7 @@ def test_parse_reasoning_response_keeps_answer_and_bounded_evidence():
 
 
 def test_parser_rejects_unrequested_keys_and_out_of_bounds_spans():
-    with pytest.raises(MapleResponseError, match="unexpected copied_text"):
+    with pytest.raises(MapleResponseError, match="keys: 1 unexpected$"):
         parse_maple_task_response(
             "pii",
             '{"spans":[],"copied_text":"secret"}',
@@ -422,6 +422,43 @@ def test_reason_codes_never_contain_model_output():
             parse_maple_task_response(task, response, source)
         assert _SENTINEL not in exc_info.value.code
         assert _SENTINEL.lower() not in exc_info.value.code
+
+
+_NESTED_KEY_CASES = [
+    (
+        "pii",
+        '{"spans":[{"label":"NAME","text":"","' + _SENTINEL + '":1}]}',
+        "A",
+    ),
+    (
+        "relations",
+        _ASPIRIN_ENTITIES
+        + '"relations":[{"source":0,"target":0,"label":"TREATS","'
+        + _SENTINEL
+        + '":1}]}',
+        "Aspirin treats pain.",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("task", "response", "source"),
+    [case[1:] for case in _PARSER_CODE_CASES] + _NESTED_KEY_CASES,
+)
+def test_error_messages_never_contain_model_output(task, response, source):
+    with pytest.raises(MapleResponseError) as exc_info:
+        parse_maple_task_response(task, response, source)
+    assert _SENTINEL not in str(exc_info.value)
+    assert _SENTINEL not in repr(exc_info.value)
+
+
+def test_key_errors_name_missing_keys_and_only_count_unexpected_keys():
+    with pytest.raises(MapleResponseError) as exc_info:
+        parse_maple_task_response("pii", '{"' + _SENTINEL + '":1,"other":2}', "A")
+    assert exc_info.value.code == "invalid_keys"
+    assert str(exc_info.value) == (
+        "invalid Maple response keys: missing spans; 2 unexpected"
+    )
 
 
 def test_unknown_or_missing_code_falls_back_to_invalid_response():
