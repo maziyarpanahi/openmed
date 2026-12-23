@@ -303,6 +303,12 @@ Matokeo yanayotarajiwa:
 Successfully installed openmed-...
 ```
 
+Unahitaji tu kuficha PII na siri kwenye maandishi? `openmed[pii]` husakinisha
+ONNX Runtime bila Torch, na
+[mwongozo wa haraka wa kuficha bila mtandao](docs/offline-redaction-quickstart.md)
+huficha PII na siri kwenye faili au bomba (pipe) bila mtandao baada ya kupakua
+modeli mara moja.
+
 **Python API**
 
 ```python

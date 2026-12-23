@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `docs/offline-redaction-quickstart.md` walks through the slim
+  `openmed[pii]` install: secret redaction with no model, a one-time pinned
+  model download, PII and secret redaction of a file, piped text through
+  `/dev/stdin`, and a report-based exit status for scripts. It is linked from
+  the persona quickstarts and the README quick start, and a test runs every
+  documented command against synthetic samples with sockets and Torch
+  blocked (#5180).
 - `scripts/install/smoke_check.py --artifacts DIR --profile pii` installs the
   built wheel with `[pii]` and a synthetic companion model into a fresh venv.
   It then redacts a synthetic note through the installed `openmed redact` while a

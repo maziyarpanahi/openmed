@@ -290,6 +290,10 @@ pip install --upgrade "openmed[mlx]"
 Successfully installed openmed-...
 ```
 
+只需要对文本中的 PII 和密钥进行脱敏？`openmed[pii]` 安装不含 Torch 的 ONNX
+Runtime，[离线脱敏快速入门](docs/offline-redaction-quickstart.md)
+在一次性下载模型后，无需网络即可对文件或管道输入进行脱敏。
+
 <table>
 <tr>
 <td width="33%" valign="top">
