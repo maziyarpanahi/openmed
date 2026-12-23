@@ -342,6 +342,12 @@ class PolicyReceipt:
 
         return self.signature is not None
 
+    def __reduce__(self) -> tuple[Any, tuple[dict[str, Any]]]:
+        # The mapping members are read-only proxies, which neither pickle nor
+        # deep-copy. Results that carry a receipt cross process boundaries
+        # (worker pools, Spark, Beam), so rebuild from the canonical wire form.
+        return (PolicyReceipt.from_dict, (self.to_dict(),))
+
     # -- parsing ------------------------------------------------------------
 
     @classmethod
