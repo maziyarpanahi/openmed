@@ -960,6 +960,9 @@ backend is local and deterministic; operators can inject a permissively
 licensed encoder, cross-encoder, or small specialist backend. The route also
 accepts the text-only OpenAI-compatible Decisions body and answers in that
 shape; see [one route, two request shapes](./api/fixed-option-decisions.md#one-route-two-request-shapes).
+Every response in either shape carries a value-free `receipt`, signed with the
+receipt signing key when one is configured; see
+[policy receipts](./api/fixed-option-decisions.md#policy-receipts).
 See the [fixed-option decision API](./api/fixed-option-decisions.md) for the
 canonical schemas, limits, and client examples.
 

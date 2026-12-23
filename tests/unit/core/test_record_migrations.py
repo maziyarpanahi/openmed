@@ -840,7 +840,7 @@ def test_builtin_chains_reach_the_current_version_of_every_supported_version() -
     from openmed.risk.budget_migration import BudgetLedgerSnapshot
     from openmed.structured.decision import (
         DECISION_SCHEMA_VERSION,
-        decision_result_schema,
+        unreceipted_decision_result_schema,
     )
 
     registry = _builtin_registry()
@@ -858,7 +858,11 @@ def test_builtin_chains_reach_the_current_version_of_every_supported_version() -
         ),
         "decision_result": (
             DECISION_SCHEMA_VERSION,
-            tuple(decision_result_schema()["properties"]["schema_version"]["enum"]),
+            tuple(
+                unreceipted_decision_result_schema()["properties"]["schema_version"][
+                    "enum"
+                ]
+            ),
         ),
         "dp_budget_ledger": (ledger_version, ("unversioned", ledger_version)),
     }

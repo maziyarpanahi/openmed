@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed ledger entry does not link to a section of it. The removals ledger
   accepts a `removed` status for entries that 5.0 deleted (#5099).
 
+### Changed
+
+- `openmed.structured.decision.decide` attaches a value-free `decision` policy
+  receipt to every result, binding it to the backend identity, calibration
+  profile, model license digest and access policy. `DecisionResult.to_dict`
+  and `decision_result_schema()` move to result document schema 2.0.0 with a
+  required `receipt`; `to_unreceipted_dict()` and
+  `unreceipted_decision_result_schema()` keep the 1.x result for the native
+  kits. `POST /v1/decisions` returns a receipt in both request shapes without
+  an opt-in, signed with the receipt signing key when one is configured, and
+  the MCP `openmed_decide` tool moves to version 2.0.0 (#5109).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

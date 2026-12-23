@@ -773,7 +773,9 @@ type DecisionQuestionResult struct {
 
 // FixedOptionDecisionResult is the calibrated, explicitly review-only result
 // returned by POST /v1/decisions for an OpenMed request. Schema 1.1.0 and
-// later results also carry LevelScores, ExpectedLevel and Questions.
+// later results also carry LevelScores, ExpectedLevel and Questions. Since
+// 5.0 the service answers with result document 2.0.0, whose Receipt holds the
+// value-free policy receipt.
 //
 // Deprecated: Since 4.3. Migrate to the OpenAPI-generated client for 5.0.
 type FixedOptionDecisionResult struct {
@@ -800,6 +802,7 @@ type FixedOptionDecisionResult struct {
 	SchemaVersion       string                   `json:"schema_version"`
 	CompatibilityPolicy string                   `json:"compatibility_policy"`
 	Extensions          JSONObject               `json:"extensions"`
+	Receipt             JSONObject               `json:"receipt,omitempty"`
 }
 
 // OpenAIDecisionsAnswer is one answer of an OpenAI-compatible Decisions
@@ -822,13 +825,15 @@ type OpenAIDecisionsAnswer struct {
 
 // OpenAIDecisionsResponse is returned by POST /v1/decisions for an
 // OpenAI-compatible body. OpenMed carries the review requirement, advisory,
-// calibration, backend provenance and schema version of the result.
+// calibration, backend provenance and schema version of the result, and
+// Receipt the value-free policy receipt.
 //
 // Deprecated: Since 4.3. Migrate to the OpenAPI-generated client for 5.0.
 type OpenAIDecisionsResponse struct {
 	Model   string                  `json:"model"`
 	Answers []OpenAIDecisionsAnswer `json:"answers"`
 	OpenMed JSONObject              `json:"openmed,omitempty"`
+	Receipt JSONObject              `json:"receipt,omitempty"`
 }
 
 // HealthResponse is returned by /health. Version and Profile are reported

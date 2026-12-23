@@ -71,7 +71,7 @@ from .decision import (
     DecisionState,
     DecisionUnsupportedError,
     decision_request_schema,
-    decision_result_schema,
+    unreceipted_decision_result_schema,
 )
 
 BOOLEAN_OPTIONS: Final = ("true", "false")
@@ -566,7 +566,7 @@ def to_openai_decisions_response(
         "answers": answers,
     }
     if include_openmed:
-        rendered = result.to_dict()
+        rendered = result.to_unreceipted_dict()
         response["openmed"] = {
             name: rendered[name] for name in OPENAI_DECISIONS_REVIEW_FIELDS
         }
@@ -690,7 +690,7 @@ def openai_decisions_response_schema() -> dict[str, Any]:
         A Draft 2020-12 JSON Schema.
     """
 
-    result = decision_result_schema()
+    result = unreceipted_decision_result_schema()
     probability = {"type": "number", "minimum": 0, "maximum": 1}
     nullable_probability = {"type": ["number", "null"], "minimum": 0, "maximum": 1}
     state = {
