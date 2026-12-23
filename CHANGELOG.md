@@ -98,6 +98,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their route, transport and circuit breakers, fallback, three example tables
   that pass `openmed router check` in a test, the offline-mode override and
   every denial reason code (#5177).
+- Add shadow challengers to `openmed.service.model_router`: a route may name a
+  `challenger` provider with a `sample_fraction` (default 0) in the route-table
+  schema, the table refuses
+  a challenger whose egress class is broader than the route's first provider,
+  and `ShadowRunner` calls the challenger after the champion answers on sampled
+  `redacted_text` or `value_free` calls (deterministic by request-id digest),
+  discards its output and appends a value-free comparison of placeholder
+  integrity, schema validity, refusal and reported usage to the audit sink
+  (#5139).
+- Add route-table versions to `openmed.service.model_router`:
+  `RouteTableStore` stores each validated table as canonical JSON under its
+  SHA-256 digest and routes through an atomically replaced pointer that keeps
+  the `previous` and `last_known_good` digests; `openmed router stage`,
+  `promote <digest>`, `rollback` and `status` drive it, an invalid or altered
+  version is never activated, and each transition is appended to the audit
+  sink (`--audit-chain` on the command line) before the pointer moves (#5140).
+- Add per-route budgets to `openmed.service.model_router`: a route may carry a
+  `budget` (part of the route-table schema) capping requests, redacted input
+  characters and upstream-reported tokens per window, and `RouteBudgetLedger`
+  keeps in-process counters on an injected clock, denies with `budget_exceeded`
+  before the provider is called and emits value-free budget events (route id,
+  dimension and counts) (#5141).
+- Register decision-server backends as model-router providers: a route table
+  declares a decision server with `"kind": "decision_server"` (the
+  `system_one` or `openai_decisions` API shape, `loopback` or
+  `private_network` only, `public_internet` refused),
+  `load_decision_provider` derives its egress class from the backend's scope
+  and refuses a mismatch, and `route_decision_backend` resolves a route
+  decision before every call, so an unrouted call, or a redacted request that
+  trips the safety sweep, returns `decision_route_denied` before any socket
+  opens. The service and MCP decision surfaces route when a table is
+  configured (#5178).
 
 ## [4.3.0] - 2026-12-22
 

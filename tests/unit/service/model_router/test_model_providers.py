@@ -356,6 +356,8 @@ def test_enums_are_closed_sets() -> None:
         "openmed_local",
         "openai_chat",
         "messages",
+        "system_one",
+        "openai_decisions",
     }
     assert [cls.value for cls in EgressClass] == [
         "local_only",

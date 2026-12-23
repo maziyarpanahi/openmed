@@ -31,13 +31,35 @@
       "required": ["provider_id", "api_shape", "egress_class"],
       "properties": {
         "provider_id": {"$ref": "#/$defs/id"},
-        "api_shape": {"enum": ["openmed_local", "openai_chat", "messages"]},
+        "api_shape": {
+          "enum": [
+            "openmed_local",
+            "openai_chat",
+            "messages",
+            "system_one",
+            "openai_decisions"
+          ]
+        },
         "egress_class": {
           "enum": ["local_only", "loopback", "private_network", "public_internet"]
         },
         "endpoint": {"type": "string", "minLength": 1, "maxLength": 2048},
-        "credential_file": {"type": "string", "minLength": 1, "maxLength": 4096}
-      }
+        "credential_file": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "kind": {
+          "description": "Provider kind. Only decision_server is defined; omit it for a model provider.",
+          "const": "decision_server"
+        },
+        "unix_socket": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "path": {"type": "string", "minLength": 1, "maxLength": 256},
+        "model_id": {"type": "string", "minLength": 1, "maxLength": 256},
+        "revision": {"type": "string", "minLength": 1, "maxLength": 256},
+        "license_id": {"type": "string", "minLength": 1, "maxLength": 256},
+        "license_sha256": {"type": "string", "minLength": 1, "maxLength": 256},
+        "served_model": {"type": "string", "minLength": 1, "maxLength": 256},
+        "contains_phi": {"type": "boolean"}
+      },
+      "if": {"required": ["kind"]},
+      "then": {"required": ["model_id", "revision", "license_id"]}
     },
     "route": {
       "type": "object",
@@ -70,7 +92,32 @@
           "items": {"$ref": "#/$defs/id"}
         },
         "data_class": {"enum": ["value_free", "redacted_text", "raw_text"]},
-        "allow_raw_text": {"type": "boolean"}
+        "allow_raw_text": {"type": "boolean"},
+        "challenger": {"$ref": "#/$defs/challenger"},
+        "budget": {"$ref": "#/$defs/budget"}
+      }
+    },
+    "budget": {
+      "description": "Per-route caps for one fixed window. Calls past a cap are denied with budget_exceeded before the provider is called.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["window_seconds"],
+      "minProperties": 2,
+      "properties": {
+        "window_seconds": {"type": "number", "exclusiveMinimum": 0},
+        "max_requests": {"type": "integer", "minimum": 1},
+        "max_input_chars": {"type": "integer", "minimum": 1},
+        "max_tokens": {"type": "integer", "minimum": 1}
+      }
+    },
+    "challenger": {
+      "description": "Shadow challenger: a declared provider called on a sampled copy of the route's redacted calls after the first provider answers. Its output is compared value-free and discarded.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider_id"],
+      "properties": {
+        "provider_id": {"$ref": "#/$defs/id"},
+        "sample_fraction": {"type": "number", "minimum": 0, "maximum": 1}
       }
     }
   }

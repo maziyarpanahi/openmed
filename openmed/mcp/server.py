@@ -2050,14 +2050,32 @@ def build_mcp_tool_handlers(
     governance_clock: Optional[Callable[[], datetime]] = None,
     model_route_table: Optional[RouteTable] = None,
     model_route_transports: Optional[Mapping[str, Any]] = None,
+    route_table: Optional[RouteTable] = None,
+    decision_provider_id: Optional[str] = None,
 ) -> dict[str, Callable[..., Dict[str, Any]]]:
     """Return the MCP tool-name -> handler mapping bound to a runtime provider.
 
     Exposed at module level so the tool-schema drift guard can assert this set
     of registered tool names matches the canonical registry specs.
     ``model_route_table`` and ``model_route_transports`` route the clinical
-    pipeline's external stage through the model router.
+    pipeline's external stage through the model router. With a
+    ``route_table``, ``openmed_decide`` resolves a route decision before every
+    backend call (see
+    :mod:`openmed.service.model_router.decision_providers`); the table must
+    declare the decision backend as ``decision_provider_id`` (the backend's
+    ``identity.backend_id`` by default).
     """
+
+    if route_table is not None:
+        from openmed.service.model_router.decision_providers import (
+            routed_service_backend,
+        )
+
+        decision_backend = routed_service_backend(
+            decision_backend or DETERMINISTIC_DECISION_BACKEND,
+            route_table,
+            provider_id=decision_provider_id,
+        )
 
     handlers: dict[str, Callable[..., Dict[str, Any]]] = {
         "openmed_analyze_text": lambda **kwargs: openmed_analyze_text(
@@ -2192,6 +2210,8 @@ def _register_tools(
     governance_clock: Optional[Callable[[], datetime]] = None,
     model_route_table: Optional[RouteTable] = None,
     model_route_transports: Optional[Mapping[str, Any]] = None,
+    route_table: Optional[RouteTable] = None,
+    decision_provider_id: Optional[str] = None,
 ) -> None:
     governed_policy = (
         governance_consent_policy
@@ -2212,6 +2232,8 @@ def _register_tools(
         governance_clock=governance_clock,
         model_route_table=model_route_table,
         model_route_transports=model_route_transports,
+        route_table=route_table,
+        decision_provider_id=decision_provider_id,
     )
     for spec in TOOL_REGISTRY.latest_specs():
         registered_spec = (
@@ -2399,6 +2421,8 @@ def create_mcp_server(
     governance_clock: Optional[Callable[[], datetime]] = None,
     model_route_table: Optional[RouteTable] = None,
     model_route_transports: Optional[Mapping[str, Any]] = None,
+    route_table: Optional[RouteTable] = None,
+    decision_provider_id: Optional[str] = None,
 ) -> Any:
     """Create a FastMCP server exposing OpenMed tools, resources, and prompts.
 
@@ -2406,6 +2430,10 @@ def create_mcp_server(
     pipeline's external stage through the model router on the ``mcp``
     surface; without them the legacy privacy-gateway endpoint variable, if
     set, is the only route.
+
+    A ``route_table`` routes every ``openmed_decide`` backend call first; the
+    table declares the decision backend as ``decision_provider_id``. Without
+    one, decisions behave as before.
     """
     if consent_policy is not None and consent_verifier is not None:
         raise ConfigurationError(
@@ -2527,6 +2555,8 @@ def create_mcp_server(
         governance_clock=governance_clock,
         model_route_table=model_route_table,
         model_route_transports=model_route_transports,
+        route_table=route_table,
+        decision_provider_id=decision_provider_id,
     )
     _register_resources(server, runtime_provider)
     _register_prompts(server)
