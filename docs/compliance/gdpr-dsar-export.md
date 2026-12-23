@@ -64,19 +64,34 @@ assert audit.verify()
 | `entries` | The matching `DsarEntry` holdings (canonical label, lang, `text_hash`, surrogate). |
 | `categories` | The distinct canonical labels held for the subject. |
 | `audit_references` | Caller-supplied references to related audit artifacts. |
-| `audit_record` | The `AuditRecord` appended for this export, when an `audit_sink` is passed. |
+| `audit_record` | The core `AuditEventEntry` appended for this export, when an `audit_sink` is passed. |
 
 ## Audit logging
 
 Export generation is recorded through an injected `AuditSink`.
-`CoreAuditSink` records each export as a value-free event in a core
-`AuditChain`, where each entry commits to its predecessor's hash, so tampering
-is detectable via `verify()`. The recorded
-payload holds the subject reference, counts, categories, and content hashes
-only, never raw PHI.
+`CoreAuditSink` records each export as a value-free `dsar.export` event in a
+core `AuditChain`, where each entry commits to its predecessor's hash. The
+same chain can hold de-identification reports and Part 11 records, so one
+`chain.verify()` or `openmed audit verify-chain` call checks all of them and
+names the sequence number of an edited, reordered or deleted entry.
 
-The `AuditSink` protocol is deliberately small so the shared OpenMed audit chain
-can replace the default implementation without changing callers.
+The payload holds the subject reference, identifier and entry counts, category
+labels, content hashes and the caller's audit references only, never raw PHI.
+It is checked against the `dsar.export` allowlist before it is hashed: an audit
+reference must be a label without whitespace, such as `deid-run-2026-07-01`.
+Free text raises `openmed.core.AuditEventError` and nothing is recorded.
+
+```python
+from openmed.core.audit_chain import AuditChain
+
+chain = AuditChain()
+audit = CoreAuditSink(chain)
+package = assemble_dsar_package(identifiers, vault, audit_sink=audit)
+chain.write("audit-chain.json")  # openmed audit verify-chain audit-chain.json
+```
+
+The `AuditSink` protocol is deliberately small, so any sink that returns the
+appended entry can stand in for `CoreAuditSink`.
 
 ## Article 17 erasure companion
 
@@ -92,7 +107,8 @@ for entry in plan.erasable:
     print(entry.canonical_label, entry.text_hash)
 ```
 
-The preview is logged as a non-destructive `dsar.erasure_preview` event. Actual
+The preview is logged as a non-destructive `dsar.erasure_preview` event and
+`plan.audit_record` holds the appended `AuditEventEntry`. Actual
 deletion is a separate, deliberate operation the controller performs on the
 vault store under its own key-custody and governance controls.
 

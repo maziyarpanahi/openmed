@@ -1,0 +1,233 @@
+{
+  "chain": {
+    "genesis_hash": "sha256:778f125d8717df1495d9a5dad67a9698187d7d5454308fa6944338e12985d630",
+    "records": [
+      {
+        "event_type": "part11.audit",
+        "payload": {
+          "action": "record.update",
+          "actor_id": "reviewer-001",
+          "after_state": {
+            "hash": "sha256:831b5ba77894791554e02aa30e5f5439a4d7a6e46817135eebf25c79748ca080",
+            "label": "approved"
+          },
+          "before_state": {
+            "hash": "sha256:21684e7c10383d10a1b0db5925cc0a74de0db9399dac92892cf59e0e43936f1b",
+            "label": "pending"
+          },
+          "reason_code": "synthetic-review",
+          "record_id": "sha256:fc9e25df798998df845fc5b8b0932be59059c85306fa24015b672e41311ea279",
+          "timestamp_utc": "2026-08-04T10:00:00Z"
+        },
+        "previous_hash": "sha256:778f125d8717df1495d9a5dad67a9698187d7d5454308fa6944338e12985d630",
+        "record_hash": "sha256:a7217a88d68da9a245468992c816e867a897041c1d79211226c6afbe0c44a9e1",
+        "sequence": 0
+      }
+    ]
+  },
+  "format": "openmed.part11-audit-trail",
+  "head_hash": "sha256:a7217a88d68da9a245468992c816e867a897041c1d79211226c6afbe0c44a9e1",
+  "notice": "This artifact is technical evidence from an OpenMed run, not a legal certification or a determination of 21 CFR Part 11 compliance.",
+  "readiness_checklist": [
+    {
+      "clause": "11.10(a)",
+      "emitter_fields": [
+        "record_hash",
+        "trail_hash"
+      ],
+      "notes": "OpenMed supplies deterministic integrity evidence; deployment validation remains organizational work.",
+      "requirement": "Validate the system for accuracy, reliability, and consistent intended performance.",
+      "status": "external"
+    },
+    {
+      "clause": "11.10(b)",
+      "emitter_fields": [
+        "chain",
+        "records",
+        "record_hash"
+      ],
+      "notes": "The JSON export is deterministic and contains the complete PHI-safe trail.",
+      "requirement": "Generate accurate and complete copies of records in human-readable and electronic form.",
+      "status": "partial"
+    },
+    {
+      "clause": "11.10(c)",
+      "emitter_fields": [
+        "chain_entry_hash",
+        "chain_previous_hash",
+        "trail_hash"
+      ],
+      "notes": "Local storage, backup, retention, and access controls remain deployment responsibilities.",
+      "requirement": "Protect records so they can be readily retrieved throughout the retention period.",
+      "status": "partial"
+    },
+    {
+      "clause": "11.10(d)",
+      "emitter_fields": [
+        "actor_id"
+      ],
+      "notes": "The emitter attributes an event; authorization and provisioning are outside this module.",
+      "requirement": "Limit system access to authorized individuals.",
+      "status": "external"
+    },
+    {
+      "clause": "11.10(e)",
+      "emitter_fields": [
+        "actor_id",
+        "action",
+        "timestamp_utc",
+        "before_state",
+        "after_state",
+        "reason_code",
+        "chain_entry_hash"
+      ],
+      "notes": "This is the primary emitter coverage; qualified regulatory review is still required.",
+      "requirement": "Use secure, computer-generated, time-stamped audit trails for operator actions.",
+      "status": "partial"
+    },
+    {
+      "clause": "11.10(f)",
+      "emitter_fields": [
+        "action",
+        "reason_code",
+        "chain_sequence"
+      ],
+      "notes": "The caller must enforce workflow-specific operational checks before emission.",
+      "requirement": "Use operational checks to enforce permitted sequencing and events.",
+      "status": "external"
+    },
+    {
+      "clause": "11.10(g)",
+      "emitter_fields": [
+        "actor_id",
+        "record_id"
+      ],
+      "notes": "Identity and authority verification are not implemented by the emitter.",
+      "requirement": "Use authority checks to ensure only authorized people can use the system.",
+      "status": "external"
+    },
+    {
+      "clause": "11.10(h)",
+      "emitter_fields": [
+        "actor_id"
+      ],
+      "notes": "Device trust and endpoint controls must be supplied by the deployment.",
+      "requirement": "Use device checks to determine the validity of data sources or operation.",
+      "status": "external"
+    },
+    {
+      "clause": "11.10(i)",
+      "emitter_fields": [
+        "actor_id"
+      ],
+      "notes": "Training evidence is organization-owned and is not asserted by an audit record.",
+      "requirement": "Determine that people who develop, maintain, or use systems have education and training.",
+      "status": "external"
+    },
+    {
+      "clause": "11.10(j)",
+      "emitter_fields": [
+        "actor_id",
+        "action",
+        "reason_code"
+      ],
+      "notes": "Written policies and accountability procedures must be maintained by the deployment.",
+      "requirement": "Establish and adhere to written policies that hold individuals accountable for actions.",
+      "status": "external"
+    },
+    {
+      "clause": "11.10(k)",
+      "emitter_fields": [
+        "record_hash",
+        "trail_hash"
+      ],
+      "notes": "Documentation change control is outside the audit-trail emitter.",
+      "requirement": "Control system documentation, including distribution and revision controls.",
+      "status": "external"
+    },
+    {
+      "clause": "11.30",
+      "emitter_fields": [
+        "record_hash",
+        "chain_entry_hash",
+        "trail_hash"
+      ],
+      "notes": "The artifact provides integrity and authenticity evidence; confidentiality controls remain deployment-owned.",
+      "requirement": "Apply additional controls for open systems to ensure authenticity, integrity, and confidentiality.",
+      "status": "partial"
+    },
+    {
+      "clause": "11.50",
+      "emitter_fields": [
+        "actor_id",
+        "timestamp_utc",
+        "action"
+      ],
+      "notes": "Electronic-signature workflow is explicitly out of scope for this emitter.",
+      "requirement": "Show the signer's printed name, date/time, and meaning for electronic signatures.",
+      "status": "external"
+    },
+    {
+      "clause": "11.70",
+      "emitter_fields": [
+        "record_id",
+        "chain_entry_hash"
+      ],
+      "notes": "The emitter links audit records to the chain; electronic signatures are out of scope.",
+      "requirement": "Link electronic signatures to their respective records.",
+      "status": "external"
+    },
+    {
+      "clause": "11.100",
+      "emitter_fields": [
+        "actor_id"
+      ],
+      "notes": "Identity provisioning and signature uniqueness are explicitly out of scope.",
+      "requirement": "Ensure electronic signatures are unique to one individual and identity is verified.",
+      "status": "external"
+    },
+    {
+      "clause": "11.200",
+      "emitter_fields": [
+        "actor_id",
+        "record_id"
+      ],
+      "notes": "Electronic-signature components and controls are explicitly out of scope.",
+      "requirement": "Apply controls for electronic-signature components and linking.",
+      "status": "external"
+    },
+    {
+      "clause": "11.300",
+      "emitter_fields": [
+        "actor_id"
+      ],
+      "notes": "Credential lifecycle and password controls are deployment-owned and out of scope.",
+      "requirement": "Control identification codes and passwords used with electronic signatures.",
+      "status": "external"
+    }
+  ],
+  "record_count": 1,
+  "records": [
+    {
+      "action": "record.update",
+      "actor_id": "reviewer-001",
+      "after_state": {
+        "hash": "sha256:831b5ba77894791554e02aa30e5f5439a4d7a6e46817135eebf25c79748ca080",
+        "label": "approved"
+      },
+      "before_state": {
+        "hash": "sha256:21684e7c10383d10a1b0db5925cc0a74de0db9399dac92892cf59e0e43936f1b",
+        "label": "pending"
+      },
+      "chain_entry_hash": "sha256:a7217a88d68da9a245468992c816e867a897041c1d79211226c6afbe0c44a9e1",
+      "chain_previous_hash": "sha256:778f125d8717df1495d9a5dad67a9698187d7d5454308fa6944338e12985d630",
+      "chain_sequence": 0,
+      "reason_code": "synthetic-review",
+      "record_hash": "sha256:fc600f0adc7c3dfd060a5bfadf543149bae23a3289d7241c3f016360da44073d",
+      "record_id": "sha256:fc9e25df798998df845fc5b8b0932be59059c85306fa24015b672e41311ea279",
+      "timestamp_utc": "2026-08-04T10:00:00Z"
+    }
+  ],
+  "trail_hash": "sha256:945bd0b1b295e92c06af92bbc4e6facd5afed9ea048b2d13c6fc45d584647c01",
+  "version": 1
+}

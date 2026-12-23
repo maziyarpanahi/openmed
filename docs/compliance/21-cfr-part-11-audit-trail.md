@@ -5,6 +5,10 @@ audit-trail review in workflows that may be subject to 21 CFR Part 11. It
 records the actor, action, UTC time, before/after state references, and reason
 code. Each state is represented by a bounded label and a `sha256:` digest; raw
 source values, replacements, and clinical text are not written to the record.
+Each record is a value-free `part11.audit` event on the core
+[tamper-evident audit chain](../security/tamper-evident-audit-log.md), so Part
+11 records, DSAR events and de-identification reports can share one chain and
+one verification.
 
 This feature is an implementation aid, not a certification or legal opinion.
 The adopting organization remains responsible for system validation, access
@@ -37,7 +41,23 @@ trail.write("part11-audit-trail.json")
 Applications that already have a digest can pass a mapping such as
 `{"label": "approved", "hash": "sha256:<64 lowercase hex digits>"}`.
 State mappings containing `value`, `text`, `raw`, or other uncommitted fields
-are rejected.
+are rejected. `actor_id`, `action`, `reason_code` and state labels are
+metadata labels: up to 256 characters from letters, digits, `.`, `_`, `:`,
+`@`, `/` and `-`, starting with a letter or digit. Whitespace and free text are
+rejected before anything is appended.
+
+To verify Part 11 records together with de-identification reports, emit them
+onto the chain that holds the reports:
+
+```python
+from openmed.compliance import CoreAuditSink, Part11AuditEmitter
+from openmed.core.audit_chain import AuditChain
+
+chain = AuditChain.load("audit-chain.json")
+trail = Part11AuditEmitter(audit_sink=CoreAuditSink(chain))
+trail.emit(...)
+chain.write("audit-chain.json")  # openmed audit verify-chain audit-chain.json
+```
 
 ## Record and chain fields
 
@@ -51,15 +71,28 @@ Each exported record contains:
 | `timestamp_utc` | Normalized, timezone-aware UTC timestamp. |
 | `before_state` / `after_state` | State `label` plus `sha256:` `hash`; no raw value. |
 | `reason_code` | Controlled reason for the operation. |
-| `chain_sequence` | Position of the corresponding append-only chain entry. |
+| `chain_sequence` | Sequence number of the `part11.audit` event on the core chain. |
 | `chain_previous_hash` | Hash of the preceding chain entry. |
-| `chain_entry_hash` | Hash of the chain entry containing the record payload. |
+| `chain_entry_hash` | Hash of the chain entry holding the record's event. |
 | `record_hash` | Independent hash binding the record to its chain reference. |
 
-The JSON artifact also includes the complete `chain`, the exported `records`,
-`head_hash`, `trail_hash`, and the readiness crosswalk. `Part11AuditEmitter.verify`
-checks the chain links, every record hash, every record-to-chain payload match,
-the retained head, and the trail crosswalk. Verification is fully offline.
+The `part11.audit` event payload holds `record_id`, `actor_id`, `action`,
+`timestamp_utc`, `before_label`, `before_hash`, `after_label`, `after_hash` and
+`reason_code`.
+
+The JSON artifact (`version: 2`) also includes the complete core `chain`
+document, the exported `records`, `head_hash`, `trail_hash`, and the readiness
+crosswalk. `Part11AuditEmitter.verify` checks the chain links, every record
+hash, every record-to-event payload match, the retained head, and the trail
+crosswalk. Verification is fully offline.
+
+## Exports from OpenMed 4.x
+
+A 4.x Part 11 export (`version: 1`) embeds the 4.x compliance record chain,
+which OpenMed 5.0 no longer loads. `Part11AuditEmitter.from_dict`, `load` and
+`openmed compliance part11-export` refuse it with a message naming the
+`openmed migrate audit-chain` rule, which re-anchors the verified 4.x trail on
+a unified chain without modifying the original file.
 
 ## CLI export
 
