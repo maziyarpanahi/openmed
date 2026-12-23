@@ -166,6 +166,24 @@ deprecation headers on decision responses that do not opt in, and the
 [4.x to 5.0 guide](../migration/4.3-to-5.0.md#rest-deidentification-receipts)
 for the de-identification change.
 
+## MCP tool results
+
+The MCP tools `openmed_deidentify` and `openmed_extract_pii` (version `2.0.0`)
+return a required `receipt` member, declared in their registry output schemas
+and in `openmed/interop/tools.json`:
+
+- `openmed_deidentify` returns the de-identification result receipt described
+  above.
+- `openmed_extract_pii` returns a `pii_extraction` receipt
+  (`source_schema` `openmed.pii_extraction_result.v1`) built with
+  `openmed.core.deidentification_receipt.build_pii_extraction_receipt`: the
+  model label, language, `detector.ml` flag and span counts by canonical label
+  (each raw label normalized with `normalize_label`). Extraction redacts
+  nothing, so the receipt has no policy, method or actions.
+
+The MCP server holds no receipt key, so both receipts are unsigned
+(`"signature": null`, no content digests).
+
 ## Projections
 
 Bespoke receipts keep their own shape and project onto the envelope. A class

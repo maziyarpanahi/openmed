@@ -171,6 +171,15 @@ The server exposes `openmed_analyze_text`, `openmed_extract_pii`,
 workflow runner. The source of truth for their input and output schemas is
 `openmed/mcp/tool_registry.py`.
 
+`openmed_deidentify` and `openmed_extract_pii` (tool version `2.0.0`) return a
+required `receipt` member: a value-free
+[policy receipt](api/policy-receipts.md#mcp-tool-results) with the model,
+language and span counts by canonical label, and for de-identification the
+policy, method and detectors. It never holds text, replacements or scores, so
+an agent can pass it on with the redacted output. The MCP server holds no
+receipt key, so these receipts are unsigned; use the REST service or
+`deidentify(..., receipt_key=...)` for signed receipts.
+
 Use the [MCP client guide](mcp-clients.md) for client configuration and
 authenticated remote deployment. Prefer stdio or loopback. Do not bind an
 unauthenticated server to a public interface.
