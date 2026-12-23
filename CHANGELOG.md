@@ -23,6 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spans carry one keyed `text_span` locator each, and a stored 4.x span still
   decodes with an empty list and a `legacyMapping` decoding note. Shared
   vectors in `tests/fixtures/parity/evidence_ref_v1.json` (#6007).
+- OpenMedKit Swift attaches a value-free `OpenMedPolicyReceipt` to every
+  `DeidentificationResult` and `PolicyDeidentificationResult` (`receipt`, also
+  written to the result JSON): policy name, version and digest, span counts by
+  canonical label and action, optional model and bundle digests, and, with a
+  caller-supplied key set through `OpenMedReceiptOptions`, keyed input and
+  output digests and an HMAC-SHA256 signature that
+  `OpenMedReceiptVerifier.verifyPolicyReceipt` and Python's
+  `verify_policy_receipt` accept. Shared vectors in
+  `tests/fixtures/parity/deidentification_receipt_v1.json` (#6009).
 
 ## [4.3.0] - 2026-12-22
 
