@@ -183,6 +183,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nukta-bearing letter, accept the oblique `निर्देशों` after `नए सिस्टम`, share
   the polite tool verbs across both tool expressions and accept `upload करो`
   (#5943).
+- Reject `id2label` maps in `build_label_info` whose keys are not exactly
+  the integers `0..n-1` or whose labels are not strings, instead of silently
+  shifting later labels onto the wrong class. The `InputError` names the
+  first missing id, never label text, and carries `details["reason"]`
+  (`empty`, `non_integer_id`, `missing_id` or `non_string_label`) (#6038).
 
 ### Deprecated
 
