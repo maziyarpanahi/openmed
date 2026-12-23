@@ -54,7 +54,7 @@ Env equivalents: `OPENMED_MCP_TRANSPORT`, `OPENMED_MCP_HOST`,
 | --- | --- | --- |
 | `openmed_analyze_text` | clinical NER | `text`, `model_name` (`disease_detection_superclinical`), `confidence_threshold`, `group_entities`, `aggregation_strategy`, `sentence_*`, `keep_alive` |
 | `openmed_extract_pii` | detect PII/PHI spans | `text`, `model_name` (default PII model), `confidence_threshold` (0.5), `use_smart_merging`, `lang`, `normalize_accents` |
-| `openmed_deidentify` | mask/remove/replace/hash/shift dates | `text`, `method` (`mask`), `confidence_threshold` (0.7), `keep_year`, `shift_dates`, `date_shift_days`, `keep_mapping`, `lang` |
+| `openmed_deidentify` | mask/remove/replace/hash/shift dates | `text`, `method` (`mask`), `confidence_threshold` (0.7), `keep_year`, `date_shift_days`, `keep_mapping`, `lang` |
 | `openmed_list_models` | list registry models | `category`, `pii_language`, `limit` |
 | `openmed_list_pii_languages` | supported PII languages + default models | — |
 | `openmed_loaded_models` | resident-model status of the MCP runtime | — |

@@ -23,6 +23,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   release-gates workflows run it, and `openmed.eval.release_readiness` requires
   a clean report from 5.0.0 on, so 4.3 patch candidates are unaffected (#5117).
 
+### Removed
+
+- The `shift_dates` boolean alias, deprecated in 4.3, is gone from
+  `openmed.deidentify`, `openmed.adeidentify`, `DocumentStreamDeidentifier`,
+  `StreamingDeidentifier`, `Pipeline.run`, `PrivacyGatewayConfig`, the interop
+  tool arguments, the MCP `openmed_deidentify` tool (contract version 2.0.0),
+  the REST `/pii/deidentify`, `/pii/deidentify/stream` and `/jobs` bodies, the
+  GraphQL `DeidentifyInput`, the gRPC `DeidentifyRequest` (field 6 reserved)
+  and the TypeScript and Go REST clients. Select date shifting with
+  `method="shift_dates"`; a REST body that still sends `shift_dates` returns
+  `422 validation_error`. The `OpenMed-Deprecation` header, the MCP
+  `deprecation_notice` and `SHIFT_DATES_NOTICE` went with it. See
+  [Date shift boolean alias](docs/migration/4.3-to-5.0.md#date-shift-boolean-alias)
+  (#5170).
+
 ### Fixed
 
 - `scripts/release/deprecation_gate.py` accepts a major-release removal of a

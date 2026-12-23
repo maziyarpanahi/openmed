@@ -1,5 +1,11 @@
 {
   "_comment": "Records intentional, announced breaking changes to the openmed public API. Each key is a 'module.name' location (matching the differ's report) and each value is a short justification citing the deprecation cycle. See docs/compliance/api-deprecation-policy.md. Entries here are how you tell check_public_api.py that a removal or incompatible signature change is sanctioned rather than accidental. Remove an entry once the corresponding member no longer exists in the baseline. The separate 'experimental_reclassifications' table names baselined stable members that may be re-marked experimental; re-marking withdraws the compatibility promise, so it needs its own justified entry and an announced_breaks entry does not cover it. Changes to members the baseline already records as experimental never need an entry.",
-  "announced_breaks": {},
+  "announced_breaks": {
+    "openmed.DocumentStreamDeidentifier": "5.0 removes the shift_dates boolean alias from DocumentStreamDeidentifier, deprecated since 4.3 with removal in 5.0; use method=\"shift_dates\". See docs/migration/4.3-to-5.0.md#date-shift-boolean-alias.",
+    "openmed.StreamingDeidentifier": "5.0 removes the shift_dates boolean alias from StreamingDeidentifier, deprecated since 4.3 with removal in 5.0; use method=\"shift_dates\". See docs/migration/4.3-to-5.0.md#date-shift-boolean-alias.",
+    "openmed.adeidentify": "5.0 removes the shift_dates boolean alias from adeidentify, deprecated since 4.3 with removal in 5.0; use method=\"shift_dates\". See docs/migration/4.3-to-5.0.md#date-shift-boolean-alias.",
+    "openmed.deidentify": "5.0 removes the shift_dates boolean alias from deidentify, deprecated since 4.3 with removal in 5.0; use method=\"shift_dates\". See docs/migration/4.3-to-5.0.md#date-shift-boolean-alias.",
+    "openmed.interop.PrivacyGatewayConfig": "5.0 removes the shift_dates boolean alias from PrivacyGatewayConfig, deprecated since 4.3 with removal in 5.0; use method=\"shift_dates\". See docs/migration/4.3-to-5.0.md#date-shift-boolean-alias."
+  },
   "experimental_reclassifications": {}
 }

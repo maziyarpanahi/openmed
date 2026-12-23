@@ -394,7 +394,6 @@ class Pipeline:
         *,
         method: str = "mask",
         keep_year: bool = False,
-        shift_dates: Optional[bool] = None,
         date_shift_days: Optional[int] = None,
         patient_key: Optional[str | bytes] = None,
         date_shift_max_days: Optional[int] = None,
@@ -447,7 +446,6 @@ class Pipeline:
 
         effective_method = pii._resolve_deidentification_method(
             cast("DeidentificationMethod", method),
-            shift_dates,
             date_shift_days,
             patient_key=patient_key,
             date_shift_max_days=date_shift_max_days,

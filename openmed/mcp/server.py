@@ -128,7 +128,6 @@ from openmed.structured.decision import (
     decide,
 )
 from openmed.utils.deprecation import (
-    SHIFT_DATES_NOTICE,
     deprecated,
     deprecated_parameter,
 )
@@ -756,7 +755,6 @@ def openmed_deidentify(
     model_name: str = DEFAULT_PII_MODELS["en"],
     confidence_threshold: float = 0.7,
     keep_year: bool = False,
-    shift_dates: Optional[bool] = None,
     date_shift_days: Optional[int] = None,
     keep_mapping: bool = False,
     use_smart_merging: bool = True,
@@ -780,7 +778,6 @@ def openmed_deidentify(
         model_name=model_name,
         confidence_threshold=confidence_threshold,
         keep_year=keep_year,
-        shift_dates=shift_dates,
         date_shift_days=date_shift_days,
         keep_mapping=keep_mapping,
         use_smart_merging=use_smart_merging,
@@ -797,11 +794,6 @@ def openmed_deidentify(
             model_name=payload.model_name,
             confidence_threshold=payload.confidence_threshold,
             keep_year=payload.keep_year,
-            **(
-                {"shift_dates": payload.shift_dates}
-                if payload.shift_dates is not None
-                else {}
-            ),
             date_shift_days=payload.date_shift_days,
             keep_mapping=payload.keep_mapping,
             config=runtime.config,
@@ -821,11 +813,6 @@ def openmed_deidentify(
         payload.keep_alive,
         operation,
     )
-    if shift_dates is not None:
-        response["metadata"] = {
-            **response.get("metadata", {}),
-            "deprecation_notice": SHIFT_DATES_NOTICE,
-        }
     return validate_registered_tool_output("openmed_deidentify", response)
 
 

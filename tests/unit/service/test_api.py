@@ -604,10 +604,32 @@ def test_pii_deidentify_keep_mapping_includes_mapping_key(client, monkeypatch):
     assert payload["mapping"] == {"[NAME]": "Maria Garcia"}
 
 
-def test_pii_deidentify_shift_dates_alias_promotes_method(client, monkeypatch):
+@pytest.mark.parametrize(
+    "endpoint", ["/pii/deidentify", "/pii/deidentify/stream", "/jobs"]
+)
+@pytest.mark.parametrize("flag", [True, False])
+def test_removed_shift_dates_field_returns_validation_error(
+    client, monkeypatch, endpoint, flag
+):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("a rejected request reached de-identification")
+
+    monkeypatch.setattr(openmed, "deidentify", forbidden)
+    payload = {"text": "synthetic", "shift_dates": flag}
+    if endpoint == "/jobs":
+        payload = {"documents": [{"text": "synthetic"}], "shift_dates": flag}
+
+    response = client.post(endpoint, json=payload)
+
+    payload = _assert_error_payload(response, 422, "validation_error")
+    assert payload["error"]["details"][0]["field"] == "body.shift_dates"
+    assert "OpenMed-Deprecation" not in response.headers
+
+
+def test_pii_deidentify_canonical_shift_method_forwards_offset(client, monkeypatch):
     def fake_deidentify(*args, **kwargs):
         assert kwargs["method"] == "shift_dates"
-        assert kwargs["shift_dates"] is True
+        assert "shift_dates" not in kwargs
         assert kwargs["date_shift_days"] == 30
         return _sample_deid_result(method="shift_dates")
 
@@ -615,34 +637,11 @@ def test_pii_deidentify_shift_dates_alias_promotes_method(client, monkeypatch):
 
     response = client.post(
         "/pii/deidentify",
-        json={
-            "text": "Paciente: Maria Garcia",
-            "shift_dates": True,
-            "date_shift_days": 30,
-        },
+        json={"text": "synthetic", "method": "shift_dates", "date_shift_days": 30},
     )
 
     assert response.status_code == 200
-    from openmed.utils.deprecation import SHIFT_DATES_NOTICE
-
-    assert response.headers["OpenMed-Deprecation"] == SHIFT_DATES_NOTICE
     assert response.json()["method"] == "shift_dates"
-
-
-def test_pii_deidentify_invalid_shift_dates_combination_returns_validation_error(
-    client,
-):
-    response = client.post(
-        "/pii/deidentify",
-        json={
-            "text": "Paciente: Maria Garcia",
-            "method": "shift_dates",
-            "shift_dates": False,
-        },
-    )
-
-    payload = _assert_error_payload(response, 422, "validation_error")
-    assert payload["error"]["details"][0]["field"] == "body"
 
 
 def test_pii_deidentify_date_shift_days_requires_shift_method(client):

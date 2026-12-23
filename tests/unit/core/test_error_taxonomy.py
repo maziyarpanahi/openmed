@@ -210,7 +210,7 @@ def test_malformed_public_pii_input_raises_input_error_end_to_end(subtests) -> N
 
 def test_invalid_selectors_do_not_echo_untrusted_values(subtests) -> None:
     for call in [
-        lambda secret: _resolve_deidentification_method(secret, None, None),
+        lambda secret: _resolve_deidentification_method(secret, None),
         lambda secret: validate_language(secret),
         lambda secret: validate_output_format(secret),
     ]:

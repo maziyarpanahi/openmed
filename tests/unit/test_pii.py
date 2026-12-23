@@ -687,38 +687,11 @@ class TestDeidentify:
             "02/15/2020": "01/16/2020",
         }
 
-    @patch("openmed.core.pii.extract_pii")
-    def test_deidentify_shift_dates_alias_promotes_method(self, mock_extract):
-        """Test the legacy shift_dates boolean is treated as an alias."""
-        mock_extract.return_value = PredictionResult(
-            text="DOB 01/15/2020",
-            entities=[
-                EntityPrediction(
-                    text="01/15/2020", label="DATE", start=4, end=14, confidence=0.95
-                )
-            ],
-            model_name="test",
-            timestamp=datetime.now().isoformat(),
-        )
-
-        result = deidentify(
-            "DOB 01/15/2020",
-            method="mask",
-            shift_dates=True,
-            date_shift_days=30,
-        )
-
-        assert result.method == "shift_dates"
-        assert result.deidentified_text == "DOB 02/14/2020"
-
-    def test_deidentify_rejects_conflicting_shift_dates_flag(self):
-        """Test contradictory shift_dates combinations raise an error."""
-        with pytest.raises(ValueError, match="shift_dates=false conflicts"):
-            deidentify(
-                "DOB 01/15/2020",
-                method="shift_dates",
-                shift_dates=False,
-            )
+    def test_deidentify_rejects_removed_shift_dates_flag(self):
+        """Test the shift_dates boolean removed in OpenMed 5.0 is rejected."""
+        for flag in (True, False):
+            with pytest.raises(TypeError, match="shift_dates"):
+                deidentify("DOB 01/15/2020", method="mask", shift_dates=flag)
 
     def test_deidentify_rejects_date_shift_days_without_shift_method(self):
         """Test date_shift_days requires shift_dates mode."""
