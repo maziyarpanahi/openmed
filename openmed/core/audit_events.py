@@ -193,6 +193,15 @@ _BUILTIN_EVENTS: Final[dict[str, dict[str, AuditEventField]]] = {
         "text_hashes": _field(_K.DIGEST_LIST),
         "destructive": _field(_K.FLAG),
     },
+    "audit_chain.anchor": {
+        "legacy_format": _field(_K.CODE),
+        "legacy_version": _field(_K.COUNT, required=False),
+        "legacy_entry_count": _field(_K.COUNT),
+        "legacy_genesis_hash": _field(_K.DIGEST),
+        "legacy_head_hash": _field(_K.DIGEST),
+        "legacy_document_hash": _field(_K.DIGEST),
+        "legacy_trail_hash": _field(_K.DIGEST, required=False),
+    },
     "part11.audit": {
         "record_id": _field(_K.LABEL),
         "actor_id": _field(_K.LABEL),

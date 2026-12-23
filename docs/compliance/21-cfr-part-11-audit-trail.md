@@ -92,7 +92,16 @@ A 4.x Part 11 export (`version: 1`) embeds the 4.x compliance record chain,
 which OpenMed 5.0 no longer loads. `Part11AuditEmitter.from_dict`, `load` and
 `openmed compliance part11-export` refuse it with a message naming the
 `openmed migrate audit-chain` rule, which re-anchors the verified 4.x trail on
-a unified chain without modifying the original file.
+a unified chain without modifying the original file:
+
+```bash
+openmed audit verify-chain part11-audit-trail.json  # read-only check
+openmed migrate audit-chain part11-audit-trail.json --output audit-chain.json
+openmed audit verify-chain audit-chain.json --legacy part11-audit-trail.json
+```
+
+Emit new Part 11 records onto the new chain with
+`Part11AuditEmitter(AuditChain.load("audit-chain.json"))`.
 
 ## CLI export
 
