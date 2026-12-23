@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The terminology system URIs, aliases and restricted-system list moved to
+  the dependency-free `openmed.core.code_systems`;
+  `openmed.clinical.grounding.systems` re-exports the same objects. `openmed-med-codes` uses that table, so it
+  refuses exactly the systems grounding restricts, and an isolation test keeps
+  the server from loading `openmed.mcp.server`, `openmed.core.pii`,
+  `openmed.clinical`, `torch` or `transformers` (#5150).
 - `openmed-mcp` refuses non-local transports. Streamable HTTP and SSE start
   only on `localhost`, `127.0.0.0/8` or `::1`; any other host exits with a
   usage error before binding (or raises `ConfigurationError` from

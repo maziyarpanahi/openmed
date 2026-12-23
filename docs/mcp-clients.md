@@ -178,9 +178,18 @@ clinical text through the authenticated REST service.
 
 `openmed-med-codes` is a second, separate MCP server for code lookups. It takes
 codes and short terms only, never patient text, so it may run in a hosted
-agent or listen on a network interface. It does not import the PHI-capable
-OpenMed modules. Every tool is declared `phi_free`, read-only, idempotent and
-closed-world, and the server refuses to register any other kind of tool.
+agent or listen on a network interface. Every tool is declared `phi_free`,
+read-only, idempotent and closed-world, and the server refuses to register any
+other kind of tool.
+
+The server is import-isolated from the PHI-capable side of OpenMed: importing
+or running it never loads `openmed.mcp.server`, `openmed.mcp.tool_registry`,
+`openmed.core.pii`, `openmed.clinical`, `openmed.service.privacy_gateway`,
+`openmed.agent`, `torch`, `transformers`, `onnxruntime` or `mlx`.
+`tests/unit/mcp/test_med_codes_isolation.py` checks this in a clean
+interpreter and scans every med-codes module for lazy imports too. The
+code-system URIs, aliases and restricted-system list come from
+`openmed.core.code_systems`, the same table clinical grounding uses.
 
 | Tool | Purpose |
 | --- | --- |

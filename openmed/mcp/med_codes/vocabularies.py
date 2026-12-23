@@ -8,7 +8,9 @@ integrations.
 
 This module reads release formats directly instead of importing
 ``openmed.clinical.grounding``: that package's parent imports PHI-capable
-modules, which a PHI-free server must not load.
+modules, which a PHI-free server must not load. System URIs, aliases and the
+restricted-system list come from :mod:`openmed.core.code_systems`, the table
+grounding also uses, so both refuse the same systems.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
+from openmed.core.code_systems import RESTRICTED_SYSTEMS, SYSTEM_ALIASES, SYSTEM_URIS
 from openmed.core.errors import ConfigurationError
 
 __all__ = [
@@ -56,14 +59,15 @@ class _System:
 SUPPORTED_SYSTEMS: Mapping[str, _System] = {
     system.key: system
     for system in (
-        _System("icd10cm", "http://hl7.org/fhir/sid/icd-10-cm", "ICD-10-CM"),
-        _System(
-            "hpo", "http://human-phenotype-ontology.org", "Human Phenotype Ontology"
-        ),
-        _System("loinc", "http://loinc.org", "LOINC"),
-        _System("rxnorm", "http://www.nlm.nih.gov/research/umls/rxnorm", "RxNorm"),
-        _System("mesh", "https://www.nlm.nih.gov/mesh", "MeSH"),
-        _System("cvx", "http://hl7.org/fhir/sid/cvx", "CVX"),
+        _System(key, SYSTEM_URIS[key], title)
+        for key, title in (
+            ("icd10cm", "ICD-10-CM"),
+            ("hpo", "Human Phenotype Ontology"),
+            ("loinc", "LOINC"),
+            ("rxnorm", "RxNorm"),
+            ("mesh", "MeSH"),
+            ("cvx", "CVX"),
+        )
     )
 }
 # Systems that appear only as crosswalk sources or targets.
@@ -80,35 +84,16 @@ _CROSSWALK_SYSTEMS: Mapping[str, _System] = {
         ),
     )
 }
-RESTRICTED_SYSTEMS = frozenset({"snomed", "cpt", "umls"})
-
+# The shared aliases, except that "icd10" names WHO ICD-10 here: it is a
+# crosswalk target distinct from ICD-10-CM.
 _SYSTEM_ALIASES: Mapping[str, str] = {
-    "icd10cm": "icd10cm",
-    "icd-10-cm": "icd10cm",
-    "icd_10_cm": "icd10cm",
-    "hpo": "hpo",
-    "hp": "hpo",
-    "loinc": "loinc",
-    "rxnorm": "rxnorm",
-    "rx-norm": "rxnorm",
-    "rx_norm": "rxnorm",
-    "mesh": "mesh",
-    "cvx": "cvx",
+    **SYSTEM_ALIASES,
     "icd10": "icd10",
     "icd-10": "icd10",
     "icd10cn": "icd10cn",
     "icd-10-cn": "icd10cn",
     "chpo": "chpo",
     "openmed-indic-alias": "openmed-indic-alias",
-    "snomed": "snomed",
-    "snomed-ct": "snomed",
-    "snomedct": "snomed",
-    "snomed_ct": "snomed",
-    "sct": "snomed",
-    "cpt": "cpt",
-    "cpt4": "cpt",
-    "cpt-4": "cpt",
-    "umls": "umls",
 }
 
 BUNDLED_CROSSWALKS = (
