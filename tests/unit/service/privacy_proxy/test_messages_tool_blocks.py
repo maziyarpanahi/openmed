@@ -278,7 +278,7 @@ def test_non_text_tool_result_content_is_refused(media: dict[str, Any]) -> None:
         )
 
     assert response.status_code == 400
-    assert response.json()["error"]["details"]["reason"] == "content_block_unsupported"
+    assert response.json()["error"]["openmed_reason"] == "content_block_unsupported"
     for sentinel in SENTINELS:
         assert sentinel not in response.text
     assert transport.payloads == []
@@ -380,7 +380,7 @@ def test_malformed_tool_blocks_return_coded_400_without_text(
         response = client.post("/v1/messages", json=body)
 
     assert response.status_code == 400
-    assert response.json()["error"]["details"]["reason"] == reason
+    assert response.json()["error"]["openmed_reason"] == reason
     for sentinel in SENTINELS:
         assert sentinel not in response.text
     assert transport.payloads == []
@@ -399,7 +399,7 @@ def test_tool_blocks_are_refused_in_the_system_prompt(block: dict[str, Any]) -> 
         response = client.post("/v1/messages", json=body)
 
     assert response.status_code == 400
-    assert response.json()["error"]["details"]["reason"] == "content_block_unsupported"
+    assert response.json()["error"]["openmed_reason"] == "content_block_unsupported"
     assert transport.payloads == []
 
 
@@ -419,7 +419,7 @@ def test_text_under_tool_input_type_keys_counts_toward_the_text_limit() -> None:
         response = client.post("/v1/messages", json=body)
 
     assert response.status_code == 413
-    assert response.json()["error"]["details"]["reason"] == "text_length_exceeded"
+    assert response.json()["error"]["openmed_reason"] == "text_length_exceeded"
     assert transport.payloads == []
 
 

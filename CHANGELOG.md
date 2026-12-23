@@ -16,6 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   byte. An image or other non-text block inside a tool result is refused with
   `content_block_unsupported` (#5122).
 
+### Changed
+
+- `openmed.service.privacy_proxy` answers errors in the shape each client
+  SDK parses: the OpenAI error shape (`type`, `param`, `code`) on the
+  chat-completions routes and the Messages shape
+  (`{"type": "error", "error": {...}}`) on `/v1/messages`, including host,
+  authentication and body-size rejections and errors inside streams. Both
+  carry the OpenMed reason under `openmed_reason` and keep their status
+  codes; the chat shape keeps the 4.x `code`, `message` and `details` fields
+  (#5131).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
