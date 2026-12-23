@@ -288,6 +288,21 @@ legacy module warns in 4.3 and is scheduled for removal in 5.0.
 from openmed.interop.fhir.bulk import deidentify_ndjson
 ```
 
+### Secret redaction in `openmed redact`
+
+In 5.0, `openmed redact` (and `redact-files`) also redacts secrets such as API
+keys, access tokens, authorization header values, and private-key blocks by
+default, and the PHI-free report adds `secret_counts`, `detectors`, and a
+`source` field on each offset. Pass `--only pii` or `--no-secrets` to keep the
+4.x PII-only output. `--only secrets` redacts secrets without loading a model.
+
+```bash
+# 4.x output: PII only
+openmed redact in.txt out.txt --only pii
+```
+
+[File redaction secrets](guides/file-redaction.md#secrets)
+
 
 ### Date shift boolean alias
 
