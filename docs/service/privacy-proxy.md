@@ -158,6 +158,11 @@ transport becomes the `local_only` provider `injected-transport`, with one
 route that serves every model alias. `transport` and `route_table` are
 mutually exclusive, and every `upstreams` key must be a declared provider.
 
+The Responses and embeddings routes are routed the same way as chat
+completions, with the request's `model` and the `x-openmed-task` header
+(`chat` without it), and are refused with the same reasons before any
+transport call.
+
 `PrivacyProxy.route(prepared)` returns the decision and its transport, and
 `PrivacyProxy.call(prepared, routed=...)` calls that transport without
 resolving again. `decision.to_safe_dict()` holds the outcome, reason code,
@@ -303,6 +308,191 @@ that fails part-way ends with an error event, no receipt and no `[DONE]`.
 
 When you assemble streamed text, skip chunks whose `choices` list is empty,
 as you would for the final usage chunk of OpenAI-compatible servers.
+## Responses API
+
+`POST /v1/responses` and `POST /responses` accept the non-streaming OpenAI
+Responses request shape, which current OpenAI SDKs and agent frameworks call
+by default. Text goes through the same detector, tripwire and request-scoped
+placeholder map as the chat route:
+
+- `input` as a string, or a list of items: messages (string content, or
+  `input_text` and `output_text` parts, plus `refusal` parts on assistant
+  turns), `function_call` arguments and `function_call_output` outputs;
+- `instructions`;
+- other free-form string fields, such as `metadata` and `user`.
+
+`tools`, `tool_choice` and `text` (including `text.format` JSON schemas) are
+the contract the model must follow, so they are forwarded unredacted. They
+are scanned first, and an identifier found there refuses the request with
+`tool_definition_contains_identifier`. Item types, roles, call ids, function
+names and settings such as `reasoning`, `include` and `store` are forwarded
+unchanged.
+
+The transport receives `metadata["api"] == "responses"`.
+`OpenAICompatibleUpstream` posts these requests to `<base_url>/responses`.
+The proxy restores placeholders in the returned `output` items, including
+function-call arguments. Echoed request fields such as `instructions` and
+`metadata` are returned with the client's own values. A transport that
+returns plain text or a chat completion gets one assistant `message` item.
+Each response carries a [policy receipt](#policy-receipts).
+
+These requests are refused with HTTP 400 `privacy_proxy_invalid_request`
+before the extractor or the transport runs:
+
+| Reason | Request |
+| --- | --- |
+| `unsupported_content_part` | An image, audio, file or other non-text part, in a message or a function-call output |
+| `unsupported_input_item` | An item other than a message, `function_call` or `function_call_output`, such as `reasoning` or `item_reference` |
+| `invalid_input_item` | A malformed item, for example a function call without `arguments` |
+| `stream_unsupported` | `"stream": true` |
+| `previous_response_unsupported` | `previous_response_id` |
+| `conversation_unsupported` | `conversation` |
+| `background_unsupported` | `"background": true` |
+| `prompt_template_unsupported` | A stored `prompt` template |
+| `tool_definition_contains_identifier` | An identifier in `tools`, `tool_choice` or `text` |
+| `input_required`, `instructions_invalid`, `message_role_invalid`, `message_content_required`, `message_content_invalid`, `model_invalid`, `stream_invalid` | Shape errors |
+
+Streaming and server-side conversation state (`previous_response_id`,
+`conversation`) are planned follow-ups. Both need the provider to hold
+context that the proxy cannot restore locally, so they stay refused until
+that state is handled.
+
+## Embeddings
+
+`POST /v1/embeddings` and `POST /embeddings` accept `input` as one string or
+a list of strings. Each input is redacted on its own with the configured
+policy and tripwire, and only the redacted text reaches the transport. A
+string input is forwarded as a string, a list as a list. `model`,
+`encoding_format` and `dimensions` are forwarded unchanged; other string
+fields, such as `user`, are redacted. If any input fails redaction or the
+tripwire, the whole batch is refused.
+
+The transport receives `metadata["api"] == "embeddings"`, and
+`OpenAICompatibleUpstream` posts these requests to `<base_url>/embeddings`.
+The vectors come back unchanged, as float lists or base64 strings. Nothing
+is restored, because the response holds no text. A local transport may
+return a bare list of vectors, which the proxy wraps into the OpenAI list
+shape. The transport must return one non-empty, finite vector per input;
+anything else fails with `502 privacy_proxy_transport_failed` and reason
+`invalid_transport_response`. Each response carries a
+[policy receipt](#policy-receipts) with `inputs` and `vectors` counts.
+
+These requests are refused with HTTP 400 `privacy_proxy_invalid_request`
+before the extractor or the transport runs:
+
+| Reason | Request |
+| --- | --- |
+| `token_input_unsupported` | A token array, or a list of token arrays. Token IDs cannot be redacted, so send text. |
+| `input_required` | No input, an empty list, or an empty string |
+| `input_invalid` | Anything other than a string or a list of strings |
+| `model_invalid` | An empty or non-string `model` |
+
+The number of inputs counts against `OPENMED_PRIVACY_PROXY_MAX_MESSAGES`,
+and their characters against `OPENMED_PRIVACY_PROXY_MAX_TEXT_CHARS`.
+
+Vectors of redacted text differ from vectors of the raw text. Identifiers
+are replaced by placeholders before embedding, and the same identifier gets a
+different placeholder in each input and each request. Documents and queries
+therefore never share an identifier token: retrieval by a name or record
+number does not work through the proxy, while retrieval by the remaining
+clinical content does. Build an index and query it through the same proxy
+policy and redaction model, and do not mix its vectors with vectors of
+unredacted text.
+
+## Responses and embeddings receipts
+
+The Responses and embeddings routes return a value-free
+[`PolicyReceipt`](../api/policy-receipts.md) as the top-level
+`openmed_receipt` member, and its digest in the `x-openmed-receipt-id`
+header. The receipt records:
+
+- `receipt_type` `privacy_proxy.<api>` and the `api` label;
+- the redaction policy (`policy_id` `privacy_proxy.<policy name>` and a
+  digest of its settings) and a digest of the redaction model name;
+- counts: `text_units` sent through the redactor, `placeholders_sent` to the
+  transport, `placeholders_restored` in the response (Responses only), and
+  `inputs` and `vectors` for embeddings;
+- a digest of the request id, the transport type, and for an upstream its
+  `endpoint_hash`.
+
+It never holds text, placeholders, the replacement map, URLs or credentials.
+The receipt is signed with the same receipt signing key settings as
+[chat-completion receipts](#policy-receipts), resolved before the transport is
+called, and is unsigned without a key. When the request was routed it carries
+the same `route.*` section.
+
+Both receipt builders live in one module, `openmed.service.privacy_proxy.receipts`:
+`proxy_policy_receipt()` builds the chat-completion receipt, whose header
+repeats `labels.receipt_id`, and `privacy_proxy_receipt()` builds the receipt
+of the API-shaped routes, whose header carries the receipt digest. Each signs
+when given an active `SigningKey`.
+
+## Remote upstreams
+
+To send redacted requests to a remote OpenAI-compatible provider, pass an
+`OpenAICompatibleUpstream` as the transport. Nothing remote is configured by
+default, and the proxy never builds an upstream on its own.
+
+```python
+from openmed.service.privacy_proxy import create_app
+from openmed.service.privacy_proxy.upstreams import OpenAICompatibleUpstream
+
+upstream = OpenAICompatibleUpstream(
+    "https://llm.example.org/v1",
+    credential_file="/run/secrets/upstream_api_key",
+)
+app = create_app(transport=upstream)
+```
+
+The upstream posts the redacted request body unchanged to
+`<base_url>/chat/completions`, or to `<base_url>/responses` and
+`<base_url>/embeddings` for the [Responses](#responses-api) and
+[embeddings](#embeddings) routes. It sends the credential as
+`Authorization: Bearer <key>`. With `"stream": true` it reads the provider's
+server-sent events, one JSON chunk per `data:` line, and the proxy restores
+them as usual. Each call runs in this order:
+
+1. **Egress decision.** The [service egress policy](../serving/egress-policy.md)
+   must allow the provider origin for the `privacy_gateway` purpose. A denial
+   returns `503 privacy_proxy_not_configured` with reason `egress_denied`.
+   It happens before the credential is read or the body is serialized, so no
+   socket is opened.
+2. **Credential.** The key is read from the mounted secret file on every
+   call, so a rotated secret takes effect without a restart. The file is also
+   checked when the upstream is created. Under the production profile, a file
+   that other users can read is refused, the same rule as other
+   [mounted secret files](../security/key-management.md#service-credentials-from-mounted-secret-files).
+   Headers from the inbound request, such as a client's own `Authorization`,
+   are never forwarded.
+   Leave `credential_file` unset for a local server that needs no key.
+3. **Body budget.** The serialized body must fit the egress rule's
+   `max_request_bytes`.
+4. **Send.** The client never follows redirects, ignores proxy and `.netrc`
+   environment settings, and connects only to addresses the policy checked. A
+   redirect response is refused with `upstream_redirect_refused`.
+
+Allow the provider with an egress rule that permits credentials. The
+production profile denies any destination without a rule.
+
+```bash
+OPENMED_EGRESS_RULES='[{"purposes": ["privacy_gateway"], "destination": "https://llm.example.org", "allow_credentials": true}]'
+```
+
+`timeout` (default 60 seconds) bounds each read, write and pool wait and must
+fit the rule's `max_timeout_seconds`. `connect_timeout` defaults to 10
+seconds. A non-streaming response larger than `max_response_bytes` (16 MiB)
+or a stream event larger than `max_event_bytes` (1 MiB) is refused.
+
+Upstream errors carry a reason code only. The provider URL, the credential,
+the request body and the provider's own error body never appear in proxy
+responses, exceptions or logs. HTTPX request logging is suppressed while an
+upstream call runs. The only provider reference the upstream records is
+`upstream.endpoint_hash`, the SHA-256 digest of the base URL, also returned
+by `upstream.audit_metadata()`.
+
+`EgressCheckedUpstream` holds these guarantees for every provider shape. A
+provider subclass sets `api_paths`, implements `credential_headers()` and may
+override `stream_item()` for its stream events.
 
 ## Inbound protections
 
@@ -341,11 +531,11 @@ Authentication reuses the REST service settings and is off unless
 `OPENMED_SERVICE_AUTH_ENABLED=true`. API keys
 (`OPENMED_SERVICE_AUTH_API_KEYS`) and JWT bearer tokens
 (`OPENMED_SERVICE_AUTH_JWKS` or `OPENMED_SERVICE_AUTH_JWKS_FILE`) work as
-described in [REST authentication](../serving/authentication.md). Both
-completion routes require the `pii:write` scope, the same scope as
-`POST /privacy-gateway/complete`. They require credentials even when
+described in [REST authentication](../serving/authentication.md). The
+completion, Responses and embeddings routes require the `pii:write` scope, the same scope
+as `POST /privacy-gateway/complete`. They require credentials even when
 `OPENMED_SERVICE_AUTH_DENY_BY_DEFAULT=false`. To use other scopes, pass an
-`auth_config` whose `route_scopes` already lists the two routes.
+`auth_config` whose `route_scopes` already lists the routes.
 
 ```bash
 OPENMED_SERVICE_AUTH_ENABLED=true \
@@ -376,18 +566,21 @@ replacement map.
 | 400 | `bad_request` | Untrusted `Host` header (shared service envelope) |
 | 401 / 403 / 429 | `authentication_required`, `invalid_credentials`, `forbidden`, `auth_rate_limited` | Shared service auth envelope |
 | 413 | `request_size_exceeded` | Body over the byte limit (shared operational-limit envelope) |
-| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid` |
+| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid`; also the reasons in [Responses API](#responses-api) and [Embeddings](#embeddings) |
 | 413 | `privacy_proxy_limit_exceeded` | `message_count_exceeded`, `text_length_exceeded` |
 | 400 | `privacy_proxy_redaction_failed` | `redaction_failed`, `outbound_tripwire_detected`, `placeholder_collision` and policy reasons |
-| 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response` |
+| 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response`; for upstreams `upstream_redirect_refused`, `upstream_unauthorized`, `upstream_rate_limited`, `upstream_client_error`, `upstream_server_error`, `upstream_unexpected_status`, `upstream_unreachable`, `upstream_invalid_response`, `upstream_response_too_large`, `upstream_request_invalid`, `upstream_api_unsupported` |
 | 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk` and restoration reasons |
 | 502 | `privacy_proxy_error` | `privacy_proxy_error` (unexpected failure) |
-| 503 | `privacy_proxy_not_configured` | `missing_transport`, `receipt_key_unavailable` and the model-router reasons listed under [Model routing](#model-routing) |
+| 503 | `privacy_proxy_not_configured` | `missing_transport`, `receipt_key_unavailable` and the model-router reasons listed under [Model routing](#model-routing); for upstreams `egress_denied`, `upstream_credential_unavailable` |
+| 504 | `privacy_proxy_timeout` | `upstream_timeout` (upstreams) |
 | Stream event | `privacy_proxy_timeout` | `stream_duration_exceeded` |
 
 These checks cover inbound requests only. With a route table, the model router
-decides which provider receives the redacted payload. An injected transport
-still decides where redacted payloads go.
+decides which provider receives the redacted payload; without one, the
+transport you inject decides. Use an upstream from
+[Remote upstreams](#remote-upstreams) to put remote calls under the egress
+policy.
 
 This is a privacy boundary, not a compliance certification or a clinical
 decision system. Use synthetic fixtures in development and validate residual

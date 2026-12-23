@@ -5,7 +5,10 @@ text locally, and passes only the redacted JSON document to an injected
 transport.  Placeholder mappings stay in the request call stack and are
 never included in transport metadata, responses, or logs.  A second route
 without the ``/v1`` prefix is provided for clients whose base URL already
-contains the version path.
+contains the version path.  ``POST /v1/responses`` accepts the OpenAI
+Responses shape through :mod:`openmed.service.privacy_proxy.responses_api`,
+and ``POST /v1/embeddings`` redacts embedding inputs through
+:mod:`openmed.service.privacy_proxy.embeddings_api`.
 
 The factory applies the shared service inbound controls before a request body
 is parsed: a loopback-only trusted-host allowlist, opt-in API-key or JWT
@@ -98,6 +101,9 @@ DEFAULT_MODEL = "openmed-local"
 DEFAULT_REDACTION_MODEL = "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1"
 CHAT_COMPLETIONS_PATH = "/v1/chat/completions"
 CHAT_COMPLETIONS_COMPATIBILITY_PATH = "/chat/completions"
+CHAT_COMPLETIONS_API = "chat.completions"
+RESPONSES_API = "responses"
+EMBEDDINGS_API = "embeddings"
 _REQUEST_ID_HEADER = "x-request-id"
 _PLACEHOLDER_PREFIX = "<<OPENMED_PHI_"
 _PLACEHOLDER_PATTERN = re.compile(r"<<OPENMED_PHI_[A-Z0-9_]+_[0-9A-F]{8}_[0-9]{6,}>>")
@@ -222,6 +228,7 @@ class RedactedChatRequest:
     receipt_id: str = field(default_factory=new_receipt_id)
     entity_counts: Mapping[str, int] = field(default_factory=dict)
     route: Optional[RouteEvidence] = None
+    api: str = CHAT_COMPLETIONS_API
 
 
 class _IncrementalRestorer:
@@ -761,7 +768,10 @@ def create_app(
     be synchronous or asynchronous.  For streaming requests it may return a
     synchronous or asynchronous iterable of text chunks or OpenAI-style
     response chunks.  Omitting it leaves the app healthy but makes completion
-    requests fail closed without attempting any network call.
+    requests fail closed without attempting any network call.  A transport
+    that accepts a ``metadata`` keyword finds the API shape of the request in
+    ``metadata["api"]``: ``chat.completions``, ``responses`` or
+    ``embeddings``.
 
     Every completion request is resolved to a model-router decision on the
     ``proxy`` surface before any transport is called.  With ``route_table``,
@@ -880,19 +890,7 @@ def create_app(
 
     async def chat_completions(request: Request) -> Any:
         try:
-            content_types = request.headers.getlist("content-type")
-            if len(content_types) != 1:
-                raise _UnsupportedRequestMediaTypeError()
-            try:
-                _normalize_content_type(content_types[0])
-            except UnsupportedContentTypeError:
-                raise _UnsupportedRequestMediaTypeError() from None
-            try:
-                payload = await request.json()
-            except (TypeError, ValueError):
-                raise PrivacyProxyRequestError(reason_code="invalid_json") from None
-            if not isinstance(payload, Mapping):
-                raise PrivacyProxyRequestError()
+            payload = await _read_json_payload(request)
             active_proxy: PrivacyProxy = request.app.state.privacy_proxy
             active_transport = getattr(
                 request.app.state,
@@ -957,6 +955,45 @@ def create_app(
         name="chat_completions_compatibility",
         include_in_schema=False,
     )
+
+    # Deferred: the route modules below build on this module's helpers.
+    from .embeddings_api import (
+        EMBEDDINGS_COMPATIBILITY_PATH,
+        EMBEDDINGS_PATH,
+        embeddings_endpoint,
+    )
+    from .responses_api import (
+        RESPONSES_COMPATIBILITY_PATH,
+        RESPONSES_PATH,
+        responses_endpoint,
+    )
+
+    fastapi_app.add_api_route(
+        RESPONSES_PATH,
+        responses_endpoint,
+        methods=["POST"],
+        name="responses_v1",
+    )
+    fastapi_app.add_api_route(
+        RESPONSES_COMPATIBILITY_PATH,
+        responses_endpoint,
+        methods=["POST"],
+        name="responses_compatibility",
+        include_in_schema=False,
+    )
+    fastapi_app.add_api_route(
+        EMBEDDINGS_PATH,
+        embeddings_endpoint,
+        methods=["POST"],
+        name="embeddings_v1",
+    )
+    fastapi_app.add_api_route(
+        EMBEDDINGS_COMPATIBILITY_PATH,
+        embeddings_endpoint,
+        methods=["POST"],
+        name="embeddings_compatibility",
+        include_in_schema=False,
+    )
     return fastapi_app
 
 
@@ -1002,6 +1039,67 @@ def _receipt_signing_key(app_state: Any) -> Optional[SigningKey]:
         raise PrivacyProxyConfigurationError(
             reason_code="receipt_key_unavailable"
         ) from None
+
+
+def _configured_transport(
+    request: Request, proxy: PrivacyProxy
+) -> Optional[ChatTransport]:
+    """Return the injected transport, refusing a proxy with nothing configured.
+
+    Raises:
+        PrivacyProxyConfigurationError: With ``missing_transport`` when neither
+            a transport nor a route table is configured, before the request
+            body is redacted or any transport is called.
+    """
+    transport = getattr(request.app.state, "privacy_proxy_transport", None)
+    if transport is None and proxy.route_table is None:
+        raise PrivacyProxyConfigurationError()
+    return transport
+
+
+def _route_prepared(
+    request: Request,
+    proxy: PrivacyProxy,
+    prepared: RedactedChatRequest,
+    transport: Optional[ChatTransport],
+) -> tuple[RedactedChatRequest, RoutedTransport]:
+    """Route a prepared request and attach the decision for its receipt.
+
+    The task comes from the ``x-openmed-task`` header (``chat`` without it).
+    With an audit sink, the decision is recorded before this returns or
+    raises.
+
+    Returns:
+        The request with its ``route`` evidence, and the routed transport.
+
+    Raises:
+        PrivacyProxyConfigurationError: With the router's reason code when
+            the request is denied; nothing is sent.
+    """
+    routed = proxy.route(
+        prepared,
+        transport=transport,
+        task=request_task(RouteSurface.PROXY, request.headers),
+    )
+    return replace(prepared, route=routed.evidence), routed
+
+
+async def _read_json_payload(request: Request) -> Mapping[str, Any]:
+    """Return the JSON object body or raise a coded media-type or JSON error."""
+    content_types = request.headers.getlist("content-type")
+    if len(content_types) != 1:
+        raise _UnsupportedRequestMediaTypeError()
+    try:
+        _normalize_content_type(content_types[0])
+    except UnsupportedContentTypeError:
+        raise _UnsupportedRequestMediaTypeError() from None
+    try:
+        payload = await request.json()
+    except (TypeError, ValueError):
+        raise PrivacyProxyRequestError(reason_code="invalid_json") from None
+    if not isinstance(payload, Mapping):
+        raise PrivacyProxyRequestError()
+    return payload
 
 
 async def _stream_body(
@@ -1060,6 +1158,11 @@ def _enforce_request_limits(
     """Reject oversized work before any extractor or transport call."""
     if len(payload["messages"]) > limits.max_messages:
         raise PrivacyProxyLimitError(reason_code="message_count_exceeded")
+    _enforce_text_limit(payload, limits)
+
+
+def _enforce_text_limit(payload: Any, limits: PrivacyProxyLimits) -> None:
+    """Reject a payload whose redactable text exceeds ``max_text_chars``."""
     # Count the same string leaves that ``_walk_json_strings`` redacts, without
     # recursion so deeply nested payloads cannot exhaust the stack here.
     total = 0
@@ -1157,6 +1260,7 @@ def _invoke_transport(transport: ChatTransport, prepared: RedactedChatRequest) -
         "model": prepared.model,
         "stream": prepared.stream,
         "placeholder_count": len(prepared.placeholder_map),
+        "api": prepared.api,
     }
     kwargs = {
         "request_id": prepared.request_id,
@@ -1499,12 +1603,15 @@ app = create_app()
 
 
 __all__ = [
+    "CHAT_COMPLETIONS_API",
     "CHAT_COMPLETIONS_COMPATIBILITY_PATH",
     "CHAT_COMPLETIONS_PATH",
     "DEFAULT_MODEL",
     "DEFAULT_REDACTION_MODEL",
     "PROXY_RECEIPT_ID_HEADER",
     "PROXY_RECEIPT_MEMBER",
+    "EMBEDDINGS_API",
+    "RESPONSES_API",
     "PrivacyProxy",
     "PrivacyProxyConfigurationError",
     "PrivacyProxyError",

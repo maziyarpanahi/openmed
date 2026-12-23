@@ -156,6 +156,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot be recorded is refused with `route_audit_unavailable` before any
   egress. `model_route.decision`, the shadow comparison and the route-table
   transition events are registered audit-event allowlists (#5146).
+- The local privacy proxy redacts embeddings requests at `POST /v1/embeddings`
+  (and `/embeddings`). Each string input is redacted on its own and only the
+  redacted text reaches the transport; token-array inputs are refused with
+  `token_input_unsupported` and no upstream call. The transport's vectors are
+  returned unchanged with a value-free `openmed_receipt` policy receipt, and
+  `OpenAICompatibleUpstream` posts these requests to `/embeddings`. (#6013)
+- The local privacy proxy accepts OpenAI Responses API requests at
+  `POST /v1/responses` (and `/responses`). Text in `input`, `instructions`,
+  function-call arguments and function-call outputs is redacted with the same
+  placeholder map as the chat route. `tools`, `tool_choice` and `text` are
+  forwarded unredacted and fail closed on identifiers. Restored responses
+  carry a value-free `openmed_receipt` policy receipt built by the shared
+  `openmed.service.privacy_proxy.receipts` helper. Image, audio and file
+  parts, streaming, `previous_response_id`, `conversation`, `background` and
+  stored prompts are refused with typed reason codes before any extractor or
+  transport call. (#6006)
+- `openmed.service.privacy_proxy.upstreams.OpenAICompatibleUpstream` sends
+  privacy-proxy requests to a remote OpenAI-compatible provider. Each call
+  needs an egress-policy decision before the credential is read or the
+  redacted body is serialized (a denial returns HTTP 503 and opens no socket),
+  reads the provider key from a mounted secret file instead of inbound
+  headers, refuses redirects, applies connect and read timeouts, and reports
+  failures with value-free reason codes and an endpoint digest only. The
+  shared `EgressCheckedUpstream` base carries the same guarantees for other
+  provider shapes. (#5126)
 
 ### Changed
 
@@ -211,7 +236,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `openmed.interop.retrieval.ReidentificationAuditRecord` are removed. Verify a
   stored chain with `openmed.core.audit_chain.verify_chain` or
   `openmed audit verify-chain` (#5106).
-
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
