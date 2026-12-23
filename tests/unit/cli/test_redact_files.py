@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from openmed.cli import main_module
+from openmed.cli.redact_files import redact_tree
 from openmed.core.pii import DeidentificationResult, PIIEntity
 
 SYNTHETIC_NAME = "Synthetic Rowan"
@@ -161,6 +162,150 @@ def test_file_redaction_errors_do_not_echo_raw_input(
     assert captured.err == ""
 
 
+SYNTHETIC_FILE_STEM = "rowan-synthetic-note"
+
+
+def _make_tree(root: Path) -> None:
+    (root / "sub").mkdir(parents=True)
+    (root / f"{SYNTHETIC_FILE_STEM}.txt").write_text(
+        f"Caller {SYNTHETIC_NAME} used {SYNTHETIC_PHONE}.\n", encoding="utf-8"
+    )
+    (root / "sub" / "events.jsonl").write_text(
+        f'{{"msg": "{SYNTHETIC_NAME}"}}\n{{"msg": "ok"}}\n', encoding="utf-8"
+    )
+    (root / "sub" / "scan.bin").write_bytes(b"\x00\x01binary")
+
+
+def test_recursive_redacts_text_and_skips_binary(tmp_path: Path) -> None:
+    source = tmp_path / "in"
+    out = tmp_path / "out"
+    _make_tree(source)
+
+    result = redact_tree(source, out, deidentify_fn=_fake_deidentify)
+
+    assert result.totals["processed"] == 2
+    assert result.totals["skipped_binary"] == 1
+    redacted = (out / f"{SYNTHETIC_FILE_STEM}.txt").read_text(encoding="utf-8")
+    assert SYNTHETIC_NAME not in redacted
+    assert SYNTHETIC_NAME not in (out / "sub" / "events.jsonl").read_text(
+        encoding="utf-8"
+    )
+    assert not (out / "sub" / "scan.bin").exists()
+
+
+def test_recursive_default_report_has_no_file_names(tmp_path: Path) -> None:
+    source = tmp_path / "in"
+    _make_tree(source)
+
+    result = redact_tree(source, tmp_path / "out", deidentify_fn=_fake_deidentify)
+    report = json.dumps(result.to_dict())
+
+    for leaked in (SYNTHETIC_FILE_STEM, "events", "scan", "sub"):
+        assert leaked not in report
+    assert not result.to_dict()["paths_included"]
+
+
+def test_recursive_report_paths_opt_in(tmp_path: Path) -> None:
+    source = tmp_path / "in"
+    _make_tree(source)
+
+    result = redact_tree(
+        source,
+        tmp_path / "out",
+        report_paths=True,
+        deidentify_fn=_fake_deidentify,
+    )
+
+    assert f"{SYNTHETIC_FILE_STEM}.txt" in result.to_dict()["files"]
+    assert "sub/events.jsonl" in result.to_dict()["files"]
+
+
+def test_recursive_skips_and_counts_symlink_outside_root(tmp_path: Path) -> None:
+    source = tmp_path / "in"
+    source.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text(f"{SYNTHETIC_NAME}\n", encoding="utf-8")
+    try:
+        (source / "link.txt").symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unavailable")
+    (source / "ok.txt").write_text("nothing here\n", encoding="utf-8")
+
+    out = tmp_path / "out"
+    result = redact_tree(source, out, deidentify_fn=_fake_deidentify)
+
+    assert result.totals["skipped_symlink_outside_root"] == 1
+    assert result.totals["processed"] == 1
+    assert not (out / "link.txt").exists()
+
+
+@pytest.mark.parametrize("relative", ["in/out", "in"])
+def test_recursive_refuses_output_inside_input(tmp_path: Path, relative: str) -> None:
+    source = tmp_path / "in"
+    source.mkdir()
+
+    with pytest.raises(ValueError):
+        redact_tree(source, tmp_path / relative, deidentify_fn=_fake_deidentify)
+
+
+def test_recursive_refuses_input_inside_output(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    source = out / "in"
+    source.mkdir(parents=True)
+
+    with pytest.raises(ValueError):
+        redact_tree(source, out, deidentify_fn=_fake_deidentify)
+
+
+def test_recursive_include_and_exclude_globs(tmp_path: Path) -> None:
+    source = tmp_path / "in"
+    _make_tree(source)
+    out = tmp_path / "out"
+
+    result = redact_tree(
+        source,
+        out,
+        include=["*.txt", "*.jsonl"],
+        exclude=["sub/*"],
+        deidentify_fn=_fake_deidentify,
+    )
+
+    assert result.totals["processed"] == 1
+    assert result.totals["skipped_by_glob"] == 2
+    assert (out / f"{SYNTHETIC_FILE_STEM}.txt").exists()
+    assert not (out / "sub").exists()
+
+
+def test_recursive_cli_end_to_end_and_usage_errors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    source = tmp_path / "in"
+    out = tmp_path / "out"
+    _make_tree(source)
+    monkeypatch.setattr("openmed.core.pii.deidentify", _fake_deidentify)
+
+    exit_code = main_module.main(
+        ["redact", str(source), "--recursive", "--output-dir", str(out), "--json"]
+    )
+
+    captured = capsys.readouterr().out
+    assert exit_code == 0
+    assert SYNTHETIC_FILE_STEM not in captured
+    assert SYNTHETIC_NAME not in captured
+    assert (out / f"{SYNTHETIC_FILE_STEM}.txt").exists()
+
+    assert main_module.main(["redact", str(source), "--recursive"]) != 0
+    assert main_module.main(["redact", str(source), "--output-dir", str(out)]) != 0
+    assert (
+        main_module.main(
+            ["redact", str(source), "--recursive", "--output-dir", str(source / "o")]
+        )
+        != 0
+    )
+
+
 def _fake_deidentify(text: str, **kwargs: object) -> DeidentificationResult:
     replacements = {
         SYNTHETIC_NAME: ("[NAME]", "NAME"),
@@ -193,3 +338,25 @@ def _fake_deidentify(text: str, **kwargs: object) -> DeidentificationResult:
         method=str(kwargs.get("method", "mask")),
         timestamp=datetime(2026, 1, 1),
     )
+
+
+def test_recursive_cli_exits_nonzero_when_a_file_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    source = tmp_path / "in"
+    source.mkdir()
+    (source / "a.txt").write_text("note\n", encoding="utf-8")
+
+    def broken(text: str, **kwargs: object) -> DeidentificationResult:
+        raise RuntimeError("model unavailable")
+
+    monkeypatch.setattr("openmed.core.pii.deidentify", broken)
+
+    exit_code = main_module.main(
+        ["redact", str(source), "--recursive", "--output-dir", str(tmp_path / "o")]
+    )
+
+    assert exit_code != 0
+    assert "redaction_failed" in capsys.readouterr().out
