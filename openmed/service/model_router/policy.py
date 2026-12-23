@@ -63,6 +63,35 @@ REMOTE_EGRESS_CLASSES: Final = frozenset(
 )
 """Egress classes that never receive raw text and need a passing tripwire."""
 
+OFFLINE_EGRESS_CLASSES: Final = frozenset(
+    {EgressClass.LOCAL_ONLY, EgressClass.LOOPBACK}
+)
+"""Egress classes that stay eligible in offline and local-only mode."""
+
+
+def offline_denial(egress_class: EgressClass, local_only: bool) -> Optional[str]:
+    """Return ``offline_mode`` when offline mode forbids ``egress_class``.
+
+    Offline and local-only mode (``OPENMED_OFFLINE`` or ``config.local_only``,
+    see :func:`openmed.core.offline.is_local_only`) leaves only ``local_only``
+    and ``loopback`` providers eligible. No route or allow rule overrides it.
+
+    Args:
+        egress_class: Egress class of the provider.
+        local_only: Whether offline or local-only mode is active.
+
+    Returns:
+        ``"offline_mode"`` when the mode is active and the provider is remote;
+        otherwise ``None``.
+    """
+
+    if local_only is not False and EgressClass(egress_class) not in (
+        OFFLINE_EGRESS_CLASSES
+    ):
+        return "offline_mode"
+    return None
+
+
 EGRESS_RANK: Final = MappingProxyType(
     {egress: rank for rank, egress in enumerate(EgressClass)}
 )
@@ -201,11 +230,13 @@ def route_policy_violation(
 __all__ = [
     "DATA_CLASS_DENIAL_CODES",
     "EGRESS_RANK",
+    "OFFLINE_EGRESS_CLASSES",
     "REMOTE_EGRESS_CLASSES",
     "ROUTE_POLICY_VIOLATION_CODES",
     "DataClass",
     "data_class_denial",
     "fallback_eligible",
     "is_broader_egress",
+    "offline_denial",
     "route_policy_violation",
 ]

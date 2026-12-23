@@ -74,6 +74,7 @@ from types import MappingProxyType
 from typing import Any, Final, Optional, Union
 
 from openmed.core.errors import ConfigurationError
+from openmed.core.offline import is_local_only
 from openmed.service.model_router.fallback import ProviderAvailability
 from openmed.service.model_router.policy import (
     DATA_CLASS_DENIAL_CODES,
@@ -82,6 +83,7 @@ from openmed.service.model_router.policy import (
     DataClass,
     data_class_denial,
     fallback_eligible,
+    offline_denial,
     route_policy_violation,
 )
 from openmed.service.model_router.providers import (
@@ -151,6 +153,7 @@ ROUTE_DECISION_REASON_CODES: Final = (
             "invalid_context",
             "no_eligible_fallback",
             "no_route",
+            "offline_mode",
             "provider_not_declared",
             "route_matched",
             "task_not_allowed",
@@ -778,11 +781,20 @@ class RouteTable:
         context: RouteContext,
         *,
         provider_available: Optional[ProviderAvailability] = None,
+        config: Any = None,
     ) -> RouteDecision:
         """Resolve one call to an allow or deny decision.
 
         Resolution never raises and is deterministic for the same table,
-        context and provider availability.
+        context, provider availability and offline mode.
+
+        Offline and local-only mode comes first: when
+        :func:`openmed.core.offline.is_local_only` is true (``OPENMED_OFFLINE``
+        or ``config.local_only``), a winning route whose primary provider is
+        not ``local_only`` or ``loopback`` is denied with ``offline_mode``
+        before the data-class matrix or fallback are considered, and only
+        ``local_only`` or ``loopback`` fallbacks are eligible. No route or
+        allow rule overrides the mode.
 
         When the winning route's primary provider passes the data-class
         matrix but is unavailable, the next listed provider that is
@@ -798,11 +810,15 @@ class RouteTable:
                 over the service resilience manager. ``None`` treats every
                 provider as available. A callable that raises counts the
                 provider as unavailable.
+            config: Optional OpenMed config; its ``local_only`` flag turns
+                offline mode on. ``OPENMED_OFFLINE`` turns it on whatever the
+                config says, and nothing passed here turns it off.
 
         Returns:
             ``allow`` with ``route_matched`` and the first provider of the
             first route that applies; otherwise ``deny`` with
             ``invalid_context`` for a malformed surface, data class or alias,
+            ``offline_mode`` when offline mode forbids the route's provider,
             ``task_not_allowed`` for a task outside :class:`RouteTask` or one
             that no route serving the surface and alias lists,
             ``data_class_not_allowed`` when a route serves the surface, task
@@ -846,7 +862,11 @@ class RouteTable:
                     refused_route = route.route_id
                 continue
             return self._allow(
-                route, data_class, context.tripwire_passed, provider_available
+                route,
+                data_class,
+                context.tripwire_passed,
+                provider_available,
+                _offline(config),
             )
         if refused_route is not None:
             return self._deny("data_class_not_allowed", route_id=refused_route)
@@ -876,12 +896,15 @@ class RouteTable:
         data_class: DataClass,
         tripwire_passed: Any,
         provider_available: Optional[ProviderAvailability],
+        local_only: bool,
     ) -> RouteDecision:
         tripwire = tripwire_passed is True
         try:
             primary = self._registry.get(route.providers[0])
         except ModelProviderError:
             return self._deny("provider_not_declared", route_id=route.route_id)
+        if offline_denial(primary.egress_class, local_only) is not None:
+            return self._deny("offline_mode", route_id=route.route_id)
         denial = data_class_denial(
             data_class,
             primary.egress_class,
@@ -897,13 +920,17 @@ class RouteTable:
                 candidate = self._registry.get(provider_id)
             except ModelProviderError:
                 continue
-            if fallback_eligible(
-                primary.egress_class,
-                candidate.egress_class,
-                data_class,
-                allow_raw_text=route.allow_raw_text,
-                tripwire_passed=tripwire,
-            ) and _is_available(provider_available, candidate.provider_id):
+            if (
+                offline_denial(candidate.egress_class, local_only) is None
+                and fallback_eligible(
+                    primary.egress_class,
+                    candidate.egress_class,
+                    data_class,
+                    allow_raw_text=route.allow_raw_text,
+                    tripwire_passed=tripwire,
+                )
+                and _is_available(provider_available, candidate.provider_id)
+            ):
                 return self._grant(
                     route,
                     candidate,
@@ -954,6 +981,13 @@ class RouteTable:
             ),
             fallback_from=fallback_from,
         )
+
+
+def _offline(config: Any) -> bool:
+    try:
+        return is_local_only(config)
+    except Exception:  # noqa: BLE001 - an unreadable config fails closed
+        return True
 
 
 def _is_available(

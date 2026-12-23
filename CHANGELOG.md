@@ -49,6 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and that passes the data-class matrix (`fallback_selected`, with the
   fallback reason and source on the decision), or denies with
   `no_eligible_fallback` (#5138).
+- Deny every non-local model route in offline and local-only mode: when
+  `OPENMED_OFFLINE` or `config.local_only` is on, only `local_only` and
+  `loopback` providers are eligible, everything else is denied with
+  `offline_mode` ahead of any allow rule, and `openmed router explain` shows
+  the mode and gains `--offline` to preview it (#5145).
 
 ## [4.3.0] - 2026-12-22
 

@@ -12,15 +12,19 @@ credential paths or file content.
 Exit codes follow :mod:`openmed.cli._output`: ``check`` exits 0 for a valid
 table and 1 with a reason code and JSON pointer for an invalid one.
 ``explain`` exits 0 when the call is allowed, 1 when it is denied, and 1 when
-the table cannot be loaded.
+the table cannot be loaded. ``explain`` also reports whether offline and
+local-only mode is on (``OPENMED_OFFLINE``, or ``--offline`` to preview it);
+in that mode only ``local_only`` and ``loopback`` providers are eligible.
 """
 
 from __future__ import annotations
 
 import argparse
+from types import SimpleNamespace
 from typing import Any
 
 from openmed.cli._output import CliError, add_json_flag, emit
+from openmed.core.offline import offline_mode_assertion
 from openmed.service.model_router import (
     DataClass,
     ModelRouteError,
@@ -73,6 +77,14 @@ def add_router_command(subparsers: Any) -> None:
         "--tripwire-passed",
         action="store_true",
         help="Treat the outbound tripwire as passed for redacted text.",
+    )
+    explain.add_argument(
+        "--offline",
+        action="store_true",
+        help=(
+            "Resolve as if offline and local-only mode were on. "
+            "OPENMED_OFFLINE=1 turns it on without this flag."
+        ),
     )
     explain.add_argument("file", help="Route-table file (.toml or .json).")
     add_json_flag(explain)
@@ -136,6 +148,8 @@ def _explain(args: argparse.Namespace) -> int:
         table = RouteTable.from_file(args.file)
     except ModelRouteError as error:
         raise CliError(_refusal_message(error), code=error.reason_code) from None
+    config = SimpleNamespace(local_only=bool(getattr(args, "offline", False)))
+    offline = offline_mode_assertion(config)
     decision = table.resolve(
         RouteContext(
             surface=args.surface,
@@ -143,7 +157,8 @@ def _explain(args: argparse.Namespace) -> int:
             model=args.model,
             data_class=args.data_class,
             tripwire_passed=bool(args.tripwire_passed),
-        )
+        ),
+        config=config,
     )
     provider = (
         table.provider(decision.provider_id).to_safe_dict()
@@ -157,6 +172,8 @@ def _explain(args: argparse.Namespace) -> int:
             "surface": args.surface,
             "data_class": args.data_class,
             "tripwire_passed": bool(args.tripwire_passed),
+            "offline_mode": offline["local_only"],
+            "offline_mode_source": offline["source"],
         },
     }
     lines = [
@@ -172,6 +189,14 @@ def _explain(args: argparse.Namespace) -> int:
         f"  data class: {args.data_class}"
         f"{' (tripwire passed)' if args.tripwire_passed else ''}"
     )
+    lines.append(
+        "  offline mode: "
+        + (
+            f"on ({_OFFLINE_SOURCES[offline['source']]})"
+            if offline["local_only"]
+            else "off"
+        )
+    )
     lines.append(f"  table: {decision.table_digest}")
     return emit(
         args,
@@ -179,6 +204,14 @@ def _explain(args: argparse.Namespace) -> int:
         human="\n".join(lines),
         outcome="completed" if decision.allowed else "refused",
     )
+
+
+_OFFLINE_SOURCES = {
+    "config": "--offline",
+    "environment": "OPENMED_OFFLINE",
+    "config+environment": "--offline and OPENMED_OFFLINE",
+    "none": "off",
+}
 
 
 __all__ = ["add_router_command"]

@@ -23,11 +23,13 @@ from openmed.service.model_router.fallback import (
 )
 from openmed.service.model_router.policy import (
     DATA_CLASS_DENIAL_CODES,
+    OFFLINE_EGRESS_CLASSES,
     REMOTE_EGRESS_CLASSES,
     ROUTE_POLICY_VIOLATION_CODES,
     data_class_denial,
     fallback_eligible,
     is_broader_egress,
+    offline_denial,
     route_policy_violation,
 )
 from openmed.service.model_router.providers import (
@@ -68,6 +70,7 @@ __all__ = [
     "FALLBACK_REASONS",
     "MAX_ROUTE_TABLE_BYTES",
     "MODEL_WILDCARD",
+    "OFFLINE_EGRESS_CLASSES",
     "PROVIDER_REASON_CODES",
     "REMOTE_EGRESS_CLASSES",
     "ROUTE_DECISION_REASON_CODES",
@@ -96,6 +99,7 @@ __all__ = [
     "data_class_denial",
     "fallback_eligible",
     "is_broader_egress",
+    "offline_denial",
     "provider_circuit_key",
     "request_task",
     "route_policy_violation",
