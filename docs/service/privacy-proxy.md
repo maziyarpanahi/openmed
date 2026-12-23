@@ -278,6 +278,96 @@ standard error as `privacy proxy warning <pointer>: <code>`:
 | `route_table_not_enforced` | `routes.table` is set, but this build does not route through the model router yet. |
 | `conversation_vault_unavailable` | `conversation_vault.enabled` is true, but this build keeps placeholders request-scoped. |
 
+## Container image
+
+`Dockerfile.proxy` builds an image that runs `openmed proxy serve`. It sits on
+a digest-pinned `python:3.11-slim` base and installs
+`openmed[onnx-runtime,service]`, so redaction runs on ONNX Runtime on the CPU
+and no Torch is installed. The image runs as the non-root UID/GID `65532`,
+listens on port `8787` and defines a `HEALTHCHECK` against `GET /health`. It
+contains no model weights and no configuration. The registry image is
+published by maintainers; until then, build it from a checkout:
+
+```bash
+docker build -f Dockerfile.proxy -t openmed-proxy:local .
+```
+
+The proxy inside the container must listen on `0.0.0.0` to be reachable
+through the published port. That makes it a non-loopback listener, so the
+configuration must enable authentication or `openmed proxy serve` exits 2
+before binding. Keep `listen.port = 8787`, because the health check probes
+that port, and change the host side of `-p` instead. Because the image has no
+Torch, `redaction.model` must name a model with an ONNX export:
+
+```toml
+[listen]
+host = "0.0.0.0"
+port = 8787
+
+[redaction]
+model = "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1-onnx-android"
+
+[auth]
+enabled = true
+api_keys_file = "secrets/proxy-api-keys.json"
+```
+
+The image sets `OPENMED_PROFILE=prod`, which refuses credential files that
+other users can read. Write `secrets/proxy-api-keys.json` with the hashed key
+and the `pii:write` scope the completion routes need:
+
+```json
+[{"id": "proxy", "key_hash": "sha256:<sha256-hex-digest>", "scopes": ["pii:write"]}]
+```
+
+Then let the container user read it and no one else:
+
+```bash
+sudo chown 65532:65532 secrets/proxy-api-keys.json
+sudo chmod 0400 secrets/proxy-api-keys.json
+```
+
+Run the proxy with one command. The host port binds to `127.0.0.1`, so only
+this machine can reach it. The root filesystem is read-only, `/tmp` is a
+tmpfs, and downloaded models persist in a named cache volume:
+
+```bash
+docker run --rm --read-only --tmpfs /tmp \
+  -p 127.0.0.1:8787:8787 \
+  -v ./proxy.toml:/etc/openmed/proxy.toml:ro \
+  -v ./secrets:/etc/openmed/secrets:ro \
+  -v openmed-proxy-cache:/home/nonroot/.cache \
+  openmed-proxy:local
+```
+
+`api_keys_file` is relative to the configuration file, so
+`secrets/proxy-api-keys.json` resolves to
+`/etc/openmed/secrets/proxy-api-keys.json` inside the container. Check a
+configuration with the same mounts before serving it:
+
+```bash
+docker run --rm --read-only --tmpfs /tmp \
+  -v ./proxy.toml:/etc/openmed/proxy.toml:ro \
+  -v ./secrets:/etc/openmed/secrets:ro \
+  --entrypoint openmed openmed-proxy:local \
+  proxy check --config /etc/openmed/proxy.toml --json
+```
+
+Clients send the API key in the `x-api-key` header to
+`http://127.0.0.1:8787/v1/chat/completions`. The first completion request
+downloads the redaction model into the cache volume. Set `OPENMED_OFFLINE=1`
+with `-e` once the cache is warm to keep the container offline. Exposing the
+port beyond loopback (for example `-p 8787:8787`) is a deployment decision.
+Put the proxy behind TLS and your own network policy first, and list the
+public host names in `listen.trusted_hosts`.
+
+The `Container Multi-Arch` workflow builds the image for `linux/amd64` on
+pull requests, and also for `linux/arm64` on pushes, without pushing it. The
+smoke job checks the user and the absence of Torch. It confirms that an
+exposed listener without auth exits 2, that `/health` answers, that a
+request without a key gets `401`, and that an authenticated request fails
+closed with `503`.
+
 ## Error codes
 
 Proxy errors share one envelope:
