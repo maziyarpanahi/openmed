@@ -11,6 +11,8 @@ on:
       - 'openmed/eval/release_readiness.py'
       - 'scripts/release/deprecation_gate.py'
       - 'scripts/release/api_surface_diff.py'
+      - 'scripts/release/check_removals_ledger.py'
+      - 'scripts/release/check_scheduled_removals.py'
       - 'CHANGELOG.md'
       - 'docs/migration/**'
       - 'docs/release/**'
@@ -207,6 +209,15 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.candidate.outputs.version }}
         run: uv run --frozen python scripts/release/deprecation_gate.py --version "$RELEASE_VERSION" --candidate "$CANDIDATE_SHA"
+      - name: Check scheduled removals
+        if: steps.candidate.outputs.evaluate == 'true'
+        env:
+          RELEASE_VERSION: ${{ steps.candidate.outputs.version }}
+        # Enforced from 5.0.0 on; a 4.3 patch candidate gets a not-enforced report.
+        run: |
+          uv run --frozen python scripts/release/check_scheduled_removals.py \
+            --version "$RELEASE_VERSION" \
+            --json artifacts/sdk-readiness/scheduled-removals.json
       - name: Run end-to-end golden suite
         if: steps.candidate.outputs.evaluate == 'true'
         run: |
@@ -254,6 +265,7 @@ jobs:
             --migration-guide "$MIGRATION_GUIDE" \
             --api-compat-report artifacts/sdk-readiness/api-compat.json \
             --e2e-report artifacts/sdk-readiness/e2e.json \
+            --scheduled-removals-report artifacts/sdk-readiness/scheduled-removals.json \
             --version "$RELEASE_VERSION" \
             --output artifacts/sdk-readiness/readiness.json --json
       - name: Upload candidate evidence
