@@ -11,11 +11,15 @@ from pathlib import Path
 import pytest
 
 from openmed.cli.main import main
+from openmed.core.audit_chain import AuditChain, verify_chain
 from openmed.service.model_router import (
     EgressClass,
+    ModelRouteError,
+    RouteBudgetLedger,
     RouteContext,
     RouteSurface,
     RouteTable,
+    ShadowRunner,
     provider_circuit_key,
 )
 from openmed.service.model_router.bindings import ModelRouteDenied, RouteBinding
@@ -36,7 +40,9 @@ _TITLES = [
     "Local only",
     "Local plus one public provider with redaction",
     "One table for every surface",
+    "Shadow challenger",
 ]
+_BASH_BLOCK = re.compile(r"```bash\n(.*?)\n```", re.DOTALL)
 
 
 def _section(heading: str) -> str:
@@ -81,7 +87,7 @@ def no_sockets(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return attempts
 
 
-def test_the_guide_has_the_three_example_tables() -> None:
+def test_the_guide_has_the_four_example_tables() -> None:
     assert list(_example_documents()) == _TITLES
 
 
@@ -309,3 +315,133 @@ def test_guide_states_that_offline_mode_overrides_every_allow_rule() -> None:
     text = GUIDE.read_text(encoding="utf-8")
 
     assert "\n## Offline mode overrides every allow rule\n" in text
+
+
+def _shadow_document() -> dict:
+    return json.loads(_example_documents()["Shadow challenger"])
+
+
+def test_shadow_challenger_is_no_broader_than_the_champion_that_answers() -> None:
+    table = _example_tables()["Shadow challenger"]
+    (route,) = table.routes
+    context = proxy_route_context("summarizer", task="summarize", tripwire_passed=True)
+
+    decision = table.resolve(context)
+    runner = ShadowRunner(table, invoke=lambda *_args, **_kwargs: {})
+
+    assert route.challenger is not None
+    assert route.challenger.provider_id == "summarizer-v2"
+    assert route.challenger.sample_fraction == 0.05
+    assert table.provider("summarizer-v2").egress_class is EgressClass.LOOPBACK
+    assert table.provider("summarizer-v1").egress_class is (EgressClass.PRIVATE_NETWORK)
+    # Resolution ignores the challenger: the champion always answers.
+    assert decision.allowed
+    assert decision.provider_id == "summarizer-v1"
+    assert runner.eligibility(decision, context, request_id="req-guide-0001") in {
+        "sampled",
+        "not_sampled",
+    }
+
+
+def test_a_broader_challenger_is_refused_when_the_table_loads() -> None:
+    document = _shadow_document()
+    document["providers"][1] = {
+        "provider_id": "summarizer-v2",
+        "api_shape": "openai_chat",
+        "egress_class": "public_internet",
+        "endpoint": "https://summarizer.example.com/v1/chat/completions",
+    }
+
+    with pytest.raises(ModelRouteError) as excinfo:
+        RouteTable.from_mapping(document)
+
+    assert excinfo.value.reason_code == "challenger_egress_broader"
+    assert "example.com" not in str(excinfo.value)
+
+
+def test_shadow_example_budget_denies_once_the_window_is_spent() -> None:
+    table = _example_tables()["Shadow challenger"]
+    (route,) = table.routes
+    now = [0.0]
+    events: list[object] = []
+    ledger = RouteBudgetLedger(table, clock=lambda: now[0], on_event=events.append)
+    context = proxy_route_context("summarizer", task="summarize", tripwire_passed=True)
+
+    assert route.budget is not None
+    assert route.budget.window_seconds == 60
+    assert route.budget.max_requests == 600
+    assert route.budget.max_tokens == 400000
+    admitted = [
+        ledger.admit(table.resolve(context), input_chars=10).allowed
+        for _ in range(route.budget.max_requests)
+    ]
+    denied = ledger.admit(table.resolve(context), input_chars=10)
+    now[0] = 61.0
+    next_window = ledger.admit(table.resolve(context), input_chars=10)
+
+    assert all(admitted)
+    assert denied.reason_code == "budget_exceeded"
+    assert len(events) == 1
+    assert next_window.allowed
+
+
+def test_stage_promote_rollback_commands_in_the_guide_run_on_the_example(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    section = _section("Stage, promote and roll back")
+    (commands,) = _BASH_BLOCK.findall(section)
+    for subcommand in ("check", "stage", "promote", "status", "rollback"):
+        assert f"openmed router {subcommand} " in commands
+    store = tmp_path / "store"
+    chain = tmp_path / "route-audit-chain.json"
+    first = tmp_path / "routes.json"
+    first.write_text(_example_documents()["Local only"], encoding="utf-8")
+    second = tmp_path / "routes-next.json"
+    second.write_text(_example_documents()["Shadow challenger"], encoding="utf-8")
+
+    def run(*argv: str) -> dict:
+        code = main([*argv, "--json"])
+        assert code == 0, argv
+        return json.loads(capsys.readouterr().out)["data"]
+
+    digests = [
+        run("router", "stage", str(path), "--store", str(store))["digest"]
+        for path in (first, second)
+    ]
+    for digest in digests:
+        run(
+            "router",
+            "promote",
+            digest,
+            "--store",
+            str(store),
+            "--audit-chain",
+            str(chain),
+        )
+    rolled_back = run(
+        "router", "rollback", "--store", str(store), "--audit-chain", str(chain)
+    )
+    status = run("router", "status", "--store", str(store))
+    refused = main(["router", "rollback", "--store", str(store), "--json"])
+    refusal = capsys.readouterr()
+
+    assert rolled_back["to_digest"] == digests[0]
+    assert status["active"] == status["last_known_good"] == digests[0]
+    assert status["previous"] == digests[1]
+    assert refused != 0
+    assert "no_rollback_target" in refusal.out + refusal.err
+    loaded = AuditChain.load(chain)
+    assert verify_chain(loaded).is_valid
+    # Two promotes and one rollback; the refused rollback appends nothing.
+    assert len(loaded.entries) == 3
+    rendered = chain.read_text(encoding="utf-8") + json.dumps(status)
+    for value in ("10.0.0.21", "127.0.0.1", str(tmp_path)):
+        assert value not in rendered
+
+
+def test_guide_lists_budget_exceeded_and_links_the_operations_page() -> None:
+    text = GUIDE.read_text(encoding="utf-8")
+
+    assert "| `budget_exceeded` |" in _section("Reason codes")
+    for anchor in ("shadow-challengers", "route-budgets", "route-table-versions"):
+        assert f"../serving/model-router-operations.md#{anchor}" in text

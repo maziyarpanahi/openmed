@@ -11,6 +11,9 @@ that no route allows is denied.
 This page is for operators writing a route table. The reference for the
 table format, `RouteTable`, `RouteContext` and `RouteDecision` is in
 [Service Egress Policy](../serving/egress-policy.md#model-routes-and-route-decisions).
+[Model Router Operations](../serving/model-router-operations.md) covers shadow
+challengers, route-table versions, route budgets and decision-server providers
+in depth.
 
 ## Deny by default
 
@@ -286,6 +289,129 @@ The egress policy must also allow both network endpoints for the
 rule for the private address also needs `cidrs` that include it, and names
 the `http` scheme.
 
+### Shadow challenger
+
+A new summarizer is tried on live, redacted traffic before the route moves to
+it. The route's first provider, the champion, is a GPU server inside the
+network and always answers. The `challenger` runs on the same host as the
+proxy and receives a copy of 5% of the calls. The route also carries a
+`budget`, so it cannot send more than 600 requests or 400,000 reported tokens
+a minute to its provider.
+
+```json
+{
+  "providers": [
+    {
+      "provider_id": "summarizer-v1",
+      "api_shape": "openai_chat",
+      "egress_class": "private_network",
+      "endpoint": "http://10.0.0.21:8000/v1/chat/completions"
+    },
+    {
+      "provider_id": "summarizer-v2",
+      "api_shape": "openai_chat",
+      "egress_class": "loopback",
+      "endpoint": "http://127.0.0.1:8001/v1/chat/completions"
+    }
+  ],
+  "routes": [
+    {
+      "route_id": "proxy-summaries",
+      "surface": "proxy",
+      "tasks": ["summarize"],
+      "models": ["summarizer"],
+      "providers": ["summarizer-v1"],
+      "data_class": "redacted_text",
+      "challenger": {
+        "provider_id": "summarizer-v2",
+        "sample_fraction": 0.05
+      },
+      "budget": {
+        "window_seconds": 60,
+        "max_requests": 600,
+        "max_tokens": 400000
+      }
+    }
+  ]
+}
+```
+
+The table refuses a challenger whose egress class is broader than the
+champion's with `challenger_egress_broader`, so a `loopback` or
+`private_network` champion can never be shadowed by a `public_internet`
+provider. Because the data-class matrix only narrows as the egress class
+widens, a challenger no broader than the champion may receive whatever the
+champion receives. A challenger that is the champion itself is refused with
+`challenger_is_champion`.
+
+`sample_fraction` is `0` when omitted, which never calls the challenger.
+Sampling is deterministic per route and request id, and raw text is never
+shadowed. Route resolution ignores the challenger: every decision names the
+champion. The challenger's answer is reduced to value-free observations
+(placeholder integrity, schema validity, refusal, token usage) and dropped. It
+is never returned to the client. The proxy, gateway and MCP surfaces do not
+call the challenger themselves: run `ShadowRunner.shadow` after the champion
+has answered, as shown in
+[Shadow challengers](../serving/model-router-operations.md#shadow-challengers).
+Each comparison is appended to the audit sink as an
+`openmed.service.model_router.shadow_comparison` event.
+
+## Route budgets
+
+A route's `budget` caps what that route sends to its provider in each window
+of `window_seconds`, whoever the callers are. Set at least one of
+`max_requests`, `max_input_chars` (redacted input characters) and
+`max_tokens` (upstream-reported tokens). `openmed router check` validates the
+object with the rest of the table and reports a bad cap with its JSON pointer,
+for example `invalid_value` at `/routes/0/budget/max_requests`.
+
+`RouteBudgetLedger(table)` keeps the counters in process. Call
+`ledger.admit(decision, input_chars=...)` before the provider and
+`ledger.record_usage(decision, tokens=...)` after it. When a cap would be
+exceeded, `admit` returns a denial on the same route with `budget_exceeded`,
+and the provider is never called. Tokens are known only after a call, so a
+route closes once the recorded tokens reach `max_tokens`. The surfaces on this
+page do not admit calls through a ledger themselves: the caller that owns the
+transport does. Each denial emits a value-free budget event with the route id,
+dimension, cap and counts. Counters are per process. See
+[Route budgets](../serving/model-router-operations.md#route-budgets).
+
+## Stage, promote and roll back
+
+Edit a deployed table by staging a new version and promoting it, never in
+place, so you can return to the last known good table:
+
+```bash
+openmed router check routes.json
+openmed router stage routes.json --store /var/lib/openmed/routes
+# staged sha256:4f1c...
+openmed router promote sha256:4f1c... --store /var/lib/openmed/routes \
+  --audit-chain /var/lib/openmed/route-audit-chain.json
+openmed router status --store /var/lib/openmed/routes
+openmed router rollback --store /var/lib/openmed/routes \
+  --audit-chain /var/lib/openmed/route-audit-chain.json
+```
+
+- `stage` validates the table like `check` and stores it as an immutable,
+  content-addressed version. It never changes routing.
+- `promote <digest>` makes that version active.
+- `rollback` reactivates the last known good version: the one a promote
+  replaced, never a version that was rolled back from. It refuses with
+  `no_rollback_target` when there is no such version or it is already
+  active, so rolling back twice never returns to the bad version.
+- `status` prints the `active`, `previous` and `last_known_good` digests, the
+  transition sequence and the number of stored versions.
+
+With `--audit-chain`, each promote and rollback is appended to a core audit
+chain as an `openmed.service.model_router.route_table_transition` event
+before the pointer moves, and the transition does not happen if the chain
+cannot be written. A service reads the active table with
+`RouteTableStore(path).active()` and passes `active().table` as its route
+table. Output and audit events carry digests, sequence numbers and reason
+codes only, never the table, its endpoints or the store path. The pointer
+rules and every refusal code are in
+[Route-table versions](../serving/model-router-operations.md#route-table-versions).
+
 ## Offline mode overrides every allow rule
 
 `OPENMED_OFFLINE` (or `local_only` on the OpenMed config the service runs
@@ -320,6 +446,7 @@ Route decisions report these codes:
 | `tripwire_not_passed` | Denied: redacted text for a remote provider without a passing tripwire. |
 | `offline_mode` | Denied: offline mode is on and the route's provider is not `local_only` or `loopback`. |
 | `no_eligible_fallback` | Denied: the primary's circuit is open and no listed provider qualifies. |
+| `budget_exceeded` | Denied: the route's budget for the current window is spent (from `RouteBudgetLedger.admit`). |
 | `invalid_context` | Denied: the surface, data class or model alias is malformed. |
 
 Binding a decision to a transport adds:
