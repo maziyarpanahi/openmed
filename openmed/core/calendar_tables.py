@@ -240,6 +240,65 @@ def calendar_table_digest(document: Mapping[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def calendar_table_schema() -> dict[str, Any]:
+    """Return a fresh Draft 2020-12 schema for the calendar table format.
+
+    Structural validation does not authenticate the digest or apply license
+    policy. Use verify_calendar_table before using a document.
+    """
+    code_pattern = "^[a-z][a-z0-9_]*$"
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": f"urn:openmed:calendar-table:{CALENDAR_TABLE_FORMAT_VERSION}",
+        "type": "object",
+        "additionalProperties": False,
+        "required": sorted(_REQUIRED_KEYS),
+        "properties": {
+            "format": {"const": CALENDAR_TABLE_FORMAT},
+            "format_version": {"const": CALENDAR_TABLE_FORMAT_VERSION},
+            "calendar": {"type": "string", "pattern": code_pattern},
+            "variant": {"type": ["string", "null"], "pattern": code_pattern},
+            "version": {"type": "string", "pattern": r"\S"},
+            "license": {"type": "string", "pattern": r"\S"},
+            "source": {
+                "type": "object",
+                "required": ["project"],
+                "properties": {"project": {"type": "string", "pattern": r"\S"}},
+            },
+            "first_year": {"type": "integer", "minimum": 1},
+            "first_day": {
+                "type": "string",
+                "format": "date",
+                "pattern": r"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+            },
+            "month_lengths": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": _MAX_YEARS,
+                "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": _MAX_MONTHS_PER_YEAR,
+                    "items": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": _MAX_MONTH_LENGTH,
+                    },
+                },
+            },
+            "sha256": {
+                "type": "string",
+                "pattern": _SHA256_RE.pattern,
+                "maxLength": 64,
+            },
+            "description": {"type": "string"},
+            "copyright": {"type": "string"},
+            "license_text": {"type": "string"},
+            "verification": {"type": "array"},
+        },
+    }
+
+
 def verify_calendar_table(
     document: Mapping[str, Any],
     *,
@@ -563,6 +622,7 @@ __all__ = [
     "TableCalendar",
     "bundled_calendar_table",
     "calendar_table_digest",
+    "calendar_table_schema",
     "load_calendar_table",
     "verify_calendar_table",
 ]

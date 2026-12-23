@@ -15,6 +15,7 @@ import json
 from datetime import date
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from openmed.core import calendars
 from openmed.core.calendar_tables import (
@@ -23,6 +24,7 @@ from openmed.core.calendar_tables import (
     TableCalendar,
     bundled_calendar_table,
     calendar_table_digest,
+    calendar_table_schema,
     load_calendar_table,
     verify_calendar_table,
 )
@@ -422,3 +424,37 @@ def test_replacing_the_hijri_table_changes_marked_dates(monkeypatch):
     assert shift_calendar_date("29/01/1447 هـ", 1, lang="ar").text == "01/02/1447 هـ"
     # Years outside the replacement table now fall back to the placeholder.
     assert shift_calendar_date("15/09/1446 هـ", 1, lang="ar").text is None
+
+
+@pytest.mark.parametrize("code", [LUNAR_HIJRI, BIKRAM_SAMBAT])
+def test_calendar_table_schema_accepts_bundled_tables(code):
+    from openmed.core import calendar_tables
+
+    schema = calendar_table_schema()
+    Draft202012Validator.check_schema(schema)
+    assert schema["$id"].endswith(f":{calendar_tables.CALENDAR_TABLE_FORMAT_VERSION}")
+    name, _ = BUNDLED_CALENDAR_TABLES[code]
+    document = json.loads(
+        (calendar_tables._DATA_DIR / name).read_text(encoding="utf-8")
+    )
+    Draft202012Validator(schema).validate(document)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("format_version", 2),
+        ("month_lengths", [[30, 0]]),
+        ("sha256", None),
+        ("first_day", "2025/06/25"),
+        ("source", {"project": " "}),
+        ("calendar", "Invalid"),
+    ],
+)
+def test_calendar_table_schema_rejects_invalid_documents(key, value):
+    document = _synthetic_table()
+    if value is None:
+        del document[key]
+    else:
+        document[key] = value
+    assert not Draft202012Validator(calendar_table_schema()).is_valid(document)
