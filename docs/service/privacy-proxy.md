@@ -108,9 +108,51 @@ Streaming and server-side conversation state (`previous_response_id`,
 context that the proxy cannot restore locally, so they stay refused until
 that state is handled.
 
+## Embeddings
+
+`POST /v1/embeddings` and `POST /embeddings` accept `input` as one string or
+a list of strings. Each input is redacted on its own with the configured
+policy and tripwire, and only the redacted text reaches the transport. A
+string input is forwarded as a string, a list as a list. `model`,
+`encoding_format` and `dimensions` are forwarded unchanged; other string
+fields, such as `user`, are redacted. If any input fails redaction or the
+tripwire, the whole batch is refused.
+
+The transport receives `metadata["api"] == "embeddings"`, and
+`OpenAICompatibleUpstream` posts these requests to `<base_url>/embeddings`.
+The vectors come back unchanged, as float lists or base64 strings. Nothing
+is restored, because the response holds no text. A local transport may
+return a bare list of vectors, which the proxy wraps into the OpenAI list
+shape. The transport must return one non-empty, finite vector per input;
+anything else fails with `502 privacy_proxy_transport_failed` and reason
+`invalid_transport_response`. Each response carries a
+[policy receipt](#policy-receipts) with `inputs` and `vectors` counts.
+
+These requests are refused with HTTP 400 `privacy_proxy_invalid_request`
+before the extractor or the transport runs:
+
+| Reason | Request |
+| --- | --- |
+| `token_input_unsupported` | A token array, or a list of token arrays. Token IDs cannot be redacted, so send text. |
+| `input_required` | No input, an empty list, or an empty string |
+| `input_invalid` | Anything other than a string or a list of strings |
+| `model_invalid` | An empty or non-string `model` |
+
+The number of inputs counts against `OPENMED_PRIVACY_PROXY_MAX_MESSAGES`,
+and their characters against `OPENMED_PRIVACY_PROXY_MAX_TEXT_CHARS`.
+
+Vectors of redacted text differ from vectors of the raw text. Identifiers
+are replaced by placeholders before embedding, and the same identifier gets a
+different placeholder in each input and each request. Documents and queries
+therefore never share an identifier token: retrieval by a name or record
+number does not work through the proxy, while retrieval by the remaining
+clinical content does. Build an index and query it through the same proxy
+policy and redaction model, and do not mix its vectors with vectors of
+unredacted text.
+
 ## Policy receipts
 
-The Responses route returns a value-free
+The Responses and embeddings routes return a value-free
 [`PolicyReceipt`](../api/policy-receipts.md) as the top-level
 `openmed_receipt` member, and its digest in the `x-openmed-receipt-id`
 header. The receipt records:
@@ -119,7 +161,8 @@ header. The receipt records:
 - the redaction policy (`policy_id` `privacy_proxy.<policy name>` and a
   digest of its settings) and a digest of the redaction model name;
 - counts: `text_units` sent through the redactor, `placeholders_sent` to the
-  transport and `placeholders_restored` in the response;
+  transport, `placeholders_restored` in the response (Responses only), and
+  `inputs` and `vectors` for embeddings;
 - a digest of the request id, the transport type, and for an upstream its
   `endpoint_hash`.
 
@@ -146,8 +189,9 @@ app = create_app(transport=upstream)
 ```
 
 The upstream posts the redacted request body unchanged to
-`<base_url>/chat/completions`, or to `<base_url>/responses` for the
-[Responses route](#responses-api). It sends the credential as
+`<base_url>/chat/completions`, or to `<base_url>/responses` and
+`<base_url>/embeddings` for the [Responses](#responses-api) and
+[embeddings](#embeddings) routes. It sends the credential as
 `Authorization: Bearer <key>`. With `"stream": true` it reads the provider's
 server-sent events, one JSON chunk per `data:` line, and the proxy restores
 them as usual. Each call runs in this order:
@@ -232,7 +276,7 @@ Authentication reuses the REST service settings and is off unless
 (`OPENMED_SERVICE_AUTH_API_KEYS`) and JWT bearer tokens
 (`OPENMED_SERVICE_AUTH_JWKS` or `OPENMED_SERVICE_AUTH_JWKS_FILE`) work as
 described in [REST authentication](../serving/authentication.md). The
-completion and Responses routes require the `pii:write` scope, the same scope
+completion, Responses and embeddings routes require the `pii:write` scope, the same scope
 as `POST /privacy-gateway/complete`. They require credentials even when
 `OPENMED_SERVICE_AUTH_DENY_BY_DEFAULT=false`. To use other scopes, pass an
 `auth_config` whose `route_scopes` already lists the routes.
@@ -266,7 +310,7 @@ replacement map.
 | 400 | `bad_request` | Untrusted `Host` header (shared service envelope) |
 | 401 / 403 / 429 | `authentication_required`, `invalid_credentials`, `forbidden`, `auth_rate_limited` | Shared service auth envelope |
 | 413 | `request_size_exceeded` | Body over the byte limit (shared operational-limit envelope) |
-| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid`; for the Responses route also the reasons in [Responses API](#responses-api) |
+| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid`; also the reasons in [Responses API](#responses-api) and [Embeddings](#embeddings) |
 | 413 | `privacy_proxy_limit_exceeded` | `message_count_exceeded`, `text_length_exceeded` |
 | 400 | `privacy_proxy_redaction_failed` | `redaction_failed`, `outbound_tripwire_detected`, `placeholder_collision` and policy reasons |
 | 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response`; for upstreams `upstream_redirect_refused`, `upstream_unauthorized`, `upstream_rate_limited`, `upstream_client_error`, `upstream_server_error`, `upstream_unexpected_status`, `upstream_unreachable`, `upstream_invalid_response`, `upstream_response_too_large`, `upstream_request_invalid`, `upstream_api_unsupported` |

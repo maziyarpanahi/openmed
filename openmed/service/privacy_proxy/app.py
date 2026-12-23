@@ -6,7 +6,9 @@ transport.  Placeholder mappings stay in the request call stack and are
 never included in transport metadata, responses, or logs.  A second route
 without the ``/v1`` prefix is provided for clients whose base URL already
 contains the version path.  ``POST /v1/responses`` accepts the OpenAI
-Responses shape through :mod:`openmed.service.privacy_proxy.responses_api`.
+Responses shape through :mod:`openmed.service.privacy_proxy.responses_api`,
+and ``POST /v1/embeddings`` redacts embedding inputs through
+:mod:`openmed.service.privacy_proxy.embeddings_api`.
 
 The factory applies the shared service inbound controls before a request body
 is parsed: a loopback-only trusted-host allowlist, opt-in API-key or JWT
@@ -68,6 +70,7 @@ CHAT_COMPLETIONS_PATH = "/v1/chat/completions"
 CHAT_COMPLETIONS_COMPATIBILITY_PATH = "/chat/completions"
 CHAT_COMPLETIONS_API = "chat.completions"
 RESPONSES_API = "responses"
+EMBEDDINGS_API = "embeddings"
 _REQUEST_ID_HEADER = "x-request-id"
 _PLACEHOLDER_PREFIX = "<<OPENMED_PHI_"
 _PLACEHOLDER_PATTERN = re.compile(r"<<OPENMED_PHI_[A-Z0-9_]+_[0-9A-F]{8}_[0-9]{6,}>>")
@@ -490,7 +493,8 @@ def create_app(
     response chunks.  Omitting it leaves the app healthy but makes completion
     requests fail closed without attempting any network call.  A transport
     that accepts a ``metadata`` keyword finds the API shape of the request in
-    ``metadata["api"]``: ``chat.completions`` or ``responses``.
+    ``metadata["api"]``: ``chat.completions``, ``responses`` or
+    ``embeddings``.
 
     Untrusted ``Host`` headers, missing or invalid credentials (when auth is
     enabled) and oversized bodies are rejected in that order, before the body
@@ -629,7 +633,12 @@ def create_app(
         include_in_schema=False,
     )
 
-    # Deferred: the Responses route module builds on this module's helpers.
+    # Deferred: the route modules below build on this module's helpers.
+    from .embeddings_api import (
+        EMBEDDINGS_COMPATIBILITY_PATH,
+        EMBEDDINGS_PATH,
+        embeddings_endpoint,
+    )
     from .responses_api import (
         RESPONSES_COMPATIBILITY_PATH,
         RESPONSES_PATH,
@@ -647,6 +656,19 @@ def create_app(
         responses_endpoint,
         methods=["POST"],
         name="responses_compatibility",
+        include_in_schema=False,
+    )
+    fastapi_app.add_api_route(
+        EMBEDDINGS_PATH,
+        embeddings_endpoint,
+        methods=["POST"],
+        name="embeddings_v1",
+    )
+    fastapi_app.add_api_route(
+        EMBEDDINGS_COMPATIBILITY_PATH,
+        embeddings_endpoint,
+        methods=["POST"],
+        name="embeddings_compatibility",
         include_in_schema=False,
     )
     return fastapi_app
@@ -1163,6 +1185,7 @@ __all__ = [
     "CHAT_COMPLETIONS_PATH",
     "DEFAULT_MODEL",
     "DEFAULT_REDACTION_MODEL",
+    "EMBEDDINGS_API",
     "RESPONSES_API",
     "PrivacyProxy",
     "PrivacyProxyConfigurationError",
