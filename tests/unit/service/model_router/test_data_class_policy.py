@@ -15,6 +15,7 @@ from openmed.service.model_router import (
     ROUTE_TABLE_REASON_CODES,
     DataClass,
     EgressClass,
+    ModelRoute,
     ModelRouteError,
     RouteContext,
     RouteTable,
@@ -267,16 +268,17 @@ def test_route_policy_violation(
 
 
 def test_allow_raw_text_must_be_a_boolean() -> None:
+    route = _route(
+        providers=["loopback-chat"], data_class="raw_text", allow_raw_text="yes"
+    )
     with pytest.raises(ModelRouteError) as excinfo:
-        _table(
-            _route(
-                providers=["loopback-chat"],
-                data_class="raw_text",
-                allow_raw_text="yes",
-            )
-        )
-
+        ModelRoute.from_mapping(route)
     assert excinfo.value.reason_code == "invalid_route"
+
+    with pytest.raises(ModelRouteError) as excinfo:
+        _table(route)
+    assert excinfo.value.reason_code == "invalid_type"
+    assert excinfo.value.pointer == "/routes/0/allow_raw_text"
 
 
 def test_matrix_denials_carry_no_request_text() -> None:

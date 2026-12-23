@@ -64,25 +64,33 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import tomllib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Final, Optional
+from typing import Any, Final, Optional, Union
 
 from openmed.core.errors import ConfigurationError
 from openmed.service.model_router.policy import (
     DATA_CLASS_DENIAL_CODES,
+    REMOTE_EGRESS_CLASSES,
     ROUTE_POLICY_VIOLATION_CODES,
     DataClass,
     data_class_denial,
     route_policy_violation,
 )
 from openmed.service.model_router.providers import (
+    PROVIDER_REASON_CODES,
     EgressClass,
     ModelProviderError,
     ProviderRegistry,
     ProviderSpec,
+)
+from openmed.service.model_router.schema import (
+    SCHEMA_ERROR_CODES,
+    route_table_schema_error,
 )
 
 
@@ -135,11 +143,27 @@ ROUTE_TABLE_REASON_CODES: Final = (
             "route_without_tasks",
             "unknown_data_class",
             "unknown_surface",
+            "route_table_too_large",
+            "route_table_unreadable",
+            "invalid_json",
+            "invalid_toml",
+            "unsupported_route_table_format",
         }
     )
     | ROUTE_POLICY_VIOLATION_CODES
+    | SCHEMA_ERROR_CODES
+    | PROVIDER_REASON_CODES
 )
-"""Reason codes a :class:`ModelRouteError` can carry when a table is refused."""
+"""Reason codes a :class:`ModelRouteError` can carry when a table is refused.
+
+They include the schema codes of
+:data:`openmed.service.model_router.schema.SCHEMA_ERROR_CODES` and the provider
+codes of :data:`openmed.service.model_router.providers.PROVIDER_REASON_CODES`
+for providers declared in a table.
+"""
+
+MAX_ROUTE_TABLE_BYTES: Final = 1_048_576
+"""Largest route-table file :meth:`RouteTable.from_file` reads."""
 
 MODEL_WILDCARD: Final = "*"
 """Model alias that makes a route match every valid alias."""
@@ -147,40 +171,84 @@ MODEL_WILDCARD: Final = "*"
 _ROUTE_ID_RE: Final = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
 _TASK_RE: Final = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 _MODEL_ALIAS_RE: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
-_TABLE_FIELDS: Final = frozenset({"providers", "routes"})
 _REQUIRED_ROUTE_FIELDS: Final = frozenset(
     {"route_id", "surface", "tasks", "models", "providers", "data_class"}
 )
 _ROUTE_FIELDS: Final = _REQUIRED_ROUTE_FIELDS | {"allow_raw_text"}
 _TABLE_DIGEST_DOMAIN: Final = b"openmed.model_router.route_table.v1\0"
 _DATA_CLASS_ORDER: Final = {value: rank for rank, value in enumerate(DataClass)}
+_POINTER_RE: Final = re.compile(r"^(?:/[A-Za-z0-9_.~-]*)*$")
+_PROVIDER_ERROR_FIELDS: Final = {
+    "credential_file": ("invalid_credential_file", "local_only_has_credential"),
+    "egress_class": ("egress_class_mismatch", "unknown_egress_class"),
+    "endpoint": (
+        "endpoint_address_not_permitted",
+        "invalid_endpoint",
+        "local_only_has_endpoint",
+        "missing_endpoint",
+    ),
+    "provider_id": ("invalid_provider_id",),
+    "api_shape": ("unknown_api_shape",),
+}
+_ROUTE_ERROR_FIELDS: Final = {
+    "route_id": ("invalid_route_id",),
+    "surface": ("unknown_surface",),
+    "data_class": ("missing_data_class", "unknown_data_class"),
+    "tasks": ("duplicate_route_task", "invalid_task", "route_without_tasks"),
+    "models": ("duplicate_route_model", "invalid_model_alias", "route_without_models"),
+    "providers": ("duplicate_route_provider", "route_without_providers"),
+}
 
 
 class ModelRouteError(ConfigurationError):
     """Raised when a route table is refused at load.
 
-    The message and details carry only a controlled reason code; route ids,
-    provider ids, model aliases and endpoints are never attached.
+    The message and details carry only a controlled reason code and, when
+    known, the JSON pointer of the offending field (for example
+    ``/providers/1/egress_class``). Values such as route ids, provider ids,
+    model aliases, endpoints and file paths are never attached.
 
     Args:
         reason_code: One of :data:`ROUTE_TABLE_REASON_CODES`. Any other value
             is reported as ``invalid_route_table``.
+        pointer: RFC 6901 JSON pointer of the offending field, ``""`` for the
+            document root, or ``None`` when no field applies. A pointer with
+            characters outside plain keys and indices is dropped.
+
+    Attributes:
+        reason_code: The controlled reason code.
+        pointer: The JSON pointer, or ``None``.
     """
 
-    def __init__(self, reason_code: str) -> None:
+    def __init__(self, reason_code: str, *, pointer: Optional[str] = None) -> None:
         safe_reason = (
             reason_code
             if reason_code in ROUTE_TABLE_REASON_CODES
             else "invalid_route_table"
         )
+        safe_pointer = (
+            pointer
+            if isinstance(pointer, str) and _POINTER_RE.fullmatch(pointer)
+            else None
+        )
+        where = ""
+        if safe_pointer is not None:
+            where = f" at {safe_pointer}" if safe_pointer else " at the document root"
         super().__init__(
-            f"Model route table refused: {safe_reason}",
-            details={"reason_code": safe_reason},
+            f"Model route table refused: {safe_reason}{where}",
+            details={"reason_code": safe_reason, "pointer": safe_pointer},
         )
         self.reason_code = safe_reason
+        self.pointer = safe_pointer
 
-    def __reduce__(self) -> tuple[Any, tuple[str]]:
-        return (type(self), (self.reason_code,))
+    def __reduce__(self) -> tuple[Any, tuple[Any, ...]]:
+        return (_rebuild_route_error, (type(self), self.reason_code, self.pointer))
+
+
+def _rebuild_route_error(
+    cls: type[ModelRouteError], reason_code: str, pointer: Optional[str]
+) -> ModelRouteError:
+    return cls(reason_code, pointer=pointer)
 
 
 @dataclass(frozen=True)
@@ -424,7 +492,8 @@ class RouteTable:
             ``provider_not_declared`` when a route names an undeclared
             provider, or a data-class matrix code (for example
             ``raw_text_to_remote_provider``) when a route could send raw text
-            where the matrix forbids it.
+            where the matrix forbids it. The pointer names the route field,
+            for example ``/routes/2/providers/1``.
     """
 
     def __init__(
@@ -436,23 +505,31 @@ class RouteTable:
             raise ModelRouteError("invalid_route_table")
         checked: list[ModelRoute] = []
         seen: set[str] = set()
-        for route in routes:
+        for index, route in enumerate(routes):
             if not isinstance(route, ModelRoute):
-                raise ModelRouteError("invalid_route")
+                raise ModelRouteError("invalid_route", pointer=f"/routes/{index}")
             if route.route_id in seen:
-                raise ModelRouteError("duplicate_route")
+                raise ModelRouteError(
+                    "duplicate_route", pointer=f"/routes/{index}/route_id"
+                )
             seen.add(route.route_id)
             egress_classes = []
-            for provider_id in route.providers:
+            for position, provider_id in enumerate(route.providers):
                 try:
                     egress_classes.append(registry.get(provider_id).egress_class)
                 except ModelProviderError:
-                    raise ModelRouteError("provider_not_declared") from None
+                    raise ModelRouteError(
+                        "provider_not_declared",
+                        pointer=f"/routes/{index}/providers/{position}",
+                    ) from None
             violation = route_policy_violation(
                 route.data_class, route.allow_raw_text, egress_classes
             )
             if violation is not None:
-                raise ModelRouteError(violation)
+                raise ModelRouteError(
+                    violation,
+                    pointer=_violation_pointer(index, violation, egress_classes),
+                )
             checked.append(route)
         self._registry = registry
         self._routes = tuple(checked)
@@ -467,31 +544,130 @@ class RouteTable:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> "RouteTable":
-        """Build a table from its JSON object form.
+        """Build a table from its document form (parsed TOML or JSON).
+
+        The document is first checked against the bundled route-table JSON
+        Schema (see :mod:`openmed.service.model_router.schema`), then against
+        the semantic rules: unique ids, declared providers, egress classes
+        that match their endpoints and the data-class matrix.
 
         Args:
-            value: Mapping with a ``providers`` list (see
-                :meth:`ProviderRegistry.from_declarations`) and a ``routes``
-                list (see :meth:`ModelRoute.from_mapping`). Unknown top-level
-                fields are refused. Both lists may be empty; an empty table
-                denies every call.
+            value: Mapping with an optional ``schema_version`` (``1``), a
+                ``providers`` list (see :meth:`ProviderSpec.from_mapping`)
+                and a ``routes`` list (see :meth:`ModelRoute.from_mapping`).
+                Unknown fields are refused. Both lists may be empty; an empty
+                table denies every call.
 
         Returns:
             The validated table.
 
         Raises:
-            ModelRouteError: If the table or a route is refused.
-            ModelProviderError: If a provider declaration is refused.
+            ModelRouteError: With a reason code and the JSON pointer of the
+                offending field when the document is refused, including when
+                a provider declaration is refused.
         """
 
-        if not isinstance(value, Mapping) or not set(value) <= _TABLE_FIELDS:
-            raise ModelRouteError("invalid_route_table")
-        providers = value.get("providers", [])
-        routes = value.get("routes", [])
-        if not _is_list(providers) or not _is_list(routes):
-            raise ModelRouteError("invalid_route_table")
-        registry = ProviderRegistry.from_declarations(providers)
-        return cls(registry, [ModelRoute.from_mapping(route) for route in routes])
+        problem = route_table_schema_error(value)
+        if problem is not None:
+            reason, pointer = problem
+            raise ModelRouteError(reason, pointer=pointer)
+        specs: list[ProviderSpec] = []
+        declared: set[str] = set()
+        for index, declaration in enumerate(value.get("providers", [])):
+            try:
+                spec = ProviderSpec.from_mapping(declaration)
+            except ModelProviderError as error:
+                raise ModelRouteError(
+                    error.reason_code,
+                    pointer=_field_pointer(
+                        f"/providers/{index}",
+                        error.reason_code,
+                        _PROVIDER_ERROR_FIELDS,
+                    ),
+                ) from None
+            if spec.provider_id in declared:
+                raise ModelRouteError(
+                    "duplicate_provider", pointer=f"/providers/{index}/provider_id"
+                )
+            declared.add(spec.provider_id)
+            specs.append(spec)
+        routes: list[ModelRoute] = []
+        for index, route in enumerate(value.get("routes", [])):
+            try:
+                routes.append(ModelRoute.from_mapping(route))
+            except ModelRouteError as error:
+                raise ModelRouteError(
+                    error.reason_code,
+                    pointer=_field_pointer(
+                        f"/routes/{index}", error.reason_code, _ROUTE_ERROR_FIELDS
+                    ),
+                ) from None
+        return cls(ProviderRegistry(specs), routes)
+
+    @classmethod
+    def from_toml(cls, text: str) -> "RouteTable":
+        """Build a table from route-table TOML.
+
+        Args:
+            text: TOML document; see :meth:`from_mapping` for its fields.
+
+        Returns:
+            The validated table.
+
+        Raises:
+            ModelRouteError: With ``invalid_toml`` when the text is not TOML,
+                or any :meth:`from_mapping` refusal.
+        """
+
+        try:
+            document = tomllib.loads(text)
+        except (tomllib.TOMLDecodeError, TypeError):
+            raise ModelRouteError("invalid_toml") from None
+        return cls.from_mapping(document)
+
+    @classmethod
+    def from_file(cls, path: Union[str, os.PathLike[str]]) -> "RouteTable":
+        """Load a route table from a ``.toml`` or ``.json`` file.
+
+        The file is read locally, at most :data:`MAX_ROUTE_TABLE_BYTES`, and
+        validated like :meth:`from_mapping`. Errors never carry the path or
+        file content.
+
+        Args:
+            path: Route-table file. The suffix selects the parser.
+
+        Returns:
+            The validated table.
+
+        Raises:
+            ModelRouteError: With ``unsupported_route_table_format`` for
+                another suffix, ``route_table_unreadable`` when the file
+                cannot be read as UTF-8, ``route_table_too_large``,
+                ``invalid_toml`` or ``invalid_json``, or any
+                :meth:`from_mapping` refusal.
+        """
+
+        suffix = os.path.splitext(os.fspath(path))[1].lower()
+        if suffix not in {".toml", ".json"}:
+            raise ModelRouteError("unsupported_route_table_format")
+        try:
+            with open(path, "rb") as handle:
+                payload = handle.read(MAX_ROUTE_TABLE_BYTES + 1)
+        except OSError:
+            raise ModelRouteError("route_table_unreadable") from None
+        if len(payload) > MAX_ROUTE_TABLE_BYTES:
+            raise ModelRouteError("route_table_too_large")
+        try:
+            text = payload.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ModelRouteError("route_table_unreadable") from None
+        if suffix == ".toml":
+            return cls.from_toml(text)
+        try:
+            document = json.loads(text)
+        except ValueError:
+            raise ModelRouteError("invalid_json") from None
+        return cls.from_mapping(document)
 
     @property
     def registry(self) -> ProviderRegistry:
@@ -632,6 +808,28 @@ class RouteTable:
             table_digest=self._digest,
             route_id=route_id,
         )
+
+
+def _field_pointer(
+    base: str, reason_code: str, fields: Mapping[str, tuple[str, ...]]
+) -> str:
+    for name, reasons in fields.items():
+        if reason_code in reasons:
+            return f"{base}/{name}"
+    return base
+
+
+def _violation_pointer(
+    index: int, violation: str, egress_classes: list[EgressClass]
+) -> str:
+    base = f"/routes/{index}"
+    if violation == "raw_text_to_remote_provider":
+        for position, egress in enumerate(egress_classes):
+            if egress in REMOTE_EGRESS_CLASSES:
+                return f"{base}/providers/{position}"
+    if violation in {"allow_raw_text_required", "raw_text_flag_mismatch"}:
+        return base + "/allow_raw_text"
+    return base
 
 
 def _enum(enum_type: type[Enum], value: Any, reason_code: str) -> Any:

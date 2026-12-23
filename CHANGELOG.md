@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Route decisions deny with `raw_text_not_permitted` or `tripwire_not_passed`,
   and a table that would send raw text to a remote provider fails to load with
   `raw_text_to_remote_provider` (#5137).
+- Define the model route-table file format as the registered JSON Schema
+  `model_route_table.schema.json`, listed in `SCHEMA_NAMES`, the schema
+  contract registry and both fingerprint snapshots. `RouteTable.from_file`,
+  `RouteTable.from_toml` and `RouteTable.from_mapping` validate TOML or JSON
+  tables against it, and every refusal names the offending field by JSON
+  pointer (for example `missing_field` at `/providers/1/egress_class`) without
+  its value (#5142).
 
 ## [4.3.0] - 2026-12-22
 

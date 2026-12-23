@@ -434,5 +434,15 @@
       "signature",
       "source_schema"
     ]
+  },
+  "model_route_table": {
+    "schema_version": 1,
+    "fingerprint": "sha256:d5374b6f618b2f40287848f223439b60fc795954ed455b3e62e0f439cd0a3ecc",
+    "required": [],
+    "properties": [
+      "providers",
+      "routes",
+      "schema_version"
+    ]
   }
 }
