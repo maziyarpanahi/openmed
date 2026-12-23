@@ -19,6 +19,7 @@ from typing import (
     Callable,
     Dict,
     Literal,
+    Mapping,
     Optional,
     Protocol,
     runtime_checkable,
@@ -137,10 +138,15 @@ class MLXBackend:
 class OnnxTokenClassificationPipeline:
     """Transform :class:`OnnxModel` output into the standard pipeline schema."""
 
-    def __init__(self, model: Any) -> None:
+    def __init__(
+        self, model: Any, *, model_source: Optional[Mapping[str, str]] = None
+    ) -> None:
         self.model = model
         self.tokenizer = model.tokenizer
         self.variant = model.variant
+        # Value-free description of where the weights came from (bundled
+        # companion wheel, Hub repository, or local directory without its path).
+        self.openmed_model_source = dict(model_source) if model_source else None
 
     def __call__(self, inputs: Any, **kwargs: Any) -> Any:
         """Run one or more inputs without importing a Torch runtime."""
@@ -217,8 +223,18 @@ class OnnxBackend:
 
         from openmed.onnx.inference import load_onnx_model
 
+        from .bundled_pii import resolve_onnx_pii_model
+
         kwargs.pop("use_fast_tokenizer", None)
         variant = getattr(self._config, "onnx_variant", "auto")
+        revision = (
+            kwargs.pop("revision", None)
+            or getattr(self._config, "pii_model_revision", None)
+            or "main"
+        )
+        load_target, model_source = resolve_onnx_pii_model(
+            model_name, revision=revision
+        )
         threads = getattr(self._config, "onnx_intra_op_num_threads", None)
         session_options = None
         if threads is not None:
@@ -229,13 +245,9 @@ class OnnxBackend:
             session_options.inter_op_num_threads = 1
 
         model = load_onnx_model(
-            model_name,
+            load_target,
             variant=variant,
-            revision=(
-                kwargs.pop("revision", None)
-                or getattr(self._config, "pii_model_revision", None)
-                or "main"
-            ),
+            revision=revision,
             cache_dir=getattr(self._config, "cache_dir", None),
             token=getattr(self._config, "hf_token", None),
             local_files_only=is_local_only(self._config),
@@ -246,7 +258,7 @@ class OnnxBackend:
             raise RuntimeError(
                 f"Low-resource profile requires model_int8.onnx; got {model.variant!r}"
             )
-        return OnnxTokenClassificationPipeline(model)
+        return OnnxTokenClassificationPipeline(model, model_source=model_source)
 
 
 class RemoteInferenceBackend:
