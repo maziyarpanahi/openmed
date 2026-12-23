@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   input fragments are restored after reassembly, plain-text transports get a
   synthesized message, and failures end the stream with one value-free
   `error` event (#5119).
+- `openmed.service.privacy_proxy` forwards signed Messages `thinking` and
+  `redacted_thinking` blocks on assistant turns byte-identical, refuses a
+  client-supplied thinking text that trips the outbound tripwire with
+  `thinking_block_contains_identifier`, and passes streamed `thinking_delta`
+  and `signature_delta` events through unchanged. The chat route gains a
+  `reasoning_fields` option (`restore` by default, or `drop`) for unsigned
+  `reasoning_content` and `reasoning` fields, and forwards `reasoning_effort`
+  unredacted (#5169).
 
 ## [4.3.0] - 2026-12-22
 
