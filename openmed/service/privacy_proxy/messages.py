@@ -16,16 +16,19 @@ exist, so no unredacted media or thinking payload reaches a transport.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from ..privacy_gateway import sha256_text
 from .app import (
     PrivacyProxy,
+    PrivacyProxyError,
     PrivacyProxyLimitError,
     PrivacyProxyRequestError,
     RedactedChatRequest,
     _enforce_request_limits,
+    _error_payload,
     _transport_content,
     _walk_json_strings,
 )
@@ -132,6 +135,32 @@ def messages_response(restored: Any, prepared: RedactedChatRequest) -> Any:
         "content": [{"type": "text", "text": _transport_content(restored)}],
         "stop_reason": "end_turn",
     }
+
+
+def messages_error_payload(exc: PrivacyProxyError) -> dict[str, Any]:
+    """Return a proxy error in the Messages API error shape.
+
+    Args:
+        exc: The value-free proxy error.
+
+    Returns:
+        ``{"type": "error", "error": {"type", "message", "openmed_code",
+        "openmed_reason"}}``. It never carries request text.
+    """
+    return _error_payload(exc, api=MESSAGES_API)
+
+
+def messages_stream_error_event(exc: PrivacyProxyError) -> bytes:
+    """Encode a proxy error as a Messages ``event: error`` server-sent event.
+
+    Args:
+        exc: The value-free proxy error raised while a stream is open.
+
+    Returns:
+        One UTF-8 SSE frame whose data is :func:`messages_error_payload`.
+    """
+    data = json.dumps(messages_error_payload(exc), separators=(",", ":"))
+    return f"event: error\ndata: {data}\n\n".encode("utf-8")
 
 
 def _validate_content(
@@ -336,7 +365,9 @@ def _redact_all_leaves(
 __all__ = [
     "MESSAGES_COMPATIBILITY_PATH",
     "MESSAGES_PATH",
+    "messages_error_payload",
     "messages_response",
+    "messages_stream_error_event",
     "prepare_messages_request",
     "validate_messages_payload",
 ]
