@@ -418,3 +418,39 @@ def test_default_pii_pass_routes_through_deidentify(
     assert result.text == "[NAME] set API_KEY=[API_KEY]"
     assert [span.source for span in result.spans] == [PII_SOURCE, SECRETS_SOURCE]
     assert pipeline_options[0]["model_name"] == "local/model"
+
+
+def test_precomputed_secret_findings_replace_the_detector_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from openmed.core.secrets import SecretFinding
+
+    def fail(_text: str) -> None:
+        raise AssertionError("the detector must not run")
+
+    monkeypatch.setattr("openmed.core.redact.detect_secrets", fail)
+    text = "body-of-a-multiline-key"
+    finding = SecretFinding(
+        category="private_key",
+        offset=(0, len(text)),
+        fingerprint="sha256:" + "0" * 64,
+    )
+
+    result = redact(text, pii=False, secret_findings=[finding])
+
+    assert result.text == "[PRIVATE_KEY]"
+    assert result.secret_counts == {"private_key": 1}
+
+
+def test_invalid_precomputed_secret_findings_are_rejected(subtests) -> None:
+    from openmed.core.secrets import SecretFinding
+
+    outside = SecretFinding(
+        category="api_key",
+        offset=(0, 50),
+        fingerprint="sha256:" + "0" * 64,
+    )
+    for name, findings in [("type", [object()]), ("range", [outside])]:
+        with subtests.test(case=name):
+            with pytest.raises(InputError):
+                redact(SYNTHETIC_NAME, pii=False, secret_findings=findings)

@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A secret finding wins over an overlapping credential-labelled PII span,
   otherwise the longer span wins, and `pii=False` loads no model (#5154).
 
+### Changed
+
+- `openmed redact` and `redact-files` now redact secrets as well as PII by
+  default through `openmed.redact`, add `--secrets/--no-secrets` and
+  `--only {pii,secrets}`, and report `secret_counts` by category, `detectors`
+  and a per-offset `source`. `--only secrets` loads no model, and `--only pii`
+  keeps the 4.x output (#5155).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
