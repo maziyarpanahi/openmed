@@ -59,6 +59,75 @@ asynchronous iterable of either. Placeholder tokens split across chunks are
 buffered until they can be restored; the replacement map itself is never sent
 as an event.
 
+## Responses API
+
+`POST /v1/responses` and `POST /responses` accept the non-streaming OpenAI
+Responses request shape, which current OpenAI SDKs and agent frameworks call
+by default. Text goes through the same detector, tripwire and request-scoped
+placeholder map as the chat route:
+
+- `input` as a string, or a list of items: messages (string content, or
+  `input_text` and `output_text` parts, plus `refusal` parts on assistant
+  turns), `function_call` arguments and `function_call_output` outputs;
+- `instructions`;
+- other free-form string fields, such as `metadata` and `user`.
+
+`tools`, `tool_choice` and `text` (including `text.format` JSON schemas) are
+the contract the model must follow, so they are forwarded unredacted. They
+are scanned first, and an identifier found there refuses the request with
+`tool_definition_contains_identifier`. Item types, roles, call ids, function
+names and settings such as `reasoning`, `include` and `store` are forwarded
+unchanged.
+
+The transport receives `metadata["api"] == "responses"`.
+`OpenAICompatibleUpstream` posts these requests to `<base_url>/responses`.
+The proxy restores placeholders in the returned `output` items, including
+function-call arguments. Echoed request fields such as `instructions` and
+`metadata` are returned with the client's own values. A transport that
+returns plain text or a chat completion gets one assistant `message` item.
+Each response carries a [policy receipt](#policy-receipts).
+
+These requests are refused with HTTP 400 `privacy_proxy_invalid_request`
+before the extractor or the transport runs:
+
+| Reason | Request |
+| --- | --- |
+| `unsupported_content_part` | An image, audio, file or other non-text part, in a message or a function-call output |
+| `unsupported_input_item` | An item other than a message, `function_call` or `function_call_output`, such as `reasoning` or `item_reference` |
+| `invalid_input_item` | A malformed item, for example a function call without `arguments` |
+| `stream_unsupported` | `"stream": true` |
+| `previous_response_unsupported` | `previous_response_id` |
+| `conversation_unsupported` | `conversation` |
+| `background_unsupported` | `"background": true` |
+| `prompt_template_unsupported` | A stored `prompt` template |
+| `tool_definition_contains_identifier` | An identifier in `tools`, `tool_choice` or `text` |
+| `input_required`, `instructions_invalid`, `message_role_invalid`, `message_content_required`, `message_content_invalid`, `model_invalid`, `stream_invalid` | Shape errors |
+
+Streaming and server-side conversation state (`previous_response_id`,
+`conversation`) are planned follow-ups. Both need the provider to hold
+context that the proxy cannot restore locally, so they stay refused until
+that state is handled.
+
+## Policy receipts
+
+The Responses route returns a value-free
+[`PolicyReceipt`](../api/policy-receipts.md) as the top-level
+`openmed_receipt` member, and its digest in the `x-openmed-receipt-id`
+header. The receipt records:
+
+- `receipt_type` `privacy_proxy.<api>` and the `api` label;
+- the redaction policy (`policy_id` `privacy_proxy.<policy name>` and a
+  digest of its settings) and a digest of the redaction model name;
+- counts: `text_units` sent through the redactor, `placeholders_sent` to the
+  transport and `placeholders_restored` in the response;
+- a digest of the request id, the transport type, and for an upstream its
+  `endpoint_hash`.
+
+It never holds text, placeholders, the replacement map, URLs or credentials.
+Receipts are unsigned by default; `privacy_proxy_receipt()` in
+`openmed.service.privacy_proxy.receipts` signs one when given an active
+`SigningKey`.
+
 ## Remote upstreams
 
 To send redacted requests to a remote OpenAI-compatible provider, pass an
@@ -77,7 +146,8 @@ app = create_app(transport=upstream)
 ```
 
 The upstream posts the redacted request body unchanged to
-`<base_url>/chat/completions`. It sends the credential as
+`<base_url>/chat/completions`, or to `<base_url>/responses` for the
+[Responses route](#responses-api). It sends the credential as
 `Authorization: Bearer <key>`. With `"stream": true` it reads the provider's
 server-sent events, one JSON chunk per `data:` line, and the proxy restores
 them as usual. Each call runs in this order:
@@ -161,11 +231,11 @@ Authentication reuses the REST service settings and is off unless
 `OPENMED_SERVICE_AUTH_ENABLED=true`. API keys
 (`OPENMED_SERVICE_AUTH_API_KEYS`) and JWT bearer tokens
 (`OPENMED_SERVICE_AUTH_JWKS` or `OPENMED_SERVICE_AUTH_JWKS_FILE`) work as
-described in [REST authentication](../serving/authentication.md). Both
-completion routes require the `pii:write` scope, the same scope as
-`POST /privacy-gateway/complete`. They require credentials even when
+described in [REST authentication](../serving/authentication.md). The
+completion and Responses routes require the `pii:write` scope, the same scope
+as `POST /privacy-gateway/complete`. They require credentials even when
 `OPENMED_SERVICE_AUTH_DENY_BY_DEFAULT=false`. To use other scopes, pass an
-`auth_config` whose `route_scopes` already lists the two routes.
+`auth_config` whose `route_scopes` already lists the routes.
 
 ```bash
 OPENMED_SERVICE_AUTH_ENABLED=true \
@@ -196,7 +266,7 @@ replacement map.
 | 400 | `bad_request` | Untrusted `Host` header (shared service envelope) |
 | 401 / 403 / 429 | `authentication_required`, `invalid_credentials`, `forbidden`, `auth_rate_limited` | Shared service auth envelope |
 | 413 | `request_size_exceeded` | Body over the byte limit (shared operational-limit envelope) |
-| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid` |
+| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid`; for the Responses route also the reasons in [Responses API](#responses-api) |
 | 413 | `privacy_proxy_limit_exceeded` | `message_count_exceeded`, `text_length_exceeded` |
 | 400 | `privacy_proxy_redaction_failed` | `redaction_failed`, `outbound_tripwire_detected`, `placeholder_collision` and policy reasons |
 | 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response`; for upstreams `upstream_redirect_refused`, `upstream_unauthorized`, `upstream_rate_limited`, `upstream_client_error`, `upstream_server_error`, `upstream_unexpected_status`, `upstream_unreachable`, `upstream_invalid_response`, `upstream_response_too_large`, `upstream_request_invalid`, `upstream_api_unsupported` |

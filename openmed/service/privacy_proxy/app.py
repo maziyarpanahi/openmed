@@ -5,7 +5,8 @@ text locally, and passes only the redacted JSON document to an injected
 transport.  Placeholder mappings stay in the request call stack and are
 never included in transport metadata, responses, or logs.  A second route
 without the ``/v1`` prefix is provided for clients whose base URL already
-contains the version path.
+contains the version path.  ``POST /v1/responses`` accepts the OpenAI
+Responses shape through :mod:`openmed.service.privacy_proxy.responses_api`.
 
 The factory applies the shared service inbound controls before a request body
 is parsed: a loopback-only trusted-host allowlist, opt-in API-key or JWT
@@ -65,6 +66,8 @@ DEFAULT_MODEL = "openmed-local"
 DEFAULT_REDACTION_MODEL = "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1"
 CHAT_COMPLETIONS_PATH = "/v1/chat/completions"
 CHAT_COMPLETIONS_COMPATIBILITY_PATH = "/chat/completions"
+CHAT_COMPLETIONS_API = "chat.completions"
+RESPONSES_API = "responses"
 _REQUEST_ID_HEADER = "x-request-id"
 _PLACEHOLDER_PREFIX = "<<OPENMED_PHI_"
 _PLACEHOLDER_PATTERN = re.compile(r"<<OPENMED_PHI_[A-Z0-9_]+_[0-9A-F]{8}_[0-9]{6,}>>")
@@ -174,6 +177,7 @@ class RedactedChatRequest:
     model: str
     stream: bool
     placeholder_map: Mapping[str, str] = field(repr=False)
+    api: str = CHAT_COMPLETIONS_API
 
 
 class _IncrementalRestorer:
@@ -484,7 +488,9 @@ def create_app(
     be synchronous or asynchronous.  For streaming requests it may return a
     synchronous or asynchronous iterable of text chunks or OpenAI-style
     response chunks.  Omitting it leaves the app healthy but makes completion
-    requests fail closed without attempting any network call.
+    requests fail closed without attempting any network call.  A transport
+    that accepts a ``metadata`` keyword finds the API shape of the request in
+    ``metadata["api"]``: ``chat.completions`` or ``responses``.
 
     Untrusted ``Host`` headers, missing or invalid credentials (when auth is
     enabled) and oversized bodies are rejected in that order, before the body
@@ -569,19 +575,7 @@ def create_app(
 
     async def chat_completions(request: Request) -> Any:
         try:
-            content_types = request.headers.getlist("content-type")
-            if len(content_types) != 1:
-                raise _UnsupportedRequestMediaTypeError()
-            try:
-                _normalize_content_type(content_types[0])
-            except UnsupportedContentTypeError:
-                raise _UnsupportedRequestMediaTypeError() from None
-            try:
-                payload = await request.json()
-            except (TypeError, ValueError):
-                raise PrivacyProxyRequestError(reason_code="invalid_json") from None
-            if not isinstance(payload, Mapping):
-                raise PrivacyProxyRequestError()
+            payload = await _read_json_payload(request)
             active_proxy: PrivacyProxy = request.app.state.privacy_proxy
             active_transport = getattr(
                 request.app.state,
@@ -634,6 +628,27 @@ def create_app(
         name="chat_completions_compatibility",
         include_in_schema=False,
     )
+
+    # Deferred: the Responses route module builds on this module's helpers.
+    from .responses_api import (
+        RESPONSES_COMPATIBILITY_PATH,
+        RESPONSES_PATH,
+        responses_endpoint,
+    )
+
+    fastapi_app.add_api_route(
+        RESPONSES_PATH,
+        responses_endpoint,
+        methods=["POST"],
+        name="responses_v1",
+    )
+    fastapi_app.add_api_route(
+        RESPONSES_COMPATIBILITY_PATH,
+        responses_endpoint,
+        methods=["POST"],
+        name="responses_compatibility",
+        include_in_schema=False,
+    )
     return fastapi_app
 
 
@@ -666,6 +681,24 @@ async def _bounded_items(
         aclose = getattr(items, "aclose", None)
         if callable(aclose):
             await aclose()
+
+
+async def _read_json_payload(request: Request) -> Mapping[str, Any]:
+    """Return the JSON object body or raise a coded media-type or JSON error."""
+    content_types = request.headers.getlist("content-type")
+    if len(content_types) != 1:
+        raise _UnsupportedRequestMediaTypeError()
+    try:
+        _normalize_content_type(content_types[0])
+    except UnsupportedContentTypeError:
+        raise _UnsupportedRequestMediaTypeError() from None
+    try:
+        payload = await request.json()
+    except (TypeError, ValueError):
+        raise PrivacyProxyRequestError(reason_code="invalid_json") from None
+    if not isinstance(payload, Mapping):
+        raise PrivacyProxyRequestError()
+    return payload
 
 
 async def _stream_body(
@@ -719,6 +752,11 @@ def _enforce_request_limits(
     """Reject oversized work before any extractor or transport call."""
     if len(payload["messages"]) > limits.max_messages:
         raise PrivacyProxyLimitError(reason_code="message_count_exceeded")
+    _enforce_text_limit(payload, limits)
+
+
+def _enforce_text_limit(payload: Any, limits: PrivacyProxyLimits) -> None:
+    """Reject a payload whose redactable text exceeds ``max_text_chars``."""
     # Count the same string leaves that ``_walk_json_strings`` redacts, without
     # recursion so deeply nested payloads cannot exhaust the stack here.
     total = 0
@@ -816,6 +854,7 @@ def _invoke_transport(transport: ChatTransport, prepared: RedactedChatRequest) -
         "model": prepared.model,
         "stream": prepared.stream,
         "placeholder_count": len(prepared.placeholder_map),
+        "api": prepared.api,
     }
     kwargs = {
         "request_id": prepared.request_id,
@@ -1119,10 +1158,12 @@ app = create_app()
 
 
 __all__ = [
+    "CHAT_COMPLETIONS_API",
     "CHAT_COMPLETIONS_COMPATIBILITY_PATH",
     "CHAT_COMPLETIONS_PATH",
     "DEFAULT_MODEL",
     "DEFAULT_REDACTION_MODEL",
+    "RESPONSES_API",
     "PrivacyProxy",
     "PrivacyProxyConfigurationError",
     "PrivacyProxyError",

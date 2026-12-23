@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The local privacy proxy accepts OpenAI Responses API requests at
+  `POST /v1/responses` (and `/responses`). Text in `input`, `instructions`,
+  function-call arguments and function-call outputs is redacted with the same
+  placeholder map as the chat route. `tools`, `tool_choice` and `text` are
+  forwarded unredacted and fail closed on identifiers. Restored responses
+  carry a value-free `openmed_receipt` policy receipt built by the shared
+  `openmed.service.privacy_proxy.receipts` helper. Image, audio and file
+  parts, streaming, `previous_response_id`, `conversation`, `background` and
+  stored prompts are refused with typed reason codes before any extractor or
+  transport call. (#6006)
+
 - `openmed.service.privacy_proxy.upstreams.OpenAICompatibleUpstream` sends
   privacy-proxy requests to a remote OpenAI-compatible provider. Each call
   needs an egress-policy decision before the credential is read or the
