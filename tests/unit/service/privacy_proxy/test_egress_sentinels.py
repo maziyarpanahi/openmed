@@ -1,14 +1,17 @@
 """Proof that proxied calls carry only redacted text upstream (offline).
 
 A synthetic sentinel corpus (names, a record number, a phone number, an email
-address, a date and a secret) is planted in every request location of both
-API shapes: system prompts, user text, multi-part text, tool arguments, tool
-results, earlier turns, request metadata, inbound headers and streaming
-requests.  Everything an upstream receives is captured, both through an
-injected transport (payload and call metadata) and through
-``httpx.MockTransport`` behind the Messages API upstream (URL, headers and
-body).  No sentinel may appear in anything captured, compared case-folded and
-with whitespace collapsed or removed.
+address, a date and a secret) is planted in every request location of the
+three API shapes.  Chat completions and Messages carry it in system prompts,
+user text, multi-part text, tool arguments, tool results, earlier turns,
+request metadata, inbound headers and streaming requests.  Decisions carry it
+in the context document (``input``), every question's instructions, every
+choice value and description, every score level label, the question names
+and inbound headers.  Everything an upstream receives is captured, both
+through an injected transport (payload and call metadata) and through
+``httpx.MockTransport`` behind the Messages API and Decisions upstreams (URL,
+headers and body).  No sentinel may appear in anything captured, compared
+case-folded and with whitespace collapsed or removed.
 
 The detector here is a synthetic matcher for the corpus, and the outbound
 tripwire is switched off, so a leak can only be prevented by the primary
@@ -17,7 +20,9 @@ redaction; detector recall is measured elsewhere.
 
 Failures name the location path and the sentinel id, never the value.  A
 negative control runs the same corpus with a detector that finds nothing and
-requires the leak finder to report every planted location.
+requires the leak finder to report every planted location; a second control
+removes option-label redaction from the Decisions route and requires the
+suite to report exactly the option-label locations.
 """
 
 from __future__ import annotations
@@ -40,9 +45,11 @@ from openmed.service.egress import (
     EGRESS_RULES_ENV_VAR,
     EgressPolicy,
 )
+from openmed.service.model_router import RouteTable
 from openmed.service.privacy_proxy.app import PrivacyProxy, create_app
 from openmed.service.privacy_proxy.messages import prepare_messages_request
 from openmed.service.privacy_proxy.messages_upstream import MessagesUpstream
+from openmed.service.privacy_proxy.upstreams import DecisionsUpstream
 
 # Synthetic values only.  None of them identifies a real person or account.
 SENTINELS: dict[str, tuple[str, str]] = {
@@ -662,3 +669,358 @@ def test_lookalike_identifier_fields_outside_tool_structures_are_redacted(
         assert client.post(route, json=payload).status_code == 200
 
     _assert_no_leaks(_transport_leaks(transport))
+
+
+# --- Decisions-shaped traffic (#6011) -------------------------------------
+#
+# The Decisions route only runs behind a route-table provider that speaks
+# ``openai_decisions``, so these cases bind the capturing upstream through a
+# route table instead of ``create_app(transport=...)``.
+
+DECISIONS_MODEL = "fixture-decider"
+DECISIONS_PROVIDER = "sentinel-decider"
+
+
+def _decisions_request() -> dict[str, Any]:
+    return {
+        "model": DECISIONS_MODEL,
+        # The context documents travel in ``input``, the only text input the
+        # Decisions shape accepts.
+        "input": (f"Referral letter. {_sentence()}\n\nDischarge summary. {_shouted()}"),
+        "questions": [
+            {
+                "type": "predicate",
+                # Question names are caller metadata; they never leave.
+                "name": "chart.MRN-48213977",
+                "instructions": f"Should someone call back? {_sentence()}",
+            },
+            {
+                "type": "choice",
+                "name": "caregiver.TobiasWrenfield",
+                "instructions": _shouted(),
+                "choices": [
+                    {"value": _value("name-primary"), "description": _sentence()},
+                    {"value": _value("record-number")},
+                    {"value": _value("email"), "description": _shouted()},
+                    {"value": f"phone {_value('phone')}"},
+                    {"value": f"born {_value('date')}"},
+                    {"value": f"token {_value('secret')}"},
+                    {"value": _value("name-secondary")},
+                ],
+            },
+            {
+                "type": "score",
+                "name": "dob.1984-03-17",
+                "instructions": _sentence(),
+                "levels": [
+                    {"label": f"call {_value('phone')}"},
+                    {"label": f"{_value('name-secondary')} on {_value('date')}"},
+                    {"label": f"token {_value('secret')}"},
+                ],
+            },
+        ],
+    }
+
+
+# Upstream locations of the screened Decisions body.  Choice values travel in
+# their choice's description, so ``choices.<j>.description`` is the location
+# of choice ``j``'s value (and description).
+DECISIONS_OPTION_LABEL_LOCATIONS: dict[str, frozenset[str]] = {
+    "payload.questions.1.choices.0.description": ALL_SENTINELS,
+    "payload.questions.1.choices.1.description": frozenset({"record-number"}),
+    "payload.questions.1.choices.2.description": ALL_SENTINELS,
+    "payload.questions.1.choices.3.description": frozenset({"phone"}),
+    "payload.questions.1.choices.4.description": frozenset({"date"}),
+    "payload.questions.1.choices.5.description": frozenset({"secret"}),
+    "payload.questions.1.choices.6.description": frozenset({"name-secondary"}),
+    "payload.questions.2.levels.0.label": frozenset({"phone"}),
+    "payload.questions.2.levels.1.label": frozenset({"name-secondary", "date"}),
+    "payload.questions.2.levels.2.label": frozenset({"secret"}),
+}
+DECISIONS_LOCATIONS: dict[str, frozenset[str]] = {
+    "payload.input": ALL_SENTINELS,
+    "payload.questions.0.instructions": ALL_SENTINELS,
+    "payload.questions.1.instructions": ALL_SENTINELS,
+    "payload.questions.2.instructions": ALL_SENTINELS,
+    **DECISIONS_OPTION_LABEL_LOCATIONS,
+}
+
+
+def _decisions_answer(body: dict[str, Any]) -> dict[str, Any]:
+    """Answer the screened body with valid, uniform probabilities."""
+    answers: list[dict[str, Any]] = []
+    for question in body["questions"]:
+        if question["type"] == "predicate":
+            answers.append(
+                {"type": "predicate", "name": question["name"], "probability": 0.5}
+            )
+        elif question["type"] == "choice":
+            values = [choice["value"] for choice in question["choices"]]
+            answers.append(
+                {
+                    "type": "choice",
+                    "name": question["name"],
+                    "choice": values[0],
+                    "probabilities": [
+                        {"value": value, "probability": 1 / len(values)}
+                        for value in values
+                    ],
+                }
+            )
+        else:
+            levels = question["levels"]
+            answers.append(
+                {
+                    "type": "score",
+                    "name": question["name"],
+                    # Level indices only: an answer that echoed a screened
+                    # label would carry a placeholder and be refused.
+                    "probabilities": [
+                        {"value": index, "probability": 1 / len(levels)}
+                        for index in range(len(levels))
+                    ],
+                }
+            )
+    return {"model": "remote-decider", "answers": answers}
+
+
+class DecisionsCapturingTransport(CapturingTransport):
+    """Injected Decisions upstream: records the call and answers it validly."""
+
+    def __call__(self, payload: dict[str, Any], **kwargs: Any) -> Any:
+        super().__call__(payload, **kwargs)
+        return _decisions_answer(payload)
+
+
+class DecisionsHttpCapture(HttpCapture):
+    """``httpx.MockTransport`` handler for the Decisions upstream."""
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        body = request.read()
+        self.requests.append(
+            {
+                "url": str(request.url),
+                "headers": dict(request.headers),
+                "body": body.decode("utf-8"),
+                "json": json.loads(body),
+            }
+        )
+        return httpx.Response(200, json=_decisions_answer(json.loads(body)))
+
+
+def _decisions_table() -> RouteTable:
+    return RouteTable.from_mapping(
+        {
+            "providers": [
+                {
+                    "provider_id": DECISIONS_PROVIDER,
+                    "api_shape": "openai_decisions",
+                    "egress_class": "public_internet",
+                    "endpoint": f"{UPSTREAM_BASE_URL}/decisions",
+                }
+            ],
+            "routes": [
+                {
+                    "route_id": "sentinel-decisions",
+                    "surface": "proxy",
+                    "tasks": ["classify"],
+                    "models": [DECISIONS_MODEL],
+                    "providers": [DECISIONS_PROVIDER],
+                    "data_class": "redacted_text",
+                }
+            ],
+        }
+    )
+
+
+def _decisions_client(
+    upstream: Any, extractor: Any = _sentinel_extractor
+) -> TestClient:
+    app = create_app(
+        route_table=_decisions_table(),
+        upstreams={DECISIONS_PROVIDER: upstream},
+        extractor=extractor,
+        tripwire_extractor=_no_entities,
+    )
+    return TestClient(app, base_url="http://127.0.0.1")
+
+
+def _decisions_upstream(capture: HttpCapture, tmp_path: Path) -> DecisionsUpstream:
+    key_file = tmp_path / "decisions_upstream_key"
+    key_file.write_text(UPSTREAM_KEY, encoding="utf-8")
+    key_file.chmod(0o600)
+    return DecisionsUpstream(
+        UPSTREAM_BASE_URL,
+        credential_file=str(key_file),
+        egress_policy=_upstream_policy(),
+        http_transport=httpx.MockTransport(capture),
+    )
+
+
+def _post_decisions(client: TestClient) -> Any:
+    response = client.post(
+        "/v1/decisions", json=_decisions_request(), headers=_inbound_headers()
+    )
+    assert response.status_code == 200, response.json()
+    return response
+
+
+def _location_hits(
+    leaks: list[tuple[str, str]], locations: dict[str, frozenset[str]]
+) -> dict[str, frozenset[str]]:
+    return {
+        location: frozenset(
+            sentinel
+            for leak_location, sentinel in leaks
+            if leak_location == location or leak_location.startswith(f"{location}.")
+        )
+        for location in locations
+    }
+
+
+def test_decisions_route_sends_no_sentinel_to_the_injected_upstream() -> None:
+    transport = DecisionsCapturingTransport()
+    with _decisions_client(transport) as client:
+        response = _post_decisions(client)
+
+    call = transport.calls[0]
+    assert call["metadata"]["api"] == "decisions"
+    payload = call["payload"]
+    # Names and choices travel as ordinals; every location was screened.
+    assert [question["name"] for question in payload["questions"]] == [
+        "q0",
+        "q1",
+        "q2",
+    ]
+    assert [choice["value"] for choice in payload["questions"][1]["choices"]] == [
+        f"option_{j}" for j in range(7)
+    ]
+    for location in DECISIONS_LOCATIONS:
+        value: Any = {"payload": payload}
+        for part in location.split("."):
+            value = value[int(part)] if isinstance(value, list) else value[part]
+        assert "<<OPENMED_PHI_" in value, location
+    _assert_no_leaks(_transport_leaks(transport))
+    # The caller still gets its own question names back.
+    assert [answer["name"] for answer in response.json()["answers"]] == [
+        "chart.MRN-48213977",
+        "caregiver.TobiasWrenfield",
+        "dob.1984-03-17",
+    ]
+
+
+def test_decisions_route_sends_no_sentinel_through_the_http_upstream(
+    tmp_path: Path,
+) -> None:
+    capture = DecisionsHttpCapture()
+    with _decisions_client(_decisions_upstream(capture, tmp_path)) as client:
+        _post_decisions(client)
+
+    request = capture.requests[0]
+    assert request["url"] == f"{UPSTREAM_BASE_URL}/decisions"
+    headers = request["headers"]
+    assert headers["authorization"] == f"Bearer {UPSTREAM_KEY}"
+    assert "cookie" not in headers
+    assert "x-api-key" not in headers
+    assert "x-patient-name" not in headers
+    _assert_no_leaks(_http_leaks(capture))
+
+
+def test_decisions_negative_control_reports_every_planted_location() -> None:
+    """With no detector, every Decisions location leaks except question names."""
+    transport = DecisionsCapturingTransport()
+    with _decisions_client(transport, extractor=_no_entities) as client:
+        _post_decisions(client)
+
+    leaks = _transport_leaks(transport)
+    assert _location_hits(leaks, DECISIONS_LOCATIONS) == DECISIONS_LOCATIONS
+    # Question names are renamed, not redacted, so they never leave.
+    names = {
+        question["name"] for question in transport.calls[0]["payload"]["questions"]
+    }
+    assert names == {"q0", "q1", "q2"}
+    report = repr(leaks)
+    for value, _ in SENTINELS.values():
+        assert value.casefold() not in report.casefold()
+
+
+def test_removing_option_label_redaction_fails_the_decisions_proof(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A test double that skips option labels is caught at those labels only."""
+    redact = PrivacyProxy._redact_value
+
+    def skip_option_labels(self: PrivacyProxy, value: Any, **kwargs: Any) -> Any:
+        path = tuple(str(part) for part in kwargs.get("path", ()))
+        if "choices" in path or "levels" in path:
+            return value
+        return redact(self, value, **kwargs)
+
+    monkeypatch.setattr(PrivacyProxy, "_redact_value", skip_option_labels)
+    transport = DecisionsCapturingTransport()
+    with _decisions_client(transport) as client:
+        _post_decisions(client)
+
+    leaks = _transport_leaks(transport)
+    assert leaks, "the suite must fail when option labels are not redacted"
+    with pytest.raises(AssertionError):
+        _assert_no_leaks(leaks)
+    payload_leaks = [leak for leak in leaks if leak[0].startswith("payload.")]
+    assert _location_hits(payload_leaks, DECISIONS_OPTION_LABEL_LOCATIONS) == (
+        DECISIONS_OPTION_LABEL_LOCATIONS
+    )
+    # Only option labels leak: the input and instructions are still redacted.
+    assert {
+        location
+        for location, _ in payload_leaks
+        if not location.startswith(tuple(DECISIONS_OPTION_LABEL_LOCATIONS))
+    } == set()
+
+
+# The release-gate row for the no-egress proof: one entry per upstream API
+# shape, naming the route and the cases above that prove it.  The proxy guide
+# repeats the row; the test below keeps the two in step.
+NO_EGRESS_PROOF_ROW: dict[str, dict[str, Any]] = {
+    "OpenAI chat completions": {
+        "route": "/v1/chat/completions",
+        "cases": ("test_chat_route_sends_no_sentinel_to_the_injected_transport",),
+        "control": "test_the_leak_finder_reports_every_planted_location_without_values",
+    },
+    "Messages": {
+        "route": "/v1/messages",
+        "cases": (
+            "test_messages_route_sends_no_sentinel_to_the_injected_transport",
+            "test_messages_route_sends_no_sentinel_through_the_http_upstream",
+            "test_a_streaming_messages_request_sends_nothing_unredacted",
+        ),
+        "control": "test_the_leak_finder_reports_every_planted_location_without_values",
+    },
+    "Decisions": {
+        "route": "/v1/decisions",
+        "cases": (
+            "test_decisions_route_sends_no_sentinel_to_the_injected_upstream",
+            "test_decisions_route_sends_no_sentinel_through_the_http_upstream",
+        ),
+        "control": "test_removing_option_label_redaction_fails_the_decisions_proof",
+    },
+}
+
+
+def test_the_release_gate_row_lists_the_three_upstream_shapes() -> None:
+    assert list(NO_EGRESS_PROOF_ROW) == [
+        "OpenAI chat completions",
+        "Messages",
+        "Decisions",
+    ]
+    for entry in NO_EGRESS_PROOF_ROW.values():
+        for name in (*entry["cases"], entry["control"]):
+            assert callable(globals().get(name)), name
+
+    guide = (
+        Path(__file__).resolve().parents[4] / "docs" / "service" / "privacy-proxy.md"
+    ).read_text(encoding="utf-8")
+    rows = [line for line in guide.splitlines() if line.startswith("| No-egress proof")]
+    assert len(rows) == 1
+    for shape, entry in NO_EGRESS_PROOF_ROW.items():
+        assert shape in rows[0], shape
+        assert f"`{entry['route']}`" in rows[0], shape

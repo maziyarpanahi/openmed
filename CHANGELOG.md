@@ -196,6 +196,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `openmed.service.decision_screening` helper, and the chat, Responses,
   embeddings and Decisions receipts now come from one
   `openmed.service.privacy_proxy.receipts` module. (#5193)
+- The privacy-proxy no-egress proof covers Decisions traffic: the sentinel
+  suite plants the synthetic corpus in the Decisions context document,
+  question instructions, every choice value and description, every level
+  label, the question names and inbound headers, and checks the bytes handed
+  to an injected upstream and to `DecisionsUpstream` behind
+  `httpx.MockTransport`. A test double that skips option-label redaction makes
+  the suite fail at exactly those labels, and the release-gate row for the
+  proof lists the chat-completions, Messages and Decisions shapes. (#6011)
 - `openmed.service.privacy_proxy` redacts tool traffic in Messages API
   requests: every string leaf of a `tool_use` input and the string or text
   block content of a `tool_result` are replaced before the transport is

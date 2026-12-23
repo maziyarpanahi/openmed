@@ -966,16 +966,34 @@ request logs are suppressed during upstream calls.
 
 `tests/unit/service/privacy_proxy/test_egress_sentinels.py` plants a
 synthetic sentinel corpus (names, a record number, a phone number, an email
-address, a date and a secret) in every request location of both API shapes:
-system prompts, user text, multi-part text, tool-call arguments and
-`tool_use` inputs, tool results, earlier turns, request metadata, inbound
-headers and streaming requests. It captures everything the upstream receives,
-through an injected transport and through `httpx.MockTransport` behind the
-Messages API upstream (URL, headers and body), and fails if any sentinel
-appears, compared case-folded and with whitespace collapsed or removed. JSON
-held in strings, such as tool-call arguments, is decoded and searched too.
-Failures name the location path and sentinel id, never the value. The suite
-runs offline and refuses real socket connections.
+address, a date and a secret) in every request location of the three upstream
+API shapes:
+
+- chat completions and Messages: system prompts, user text, multi-part text,
+  tool-call arguments and `tool_use` inputs, tool results, earlier turns,
+  request metadata, inbound headers and streaming requests;
+- [Decisions](#decisions): the context document in `input`, every question's
+  instructions, every choice value and description, every score level label,
+  the question names and inbound headers.
+
+It captures everything the upstream receives, through an injected transport
+and through `httpx.MockTransport` behind the Messages API and Decisions
+upstreams (URL, headers and body), and fails if any sentinel appears,
+compared case-folded and with whitespace collapsed or removed. JSON held in
+strings, such as tool-call arguments, is decoded and searched too. Failures
+name the location path and sentinel id, never the value. The suite runs
+offline and refuses real socket connections.
+
+Two negative controls show the suite can fail. With a detector that finds
+nothing, every planted location of each shape must be reported, except
+Decisions question names, which are replaced by `q0`, `q1`, ... rather than
+redacted. A test double that skips redaction of Decisions option labels
+(choice values and descriptions, and level labels) must be reported at
+exactly those labels.
+
+| Release gate | Upstream shapes | Proof |
+| --- | --- | --- |
+| No-egress proof | OpenAI chat completions (`/v1/chat/completions`), Messages (`/v1/messages`), Decisions (`/v1/decisions`) | `test_egress_sentinels.py`: one sentinel case per shape through an injected transport, the Messages and Decisions upstreams through `httpx.MockTransport`, and the negative controls above |
 
 Tool-call and tool-use identifiers (`id`, `tool_call_id`, `tool_use_id`) and
 function and tool names are forwarded byte for byte so that calls and results
