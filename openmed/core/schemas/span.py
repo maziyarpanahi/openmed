@@ -7,6 +7,9 @@ import hashlib
 import hmac
 import json
 import re
+import sys
+import threading
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
@@ -14,6 +17,8 @@ from typing import Any, Mapping, Sequence
 
 from openmed.core.errors import ConfigurationError, InputError
 from openmed.core.labels import CANONICAL_LABELS, policy_label_for
+
+from .evidence_ref import EvidenceRef, EvidenceRefError
 
 CURRENT_SCHEMA_VERSION = 1
 SCHEMA_PACKAGE = "openmed.core.schemas.json"
@@ -34,6 +39,8 @@ SCHEMA_NAMES = (
     "service_error_envelope",
     "settings",
     "error_code_registry",
+    "evidence_ref",
+    "policy_receipt",
 )
 _SCHEMA_ALIASES: dict[str, str] = {
     # ``audit`` stays the bundled name; ``audit_event`` is the unambiguous
@@ -59,10 +66,39 @@ _SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 _LABEL_VERSION_RE = re.compile(r"^(?P<label>.*?)v(?P<major>0|[1-9]\d*)$")
 _ID_SEMVER_RE = re.compile(r"/((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$")
 
+#: Member of ``OpenMedSpan.evidence`` that holds typed evidence references in
+#: 4.x. In 5.0 the ``evidence`` field itself becomes that list.
+EVIDENCE_REFS_KEY = "refs"
+#: Stable code of the once-per-process warning for free-form span evidence.
+FREE_FORM_EVIDENCE_WARNING_CODE = "span_evidence_free_form"
+# Frames in these modules build or copy a span on someone else's behalf, so
+# the warning is attributed to the first frame outside them.
+_SPAN_BUILDER_MODULES = frozenset({__name__, "dataclasses"})
+_free_form_evidence_lock = threading.Lock()
+_free_form_evidence_warned = False
+# Set while a span is read back with ``from_dict``/``from_json``: reading a
+# stored 4.x span is not writing free-form evidence.
+_reading_span: ContextVar[bool] = ContextVar("_reading_span", default=False)
+
 
 @dataclass(frozen=True)
 class OpenMedSpan:
-    """Immutable span contract shared across OpenMed privacy layers."""
+    """Immutable span contract shared across OpenMed privacy layers.
+
+    ``evidence`` is a JSON object in 4.x. Typed evidence is a list of
+    :class:`~openmed.core.schemas.evidence_ref.EvidenceRef` records: pass them
+    as ``evidence=[ref, ...]`` and read them back with :attr:`evidence_refs`.
+    On the wire they are the ``evidence["refs"]`` array, and in 5.0 the
+    ``evidence`` field itself becomes that list, so ``evidence=[ref, ...]``
+    keeps working.
+
+    Any other ``evidence`` key is free-form evidence, which is deprecated
+    since 4.3 and keeps working through 4.x. The first span built with
+    free-form evidence outside OpenMed's own detectors emits one
+    ``DeprecationWarning`` per process. Reading stored spans with
+    :meth:`from_dict` or :meth:`from_json` never warns. Detector details
+    that are not evidence belong in ``metadata``.
+    """
 
     doc_id: str
     start: int
@@ -114,12 +150,37 @@ class OpenMedSpan:
         object.__setattr__(
             self, "regulatory_tags", tuple(map(str, self.regulatory_tags))
         )
-        object.__setattr__(self, "evidence", _plain_mapping(self.evidence))
+        evidence = _evidence_mapping(self.evidence)
+        object.__setattr__(self, "evidence", evidence)
         object.__setattr__(self, "metadata", _plain_mapping(self.metadata))
+        if not _free_form_evidence_warned and not _reading_span.get():
+            if not _is_typed_evidence(evidence):
+                _warn_free_form_evidence()
         if self.policy_label is None:
             object.__setattr__(
                 self, "policy_label", policy_label_for(self.canonical_label)
             )
+
+    @property
+    def evidence_refs(self) -> tuple[EvidenceRef, ...]:
+        """Typed evidence references held in ``evidence["refs"]``.
+
+        Returns:
+            The references in stored order, or an empty tuple when the span
+            has no ``refs`` member. Free-form keys are ignored.
+
+        Raises:
+            EvidenceRefError: ``evidence_refs_invalid`` when ``refs`` is not a
+                list, or the reason code of the first entry that is not an
+                ``EvidenceRef`` object. The error never echoes evidence values.
+        """
+
+        refs = self.evidence.get(EVIDENCE_REFS_KEY)
+        if refs is None:
+            return ()
+        if not isinstance(refs, list):
+            raise EvidenceRefError("evidence_refs_invalid", EVIDENCE_REFS_KEY)
+        return tuple(EvidenceRef.from_dict(item) for item in refs)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize this span to a JSON-compatible dictionary."""
@@ -151,9 +212,20 @@ class OpenMedSpan:
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> "OpenMedSpan":
-        """Deserialize a span from a JSON-compatible dictionary."""
+        """Deserialize a span from a JSON-compatible dictionary.
+
+        Reading a stored span never emits the free-form evidence warning.
+        """
 
         data = dict(payload)
+        token = _reading_span.set(True)
+        try:
+            return cls._from_data(data)
+        finally:
+            _reading_span.reset(token)
+
+    @classmethod
+    def _from_data(cls, data: dict[str, Any]) -> "OpenMedSpan":
         return cls(
             doc_id=str(data["doc_id"]),
             start=int(data["start"]),
@@ -560,6 +632,81 @@ def _plain_mapping(value: Mapping[str, Any]) -> dict[str, Any]:
     return json.loads(json.dumps(dict(value), sort_keys=True))
 
 
+def _evidence_mapping(value: Any) -> dict[str, Any]:
+    """Return the 4.x ``evidence`` object for a mapping or a list of refs."""
+
+    if isinstance(value, Mapping):
+        return _plain_mapping(value)
+    if isinstance(value, (str, bytes, bytearray)) or not isinstance(
+        value, (list, tuple)
+    ):
+        raise TypeError("evidence must be a mapping or a list of EvidenceRef")
+    refs = []
+    for item in value:
+        if not isinstance(item, EvidenceRef):
+            raise TypeError("evidence must be a mapping or a list of EvidenceRef")
+        refs.append(item.to_dict())
+    return _plain_mapping({EVIDENCE_REFS_KEY: refs}) if refs else {}
+
+
+def _is_typed_evidence(evidence: Mapping[str, Any]) -> bool:
+    """Return whether ``evidence`` holds nothing but valid ``refs`` entries."""
+
+    if not evidence:
+        return True
+    if set(evidence) != {EVIDENCE_REFS_KEY}:
+        return False
+    refs = evidence[EVIDENCE_REFS_KEY]
+    if not isinstance(refs, list):
+        return False
+    try:
+        for item in refs:
+            EvidenceRef.from_dict(item)
+    except (EvidenceRefError, TypeError):
+        return False
+    return True
+
+
+def _warn_free_form_evidence() -> None:
+    """Warn once per process for a span built with free-form evidence.
+
+    The warning names the first frame outside this module and ``dataclasses``.
+    OpenMed's own detectors keep their 4.x evidence keys until 5.0 moves them
+    into ``metadata``, so spans they build do not warn and do not use up the
+    single warning a third-party producer should see.
+    """
+
+    global _free_form_evidence_warned
+    frame = sys._getframe(1)
+    depth = 1
+    while frame is not None and frame.f_globals.get("__name__") in (
+        _SPAN_BUILDER_MODULES
+    ):
+        frame = frame.f_back
+        depth += 1
+    if frame is None:
+        return
+    producer = str(frame.f_globals.get("__name__") or "")
+    if producer == "openmed" or producer.startswith("openmed."):
+        return
+    with _free_form_evidence_lock:
+        if _free_form_evidence_warned:
+            return
+        _free_form_evidence_warned = True
+    from openmed.utils.deprecation import warn_deprecated
+
+    warn_deprecated(
+        FREE_FORM_EVIDENCE_WARNING_CODE,
+        "4.3",
+        "5.0",
+        replacement=(
+            "OpenMedSpan(evidence=[EvidenceRef, ...]) for evidence and "
+            "OpenMedSpan.metadata for other detector details"
+        ),
+        stacklevel=depth + 1,
+    )
+
+
 def _normalise_schema_name(name: str) -> str:
     schema_name = name.removesuffix(".schema.json").removesuffix(".schema")
     schema_name = _SCHEMA_ALIASES.get(schema_name, schema_name)
@@ -710,6 +857,8 @@ __all__ = [
     "ACTION_FORMAT_PRESERVE",
     "ACTION_VALUES",
     "CURRENT_SCHEMA_VERSION",
+    "EVIDENCE_REFS_KEY",
+    "FREE_FORM_EVIDENCE_WARNING_CODE",
     "PACKAGED_SCHEMA_ROOT",
     "PACKAGED_SCHEMA_SUFFIX",
     "SCHEMA_NAMES",

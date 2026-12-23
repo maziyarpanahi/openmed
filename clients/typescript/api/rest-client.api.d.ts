@@ -306,6 +306,7 @@ export interface DeidentifyJobRequest {
     normalize_accents?: boolean | null;
     keep_alive?: KeepAliveValue | null;
     payload_retention_seconds?: number | null;
+    subject_ref_digest?: string | null;
 }
 export interface ModelUnloadRequest {
     model_name?: string | null;
@@ -551,7 +552,7 @@ export interface SMARTBackendJobStatus {
     summary: SMARTBackendIngestionSummary | null;
     error: string | null;
 }
-export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
+export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled" | "withdrawn";
 export interface KeyedDigest {
     alg: "hmac-sha256";
     key_id: string;

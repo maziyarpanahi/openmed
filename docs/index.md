@@ -7,10 +7,12 @@ infrastructure. This documentation keeps copied snippets and workflows close
 at hand: each section is Markdown-first, searchable, and optimized for quick
 scanning or copy/paste into notebooks.
 
-OpenMed 4.0.0 adds recoverable service jobs, production configuration checks,
-and verified model bundles for portable inference. See the
-[3.3-to-4.0 migration guide](migration/3.3-to-4.0.md) for changes to service
-deployments, decision requests, and Swift and Android applications.
+OpenMed 4.3.0 is the long-term-support line for regulated deployments. Every
+capability declares its intended use and regulatory tier, evidence packs bind it
+to signed validation evidence that verifies offline, and restricted capabilities
+need an explicit clinician scope on every runtime. See the
+[4.2-to-4.3 migration guide](migration/4.2-to-4.3.md) for the deprecations that
+announce each planned 5.0 change.
 Low-resource cohort languages remain experimental until their
 independent review and graduation gates pass.
 New-model training and checkpoint publication are optional research, not feature
@@ -92,6 +94,9 @@ configuration, zero-shot GLiNER workflows, and advanced processing helpers.
 
 ## Latest release highlights
 
+- [OpenMed 4.3.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#430---2026-12-22) – intended-use declarations, validation evidence packs and the 4.3 LTS line.
+- [OpenMed 4.2.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#420---2026-12-19) – experimental private learning, FHIR reference-server suite and injection cue packs.
+- [OpenMed 4.1.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#410---2026-12-06) – task packs, capability discovery and cross-runtime contracts.
 - [OpenMed 4.0.0 Release Notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#400---2026-11-25) – service job recovery, portable runtimes, and installation coordinates.
 - [OpenMed 4.0.0 Migration Guide](./migration/3.3-to-4.0.md) – breaking changes for service clients and native applications.
 - [OpenMed 3.3.0 Release Notes](./release/v3.3.0.md) – previous stable release with local multimodal workflows.
@@ -110,7 +115,7 @@ configuration, zero-shot GLiNER workflows, and advanced processing helpers.
 
 1. [Quick Start](./getting-started.md) – fastest path to a working environment plus a copy/paste script.
 2. [Feature Map](./feature-map.md) – see how every capability maps back to the code.
-3. [OpenMed 4.0.0 Migration Guide](./migration/3.3-to-4.0.md) – review contract changes and validation requirements before upgrading.
+3. [OpenMed 4.3.0 Migration Guide](./migration/4.2-to-4.3.md) – review contract changes and validation requirements before upgrading.
 4. Core guides:
     - [Analyze Text Helper](./analyze-text.md) for single-call inference.
     - [REST Service (MVP)](./rest-service.md) for Dockerized HTTP endpoints.

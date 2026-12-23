@@ -786,14 +786,52 @@ def signing_keyring_from_env(
         SigningKeyError: If the configuration is ambiguous, incomplete, or the
             keyring file does not hold a complete generation.
     """
+    return keyring_resolver_from_env(
+        environ,
+        keyring_file_var=KEYRING_FILE_ENV_VAR,
+        secret_var=SIGNING_SECRET_ENV_VAR,
+        secret_file_var=SIGNING_SECRET_FILE_ENV_VAR,
+        key_id_var=SIGNING_KEY_ID_ENV_VAR,
+    )
+
+
+def keyring_resolver_from_env(
+    environ: Optional[Mapping[str, str]],
+    *,
+    keyring_file_var: str,
+    secret_var: str,
+    secret_file_var: str,
+    key_id_var: str,
+) -> Optional[SigningKeyResolver]:
+    """Build a signing-key resolver from one family of environment variables.
+
+    The rules are those of :func:`signing_keyring_from_env`, applied to the
+    named variables, so another signer (for example policy receipts) can keep
+    its keys apart from webhook keys.
+
+    Args:
+        environ: Environment to read; defaults to :data:`os.environ`.
+        keyring_file_var: Variable naming a rotating keyring file.
+        secret_var: Variable holding a single shared secret.
+        secret_file_var: Variable naming a file that holds the secret.
+        key_id_var: Variable holding the public id of the single secret.
+
+    Returns:
+        A resolver, or ``None`` when none of the variables is set.
+
+    Raises:
+        SigningKeyError: If more than one key source is set, a key id is given
+            with a keyring file, or the keyring file does not hold a complete
+            generation.
+    """
     env = os.environ if environ is None else environ
-    keyring_file = env.get(KEYRING_FILE_ENV_VAR, "").strip()
-    secret_file = env.get(SIGNING_SECRET_FILE_ENV_VAR, "").strip()
-    secret_value = env.get(SIGNING_SECRET_ENV_VAR, "")
+    keyring_file = env.get(keyring_file_var, "").strip()
+    secret_file = env.get(secret_file_var, "").strip()
+    secret_value = env.get(secret_var, "")
     configured = [bool(keyring_file), bool(secret_file), bool(secret_value)]
     if sum(configured) > 1:
         raise KeyringIntegrityError(KEYRING_INVALID)
-    key_id = env.get(SIGNING_KEY_ID_ENV_VAR, "").strip() or None
+    key_id = env.get(key_id_var, "").strip() or None
     if keyring_file:
         if key_id is not None:
             raise KeyringIntegrityError(KEYRING_INVALID)
@@ -973,6 +1011,7 @@ __all__ = [
     "UnknownSigningKeyError",
     "derive_key_id",
     "keyring_from_document",
+    "keyring_resolver_from_env",
     "load_signing_keyring",
     "signing_keyring_from_env",
 ]

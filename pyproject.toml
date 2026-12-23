@@ -51,7 +51,7 @@ authors = [
 
 [project.optional-dependencies]
 dev = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "pre-commit>=4.0",
   "cryptography>=50,<51",
@@ -111,6 +111,14 @@ integrity = [
   "cryptography>=50,<51",
 ]
 
+# Experimental private learning. cryptography backs Ed25519 transfer
+# signatures, federated site identity and authenticated pairwise masks. This
+# extra installs no training framework, Flower or model weights; local adapter
+# training additionally needs the hf extra (openmed[federated,hf]).
+federated = [
+  "cryptography>=50,<51",
+]
+
 mcp = [
   "mcp>=1.30,<2",
 ]
@@ -128,7 +136,7 @@ fhir = [
 ]
 
 presidio = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "presidio-analyzer>=2.2.354,<3",
 ]
@@ -170,7 +178,7 @@ dask = [
 ]
 
 dagster = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "mako>=1.4.2",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -218,6 +226,10 @@ interop-gpl = []
 # subprocess. This marker extra intentionally installs no validator code.
 grounding-validate = []
 
+# Flower is operator-installed and deployed. Its FastAPI pins conflict with
+# patched Airflow, so this marker extra intentionally installs no framework code.
+flower = []
+
 # extract-msg is GPL-3.0 and is invoked only through OpenMed's isolated
 # stdin/stdout subprocess bridge. This explicit extra keeps GPL code out of the
 # base and general multimodal environments.
@@ -226,7 +238,7 @@ email-msg-gpl = [
 ]
 
 multimodal = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -263,7 +275,7 @@ zh-pkuseg = [
 ]
 
 zh-hanlp = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "hanlp>=2.1,<3",
   "fsspec>=2026.6.0",
@@ -272,7 +284,7 @@ zh-hanlp = [
 ]
 
 awq = [
-  "filelock>=4.2.1; sys_platform == 'linux'",
+  "filelock>=4.3.3; sys_platform == 'linux'",
   "setuptools>=84.1.0; sys_platform == 'linux'",
   "multidict>=6.9.1; sys_platform == 'linux'",
   "aiohttp>=3.14.4; sys_platform == 'linux'",
@@ -281,11 +293,11 @@ awq = [
   "autoawq==0.2.9; sys_platform == 'linux'",
   "datasets>=5.0.1; sys_platform == 'linux'",
   "torch>=2.13.0; sys_platform == 'linux'",
-  "transformers==5.12.1; sys_platform == 'linux'",
+  "transformers==5.27.1; sys_platform == 'linux'",
 ]
 
 gptq = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "multidict>=6.9.1",
   "aiohttp>=3.14.4",
@@ -377,6 +389,7 @@ prefect = [
   "prefect>=3.7,<4",
   "h2>=4.4.1",
   "oauthlib>=4.0.1",
+  "semver>=3.1.3",
 ]
 
 cloud = [
@@ -398,10 +411,10 @@ journey = [
 ]
 
 ray = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
-  "ray[data]>=2.30,<3",
+  "ray[data]>=2.57.0,<3",
 ]
 
 spark = [
@@ -411,13 +424,13 @@ spark = [
 ]
 
 snowflake = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "snowflake-snowpark-python>=1.0,<2",
 ]
 
 hf = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -425,7 +438,7 @@ hf = [
   "transformers>=4.50",
   "huggingface-hub>=0.30",
   "accelerate>=0.29",
-  "tokenizers>=0.15"
+  "tokenizers>=0.15,<1"
 ]
 
 # Core pipeline observability. The SDK enables caller-owned in-process
@@ -451,7 +464,7 @@ service = [
 
 # Client libraries only. OpenMed never installs Triton or KServe servers.
 triton = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
   "grpcio>=1.64",
@@ -468,7 +481,7 @@ operator = [
 ]
 
 gliner = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -480,7 +493,7 @@ gliner = [
 # scikit-learn, so they stay out of the base install. The ONNX path uses the
 # onnx-runtime extra instead.
 gliclass = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -492,7 +505,7 @@ gliclass = [
 ]
 
 gliformer = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -504,7 +517,7 @@ gliformer = [
 ]
 
 gliner2 = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -517,7 +530,7 @@ edge-asr = [
   "mlx-whisper>=0.4.3,<0.5; sys_platform == 'darwin' and platform_machine == 'arm64'",
   "mlx>=0.32.4; sys_platform == 'darwin' and platform_machine == 'arm64'",
   "torch>=2.13.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
-  "filelock>=4.2.1; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "filelock>=4.3.3; sys_platform == 'darwin' and platform_machine == 'arm64'",
   "fsspec>=2026.6.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
   "jinja2>=3.1.6; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
@@ -531,7 +544,7 @@ edge-vlm = [
 ]
 
 mlx = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
   "mlx>=0.22",
@@ -539,13 +552,13 @@ mlx = [
   "huggingface-hub>=0.30",
   "Pillow>=13.0.0",
   "transformers>=4.50",
-  "tokenizers>=0.15",
+  "tokenizers>=0.15,<1",
   "safetensors>=0.4",
   "tiktoken>=0.7",
 ]
 
 coreml = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -556,7 +569,7 @@ coreml = [
 ]
 
 onnx = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
@@ -575,29 +588,29 @@ edge-diarization = [
 ]
 
 onnx-runtime = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
   "huggingface-hub>=0.30",
   "numpy>=1.26",
   "onnxruntime>=1.16",
-  "tokenizers>=0.15",
+  "tokenizers>=0.15,<1",
 ]
 
 # Minimal, local-artifact ONNX Runtime profile for aarch64 SBCs. It excludes
 # graph-building, Torch, and Transformers dependencies; use onnx-runtime when
 # the application also needs OpenMed's Hub download path.
 edge-sbc = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
   "numpy>=1.26",
   "onnxruntime>=1.16",
-  "tokenizers>=0.15",
+  "tokenizers>=0.15,<1",
 ]
 
 openvino = [
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "fsspec>=2026.6.0",
   "jinja2>=3.1.6",
   "openvino>=2024.0",
@@ -634,7 +647,7 @@ openmed-journey = "openmed.deploy.journey:main"
 [tool.uv]
 constraint-dependencies = [
   "pyasn1>=0.6.5",
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
   "setuptools>=84.1.0",
   "certifi>=2026.10.19",
   "Pillow>=13.0.0",
@@ -667,6 +680,8 @@ constraint-dependencies = [
   "gitpython>=3.2.1",
   "betterproto==2.0.0b6",
   "pyjwt>=2.14.0",
+  # CVE-2026-123859 (write_pandas SQL injection) is fixed in 4.8.1.
+  "snowflake-connector-python>=4.8.1",
   # CPython 3.15: the versions locked for 3.11-3.14 publish no cp315 wheels.
   # These bounds apply only to the 3.15 resolution fork, so the 3.11-3.14
   # resolutions in uv.lock stay unchanged.
@@ -685,11 +700,11 @@ constraint-dependencies = [
   "watchfiles>=1.3.0; python_version >= '3.15'",
 ]
 override-dependencies = [
-  # Beam 2.75 caps these below their patched releases even though its
-  # DirectRunner remains compatible with the secure versions.
+  # Beam releases before 2.78 cap these below their patched releases even
+  # though the DirectRunner is compatible with the secure versions.
   "cryptography>=50,<51",
   "httplib2>=0.32",
-  # Beam also caps Pillow below the patched release.
+  # Those Beam releases also cap Pillow below the patched release.
   "Pillow>=13.0.0",
   # Prefect 3.7 caps packaging below the release patched virtualenv needs, and
   # newer Prefect requires FastAPI releases that Airflow 3.3 excludes.
@@ -697,7 +712,16 @@ override-dependencies = [
   # Snowflake Connector 4.x caps filelock below 4, and every Snowpark release
   # excludes Connector 5. Its cache locks use only the FileLock API that
   # filelock 4 keeps.
-  "filelock>=4.2.1",
+  "filelock>=4.3.3",
+  # indic-nlp-library lists Sphinx doc-build packages as runtime requirements,
+  # and no Sphinx release for Python 3.11 or 3.12 allows the docutils release
+  # that fixes CVE-2026-144963. OpenMed imports only the segmenter, never Sphinx.
+  "docutils>=0.23.1",
+  # GLiNER 0.2.30 caps transformers below 5.23, but CVE-2026-145808 (the
+  # transformers serve model-pin bypass) is fixed only in 5.25.0. GLiNER 0.2.30
+  # returns identical spans and scores under transformers 5.22.2 and 5.27.1
+  # for mT5 and mDeBERTa-v3 checkpoints.
+  "transformers>=5.25.0,<6",
 ]
 conflicts = [
   # The qualified ASR numerical stack uses NumPy 2; scispacy 0.6 requires 1.x.

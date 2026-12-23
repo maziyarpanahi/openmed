@@ -20,7 +20,7 @@ This directory contains the Gradle build for the OpenMedKit Android libraries:
   preview mode and accepts a pinned, checksummed ONNX Runtime Mobile bundle for
   real on-device generation.
 
-## Install OpenMedKit 4.0.0
+## Install OpenMedKit 4.3.0
 
 OpenMedKit Android is published from immutable OpenMed release tags through JitPack.
 Add the repository in the consumer application's `settings.gradle.kts`:
@@ -38,12 +38,12 @@ dependencyResolutionManagement {
 }
 ```
 
-After v4.0.0 is published, add the `v4.0.0` coordinate. This candidate does not
+After v4.3.0 is published, add the `v4.3.0` coordinate. This candidate does not
 yet have a published release tag:
 
 ```kotlin
 dependencies {
-    implementation("com.github.maziyarpanahi:openmed:v4.0.0")
+    implementation("com.github.maziyarpanahi:openmed:v4.3.0")
 }
 ```
 
@@ -52,11 +52,11 @@ coordinate at the same tag as the core artifact:
 
 ```kotlin
 dependencies {
-    implementation("com.github.maziyarpanahi:openmed-mlkit:v4.0.0")
+    implementation("com.github.maziyarpanahi:openmed-mlkit:v4.3.0")
 }
 ```
 
-After tag publication, JitPack resolves the immutable `v4.0.0` tag and builds the `openmedkit`
+After tag publication, JitPack resolves the immutable `v4.3.0` tag and builds the `openmedkit`
 Android release component as an AAR. Public consumers do not need GitHub
 credentials. Use a commit coordinate only when intentionally testing an
 unreleased build.
@@ -380,3 +380,23 @@ Repository secrets required only for Central Portal publication:
 - `ANDROID_SIGNING_KEY_PASSWORD`: passphrase for the signing key.
 - `SONATYPE_USERNAME`: Central Portal user-token username.
 - `SONATYPE_PASSWORD`: Central Portal user-token password.
+
+The offline model catalog exposes `regulatoryTier`, `capability` and
+`regulatoryObligations` on each entry. Use
+`catalog.filter(regulatoryTier = "assistive_review")` to select matching rows.
+Older entries and unknown tier codes require the full restricted safeguards.
+
+The scan demo uses an assistive-review notice for its human review screen.
+It displays result text and span counts after the current notice is acknowledged.
+The kit loads reviewed notices from the local catalog. Use
+`OpenMedDisclaimer.forTier(tier)` or `forCapability(code)` and call
+`acknowledge(instant)` after acceptance. The receipt contains a notice ID,
+version digest and UTC instant. The demo keeps it only in memory.
+
+Create a host-owned `ClinicianMode` for restricted Android requests. After
+the reviewer accepts the restricted notice, call
+`mode.enable(ClinicianPurpose.REVIEW, acknowledgement)` and pass the mode to
+`EncoderDecisionRuntime.decide(request, mode)`. For a catalog-backed
+classifier, construct `OpenMedKit(classifier, entry, mode)` to check both
+the model tier and the capability before inference. Call `mode.disable()`
+when the review ends. Each new instance starts disabled.

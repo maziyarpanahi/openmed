@@ -2,9 +2,11 @@
 
 This page inventories the main surfaced capabilities in OpenMed and maps them
 back to source modules, docs, and runnable examples. For release-specific
-coverage, see
-[OpenMed v4.0.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#400---2026-11-25), the
-[3.3-to-4.0 migration](migration/3.3-to-4.0.md) and the
+coverage, see the
+[OpenMed v4.3.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#430---2026-12-22), the
+[4.2-to-4.3 migration](migration/4.2-to-4.3.md), the
+[OpenMed 4.2.0 release-notes draft](release/v4.2.0.md) for the experimental
+`openmed[federated]` private-learning scope and the
 [changelog](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md), the historical
 [OpenMed v2.5.0 Release Notes](./release/v2.5.0.md), the
 [OpenMed v1.9.1 Release Notes](./release/v1.9.1.md), the
@@ -82,7 +84,7 @@ model-quality or clinical readiness claim.
 | --- | --- | --- |
 | FHIR helpers | Deterministic R4 Bundles, bundled base-R4 structural validation, local IG profile checks, stable `urn:uuid` references, `OperationOutcome`, `Provenance`, `AuditEvent`, CodeableConcept builders/checkers, SMART-on-FHIR bulk ingestion, and coding provenance. | `openmed/clinical/exporters/fhir/`, `openmed/clinical/exporters/codeable_concept.py`, `openmed/clinical/exporters/codeable_concept_check.py`, `openmed/service/smart_backend.py`, [FHIR Interop Helpers](./fhir-interop.md) |
 | OMOP and CDM loading | Deterministic note-to-CDM extraction, versioned clinical-fact projection, digest-bound aggregate quality reports, and synthetic reference reconciliation. | `openmed/interop/cdm_etl.py`, `openmed/interop/omop/`, [OMOP fact projection](./interop/omop-fact-projection.md), [OMOP quality bridge](./interop/omop-quality-bridge.md) |
-| FHIR operations and bulk export | `$de-identify` resource/Bundle wrappers and FHIR Bulk NDJSON de-identification summaries. | `openmed/interop/fhir_operations.py`, `openmed/interop/fhir_bulk.py`, `examples/v17_multimodal_browser_interop.py` |
+| FHIR operations and bulk export | `$de-identify` resource/Bundle wrappers and FHIR Bulk NDJSON de-identification summaries. | `openmed/interop/fhir_operations.py`, `openmed/interop/fhir/bulk.py`, `examples/v17_multimodal_browser_interop.py` |
 | HL7 v2 and CDA/C-CDA | HL7 v2 segment/field redaction, CDA/C-CDA XML de-identification, and multimodal XML dispatch. | `openmed/interop/hl7v2.py`, `openmed/interop/cda.py`, [HL7 v2 De-identification](./hl7v2-deidentification.md) |
 | Optional adapters | Presidio, PHILTER, pyDeid, GLiNER-BioMed, LangChain, and spaCy adapter surfaces. | `openmed/interop/`, [Integration Capability Matrix](./integrations/matrix.md), [LangChain Redaction Wrapper](./integrations-langchain.md), [spaCy Pipeline Component](./spacy-component.md) |
 
@@ -127,6 +129,28 @@ model-quality or clinical readiness claim.
 | Risk metrics | Re-identification risk, membership/linkage probes, k-anonymity, l-diversity, t-closeness, risk budgets, dashboards, and audit diffs. | `openmed/risk/`, `openmed/eval/attacks/`, `examples/v16_policy_audit_release_gates.py` |
 | Release gates and status | Fail-closed gates, evidence bundles, last-green baseline, device tiers, nano certification, status pages, and leaderboard pages. | `openmed/eval/release_gates.py`, `openmed/eval/evidence_bundle.py`, `openmed/eval/tiers.py`, `openmed/eval/nano_cert.py`, `docs/status/`, `docs/leaderboard/`, [Release Streams & Channels](./release/semver-and-channels.md) |
 
+## Private Learning (experimental)
+
+Private learning is experimental until general availability, targeted for
+OpenMed 7.0. The modules below are the metadata contracts released in v2.3 to
+v3.1: they describe rounds, updates, metrics and schemas, not a training
+runtime, and they are stable SemVer API. The experimental execution and
+governance APIs live in the `openmed.training.federated` and
+`openmed.compliance.governance` packages and follow the experimental rules in
+the [API deprecation policy](./compliance/api-deprecation-policy.md). The
+[private-learning stability page](./training/private-learning-stability.md)
+separates the two levels and lists the GA criteria.
+
+| Area | Source module | Guide |
+| --- | --- | --- |
+| Round lifecycle and transitions | `openmed/training/federated_round.py` | [Federated round lifecycle](training/federated-round-lifecycle.md) |
+| Scheduling windows | `openmed/training/federated_schedule.py` | [Federated scheduling](training/federated-scheduling.md) |
+| Round status and reason codes | `openmed/training/federated_status.py` | [Federated round status](training/federated-round-status.md) |
+| Model update metadata | `openmed/training/federated_update_metadata.py` | [Federated update metadata](training/federated-update-metadata.md) |
+| Aggregate metric envelopes | `openmed/training/federated_metrics.py` | [Federated metrics](training/federated-metrics.md) |
+| Schema fingerprints | `openmed/training/federated_schema_fingerprint.py` | [Federated schema fingerprints](training/federated-schema-fingerprints.md) |
+| Offline JSON Schema validation | `openmed/training/private_training_schemas.py` | [Private-training schemas](training/private-training-schemas.md) |
+
 ## Security And Supply Chain
 
 | Area | What it covers | Where to look |
@@ -138,7 +162,7 @@ model-quality or clinical readiness claim.
 ## Suggested Reading Order
 
 1. [Quick Start](./getting-started.md) - install plus first inference.
-2. [OpenMed 4.0.0 migration](migration/3.3-to-4.0.md) - review wire versions, optional providers and validation requirements.
+2. [OpenMed 4.3.0 migration](migration/4.2-to-4.3.md) - review the deprecations scheduled for removal in 5.0.
 3. [Examples](./examples.md) - runnable notebooks and scripts.
 4. [PII Anonymization](./anonymization.md) - de-identification methods and policy workflows.
 5. [REST Service](./rest-service.md), [Swift Package](./swift-openmedkit.md), and [Transformers.js Export](./export-transformersjs.md) - deployment surfaces.

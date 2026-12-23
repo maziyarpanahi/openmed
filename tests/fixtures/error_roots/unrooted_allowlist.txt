@@ -160,7 +160,6 @@ openmed.eval.hard_negative_mining:HardNegativeManifestError
 openmed.eval.harness:DUARelationPromotionGateFailure
 openmed.eval.harness:RelationGateFailure
 openmed.eval.history:RunLedgerConflict
-openmed.eval.journey_release:JourneyReleaseError
 openmed.eval.kit_qualification:KitQualificationError
 openmed.eval.kit_release:KitReleaseError
 openmed.eval.kit_support_matrix:KitSupportMatrixError

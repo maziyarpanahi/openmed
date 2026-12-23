@@ -21,6 +21,8 @@ ANDROID_CATALOG_FIELDS = (
     "languages",
     "license",
     "reproducibility_hash",
+    "regulatory_tier",
+    "capability",
     "family",
     "task",
     "canonical_labels",
@@ -120,6 +122,8 @@ def build_catalog_rows(
                 "languages": [str(language) for language in row.get("languages") or []],
                 "license": str(license_name),
                 "reproducibility_hash": row.get("reproducibility_hash"),
+                "regulatory_tier": row.get("regulatory_tier"),
+                "capability": row.get("capability"),
                 "family": row.get("family"),
                 "task": row.get("task"),
                 "canonical_labels": [

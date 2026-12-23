@@ -74,6 +74,40 @@ NEGATIVE_CONTROLS = {
     "missing_proto_stubs": (PROTO_STUBS, "adapters", "grpc_stubs"),
 }
 ADAPTER_EXTRAS = "[cli,service,mcp]"
+# The experimental private-learning profile installs only the federated extra
+# and runs a metadata-only probe; it never trains, aggregates or loads weights.
+FEDERATED_PROFILE = "federated"
+FEDERATED_EXTRAS = "[federated]"
+PROBE_PROFILES = (*BRIEF_PROFILES, FEDERATED_PROFILE)
+PROFILE_EXTRAS = {"adapters": ADAPTER_EXTRAS, FEDERATED_PROFILE: FEDERATED_EXTRAS}
+# Training runtimes the federated extra must not pull in.
+TRAINING_FRAMEWORKS = ("torch", "transformers", "flwr")
+FEDERATED_CHECKS = (
+    "installed_origin",
+    "training_framework_absent",
+    "federated_extra",
+    "federated_metadata",
+    "no_network",
+)
+# Each environment control installs the unmodified artifact, plants empty
+# synthetic stand-ins for top-level modules in the disposable environment, and
+# must then fail at exactly one check with one reason:
+# (planted modules, probe profile, check, reason).
+ENVIRONMENT_CONTROLS = {
+    "training_framework_present": (
+        ("torch",),
+        FEDERATED_PROFILE,
+        "training_framework_absent",
+        "training_framework_present",
+    ),
+}
+# Child failure reasons the parent relays; every check may report the generic
+# code, and only the listed checks may report their specific codes.
+_GENERIC_FAILURE_REASONS = ("contract_failed",)
+_CHECK_FAILURE_REASONS = {
+    "training_framework_absent": ("contract_failed", "training_framework_present"),
+}
+_REQUIREMENT_NAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
 GRPC_TIMEOUT_SECONDS = 30
 _SERVICE_TEXT = "Synthetic service marker OM-SMOKE-0002"
 _SERVICE_MARKER = "OM-SMOKE-0002"
@@ -87,6 +121,7 @@ _SERVICE_SPANS = (
 )
 # A public-identifier shape, so the served-set policy (not syntax) refuses it.
 _UNSERVED_MODEL = "synthetic/unserved-model"
+_PURELIB_QUERY = "import sysconfig; print(sysconfig.get_path('purelib'))"
 
 # The probe carries only a synthetic marker. It emits hashes and offsets, never
 # the marker itself, so captured child output remains safe for release logs.
@@ -556,7 +591,6 @@ def _run_brief_probe(profile: str, source_root: Path) -> SmokeReport:
                 "socket.getaddrinfo",
             ):
                 stack.enter_context(patch(target, blocked))
-            import openmed
             from openmed.clinical.brief import BriefRefusal, build_clinical_brief
             from openmed.clinical.summarize_backends import resolve_summarizer_backend
             from openmed.core.capabilities import MissingOptionalDependencyError
@@ -564,12 +598,7 @@ def _run_brief_probe(profile: str, source_root: Path) -> SmokeReport:
             from openmed.service.brief import brief_response
 
             installed = distribution("openmed")
-            root = Path(installed.locate_file("openmed")).resolve()
-            assert Path(openmed.__file__).resolve() == root / "__init__.py"
-            assert root != source_root.resolve() / "openmed"
-            assert source_root.resolve() not in {Path(p).resolve() for p in sys.path}
-            direct = json.loads(installed.read_text("direct_url.json") or "{}")
-            assert not direct.get("dir_info", {}).get("editable", False)
+            root = _installed_package_root(installed, source_root)
             checks.append(_passed(active))
 
             active = "packaged_resources"
@@ -736,6 +765,206 @@ def _run_brief_probe(profile: str, source_root: Path) -> SmokeReport:
     finally:
         logging.getLogger().removeHandler(handler)
         loop.close()
+    return SmokeReport(
+        "failed" if checks[-1].status == "failed" else "passed", tuple(checks)
+    )
+
+
+def _installed_package_root(installed: Any, source_root: Path) -> Path:
+    """Return the installed package tree after proving it is not the checkout."""
+    import openmed
+
+    root = Path(installed.locate_file("openmed")).resolve()
+    assert Path(openmed.__file__).resolve() == root / "__init__.py"
+    assert root != source_root.resolve() / "openmed"
+    assert source_root.resolve() not in {Path(p).resolve() for p in sys.path}
+    direct = json.loads(installed.read_text("direct_url.json") or "{}")
+    assert not direct.get("dir_info", {}).get("editable", False)
+    return root
+
+
+def _importable_modules(
+    names: Sequence[str], find_spec: Callable[[str], Any] | None = None
+) -> tuple[str, ...]:
+    """Return the top-level modules that resolve, without importing them."""
+    if find_spec is None:
+        import importlib.util
+
+        find_spec = importlib.util.find_spec
+    return tuple(name for name in names if find_spec(name) is not None)
+
+
+def _extra_requirements(requires: Sequence[str], extra: str) -> tuple[str, ...]:
+    """Return normalized distribution names that core metadata gates on ``extra``."""
+    marker = re.compile(rf"""\bextra\s*==\s*["']{re.escape(extra)}["']""")
+    names = []
+    for requirement in requires:
+        specifier, _, condition = requirement.partition(";")
+        if not marker.search(condition):
+            continue
+        match = _REQUIREMENT_NAME_RE.match(specifier.strip())
+        if match is None:
+            raise ValueError("invalid requirement")
+        names.append(re.sub(r"[-_.]+", "-", match.group(0)).lower())
+    return tuple(names)
+
+
+def _check_federated_extra(
+    installed: Any, lookup: Callable[[str], Any] | None = None
+) -> None:
+    """Require installed metadata to declare a framework-free federated extra."""
+    if lookup is None:
+        from importlib.metadata import distribution as lookup
+    import importlib.util
+
+    assert FEDERATED_PROFILE in (installed.metadata.get_all("Provides-Extra") or ())
+    required = _extra_requirements(installed.requires or (), FEDERATED_PROFILE)
+    assert required
+    assert not set(required) & {*TRAINING_FRAMEWORKS, "opacus"}
+    for name in required:
+        lookup(name)
+    assert importlib.util.find_spec("cryptography") is not None
+
+
+def _probe_federated_metadata() -> None:
+    """Build released private-learning projections and validate them offline."""
+    from datetime import datetime, timedelta, timezone
+
+    from jsonschema import Draft202012Validator
+    from referencing import Registry
+
+    from openmed.training.federated_metrics import (
+        FederatedMetricEnvelope,
+        FederatedMetricKind,
+        FederatedPrivacyMechanism,
+        build_federated_metric_envelope,
+    )
+    from openmed.training.federated_round import (
+        FederatedRoundLifecycle,
+        FederatedRoundState,
+    )
+    from openmed.training.federated_schedule import FederatedRoundSchedule
+    from openmed.training.federated_status import build_federated_round_status
+    from openmed.training.private_training_schemas import build_schema
+
+    def offline(uri: str):
+        raise LookupError("remote_schema_forbidden")
+
+    start = datetime(2026, 1, 5, 8, 0, tzinfo=timezone.utc)
+    day = timedelta(days=1)
+    lifecycle = FederatedRoundLifecycle(state=FederatedRoundState.COLLECTING)
+    schedule = FederatedRoundSchedule(
+        enrollment_starts_at=start,
+        update_submission_starts_at=start + day,
+        aggregation_starts_at=start + 2 * day,
+        evaluation_starts_at=start + 3 * day,
+        finishes_at=start + 4 * day,
+    )
+    status = build_federated_round_status(
+        state=FederatedRoundState.COLLECTING,
+        participant_count=10,
+        completed_participant_count=6,
+        required_quorum=5,
+        aggregate_digest_refs=("sha256:" + "0" * 64,),
+    )
+    metric = build_federated_metric_envelope(
+        metric_id="round.loss",
+        metric_kind=FederatedMetricKind.BOUNDED_MEAN,
+        aggregate_value=0.5,
+        clipping_lower_bound=0.0,
+        clipping_upper_bound=1.0,
+        privacy_mechanism=FederatedPrivacyMechanism.LAPLACE,
+        privacy_mechanism_version="v1",
+        participant_count=100,
+    )
+    payloads = {
+        "federated_round_lifecycle": lifecycle.to_dict(),
+        "federated_round_schedule": schedule.to_dict(),
+        "federated_round_status": status.to_dict(),
+        "federated_aggregate_metric": metric.to_dict(),
+    }
+    for name, payload in payloads.items():
+        validator = Draft202012Validator(
+            build_schema(name),
+            registry=Registry(retrieve=offline),
+            format_checker=Draft202012Validator.FORMAT_CHECKER,
+        )
+        validator.validate(json.loads(json.dumps(payload)))
+        # A site-identifying field must be refused, so validation is not vacuous.
+        assert not validator.is_valid({**payload, "site_ids": ["synthetic-site"]})
+    assert FederatedRoundLifecycle.from_dict(payloads["federated_round_lifecycle"]) == (
+        lifecycle
+    )
+    assert FederatedRoundSchedule.from_dict(payloads["federated_round_schedule"]) == (
+        schedule
+    )
+    assert FederatedMetricEnvelope.from_dict(
+        payloads["federated_aggregate_metric"]
+    ) == (metric)
+
+
+def _run_federated_probe(source_root: Path) -> SmokeReport:
+    """Run the metadata-only private-learning probe in an isolated child."""
+    import logging
+    import socket
+    from importlib.metadata import distribution
+    from unittest.mock import patch
+
+    checks = []
+    active = "installed_origin"
+    reason = "contract_failed"
+    network_attempts = []
+    captured = io.StringIO()
+
+    def blocked(*args, **kwargs):
+        network_attempts.append(True)
+        raise RuntimeError("network_forbidden")
+
+    handler = logging.StreamHandler(captured)
+    logging.getLogger().addHandler(handler)
+    try:
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(contextlib.redirect_stdout(captured))
+            stack.enter_context(contextlib.redirect_stderr(captured))
+            for target in (
+                "socket.socket.connect",
+                "socket.socket.connect_ex",
+                "socket.create_connection",
+                "socket.getaddrinfo",
+            ):
+                stack.enter_context(patch(target, blocked))
+            installed = distribution("openmed")
+            root = _installed_package_root(installed, source_root)
+            checks.append(_passed(active))
+
+            active = "training_framework_absent"
+            if _importable_modules(TRAINING_FRAMEWORKS):
+                reason = "training_framework_present"
+                raise AssertionError(reason)
+            checks.append(_passed(active))
+
+            active = "federated_extra"
+            _check_federated_extra(installed)
+            checks.append(_passed(active))
+
+            active = "federated_metadata"
+            _probe_federated_metadata()
+            checks.append(_passed(active))
+
+            active = "no_network"
+            assert not network_attempts
+            assert socket.socket.connect is blocked
+            assert not _importable_modules(TRAINING_FRAMEWORKS)
+            assert all(
+                Path(module.__file__).resolve().is_relative_to(root)
+                for name, module in tuple(sys.modules.items())
+                if name.startswith("openmed.") and getattr(module, "__file__", None)
+            )
+            checks.append(_passed(active))
+    except Exception:
+        checks.append(_failed(active, reason))
+    finally:
+        logging.getLogger().removeHandler(handler)
     return SmokeReport(
         "failed" if checks[-1].status == "failed" else "passed", tuple(checks)
     )
@@ -982,7 +1211,7 @@ def run_smoke_check(
     temporary home only prevents host configuration, caches, and credentials
     from affecting the evidence.
     """
-    if brief_profile is not None and brief_profile not in BRIEF_PROFILES:
+    if brief_profile is not None and brief_profile not in PROBE_PROFILES:
         raise ValueError("invalid smoke profile")
     with tempfile.TemporaryDirectory(prefix="openmed-install-smoke-") as raw_home:
         home = Path(raw_home)
@@ -1078,6 +1307,8 @@ def run_smoke_check(
 
 def _expected_checks(profile: str) -> tuple[str, ...]:
     """Return the ordered child checks a probe profile must report."""
+    if profile == FEDERATED_PROFILE:
+        return FEDERATED_CHECKS
     if profile == "adapters":
         return BRIEF_CHECKS
     return tuple(name for name in BRIEF_CHECKS if name not in ADAPTER_CHECKS)
@@ -1095,10 +1326,14 @@ def _brief_probe_results(result, profile: str) -> tuple[CheckResult, ...]:
             raise ValueError
         checks = []
         for row, name in zip(rows, expected):
+            reasons = _CHECK_FAILURE_REASONS.get(name, _GENERIC_FAILURE_REASONS)
             if row == {"name": name, "status": "passed"}:
                 checks.append(_passed(name))
-            elif row == {"name": name, "status": "failed", "reason": "contract_failed"}:
-                checks.append(_failed(name, "contract_failed"))
+            elif any(
+                row == {"name": name, "status": "failed", "reason": reason}
+                for reason in reasons
+            ):
+                checks.append(_failed(name, row["reason"]))
             else:
                 raise ValueError
         passed = len(checks) == len(expected) and all(
@@ -1171,6 +1406,38 @@ def _artifact_digest(artifact: Path) -> str:
         return "sha256:" + hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+def _plant_synthetic_modules(python: Path, root: Path, modules: Sequence[str]) -> bool:
+    """Make empty top-level stand-ins resolvable inside a disposable venv.
+
+    The stand-ins are never imported by the probe, which only resolves them;
+    the target must lie inside the disposable directory.
+    """
+    try:
+        result = subprocess.run(
+            [str(python), "-I", "-c", _PURELIB_QUERY],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=COMMAND_TIMEOUT_SECONDS,
+            check=False,
+        )
+        if result.returncode != 0:
+            return False
+        purelib = Path((result.stdout or "").strip()).resolve()
+        if not purelib.is_dir() or not purelib.is_relative_to(root.resolve()):
+            return False
+        for module in modules:
+            package = purelib / module
+            package.mkdir()
+            (package / "__init__.py").write_text(
+                '"""Synthetic smoke-check stand-in; resolved, never imported."""\n',
+                encoding="utf-8",
+            )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return True
+
+
 def run_artifact_checks(
     directory: Path, *, python_executable: str, constraints: Path | None = None
 ) -> dict[str, Any]:
@@ -1179,7 +1446,8 @@ def run_artifact_checks(
     Only this explicit mode invokes uv and may download build/package dependencies.
     Each runtime probe still runs offline, outside the source and without weights.
     Every row records the original artifact's SHA-256 digest; negative controls
-    install a damaged copy and pass only when the expected check rejects it.
+    install a damaged copy, or plant a synthetic stand-in module in the
+    disposable environment, and pass only when the expected check rejects it.
     """
     artifacts = [list(directory.glob(pattern)) for pattern in ("*.whl", "*.tar.gz")]
     if any(len(matches) != 1 for matches in artifacts):
@@ -1191,12 +1459,24 @@ def run_artifact_checks(
     for artifact_type, matches in zip(("wheel", "sdist"), artifacts):
         artifact = matches[0].resolve()
         digest = _artifact_digest(artifact)
-        for profile in (*BRIEF_PROFILES, *NEGATIVE_CONTROLS):
+        for profile in (
+            *BRIEF_PROFILES,
+            *NEGATIVE_CONTROLS,
+            FEDERATED_PROFILE,
+            *ENVIRONMENT_CONTROLS,
+        ):
             row = dict(
                 artifact=artifact_type, digest=digest, profile=profile, status="failed"
             )
             control = NEGATIVE_CONTROLS.get(profile)
-            probe = profile if control is None else control[1]
+            planted = ENVIRONMENT_CONTROLS.get(profile)
+            # (probe profile, check that must fail, reason it must report)
+            expected = None
+            if control is not None:
+                expected = (control[1], control[2], None)
+            elif planted is not None:
+                expected = planted[1:]
+            probe = profile if expected is None else expected[0]
             with tempfile.TemporaryDirectory(prefix="openmed-artifact-") as temporary:
                 root = Path(temporary)
                 env = root / "venv"
@@ -1206,9 +1486,7 @@ def run_artifact_checks(
                 selected = artifact
                 if control is not None:
                     selected = _omit_packaged_resources(artifact, root, control[0])
-                requirement = str(selected) + (
-                    ADAPTER_EXTRAS if probe == "adapters" else ""
-                )
+                requirement = str(selected) + PROFILE_EXTRAS.get(probe, "")
                 install = [uv, "pip", "install", "--python", str(python), requirement]
                 if constraints is not None:
                     install.extend(["--constraint", str(constraints.resolve())])
@@ -1234,16 +1512,21 @@ def run_artifact_checks(
                         break
                 if not prepared:
                     row["reason"] = "installation_failed"
+                elif planted is not None and not _plant_synthetic_modules(
+                    python, root, planted[0]
+                ):
+                    row["reason"] = "control_setup_failed"
                 else:
                     report = run_smoke_check(
                         python_executable=str(python), brief_profile=probe
                     )
-                    if control is not None:
+                    if expected is not None:
                         failed = [c for c in report.checks if c.status == "failed"]
                         passed = (
                             report.status == "failed"
                             and len(failed) == 1
-                            and failed[0].name == control[2]
+                            and failed[0].name == expected[1]
+                            and expected[2] in (None, failed[0].details.get("reason"))
                         )
                         row["status"] = "passed" if passed else "failed"
                         row["reason"] = (
@@ -1272,7 +1555,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         default=sys.executable,
         help="Python executable for the installed OpenMed environment.",
     )
-    parser.add_argument("--brief-profile", choices=BRIEF_PROFILES)
+    parser.add_argument("--brief-profile", choices=PROBE_PROFILES)
     parser.add_argument(
         "--artifacts",
         type=Path,
@@ -1285,7 +1568,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--report", type=Path, help="Write the value-free JSON report.")
     parser.add_argument(
-        "--_brief-probe", choices=BRIEF_PROFILES, help=argparse.SUPPRESS
+        "--_brief-probe", choices=PROBE_PROFILES, help=argparse.SUPPRESS
     )
     parser.add_argument("--source-root", type=Path, help=argparse.SUPPRESS)
     return parser.parse_args(argv)
@@ -1295,7 +1578,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Print one smoke report and return its release-gate status."""
     args = _parse_args(argv)
     try:
-        if args._brief_probe:
+        if args._brief_probe == FEDERATED_PROFILE:
+            report = _run_federated_probe(args.source_root)
+        elif args._brief_probe:
             report = _run_brief_probe(args._brief_probe, args.source_root)
         elif args.artifacts:
             payload = run_artifact_checks(
