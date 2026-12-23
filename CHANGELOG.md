@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ReplicaDividedRateLimiter` that limits each replica to the cluster rate
   and burst divided by an injected live-replica count, with a burst floor of
   one token; the share is recomputed when the count changes without
-  resetting buckets, and a membership fault keeps the last share.
+  resetting buckets. Requests are refused until the provider has returned a
+  valid count, and a later membership fault keeps the last share.
   `ServiceThrottle` accepts a `rate_limit_backend` and still defaults to the
   in-memory `TokenBucketRateLimiter`, so single-replica behaviour is
   unchanged (#4508).

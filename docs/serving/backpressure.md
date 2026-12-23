@@ -139,11 +139,28 @@ cluster and limits each replica to that budget divided by the replica count:
   every admission. When it changes, the share is recomputed and existing
   buckets are kept: tokens earned before the change are credited at the old
   rate, and a depleted bucket stays depleted.
-- A provider that raises, or returns a count below one, leaves the last share
-  in force. Limiting does not turn off because membership is unknown.
+- No request is admitted before the provider has returned a valid count, which
+  must be a positive integer. Without one a replica cannot know its share, and
+  starting from the whole budget would let every replica admit the full cluster
+  rate. Until then requests get `429 rate_limited` with `Retry-After: 1`. The
+  provider is read again on each request, so admission starts as soon as it
+  answers.
+- After the first valid count, a provider that raises, or returns anything but a
+  positive integer, leaves the last share in force. Limiting does not turn off
+  because membership is unknown. `replica_count_failures` counts these reads,
+  including the ones before the first valid count.
 
-Dividing is exact only when traffic is spread evenly. A client pinned to one
-replica is limited to that replica's share, not to the cluster limit.
+The shares do not always add up to the cluster budget:
+
+- Dividing is exact only when traffic is spread evenly. A client pinned to one
+  replica is limited to that replica's share, not to the cluster limit.
+- While the provider fails, the count can be stale. The cluster can then admit
+  more than its budget if replicas have joined since the last good read, and
+  less if replicas have left. A `replica_count_failures` that keeps rising is
+  the sign of this.
+- With more replicas than burst tokens, the floor of one token makes the burst
+  shares add up to more than the cluster burst. Eight replicas that share a
+  burst of 2 can admit 8 requests at once.
 
 `create_app` keeps the in-memory backend, and no environment variable selects
 the divided one. Code that constructs `ServiceThrottle` passes it as
