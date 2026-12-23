@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails when an `announced_breaks` entry, a REST break-allowlist entry or a
   removed ledger entry does not link to a section of it. The removals ledger
   accepts a `removed` status for entries that 5.0 deleted (#5099).
+- `scripts/release/openapi_release_diff.py` compares `docs/api/openapi.json`
+  with the newest `v4.3.*` tag and fails on removed paths, operations,
+  parameters and response fields, newly required request fields, and narrowed
+  request types or enumerations that lack an entry in
+  `scripts/release/openapi_break_allowlist.json`, and on entries that match no
+  break. Reports list each break's code, operation and JSON pointer without
+  document values, and the SDK release-candidate workflow runs the diff,
+  skipping with a notice until a 4.3 tag exists (#6002).
 
 ## [4.3.0] - 2026-12-22
 
