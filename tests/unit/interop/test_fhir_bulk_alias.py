@@ -55,8 +55,10 @@ SKIPPED_PARTS = {
     "dist",
     ".gradle",
 }
-# Migration records that must keep naming the removed path for upgraders.
+# Migration records that must keep naming the removed path for upgraders,
+# including the page for the codemod that rewrites it.
 MIGRATION_RECORDS = {
+    "docs/cli/migrate.md",
     "docs/migration.md",
     "docs/migration/4.2-to-4.3.md",
     "docs/migration/4.3-to-5.0.md",

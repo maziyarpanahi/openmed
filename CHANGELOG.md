@@ -22,6 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   codes, symbols and `file:line` locations only. The SDK release-candidate and
   release-gates workflows run it, and `openmed.eval.release_readiness` requires
   a clean report from 5.0.0 on, so 4.3 patch candidates are unaffected (#5117).
+- `openmed migrate code PATH... [--write]` rewrites the three Python aliases
+  removed in 5.0 in your own source: `shift_dates=True` becomes
+  `method="shift_dates"`, imports of the FHIR Bulk compatibility module point
+  at `openmed.interop.fhir.bulk`, and `create_mcp_server`'s `auth_config`
+  keyword becomes `authorization_config`. It uses only `ast` and `tokenize`,
+  keeps comments and formatting outside the rewritten tokens, prints a unified
+  diff unless `--write` replaces files atomically, and reports sites it cannot
+  rewrite without guessing, such as `shift_dates` passed from a variable,
+  with their file, line, column and a finding code (#5181).
 
 ### Removed
 

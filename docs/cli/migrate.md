@@ -1,5 +1,10 @@
 # Checking stored records with `openmed migrate`
 
+`openmed migrate` has two jobs: dry-running stored-record migrations
+(`check` and `records`, below) and rewriting the Python aliases removed in
+OpenMed 5.0 in your source code
+([`code`](#rewriting-removed-python-aliases-with-openmed-migrate-code)).
+
 `openmed migrate check` tells you whether one stored OpenMed record (a review
 packet, a decision result, a budget ledger snapshot or any other family in the
 [record migration registry](../api/record-migrations.md)) is current, and what
@@ -117,3 +122,84 @@ The walk is bounded and never leaves the directory:
 
 The command exits `0` once the walk completes, whatever the outcome counts, and
 `2` when the directory cannot be read or a limit stops the run.
+
+## Rewriting removed Python aliases with `openmed migrate code`
+
+OpenMed 5.0 removes three Python aliases that 4.3 deprecated.
+`openmed migrate code` rewrites them in your own source tree. It reads each
+file without importing it, changes only the tokens of the alias, and keeps
+comments, quoting, line endings, the declared encoding and any byte-order
+mark as they were.
+
+```bash
+openmed migrate code src/ tests/          # print a unified diff, write nothing
+openmed migrate code src/ tests/ --write  # replace each changed file atomically
+openmed migrate code src/ --json          # value-free report of changes and findings
+```
+
+Each rule is named after its entry in the
+[removals ledger](../migration/5.0-removals.json) and its section of the
+[4.3 to 5.0 guide](../migration/4.3-to-5.0.md):
+
+| Rule | Rewrites | Guide section |
+| --- | --- | --- |
+| `shift-dates-alias` | `shift_dates=True` becomes `method="shift_dates"` on `deidentify`, `adeidentify`, `openmed_deidentify`, `DocumentStreamDeidentifier`, `StreamingDeidentifier` and `PrivacyGatewayConfig`. `shift_dates=False` and `shift_dates=None` are dropped, as is `shift_dates=True` next to `method="shift_dates"`. | [Date shift boolean alias](../migration/4.3-to-5.0.md#date-shift-boolean-alias) |
+| `fhir-bulk-module` | Imports, dotted references and module-path strings that name `openmed.interop.fhir_bulk` point at `openmed.interop.fhir.bulk`. | [FHIR Bulk import path](../migration/4.3-to-5.0.md#fhir-bulk-import-path) |
+| `mcp-auth-config-alias` | The `auth_config` keyword of `create_mcp_server` becomes `authorization_config`. | [MCP authorization alias](../migration/4.3-to-5.0.md#mcp-auth-config-alias) |
+
+```diff
+--- src/app.py
++++ src/app.py
+@@ -1,3 +1,3 @@
+-from openmed.interop.fhir_bulk import deidentify_ndjson
++from openmed.interop.fhir.bulk import deidentify_ndjson
+
+-result = openmed.deidentify(note, shift_dates=True, date_shift_days=30)
++result = openmed.deidentify(note, method="shift_dates", date_shift_days=30)
+```
+
+### Sites the codemod reports instead of rewriting
+
+A rewrite that would need a guess is reported and left as it is. Each line
+names the file, line, column, finding code and rule:
+
+| Code | Why it is not rewritten |
+| --- | --- |
+| `shift_dates_dynamic` | `shift_dates` comes from a variable or expression rather than a literal `True`, `False` or `None`. |
+| `shift_dates_method_conflict` | `shift_dates=True` sits next to another explicit method. 4.3 let the alias win, so decide which method the call needs. |
+| `shift_dates_method_unknown` | The method may arrive through `*args` or `**kwargs`. |
+| `shift_dates_false_with_shift_method` | `shift_dates=False` next to `method="shift_dates"`, which raised in 4.3. |
+| `shift_dates_unknown_callee` | `shift_dates` is passed to a call the codemod does not recognise, such as `Pipeline.run` called on an instance, or `functools.partial`. |
+| `positional_arguments_shifted` | `deidentify`, `adeidentify` or `openmed_deidentify` receives six or more positional arguments, or `PrivacyGatewayConfig` five or more. The parameters after `keep_year` moved one slot left in 5.0, so pass them by keyword. |
+| `fhir_bulk_reference` | A reference to the removed FHIR Bulk module that has no safe rewrite, such as `from openmed.interop import fhir_bulk, openmrs` or `interop.fhir_bulk` after `from openmed import interop`. |
+| `auth_config_conflict` | `auth_config` and `authorization_config` are both passed. Keep `authorization_config`. |
+| `layout_not_rewritten` | A comment sits where the argument would be removed. |
+| `rewrite_failed` | The rewritten file did not parse, so it was left unchanged. |
+
+Calls are matched by name, so a function of your own called `deidentify`
+that takes a `shift_dates` keyword is rewritten too. Review the diff before
+you pass `--write`.
+
+### Output, files and exit codes
+
+Without `--write` the command prints a unified diff of each changed file, then
+the reported sites and a summary line, and writes nothing. With `--write`
+each changed file is written to a temporary file in the same directory and
+moved over the original, keeping its permission bits. Files with reported
+sites still get their unambiguous rewrites.
+
+Directories are walked for `.py` and `.pyi` files. The walk skips hidden
+directories (such as `.git` and `.venv`), `__pycache__`, `build`, `dist`,
+`node_modules`, `site-packages` and `venv`. It does not follow or rewrite
+symbolic links, and it skips files larger than 4 MiB or files that are not
+valid Python, reporting each skip with a code.
+
+The `--json` report lists counts per rule, every applied change and every
+reported site with its path, line, column, rule and code, and the skipped
+files. It never contains source text.
+
+| Exit code | When |
+| ---: | --- |
+| 0 | Every alias site was rewritten (or would be, without `--write`), and nothing needs review. |
+| 1 | At least one site needs review or a file could not be checked (`check_failed`), or a rewritten file could not be written (`write_failed`). |
+| 2 | A path does not exist (`path_not_found`) or no path was given. |
