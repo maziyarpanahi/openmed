@@ -89,7 +89,7 @@ new destination or switch to a different credential class.
 | `remote_inference` | `remote_inference` | Transport creation and every inference call; tensor bytes are checked against the budget | Pinned client; gRPC dials checked addresses |
 | `smart_backend` (incl. FHIR Bulk) | `smart_token`, `fhir_bulk` | Job submission, then the token, kickoff, status, and file requests | Pinned client |
 | `openhim` | `openhim` | Every authentication, registration, and heartbeat request | Pinned client |
-| `privacy_gateway` | `privacy_gateway` | Every forwarded prompt, before serialization, with a byte budget | Pinned client |
+| `privacy_gateway` | `privacy_gateway` | Every forwarded prompt, before serialization, with a byte budget; every privacy-proxy Messages API upstream call, before the API key is read | Pinned client |
 | `tracing` | `trace_export` | Exporter creation and every export batch | Resolution checked before each batch; the OTLP exporter owns the socket |
 | `mcp_metadata` | `connector_metadata` | Every metadata fetch and every redirect hop | Pinned connection |
 
