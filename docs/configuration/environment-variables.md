@@ -79,7 +79,7 @@ REST, gRPC and GraphQL service settings, loaded and validated together by openme
 | `OPENMED_SERVICE_AUTH_DENY_BY_DEFAULT` | Require authentication on routes that have no explicit scope policy. | boolean | `true` | - | no | `openmed.service.auth` |
 | `OPENMED_SERVICE_AUTH_ENABLED` | Enable API-key and JWT authentication for the REST and gRPC service. | boolean | `false` | - | no | `openmed.service.auth` |
 | `OPENMED_SERVICE_AUTH_FAILURE_RATE_LIMIT_BURST` | Burst capacity of the failed-authentication rate limiter. | integer | `10` | minimum 0 | no | `openmed.service.auth` |
-| `OPENMED_SERVICE_AUTH_FAILURE_RATE_LIMIT_KEY` | Client identity that keys failed-authentication buckets (aliases process, xff, client and remote are accepted). | string | `x-forwarded-for` | one of `global`, `x-forwarded-for`, `peer` | no | `openmed.service.auth` |
+| `OPENMED_SERVICE_AUTH_FAILURE_RATE_LIMIT_KEY` | Client identity that keys failed-authentication buckets. | string | `x-forwarded-for` | one of `global`, `x-forwarded-for`, `peer` | no | `openmed.service.auth` |
 | `OPENMED_SERVICE_AUTH_FAILURE_RATE_LIMIT_RPS` | Refill rate of the failed-authentication rate limiter, per second. | number | `5.0` | minimum 0 | no | `openmed.service.auth` |
 | `OPENMED_SERVICE_AUTH_JWKS` | Inline JSON Web Key Set used to verify bearer JWTs. | array or object (JSON) | secret, no default | - | yes | `openmed.service.auth` |
 | `OPENMED_SERVICE_AUTH_JWKS_FILE` | File holding the JSON Web Key Set used to verify bearer JWTs. | string (path) | unset | - | no | `openmed.service.auth` |

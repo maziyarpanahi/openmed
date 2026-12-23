@@ -15,7 +15,6 @@ import ipaddress
 import json
 import logging
 import math
-import os
 import re
 import threading
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -36,15 +35,13 @@ from cryptography.x509.verification import (
 from fastapi import Request
 from starlette.responses import Response
 
-from openmed.core.config import PROFILE_ENV_VAR
 from openmed.core.errors import LegacyRootedError
 
-from .auth import AuthPrincipal, parse_bool, parse_non_negative_float
+from .auth import AuthPrincipal, parse_bool
 from .logging import set_access_log_identity
+from .settings import ServiceSettings, plain_value
 from .tls_reload import (
     DEFAULT_TRUST_OVERLAP_SECONDS,
-    MAX_TRUST_OVERLAP_SECONDS,
-    MAX_WATCH_INTERVAL_SECONDS,
     TLS_MODE_TLS,
     TLSCredentialProvider,
     TLSCredentialSource,
@@ -145,17 +142,34 @@ class MTLSAuthenticationError(ValueError, LegacyRootedError):
         super().__init__(message)
 
 
-def parse_service_mtls_config() -> ServiceMTLSConfig:
-    """Read mTLS settings from the current process environment."""
-    enabled = parse_bool(
-        os.getenv(SERVICE_MTLS_ENABLED_ENV_VAR),
-        env_var=SERVICE_MTLS_ENABLED_ENV_VAR,
-        default=False,
-    )
-    if not enabled:
+def parse_service_mtls_config(
+    settings: Optional[ServiceSettings] = None,
+) -> ServiceMTLSConfig:
+    """Build mTLS settings from validated service settings.
+
+    The settings loader already requires a CA bundle when mTLS is enabled and
+    trusted proxies when a client-certificate header is configured.
+
+    Args:
+        settings: Validated service settings; loaded with
+            :meth:`ServiceSettings.load` when omitted.
+
+    Returns:
+        The mTLS settings; disabled unless ``OPENMED_SERVICE_MTLS_ENABLED``
+        is true.
+
+    Raises:
+        ServiceSettingsError: If the settings cannot be loaded.
+        ValueError: If the CA bundle is not a readable file, a principal
+            mapping is malformed, or CRL checks would fail open outside a
+            development profile. Messages name the setting, never the value.
+    """
+    settings = ServiceSettings.load() if settings is None else settings
+    mtls = settings.mtls
+    if not mtls.enabled:
         return ServiceMTLSConfig(enabled=False)
 
-    raw_ca_bundle = os.getenv(SERVICE_MTLS_CA_BUNDLE_ENV_VAR)
+    raw_ca_bundle = mtls.ca_bundle
     if raw_ca_bundle is None or not raw_ca_bundle.strip():
         raise ValueError(
             f"{SERVICE_MTLS_CA_BUNDLE_ENV_VAR} is required when mTLS is enabled"
@@ -164,11 +178,9 @@ def parse_service_mtls_config() -> ServiceMTLSConfig:
     if not ca_bundle.is_file():
         raise ValueError(f"{SERVICE_MTLS_CA_BUNDLE_ENV_VAR} must name a readable file")
 
-    client_cert_header = _parse_client_cert_header(
-        os.getenv(SERVICE_MTLS_CLIENT_CERT_HEADER_ENV_VAR)
-    )
-    trusted_proxies = parse_trusted_proxies(
-        os.getenv(SERVICE_MTLS_TRUSTED_PROXIES_ENV_VAR)
+    client_cert_header = _parse_client_cert_header(mtls.client_cert_header)
+    trusted_proxies = tuple(
+        ipaddress.ip_network(entry, strict=False) for entry in mtls.trusted_proxies
     )
     if client_cert_header is not None and not trusted_proxies:
         raise ValueError(
@@ -181,31 +193,19 @@ def parse_service_mtls_config() -> ServiceMTLSConfig:
         ca_bundle=ca_bundle,
         client_cert_header=client_cert_header,
         trusted_proxies=trusted_proxies,
-        principals=parse_principal_mappings(os.getenv(SERVICE_MTLS_PRINCIPALS_ENV_VAR)),
-        crl_files=parse_crl_files(os.getenv(SERVICE_MTLS_CRL_FILES_ENV_VAR)),
-        crl_grace_seconds=parse_non_negative_float(
-            os.getenv(SERVICE_MTLS_CRL_GRACE_SECONDS_ENV_VAR),
-            env_var=SERVICE_MTLS_CRL_GRACE_SECONDS_ENV_VAR,
-            default=0.0,
+        principals=_principal_mappings(plain_value(mtls.principals)),
+        crl_files=tuple(Path(item) for item in mtls.crl_files),
+        crl_grace_seconds=mtls.crl_grace_seconds,
+        crl_fail_closed=resolve_crl_fail_closed(
+            (
+                mtls.crl_fail_closed
+                if settings.has_value(SERVICE_MTLS_CRL_FAIL_CLOSED_ENV_VAR)
+                else None
+            ),
+            profile=settings.profile,
         ),
-        crl_fail_closed=parse_crl_fail_closed(
-            os.getenv(SERVICE_MTLS_CRL_FAIL_CLOSED_ENV_VAR),
-            profile=os.getenv(PROFILE_ENV_VAR),
-        ),
-        reload_interval_seconds=_parse_seconds(
-            os.getenv(SERVICE_MTLS_RELOAD_INTERVAL_ENV_VAR),
-            env_var=SERVICE_MTLS_RELOAD_INTERVAL_ENV_VAR,
-            minimum=MIN_MTLS_RELOAD_INTERVAL_SECONDS,
-            maximum=MAX_WATCH_INTERVAL_SECONDS,
-            default=None,
-        ),
-        trust_overlap_seconds=_parse_seconds(
-            os.getenv(SERVICE_MTLS_TRUST_OVERLAP_ENV_VAR),
-            env_var=SERVICE_MTLS_TRUST_OVERLAP_ENV_VAR,
-            minimum=0.0,
-            maximum=MAX_TRUST_OVERLAP_SECONDS,
-            default=DEFAULT_TRUST_OVERLAP_SECONDS,
-        ),
+        reload_interval_seconds=mtls.reload_interval_seconds,
+        trust_overlap_seconds=mtls.trust_overlap_seconds,
     )
 
 
@@ -229,7 +229,7 @@ def parse_crl_fail_closed(raw_value: Optional[str], *, profile: Optional[str]) -
     """Resolve whether CRL problems fail closed for the active profile.
 
     Args:
-        raw_value: Optional boolean override from the environment.
+        raw_value: Optional boolean override text.
         profile: Active ``OPENMED_PROFILE`` value. Missing means ``prod``.
 
     Returns:
@@ -240,13 +240,39 @@ def parse_crl_fail_closed(raw_value: Optional[str], *, profile: Optional[str]) -
         ValueError: If the override is not a boolean, or if it tries to
             disable fail-closed checks outside a development profile.
     """
-    active_profile = (profile or "").strip() or "prod"
-    production = active_profile not in CRL_REPORT_ONLY_PROFILES
-    fail_closed = parse_bool(
+    override = parse_bool(
         raw_value,
         env_var=SERVICE_MTLS_CRL_FAIL_CLOSED_ENV_VAR,
-        default=production,
+        default=_crl_production(profile),
     )
+    return resolve_crl_fail_closed(override, profile=profile)
+
+
+def _crl_production(profile: Optional[str]) -> bool:
+    active_profile = (profile or "").strip() or "prod"
+    return active_profile not in CRL_REPORT_ONLY_PROFILES
+
+
+def resolve_crl_fail_closed(
+    override: Optional[bool], *, profile: Optional[str]
+) -> bool:
+    """Resolve whether CRL problems fail closed from a parsed override.
+
+    Args:
+        override: Parsed ``OPENMED_SERVICE_MTLS_CRL_FAIL_CLOSED`` value, or
+            ``None`` when it is not configured.
+        profile: Active ``OPENMED_PROFILE`` value. Missing means ``prod``.
+
+    Returns:
+        ``True`` when invalid or stale CRLs must reject requests. Profiles
+        outside :data:`CRL_REPORT_ONLY_PROFILES` always fail closed.
+
+    Raises:
+        ValueError: If the override tries to disable fail-closed checks
+            outside a development profile.
+    """
+    production = _crl_production(profile)
+    fail_closed = production if override is None else override
     if production and not fail_closed:
         raise ValueError(
             f"{SERVICE_MTLS_CRL_FAIL_CLOSED_ENV_VAR} cannot be disabled outside "
@@ -303,6 +329,12 @@ def parse_principal_mappings(
         raise ValueError(
             f"{SERVICE_MTLS_PRINCIPALS_ENV_VAR} must be valid JSON"
         ) from exc
+    return _principal_mappings(payload)
+
+
+def _principal_mappings(payload: Any) -> tuple[MTLSPrincipalMapping, ...]:
+    if payload is None:
+        return ()
     if not isinstance(payload, list):
         raise ValueError(f"{SERVICE_MTLS_PRINCIPALS_ENV_VAR} must be a JSON list")
 
@@ -991,27 +1023,6 @@ def _certificate_sans(certificate: x509.Certificate) -> tuple[str, ...]:
         elif isinstance(name, x509.RFC822Name):
             sans.append(f"email:{name.value}")
     return tuple(sans)
-
-
-def _parse_seconds(
-    raw_value: Optional[str],
-    *,
-    env_var: str,
-    minimum: float,
-    maximum: float,
-    default: Optional[float],
-) -> Optional[float]:
-    if raw_value is None or not raw_value.strip():
-        return default
-    try:
-        seconds = float(raw_value.strip())
-    except ValueError:
-        raise ValueError(f"{env_var} must be a number of seconds") from None
-    if not math.isfinite(seconds) or not minimum <= seconds <= maximum:
-        raise ValueError(
-            f"{env_var} must be between {minimum:g} and {maximum:g} seconds"
-        )
-    return seconds
 
 
 def _parse_client_cert_header(raw_value: Optional[str]) -> Optional[str]:

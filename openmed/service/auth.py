@@ -8,7 +8,6 @@ import hashlib
 import hmac
 import json
 import math
-import os
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -18,17 +17,26 @@ from fastapi import Request
 from starlette.responses import Response
 from starlette.routing import Match
 
+from openmed.core.config import PROFILE_ENV_VAR
 from openmed.core.errors import LegacyRootedError
 
 from .runtime import (
     DEFAULT_SERVICE_THROTTLE_MAX_TRACKED_KEYS,
-    SERVICE_THROTTLE_MAX_TRACKED_KEYS_ENV_VAR,
     TrustedProxyConfig,
-    parse_service_throttle_max_tracked_keys,
     parse_service_trusted_proxy_config,
 )
-from .secret_files import is_production_profile, read_secret_setting, resolve_secret
-from .security_profile import resolve_security_profile
+from .secret_files import is_production_profile, resolve_secret
+from .security_profile import (
+    SECURITY_PROFILE_ENV_VAR,
+    ResolvedSecurityProfile,
+    resolve_security_profile,
+)
+from .settings import (
+    SOURCE_SECRET_FILE,
+    ServiceSettings,
+    parse_setting_value,
+    plain_value,
+)
 from .throttle import TokenBucketRateLimiter, client_identity, format_retry_after
 
 SERVICE_AUTH_ENABLED_ENV_VAR = "OPENMED_SERVICE_AUTH_ENABLED"
@@ -304,31 +312,38 @@ def principal_digest(principal: AuthPrincipal, *, key: bytes) -> str:
     return "hmac-sha256:" + hmac.new(key, material, hashlib.sha256).hexdigest()
 
 
-def parse_service_auth_config() -> ServiceAuthConfig:
-    """Read authentication settings from the current process environment."""
-    enabled = parse_bool(
-        os.getenv(SERVICE_AUTH_ENABLED_ENV_VAR),
-        env_var=SERVICE_AUTH_ENABLED_ENV_VAR,
-        default=False,
-    )
-    deny_by_default = parse_bool(
-        os.getenv(SERVICE_AUTH_DENY_BY_DEFAULT_ENV_VAR),
-        env_var=SERVICE_AUTH_DENY_BY_DEFAULT_ENV_VAR,
-        default=True,
-    )
-    route_scopes = parse_route_scopes(os.getenv(SERVICE_AUTH_ROUTE_SCOPES_ENV_VAR))
-    failure_key_by = parse_failure_rate_limit_key(
-        os.getenv(SERVICE_AUTH_FAILURE_KEY_ENV_VAR)
-    )
-    failure_max_tracked_keys = parse_service_throttle_max_tracked_keys(
-        os.getenv(SERVICE_THROTTLE_MAX_TRACKED_KEYS_ENV_VAR)
-    )
-    proxies = parse_service_trusted_proxy_config()
+def parse_service_auth_config(
+    settings: Optional[ServiceSettings] = None,
+) -> ServiceAuthConfig:
+    """Build authentication settings from validated service settings.
 
-    if not enabled:
+    Credentials come from the inline values or the mounted secret files that
+    the settings loader resolved; the loader already rejected enabling
+    authentication without an API-key, JWKS or client-certificate source.
+
+    Args:
+        settings: Validated service settings; loaded with
+            :meth:`ServiceSettings.load` when omitted.
+
+    Returns:
+        The authentication settings.
+
+    Raises:
+        ServiceSettingsError: If the settings cannot be loaded.
+        ValueError: If a credential or route-scope document is malformed. The
+            message names the setting, never the value.
+    """
+    settings = ServiceSettings.load() if settings is None else settings
+    auth = settings.auth
+    route_scopes = _route_scopes(plain_value(auth.route_scopes))
+    failure_key_by = auth.failure_rate_limit_key
+    failure_max_tracked_keys = settings.runtime.throttle_max_tracked_keys
+    proxies = parse_service_trusted_proxy_config(settings)
+
+    if not auth.enabled:
         return ServiceAuthConfig(
             enabled=False,
-            deny_by_default=deny_by_default,
+            deny_by_default=auth.deny_by_default,
             route_scopes=route_scopes,
             failure_rate_limit_key_by=failure_key_by,
             failure_rate_limit_max_tracked_keys=failure_max_tracked_keys,
@@ -337,49 +352,47 @@ def parse_service_auth_config() -> ServiceAuthConfig:
 
     return ServiceAuthConfig(
         enabled=True,
-        deny_by_default=deny_by_default,
-        api_keys=parse_api_key_credentials(
-            read_secret_setting(
-                SERVICE_AUTH_API_KEYS_ENV_VAR,
-                max_bytes=MAX_AUTH_SECRET_FILE_BYTES,
-            )
+        deny_by_default=auth.deny_by_default,
+        api_keys=_api_key_credentials(
+            plain_value(settings.secret(SERVICE_AUTH_API_KEYS_ENV_VAR))
         ),
-        jwks=parse_jwks(
-            os.getenv(SERVICE_AUTH_JWKS_ENV_VAR),
-            os.getenv(SERVICE_AUTH_JWKS_FILE_ENV_VAR),
-        ),
-        jwt_issuer=_optional_string(os.getenv(SERVICE_AUTH_JWT_ISSUER_ENV_VAR)),
-        jwt_audiences=parse_audiences(os.getenv(SERVICE_AUTH_JWT_AUDIENCE_ENV_VAR)),
-        jwt_leeway_seconds=parse_non_negative_float(
-            os.getenv(SERVICE_AUTH_JWT_LEEWAY_ENV_VAR),
-            env_var=SERVICE_AUTH_JWT_LEEWAY_ENV_VAR,
-            default=0.0,
-        ),
+        jwks=_configured_jwks(settings),
+        jwt_issuer=_optional_string(auth.jwt_issuer),
+        # Audiences split on commas and whitespace, as in 4.x.
+        jwt_audiences=_normalize_scopes(" ".join(auth.jwt_audience)),
+        jwt_leeway_seconds=auth.jwt_leeway_seconds,
         jwt_max_lifetime_seconds=(
-            parse_non_negative_float(
-                os.getenv(SERVICE_AUTH_JWT_MAX_LIFETIME_ENV_VAR),
-                env_var=SERVICE_AUTH_JWT_MAX_LIFETIME_ENV_VAR,
-                default=3600.0,
-            )
-            if os.getenv(SERVICE_AUTH_JWT_MAX_LIFETIME_ENV_VAR) is not None
-            or resolve_security_profile().is_production
+            auth.jwt_max_lifetime_seconds
+            if settings.is_set(SERVICE_AUTH_JWT_MAX_LIFETIME_ENV_VAR)
+            or _security_profile(settings).is_production
             else None
         ),
         route_scopes=route_scopes,
-        failure_rate_limit_rps=parse_non_negative_float(
-            os.getenv(SERVICE_AUTH_FAILURE_RPS_ENV_VAR),
-            env_var=SERVICE_AUTH_FAILURE_RPS_ENV_VAR,
-            default=DEFAULT_AUTH_FAILURE_RATE_LIMIT_RPS,
-        ),
-        failure_rate_limit_burst=parse_non_negative_int(
-            os.getenv(SERVICE_AUTH_FAILURE_BURST_ENV_VAR),
-            env_var=SERVICE_AUTH_FAILURE_BURST_ENV_VAR,
-            default=DEFAULT_AUTH_FAILURE_RATE_LIMIT_BURST,
-        ),
+        failure_rate_limit_rps=auth.failure_rate_limit_rps,
+        failure_rate_limit_burst=auth.failure_rate_limit_burst,
         failure_rate_limit_key_by=failure_key_by,
         failure_rate_limit_max_tracked_keys=failure_max_tracked_keys,
         proxies=proxies,
     )
+
+
+def _configured_jwks(settings: ServiceSettings) -> tuple[Mapping[str, Any], ...]:
+    payload = plain_value(settings.secret(SERVICE_AUTH_JWKS_ENV_VAR))
+    if payload is None:
+        return ()
+    from_file = settings.source(SERVICE_AUTH_JWKS_ENV_VAR) == SOURCE_SECRET_FILE
+    env_var = SERVICE_AUTH_JWKS_FILE_ENV_VAR if from_file else SERVICE_AUTH_JWKS_ENV_VAR
+    return tuple(_extract_jwks_keys(payload, env_var=env_var))
+
+
+def _security_profile(settings: ServiceSettings) -> ResolvedSecurityProfile:
+    # Resolve from the loaded snapshot, never from the live environment.
+    environ: dict[str, str] = {}
+    if settings.profile is not None:
+        environ[PROFILE_ENV_VAR] = settings.profile
+    if settings.has_value(SECURITY_PROFILE_ENV_VAR):
+        environ[SECURITY_PROFILE_ENV_VAR] = settings.value(SECURITY_PROFILE_ENV_VAR)
+    return resolve_security_profile(environ)
 
 
 @dataclass(frozen=True)
@@ -409,8 +422,10 @@ def is_development_profile(profile: Optional[str]) -> bool:
     return profile == DEVELOPMENT_PROFILE
 
 
-def parse_api_docs_config() -> APIDocsConfig:
-    """Read live API documentation exposure from the process environment.
+def parse_api_docs_config(
+    settings: Optional[ServiceSettings] = None,
+) -> APIDocsConfig:
+    """Build live API documentation exposure from validated service settings.
 
     The development profile keeps Swagger UI, ReDoc, and ``/openapi.json``
     public. Every other profile, including an unset profile, disables them.
@@ -418,17 +433,25 @@ def parse_api_docs_config() -> APIDocsConfig:
     ``/openapi.json`` behind authentication; the HTML docs UIs load assets from
     a public CDN and stay disabled.
 
+    Args:
+        settings: Validated service settings; loaded with
+            :meth:`ServiceSettings.load` when omitted.
+
     Returns:
         The docs routes to register and whether they skip authentication.
 
     Raises:
-        ValueError: If ``OPENMED_SERVICE_OPENAPI_ENABLED`` is not a boolean.
+        ServiceSettingsError: If the settings cannot be loaded, for example
+            because ``OPENMED_SERVICE_OPENAPI_ENABLED`` is not a boolean.
     """
-    development = is_development_profile(os.getenv("OPENMED_PROFILE", "prod"))
-    enabled = parse_bool(
-        os.getenv(SERVICE_OPENAPI_ENABLED_ENV_VAR),
-        env_var=SERVICE_OPENAPI_ENABLED_ENV_VAR,
-        default=development,
+    settings = ServiceSettings.load() if settings is None else settings
+    development = is_development_profile(
+        "prod" if settings.profile is None else settings.profile
+    )
+    enabled = (
+        settings.auth.openapi_enabled
+        if settings.has_value(SERVICE_OPENAPI_ENABLED_ENV_VAR)
+        else development
     )
     if not enabled:
         return APIDocsConfig()
@@ -496,8 +519,14 @@ def parse_api_key_credentials(raw_value: Optional[str]) -> tuple[APIKeyCredentia
     """Parse hashed static API-key credentials from JSON."""
     if raw_value is None or not raw_value.strip():
         return ()
+    return _api_key_credentials(
+        _load_json(raw_value, env_var=SERVICE_AUTH_API_KEYS_ENV_VAR)
+    )
 
-    payload = _load_json(raw_value, env_var=SERVICE_AUTH_API_KEYS_ENV_VAR)
+
+def _api_key_credentials(payload: Any) -> tuple[APIKeyCredential, ...]:
+    if payload is None:
+        return ()
     if isinstance(payload, Mapping):
         credentials = payload.get("keys", ())
     else:
@@ -570,11 +599,17 @@ def parse_route_scopes(
     raw_value: Optional[str],
 ) -> Mapping[tuple[str, str], tuple[str, ...]]:
     """Parse route scope overrides from JSON."""
-    route_scopes = dict(DEFAULT_ROUTE_SCOPES)
     if raw_value is None or not raw_value.strip():
-        return route_scopes
+        return dict(DEFAULT_ROUTE_SCOPES)
+    return _route_scopes(
+        _load_json(raw_value, env_var=SERVICE_AUTH_ROUTE_SCOPES_ENV_VAR)
+    )
 
-    payload = _load_json(raw_value, env_var=SERVICE_AUTH_ROUTE_SCOPES_ENV_VAR)
+
+def _route_scopes(payload: Any) -> Mapping[tuple[str, str], tuple[str, ...]]:
+    route_scopes = dict(DEFAULT_ROUTE_SCOPES)
+    if payload is None:
+        return route_scopes
     if not isinstance(payload, Mapping):
         raise ValueError(f"{SERVICE_AUTH_ROUTE_SCOPES_ENV_VAR} must be a JSON object")
 
@@ -591,28 +626,13 @@ def parse_failure_rate_limit_key(raw_value: Optional[str]) -> str:
 
     The default, ``x-forwarded-for``, resolves the client exactly like the
     request throttle: through ``OPENMED_SERVICE_TRUSTED_PROXIES`` when they
-    are configured, otherwise by the direct peer.
-    """
-    if raw_value is None or not raw_value.strip():
-        return "x-forwarded-for"
+    are configured, otherwise by the direct peer. The value is one of
+    ``global``, ``x-forwarded-for`` or ``peer``; the 4.x aliases are rejected.
 
-    normalized = raw_value.strip().lower()
-    aliases = {
-        "global": "global",
-        "process": "global",
-        "xff": "x-forwarded-for",
-        "x-forwarded-for": "x-forwarded-for",
-        "peer": "peer",
-        "client": "peer",
-        "remote": "peer",
-    }
-    try:
-        return aliases[normalized]
-    except KeyError as exc:
-        raise ValueError(
-            f"{SERVICE_AUTH_FAILURE_KEY_ENV_VAR} must be one of: global, "
-            "x-forwarded-for, or peer"
-        ) from exc
+    Raises:
+        ServiceSettingsError: If the value is not one of those names.
+    """
+    return parse_setting_value(SERVICE_AUTH_FAILURE_KEY_ENV_VAR, raw_value)
 
 
 def authenticate_api_key(

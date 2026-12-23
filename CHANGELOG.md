@@ -34,6 +34,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the runtime value parsers use the loader's parser, so their errors are the
   loader's value-free `ServiceSettingsError`. Policy generation documents no
   longer accept the 4.x `throttle_key` aliases (#5114).
+- Service authentication, mutual TLS, live API docs and the remote MCP gateway
+  are built from the validated settings: `parse_service_auth_config`,
+  `parse_service_mtls_config` and `parse_api_docs_config` take an optional
+  `settings` argument, `MCPAuthorizationConfig.from_settings(settings)` is new,
+  and `auth.py`, `mtls.py` and `security.py` no longer read the environment.
+  The loader owns the six `OPENMED_MCP_*` gateway settings and fails at load
+  when authentication is enabled without an API-key, JWKS or mTLS source, when
+  mTLS is enabled without a CA bundle, or when a forwarded client-certificate
+  header has no trusted proxies. `OPENMED_SERVICE_AUTH_FAILURE_RATE_LIMIT_KEY`
+  no longer accepts the 4.x aliases (#5115).
 
 ## [4.3.0] - 2026-12-22
 

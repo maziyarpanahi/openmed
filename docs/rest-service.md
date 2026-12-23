@@ -116,6 +116,10 @@ The app builds its model runtime (batching, coalescing, throttling, admission,
 resilience, shutdown and stream bounds) from these settings when it starts, so
 changing the environment after `create_app()` has no effect on that app. Use
 `ServiceRuntime.from_settings(settings)` to build the same runtime yourself.
+Authentication, mutual TLS and the live API docs come from the same snapshot,
+and the loader refuses `OPENMED_SERVICE_AUTH_ENABLED=true` without an API-key,
+JWKS or mTLS source, and `OPENMED_SERVICE_MTLS_ENABLED=true` without a CA
+bundle.
 
 ## Experimental multimodal preflight
 
