@@ -153,8 +153,9 @@ openmed router rollback --store /var/lib/openmed/routes \
 openmed router status --store /var/lib/openmed/routes
 ```
 
-`stage` reads a JSON file, or TOML when the file ends in `.toml`, validates it
-as a route table and stores its canonical JSON (sorted keys, compact
+`stage` reads a `.json` or `.toml` file under the same rules as
+`openmed router check` (route-table schema first, then the semantic checks),
+validates it as a route table and stores its canonical JSON (sorted keys, compact
 separators, routes kept in order) as `versions/<sha256>.json`. The version
 digest is the SHA-256 of exactly those bytes, so `sha256sum` on the file
 reproduces it. Staging never changes routing, and staging the same table twice
@@ -191,12 +192,15 @@ action, sequence, the from, to, previous and last known good digests, and the
 route-table digest decisions will carry. On the command line, `--audit-chain`
 names a core audit-chain file (created when missing) that `openmed audit
 verify-chain` checks. If the sink refuses, the transition does not happen.
-Refused commands exit 1 with one of these codes; an unreadable table file exits
-2 with `invalid_document`:
+A table file that cannot be read exits 2 with the same codes as
+`openmed router check` (`unsupported_route_table_format`,
+`route_table_unreadable`, `route_table_too_large`, `invalid_toml`,
+`invalid_json`), or `invalid_document` when it does not hold one object.
+Other refusals exit 1 with one of these codes:
 
 | Reason code | Cause |
 | --- | --- |
-| `invalid_route_table` | The table fails validation; the message adds the table's own reason code. |
+| `invalid_route_table` | The table fails validation; the message adds the table's own reason code and JSON pointer, for example `(missing_field at /providers/1/egress_class)`. |
 | `invalid_document` | The file or stored version is not a JSON object. |
 | `invalid_digest` | The digest is not `sha256:` followed by 64 lower-case hex digits. |
 | `version_not_found` | No stored version has that digest. |

@@ -175,30 +175,48 @@ def _refusable(operation: Any) -> Any:
     except RouteVersionError as error:
         message = f"Route-table version refused: {error.reason_code}"
         if error.table_reason_code is not None:
-            message += f" ({error.table_reason_code})"
+            where = ""
+            if error.table_pointer is not None:
+                where = f" at {error.table_pointer or 'the document root'}"
+            message += f" ({error.table_reason_code}{where})"
         raise CliError(message, code=error.reason_code) from None
 
 
+def _file_error(message: str, code: str) -> CliError:
+    return CliError(message, code=code, exit_code=EXIT_USAGE)
+
+
 def _read_table_document(path: Path) -> Mapping[str, Any]:
+    # Same file rules and codes as ``RouteTable.from_file`` and
+    # ``openmed router check``.
+    from openmed.service.model_router.routes import MAX_ROUTE_TABLE_BYTES
+
+    suffix = path.suffix.lower()
+    if suffix not in {".toml", ".json"}:
+        raise _file_error(
+            "The route table file must end in .toml or .json.",
+            "unsupported_route_table_format",
+        )
     try:
-        raw = path.read_bytes()
+        with path.open("rb") as handle:
+            raw = handle.read(MAX_ROUTE_TABLE_BYTES + 1)
     except OSError:
-        raise CliError(
-            "The route table file could not be read.",
-            code="invalid_document",
-            exit_code=EXIT_USAGE,
+        raise _file_error(
+            "The route table file could not be read.", "route_table_unreadable"
+        ) from None
+    if len(raw) > MAX_ROUTE_TABLE_BYTES:
+        raise _file_error("The route table file is too large.", "route_table_too_large")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise _file_error(
+            "The route table file is not UTF-8.", "route_table_unreadable"
         ) from None
     try:
-        if path.suffix.lower() == ".toml":
-            document: Any = tomllib.loads(raw.decode("utf-8"))
-        else:
-            document = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        raise CliError(
-            "The route table file is not valid JSON or TOML.",
-            code="invalid_document",
-            exit_code=EXIT_USAGE,
-        ) from None
+        document: Any = tomllib.loads(text) if suffix == ".toml" else json.loads(text)
+    except ValueError:
+        code = "invalid_toml" if suffix == ".toml" else "invalid_json"
+        raise _file_error("The route table file does not parse.", code) from None
     if not isinstance(document, Mapping):
         raise CliError(
             "The route table file must hold one object.",

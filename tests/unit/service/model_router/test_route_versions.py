@@ -150,6 +150,20 @@ def test_invalid_table_is_never_staged(tmp_path: Path) -> None:
 
     assert excinfo.value.reason_code == "invalid_route_table"
     assert excinfo.value.table_reason_code == "provider_not_declared"
+    assert excinfo.value.table_pointer == "/routes/0/providers/0"
+    assert store.digests() == ()
+
+
+def test_schema_refusal_keeps_the_json_pointer(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    broken = dict(TABLE_A, providers=[dict(TABLE_A["providers"][0])])
+    del broken["providers"][0]["egress_class"]
+
+    with pytest.raises(RouteVersionError) as excinfo:
+        store.stage(broken)
+
+    assert excinfo.value.table_reason_code == "missing_field"
+    assert excinfo.value.table_pointer == "/providers/0/egress_class"
     assert store.digests() == ()
 
 
@@ -517,17 +531,30 @@ def test_concurrent_readers_see_the_old_or_new_table_never_a_mix(
 
 
 def test_errors_are_value_free_and_picklable(tmp_path: Path) -> None:
-    error = RouteVersionError("invalid_route_table", table_reason_code="no_route")
+    error = RouteVersionError(
+        "invalid_route_table",
+        table_reason_code="missing_field",
+        table_pointer="/providers/1/egress_class",
+    )
     unknown = RouteVersionError("something else")
+    unsafe = RouteVersionError(
+        "invalid_route_table",
+        table_reason_code="unknown_field",
+        table_pointer="/routes/0/SENTINEL key",
+    )
     clone = pickle.loads(pickle.dumps(error))
 
     assert isinstance(error, ConfigurationError)
     assert unknown.reason_code == "store_unavailable"
     assert clone.reason_code == "invalid_route_table"
-    assert clone.table_reason_code == "no_route"
+    assert clone.table_reason_code == "missing_field"
+    assert clone.table_pointer == "/providers/1/egress_class"
+    assert unsafe.table_pointer is None
+    assert "SENTINEL" not in repr(unsafe.details)
     assert error.details == {
         "reason_code": "invalid_route_table",
-        "table_reason_code": "no_route",
+        "table_reason_code": "missing_field",
+        "table_pointer": "/providers/1/egress_class",
     }
     assert set(ROUTE_VERSION_REASON_CODES) >= {
         "already_active",

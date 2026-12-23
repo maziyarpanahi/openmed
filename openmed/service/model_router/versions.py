@@ -81,6 +81,7 @@ POINTER_FORMAT: Final = "openmed.model_router.route_pointer"
 POINTER_VERSION: Final = 1
 
 _DIGEST_RE: Final = re.compile(r"^(?:sha256:)?([0-9a-f]{64})$")
+_POINTER_RE: Final = re.compile(r"^(?:/[A-Za-z0-9_.~-]*)*$")
 _POINTER_FIELDS: Final = frozenset(
     {"format", "version", "active", "previous", "last_known_good", "sequence"}
 )
@@ -92,42 +93,63 @@ class RouteVersionError(ConfigurationError):
     """Raised when a route-table version operation is refused.
 
     The message and details carry only a controlled reason code and, for a
-    table that fails validation, the table's own reason code. Digests are not
-    attached; table contents, endpoints and paths never are.
+    table that fails validation, the table's own reason code and the JSON
+    pointer of the offending field. Digests are not attached; table contents,
+    endpoints and paths never are.
 
     Args:
         reason_code: One of :data:`ROUTE_VERSION_REASON_CODES`; any other value
             is reported as ``store_unavailable``.
         table_reason_code: Reason code from the route-table or provider
             validator when ``reason_code`` is ``invalid_route_table``.
+        table_pointer: JSON pointer of the refused table field, for example
+            ``/providers/1/egress_class``; dropped unless it holds plain keys
+            and indices only.
     """
 
     def __init__(
-        self, reason_code: str, *, table_reason_code: Optional[str] = None
+        self,
+        reason_code: str,
+        *,
+        table_reason_code: Optional[str] = None,
+        table_pointer: Optional[str] = None,
     ) -> None:
         safe_reason = (
             reason_code
             if reason_code in ROUTE_VERSION_REASON_CODES
             else "store_unavailable"
         )
+        safe_pointer = (
+            table_pointer
+            if isinstance(table_pointer, str) and _POINTER_RE.fullmatch(table_pointer)
+            else None
+        )
         details: dict[str, str] = {"reason_code": safe_reason}
         if table_reason_code is not None:
             details["table_reason_code"] = table_reason_code
+        if safe_pointer is not None:
+            details["table_pointer"] = safe_pointer
         super().__init__(f"Route-table version refused: {safe_reason}", details=details)
         self.reason_code = safe_reason
         self.table_reason_code = table_reason_code
+        self.table_pointer = safe_pointer
 
     def __reduce__(self) -> tuple[Any, ...]:
         return (
             _rebuild_error,
-            (type(self), self.reason_code, self.table_reason_code),
+            (type(self), self.reason_code, self.table_reason_code, self.table_pointer),
         )
 
 
 def _rebuild_error(
-    cls: type[RouteVersionError], reason_code: str, table_reason_code: Optional[str]
+    cls: type[RouteVersionError],
+    reason_code: str,
+    table_reason_code: Optional[str],
+    table_pointer: Optional[str] = None,
 ) -> RouteVersionError:
-    return cls(reason_code, table_reason_code=table_reason_code)
+    return cls(
+        reason_code, table_reason_code=table_reason_code, table_pointer=table_pointer
+    )
 
 
 def canonical_table_bytes(document: Mapping[str, Any]) -> bytes:
@@ -572,7 +594,9 @@ def _validated_table(document: Mapping[str, Any]) -> RouteTable:
         return RouteTable.from_mapping(document)
     except (ModelRouteError, ModelProviderError) as error:
         raise RouteVersionError(
-            "invalid_route_table", table_reason_code=error.reason_code
+            "invalid_route_table",
+            table_reason_code=error.reason_code,
+            table_pointer=getattr(error, "pointer", None),
         ) from None
 
 
