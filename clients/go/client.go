@@ -715,7 +715,9 @@ type PIIDeidentifyResponse struct {
 	Mapping             map[string]string       `json:"mapping,omitempty"`
 }
 
-// PrivacyGatewayResponse is returned by /privacy-gateway/complete.
+// PrivacyGatewayResponse is returned by /privacy-gateway/complete. Since 5.0
+// Receipt holds the value-free policy receipt of the forwarded request in
+// place of the in-process audit hash.
 //
 // Deprecated: Since 4.3. Migrate to the OpenAPI-generated client for 5.0.
 type PrivacyGatewayResponse struct {
@@ -725,10 +727,7 @@ type PrivacyGatewayResponse struct {
 	ReidentifiedText  string         `json:"reidentified_text"`
 	EntityCounts      map[string]int `json:"entity_counts"`
 	PlaceholderHashes []string       `json:"placeholder_hashes"`
-	Audit             struct {
-		RecordHash string `json:"record_hash"`
-		Verified   bool   `json:"verified"`
-	} `json:"audit"`
+	Receipt           JSONObject     `json:"receipt"`
 }
 
 // DecisionOptionScore preserves a caller option's original position and score.

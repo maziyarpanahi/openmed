@@ -655,10 +655,8 @@ export interface PrivacyGatewayResponse {
   reidentified_text: string;
   entity_counts: Record<string, number>;
   placeholder_hashes: string[];
-  audit: {
-    record_hash: string;
-    verified: boolean;
-  };
+  /** Value-free policy receipt of the forwarded request (5.0). */
+  receipt: JsonObject;
 }
 
 /** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */

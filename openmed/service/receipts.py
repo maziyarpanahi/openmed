@@ -32,6 +32,10 @@ question counts, and digests of the calibration profile, backend identity,
 model license and access policy. The service adds the issue time and, when
 signed, a keyed digest of the input text. Neither receipt holds source text,
 replacements, identifiers or scores.
+
+:func:`complete_receipt` is the shared last step for every service receipt
+(decisions, the privacy gateway and later surfaces): it sets the issue time,
+adds keyed content digests when a key is configured and signs.
 """
 
 from __future__ import annotations
@@ -278,17 +282,51 @@ def sign_decision_receipt(
         A new receipt; ``receipt`` is unchanged.
     """
 
+    return complete_receipt(
+        receipt,
+        issued_at=issued_at,
+        signing_key=signing_key,
+        content={"input_text": input_text} if isinstance(input_text, str) else {},
+    )
+
+
+def complete_receipt(
+    receipt: PolicyReceipt,
+    *,
+    issued_at: str,
+    signing_key: Optional[SigningKey] = None,
+    content: Optional[Mapping[str, str]] = None,
+) -> PolicyReceipt:
+    """Set a receipt's issue time, add keyed content digests and sign it.
+
+    This is the shared last step for service receipts: a surface builds its
+    unsigned, value-free receipt and passes the texts it may bind by digest.
+    With a signing key, each ``content`` entry becomes a keyed digest under
+    its name (see :func:`receipt_content_digest`) and the receipt is signed
+    with HMAC-SHA256. Without one, the receipt stays unsigned and carries no
+    content digest, because an unkeyed digest of short text can be reversed
+    by guessing. Digests named in ``content`` are always replaced, so a stale
+    digest never survives.
+
+    Args:
+        receipt: The unsigned receipt.
+        issued_at: ``YYYY-MM-DDTHH:MM:SSZ`` issue time.
+        signing_key: Active receipt key, or ``None`` for an unsigned receipt.
+        content: Digest names mapped to the text each digest covers, for
+            example ``{"input_text": text}``. The text is never stored.
+
+    Returns:
+        A new receipt; ``receipt`` is unchanged.
+    """
+
+    texts = dict(content or {})
     digests = {
-        name: value for name, value in receipt.digests.items() if name != "input_text"
+        name: value for name, value in receipt.digests.items() if name not in texts
     }
-    if (
-        signing_key is not None
-        and signing_key.secret is not None
-        and isinstance(input_text, str)
-    ):
-        digests["input_text"] = receipt_content_digest(
-            signing_key.secret, "input_text", input_text
-        )
+    if signing_key is not None and signing_key.secret is not None:
+        for name, text in sorted(texts.items()):
+            if isinstance(text, str):
+                digests[name] = receipt_content_digest(signing_key.secret, name, text)
     completed = replace(receipt, digests=digests, issued_at=issued_at, signature=None)
     return _sign(completed, signing_key)
 
@@ -312,6 +350,7 @@ __all__ = [
     "RECEIPT_SIGNING_KEY_ID_ENV_VAR",
     "RECEIPT_SIGNING_SECRET_ENV_VAR",
     "RECEIPT_SIGNING_SECRET_FILE_ENV_VAR",
+    "complete_receipt",
     "decision_receipt",
     "deidentification_receipt",
     "prefers_receipt",
