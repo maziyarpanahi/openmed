@@ -55,8 +55,13 @@ The table refuses a challenger at load when:
 | `challenger_egress_broader` | The challenger's egress class is broader than the route's first provider (the champion). |
 | `challenger_is_champion` | The challenger is the champion itself. |
 | `provider_not_declared` | The challenger is not a declared provider. |
-| `invalid_sample_fraction` | The fraction is not a finite number from `0` to `1`. |
-| `invalid_challenger` | The challenger object is malformed or has unknown fields. |
+| `invalid_value`, `invalid_type`, `missing_field`, `unknown_field` | The `challenger` object does not match the route-table schema, for example a fraction outside `0` to `1` or an unknown key. |
+| `invalid_sample_fraction` | The fraction is not a finite number (for example NaN). |
+
+Every refusal carries the JSON pointer of the field, for example
+`/routes/0/challenger/provider_id`, never its value. The `challenger` object is
+part of the route-table schema (`model_route_table.schema.json`), so
+`openmed router check` validates it too.
 
 The data-class matrix only narrows as the egress class widens, so a challenger
 no broader than the champion may receive whatever the champion may receive.

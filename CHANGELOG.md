@@ -55,7 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `offline_mode` ahead of any allow rule, and `openmed router explain` shows
   the mode and gains `--offline` to preview it (#5145).
 - Add shadow challengers to `openmed.service.model_router`: a route may name a
-  `challenger` provider with a `sample_fraction` (default 0), the table refuses
+  `challenger` provider with a `sample_fraction` (default 0) in the route-table
+  schema, the table refuses
   a challenger whose egress class is broader than the route's first provider,
   and `ShadowRunner` calls the challenger after the champion answers on sampled
   `redacted_text` or `value_free` calls (deterministic by request-id digest),

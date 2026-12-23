@@ -237,13 +237,24 @@ def test_challenger_may_be_a_listed_fallback_provider() -> None:
 
 
 @pytest.mark.parametrize(
-    "fraction",
-    [-0.01, 1.01, math.nan, math.inf, "0.5", True, None, [0.5]],
+    ("fraction", "reason_code"),
+    [
+        (-0.01, "invalid_value"),
+        (1.01, "invalid_value"),
+        (math.nan, "invalid_sample_fraction"),
+        (math.inf, "invalid_value"),
+        ("0.5", "invalid_type"),
+        (True, "invalid_type"),
+        (None, "invalid_type"),
+        ([0.5], "invalid_type"),
+    ],
     ids=lambda value: repr(value),
 )
 def test_sample_fraction_must_be_a_finite_number_between_zero_and_one(
-    fraction: Any,
+    fraction: Any, reason_code: str
 ) -> None:
+    # The route-table schema refuses most values with a pointer; the spec
+    # itself catches what JSON Schema cannot express (NaN).
     with pytest.raises(ModelRouteError) as excinfo:
         _table(
             _route(
@@ -253,28 +264,65 @@ def test_sample_fraction_must_be_a_finite_number_between_zero_and_one(
                 }
             )
         )
+    with pytest.raises(ModelRouteError) as direct:
+        ChallengerSpec("loopback-candidate", fraction)
 
-    assert excinfo.value.reason_code == "invalid_sample_fraction"
+    assert excinfo.value.reason_code == reason_code
     assert excinfo.value.reason_code in ROUTE_TABLE_REASON_CODES
+    assert excinfo.value.pointer.startswith("/routes/0/challenger")
+    assert direct.value.reason_code == "invalid_sample_fraction"
 
 
 @pytest.mark.parametrize(
-    "challenger",
+    ("challenger", "reason_code"),
     [
-        "loopback-candidate",
-        {},
-        {"sample_fraction": 0.5},
-        {"provider_id": "loopback-candidate", "extra": 1},
-        {"provider_id": ""},
-        {"provider_id": 7},
+        ("loopback-candidate", "invalid_type"),
+        ({}, "missing_field"),
+        ({"sample_fraction": 0.5}, "missing_field"),
+        ({"provider_id": "loopback-candidate", "extra": 1}, "unknown_field"),
+        ({"provider_id": ""}, "invalid_value"),
+        ({"provider_id": 7}, "invalid_type"),
     ],
     ids=["string", "empty", "no-provider", "unknown-field", "blank-id", "int-id"],
 )
-def test_malformed_challenger_is_refused(challenger: Any) -> None:
+def test_malformed_challenger_is_refused(challenger: Any, reason_code: str) -> None:
     with pytest.raises(ModelRouteError) as excinfo:
         _table(_route(challenger=challenger))
+    with pytest.raises(ModelRouteError) as direct:
+        ChallengerSpec.from_mapping(challenger)
 
-    assert excinfo.value.reason_code == "invalid_challenger"
+    assert excinfo.value.reason_code == reason_code
+    assert excinfo.value.pointer.startswith("/routes/0/challenger")
+    assert direct.value.reason_code == "invalid_challenger"
+
+
+def test_challenger_is_part_of_the_route_table_file_format() -> None:
+    table = RouteTable.from_toml(
+        """
+[[providers]]
+provider_id = "loopback-chat"
+api_shape = "openai_chat"
+egress_class = "loopback"
+endpoint = "http://127.0.0.1:8081/v1/chat/completions"
+
+[[providers]]
+provider_id = "loopback-candidate"
+api_shape = "openai_chat"
+egress_class = "loopback"
+endpoint = "http://127.0.0.1:8082/v1/chat/completions"
+
+[[routes]]
+route_id = "proxy-summaries"
+surface = "proxy"
+tasks = ["summarize"]
+models = ["summarizer"]
+providers = ["loopback-chat"]
+data_class = "redacted_text"
+challenger = { provider_id = "loopback-candidate", sample_fraction = 0.05 }
+"""
+    )
+
+    assert table.routes[0].challenger == ChallengerSpec("loopback-candidate", 0.05)
 
 
 def test_model_route_refuses_a_non_spec_challenger() -> None:
@@ -319,6 +367,7 @@ def test_route_without_challenger_keeps_its_safe_view_and_digest() -> None:
         "models",
         "providers",
         "data_class",
+        "allow_raw_text",
     }
     assert rebuilt.digest == plain.digest
     assert shadowed.digest != plain.digest
@@ -453,7 +502,7 @@ def test_eligibility_codes(
     expected: str,
 ) -> None:
     # A route accepting raw text, so the data class alone decides eligibility.
-    table = _shadowed_table(fraction=1, data_class="raw_text")
+    table = _shadowed_table(fraction=1, data_class="raw_text", allow_raw_text=True)
     providers = _Providers()
     runner = ShadowRunner(table, invoke=providers)
     route_context = _context(**context)
