@@ -16,8 +16,8 @@ surface that serves every task and model alias.
 Given the service's :class:`~openmed.service.resilience.ResilienceManager`, a
 binding reads provider health from its circuit breaker when it resolves
 (:func:`~openmed.service.model_router.fallback.circuit_availability`), so an
-open primary fails over without widening the egress class, and it runs every
-call to the chosen provider through the same breaker under
+open primary fails over without widening the egress class, and every call to
+the chosen provider is checked against and recorded in the same breaker under
 :func:`~openmed.service.model_router.fallback.provider_circuit_key`.
 
 Denials carry a reason code and the value-free decision only: no model alias,
@@ -156,18 +156,23 @@ class RoutedTransport:
     def run(self, operation: Callable[[], Any]) -> Any:
         """Run one call to the provider through its circuit breaker.
 
-        A synchronous call runs inside
-        :meth:`~openmed.service.resilience.ResilienceManager.execute`, which
-        retries retryable failures and records the outcome under
-        :func:`provider_circuit_key`. When the call returns an awaitable, its
-        failure is recorded once it completes; it is not retried. Without a
-        resilience manager the operation runs as is.
+        The call passes the provider's breaker
+        (:meth:`~openmed.service.resilience.ResilienceManager.check_available`
+        under :func:`provider_circuit_key`), and its outcome is recorded with
+        the manager's retryability policy; an awaitable result is recorded
+        once it completes. The call is never retried here, so a request is
+        not sent to a provider twice and an outer retry is not multiplied.
+        Without a resilience manager the operation runs as is.
 
         Args:
             operation: Zero-argument callable that makes the provider call.
 
         Returns:
             The operation's result.
+
+        Raises:
+            CircuitBreakerOpenError: When the provider's circuit opened after
+                the decision was made.
         """
 
         resilience = self.resilience
@@ -175,9 +180,15 @@ class RoutedTransport:
         if resilience is None or provider_id is None:
             return operation()
         key = provider_circuit_key(provider_id)
-        result = resilience.execute(key, operation)
+        resilience.check_available(key)
+        try:
+            result = operation()
+        except Exception as exc:
+            resilience.record_error(key, exc)
+            raise
         if inspect.isawaitable(result):
             return _settle(result, resilience, key)
+        resilience.record_success(key)
         return result
 
     def guarded_transport(self) -> Any:
@@ -229,12 +240,12 @@ async def _settle(
     pending: Awaitable[Any], resilience: "ResilienceManager", key: str
 ) -> Any:
     try:
-        return await pending
-    except ValueError:
+        value = await pending
+    except Exception as exc:
+        resilience.record_error(key, exc)
         raise
-    except Exception:
-        resilience.record_failure(key)
-        raise
+    resilience.record_success(key)
+    return value
 
 
 class RouteBinding:
