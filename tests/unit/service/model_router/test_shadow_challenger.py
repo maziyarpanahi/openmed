@@ -9,7 +9,8 @@ from typing import Any, Optional
 
 import pytest
 
-from openmed.compliance.audit_chain import AuditRecord, CoreAuditSink
+from openmed.compliance.audit_chain import CoreAuditSink
+from openmed.core.audit_chain import AuditEventEntry
 from openmed.service.model_router import (
     ROUTE_TABLE_REASON_CODES,
     SHADOW_ELIGIBILITY_CODES,
@@ -612,9 +613,13 @@ def test_comparison_records_contain_no_prompt_or_completion_text(
 
     assert comparison is not None
     (record,) = sink.records
-    assert isinstance(record, AuditRecord)
+    assert isinstance(record, AuditEventEntry)
     assert record.event_type == SHADOW_EVENT_TYPE
-    assert record.payload == comparison.to_safe_dict()
+    assert record.payload == comparison.to_audit_payload()
+    nested = comparison.to_safe_dict()
+    for role in ("champion", "challenger", "agreement"):
+        for name, value in nested[role].items():
+            assert record.payload[f"{role}_{name}"] == value
     assert sink.verify()
     rendered = (
         _rendered(comparison)
@@ -734,7 +739,7 @@ def test_audit_sink_failure_never_reaches_the_client(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     class BrokenSink:
-        def append(self, event_type: str, payload: Any) -> AuditRecord:
+        def append(self, event_type: str, payload: Any) -> AuditEventEntry:
             raise OSError(CHALLENGER_SENTINEL)
 
     table = _shadowed_table(fraction=1)

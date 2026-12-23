@@ -284,6 +284,31 @@ class ShadowComparison:
             "agreement": self.agreement,
         }
 
+    def to_audit_payload(self) -> dict[str, Any]:
+        """Return the record as a flat payload for the unified audit chain.
+
+        The chain's per-event allowlist (see
+        :mod:`openmed.core.audit_events`) accepts no nested objects, so the
+        two observations and the agreement flags of :meth:`to_safe_dict` are
+        flattened into ``champion_<field>``, ``challenger_<field>`` and
+        ``agreement_<field>`` keys. The values are the same counts, flags,
+        codes, ids and digests.
+
+        Returns:
+            The flat, JSON-ready audit payload.
+        """
+
+        payload = self.to_safe_dict()
+        flat: dict[str, Any] = {
+            key: value
+            for key, value in payload.items()
+            if key not in {"champion", "challenger", "agreement"}
+        }
+        for role in ("champion", "challenger", "agreement"):
+            for name, value in payload[role].items():
+                flat[f"{role}_{name}"] = value
+        return flat
+
 
 def sample_point(route_id: str, request_id: str) -> float:
     """Return the deterministic sample point of a request on a route.
@@ -458,7 +483,7 @@ class ShadowRunner:
         if self._audit_sink is None:
             return
         try:
-            self._audit_sink.append(SHADOW_EVENT_TYPE, comparison.to_safe_dict())
+            self._audit_sink.append(SHADOW_EVENT_TYPE, comparison.to_audit_payload())
         except Exception as error:
             _LOGGER.warning(
                 "shadow comparison not recorded (route_id=%s, error_type=%s)",

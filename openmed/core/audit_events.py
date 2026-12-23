@@ -137,6 +137,10 @@ class AuditEventField:
 AuditEventSchema = Mapping[str, AuditEventField]
 
 
+def _matches(pattern: re.Pattern[str], value: Any) -> bool:
+    return isinstance(value, str) and pattern.fullmatch(value) is not None
+
+
 def _field(kind: AuditEventFieldKind, **options: Any) -> AuditEventField:
     return AuditEventField(kind, **options)
 
@@ -168,6 +172,69 @@ _REIDENTIFICATION_FIELDS: Final[dict[str, AuditEventField]] = {
     "document_keys": _field(_K.DIGEST_LIST),
     "reason_code": _field(_K.CODE, nullable=True),
     "placeholder_count": _field(_K.COUNT),
+}
+
+_SHADOW_OBSERVATION_FIELDS: Final[dict[str, AuditEventField]] = {
+    "placeholder_integrity": _field(_K.FLAG),
+    "known_placeholders": _field(_K.COUNT),
+    "unknown_placeholders": _field(_K.COUNT),
+    "mangled_placeholders": _field(_K.COUNT),
+    "missing_placeholders": _field(_K.COUNT),
+    "schema_valid": _field(_K.FLAG, nullable=True),
+    "refused": _field(_K.FLAG),
+    "input_tokens": _field(_K.COUNT, nullable=True),
+    "output_tokens": _field(_K.COUNT, nullable=True),
+    "error_code": _field(_K.CODE, nullable=True),
+}
+
+# Model-router events. Provider and route ids are lowercase labels, egress
+# classes, surfaces, tasks and data classes are closed vocabularies of the
+# router, and every digest is a ``sha256:`` table, version or request digest.
+_MODEL_ROUTE_DECISION_FIELDS: Final[dict[str, AuditEventField]] = {
+    "surface": _field(_K.CODE, nullable=True),
+    "task": _field(_K.CODE, nullable=True),
+    "data_class": _field(_K.CODE, nullable=True),
+    "outcome": _field(_K.CODE, choices=frozenset({"allow", "deny"})),
+    "reason_code": _field(_K.CODE),
+    "refusal_code": _field(_K.CODE, nullable=True),
+    "route_id": _field(_K.LABEL, nullable=True),
+    "provider_id": _field(_K.LABEL, nullable=True),
+    "egress_class": _field(_K.CODE, nullable=True),
+    "fallback_reason": _field(_K.CODE, nullable=True),
+    "fallback_from": _field(_K.LABEL, nullable=True),
+    "table_digest": _field(_K.DIGEST),
+    "request_digest": _field(_K.DIGEST, nullable=True),
+    "timestamp": _field(_K.TIMESTAMP),
+}
+
+_MODEL_ROUTER_SHADOW_FIELDS: Final[dict[str, AuditEventField]] = {
+    "route_id": _field(_K.LABEL),
+    "table_digest": _field(_K.DIGEST),
+    "request_digest": _field(_K.DIGEST),
+    "data_class": _field(_K.CODE),
+    "sample_fraction": _field(_K.SCORE),
+    "champion_provider_id": _field(_K.LABEL),
+    "champion_egress_class": _field(_K.CODE),
+    "challenger_provider_id": _field(_K.LABEL),
+    "challenger_egress_class": _field(_K.CODE),
+    **{
+        f"{role}_{name}": spec
+        for role in ("champion", "challenger")
+        for name, spec in _SHADOW_OBSERVATION_FIELDS.items()
+    },
+    "agreement_placeholder_integrity": _field(_K.FLAG),
+    "agreement_schema_valid": _field(_K.FLAG),
+    "agreement_refused": _field(_K.FLAG),
+}
+
+_MODEL_ROUTER_TRANSITION_FIELDS: Final[dict[str, AuditEventField]] = {
+    "action": _field(_K.CODE, choices=frozenset({"promote", "rollback"})),
+    "sequence": _field(_K.COUNT),
+    "from_digest": _field(_K.DIGEST, nullable=True),
+    "to_digest": _field(_K.DIGEST),
+    "previous_digest": _field(_K.DIGEST, nullable=True),
+    "last_known_good_digest": _field(_K.DIGEST, nullable=True),
+    "table_digest": _field(_K.DIGEST),
 }
 
 _BUILTIN_EVENTS: Final[dict[str, dict[str, AuditEventField]]] = {
@@ -231,6 +298,11 @@ _BUILTIN_EVENTS: Final[dict[str, dict[str, AuditEventField]]] = {
         "affected_commitment_digest": _field(_K.DIGEST),
         "remediation": _field(_K.CODE),
     },
+    "model_route.decision": dict(_MODEL_ROUTE_DECISION_FIELDS),
+    "openmed.service.model_router.shadow_comparison": dict(_MODEL_ROUTER_SHADOW_FIELDS),
+    "openmed.service.model_router.route_table_transition": dict(
+        _MODEL_ROUTER_TRANSITION_FIELDS
+    ),
     "training.federated.key_compromise.lifted": {
         "schema_version": _field(_K.CODE),
         "incident_digest": _field(_K.DIGEST),
@@ -262,10 +334,6 @@ class _FrozenPayload(dict):  # type: ignore[type-arg]
 
     def __reduce__(self) -> tuple[Any, ...]:
         return (type(self), (dict(self),))
-
-
-def _matches(pattern: re.Pattern[str], value: Any) -> bool:
-    return isinstance(value, str) and pattern.fullmatch(value) is not None
 
 
 def _invalid(field_name: str, expected: str) -> AuditEventError:

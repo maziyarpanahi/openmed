@@ -444,7 +444,7 @@ def test_refusals_are_not_recorded(tmp_path: Path) -> None:
     with pytest.raises(RouteVersionError):
         store.promote(version_digest(TABLE_A))
 
-    assert sink.records == []
+    assert tuple(sink.records) == ()
 
 
 # -- concurrency --------------------------------------------------------------
