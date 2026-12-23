@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `openmed.service.privacy_proxy` answers non-streaming `POST /v1/messages`
+  requests with a Messages `message` object. It restores the request's own
+  placeholders in `text` blocks and `tool_use` inputs, wraps plain-text
+  transport replies with a deterministic `msg_` id, and rejects unknown,
+  duplicated or mangled placeholders with HTTP 502 (#5118).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

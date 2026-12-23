@@ -178,9 +178,42 @@ the detector. The message-count and text-length limits apply here too.
 Inbound `x-api-key` and `Authorization` headers are never passed to the
 transport.
 
-A transport may return a Messages-shaped mapping, which is restored and
-returned as-is, or plain text, which is wrapped in a minimal `message`
-response with one text block.
+### Messages responses
+
+The proxy always answers a non-streaming Messages request with a Messages
+`message` object, whatever the transport returns:
+
+- A Messages-shaped mapping keeps its content blocks, `stop_reason`,
+  `stop_sequence` and `usage`. Missing envelope fields get defaults.
+- Plain text, a `PrivacyGatewayTransportResponse` or a chat-completions
+  mapping becomes one `text` block. A chat `finish_reason` of `length` becomes
+  `stop_reason: "max_tokens"`; anything else becomes `end_turn`.
+- A proxy-built message gets a deterministic `msg_` id derived from the
+  request digest. Its `usage` reports zero tokens, because the proxy does not
+  count tokens for a plain-text transport.
+
+```json
+{
+  "id": "msg_0f3c9a1b2d4e5f60718293a4",
+  "type": "message",
+  "role": "assistant",
+  "model": "local-fixture",
+  "content": [{"type": "text", "text": "Calling Avery Example at 555-0100."}],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {"input_tokens": 0, "output_tokens": 0}
+}
+```
+
+Placeholders are restored in `text` blocks and in the string leaves of
+`tool_use` `input` objects, which stay JSON objects. Every other block type,
+such as `thinking`, is returned exactly as the transport produced it. The
+proxy restores only placeholders that its own redaction created for that
+request. An unknown placeholder (`unknown_placeholder`), one used twice
+(`duplicate_placeholder`) or a truncated or altered one (`mangled_placeholder`)
+rejects the whole reply with HTTP 502 and no response text. A reply with no
+usable Messages shape or text returns HTTP 502 with
+`invalid_transport_response`.
 
 This is a privacy boundary, not a compliance certification or a clinical
 decision system. Use synthetic fixtures in development and validate residual
