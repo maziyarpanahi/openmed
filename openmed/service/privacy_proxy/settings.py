@@ -46,6 +46,8 @@ PRIVACY_PROXY_ROUTE_SCOPES: Final[Mapping[tuple[str, str], tuple[str, ...]]] = {
     ("POST", "/chat/completions"): ("pii:write",),
     ("POST", "/v1/responses"): ("pii:write",),
     ("POST", "/responses"): ("pii:write",),
+    ("POST", "/v1/embeddings"): ("pii:write",),
+    ("POST", "/embeddings"): ("pii:write",),
 }
 
 

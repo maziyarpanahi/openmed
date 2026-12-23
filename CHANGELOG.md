@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The local privacy proxy redacts embeddings requests at `POST /v1/embeddings`
+  (and `/embeddings`). Each string input is redacted on its own and only the
+  redacted text reaches the transport; token-array inputs are refused with
+  `token_input_unsupported` and no upstream call. The transport's vectors are
+  returned unchanged with a value-free `openmed_receipt` policy receipt, and
+  `OpenAICompatibleUpstream` posts these requests to `/embeddings`. (#6013)
+
 - The local privacy proxy accepts OpenAI Responses API requests at
   `POST /v1/responses` (and `/responses`). Text in `input`, `instructions`,
   function-call arguments and function-call outputs is redacted with the same
