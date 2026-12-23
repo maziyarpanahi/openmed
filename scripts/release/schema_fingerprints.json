@@ -2581,6 +2581,16 @@
     ],
     "schema_version": "openmed.model.lifecycle.v1"
   },
+  "openmed/core/schemas/json/model_route_table.schema.json": {
+    "fingerprint": "sha256:d5374b6f618b2f40287848f223439b60fc795954ed455b3e62e0f439cd0a3ecc",
+    "properties": [
+      "providers",
+      "routes",
+      "schema_version"
+    ],
+    "required": [],
+    "schema_version": 1
+  },
   "openmed/core/schemas/json/multimodal_coordinate.schema.json": {
     "fingerprint": "sha256:41ba7fb2323da0687f75ef722df775309ee6f46b180fb88058da9abf1949c53a",
     "properties": [

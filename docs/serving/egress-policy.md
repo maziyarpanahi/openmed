@@ -229,6 +229,82 @@ provider of that route serves the call. A context that leaves out its data
 class counts as `raw_text`. The same table and context always give the same
 decision.
 
+### Route-table files
+
+Operators keep route tables in TOML (or JSON) files. The format is the
+registered JSON Schema `model_route_table.schema.json`
+(`https://openmed.life/schemas/model_route_table.schema.json`), and
+`RouteTable.from_file(path)`, `RouteTable.from_toml(text)` and
+`RouteTable.from_mapping(document)` validate every table against it before
+any other check. `schema_version` is optional; a table without it is
+version 1. Unknown keys are refused.
+
+A table that keeps every call in process:
+
+```toml
+schema_version = 1
+
+[[providers]]
+provider_id = "local-deid"
+api_shape = "openmed_local"
+egress_class = "local_only"
+
+[[routes]]
+route_id = "proxy-local"
+surface = "proxy"
+tasks = ["summarize", "extract"]
+models = ["*"]
+providers = ["local-deid"]
+data_class = "raw_text"
+```
+
+A table that keeps raw text local and sends redacted chat to one public
+provider:
+
+```toml
+schema_version = 1
+
+[[providers]]
+provider_id = "local-summarizer"
+api_shape = "openmed_local"
+egress_class = "local_only"
+
+[[providers]]
+provider_id = "hosted-chat"
+api_shape = "openai_chat"
+egress_class = "public_internet"
+endpoint = "https://llm.example.com/v1/chat/completions"
+credential_file = "/run/secrets/hosted-chat-key"
+
+[[routes]]
+route_id = "gateway-chat"
+surface = "gateway"
+tasks = ["chat"]
+models = ["hosted-model"]
+providers = ["hosted-chat"]
+data_class = "redacted_text"
+
+[[routes]]
+route_id = "gateway-local"
+surface = "gateway"
+tasks = ["chat", "summarize"]
+models = ["*"]
+providers = ["local-summarizer"]
+data_class = "raw_text"
+```
+
+A refused table raises `ModelRouteError` with a reason code and the JSON
+pointer of the offending field, never its value. A missing `egress_class` on
+the second provider fails with `missing_field` at `/providers/1/egress_class`,
+and an unknown `fallback` key on the first route fails with `unknown_field`
+at `/routes/0/fallback`. Other schema codes are `invalid_type`,
+`invalid_value` and `duplicate_value`. Semantic refusals carry a pointer too,
+for example `provider_not_declared` at `/routes/0/providers/1` or
+`egress_class_mismatch` at `/providers/0/egress_class`. `from_file` reads at
+most 1 MiB, picks the parser from the `.toml` or `.json` suffix, and reports
+`invalid_toml`, `invalid_json`, `route_table_unreadable` or
+`route_table_too_large` without the path or content.
+
 ### Data-class matrix
 
 The provider a route picks must also be allowed to receive the request's data

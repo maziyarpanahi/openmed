@@ -15,7 +15,6 @@ from openmed.service.model_router import (
     ROUTE_TABLE_REASON_CODES,
     DataClass,
     EgressClass,
-    ModelProviderError,
     ModelRoute,
     ModelRouteError,
     ProviderRegistry,
@@ -362,7 +361,10 @@ def test_route_naming_an_undeclared_provider_is_refused_at_load() -> None:
 
     assert excinfo.value.reason_code == "provider_not_declared"
     assert "missing-provider" not in str(excinfo.value)
-    assert excinfo.value.details == {"reason_code": "provider_not_declared"}
+    assert excinfo.value.details == {
+        "reason_code": "provider_not_declared",
+        "pointer": "/routes/0/providers/0",
+    }
 
 
 @pytest.mark.parametrize(
@@ -398,10 +400,13 @@ def test_invalid_routes_are_refused_with_a_reason_code(
     route: dict[str, Any], reason: str
 ) -> None:
     with pytest.raises(ModelRouteError) as excinfo:
-        _table(route)
+        ModelRoute.from_mapping(route)
 
     assert excinfo.value.reason_code == reason
     assert reason in ROUTE_TABLE_REASON_CODES
+    with pytest.raises(ModelRouteError) as table_error:
+        _table(route)
+    assert table_error.value.pointer.startswith("/routes/0")
 
 
 def test_table_level_errors() -> None:
@@ -409,14 +414,23 @@ def test_table_level_errors() -> None:
         _table(_route(), _route())
     assert excinfo.value.reason_code == "duplicate_route"
 
-    for mapping in (
-        {"providers": [], "routes": [], "default": "hosted-chat"},
-        {"routes": {"a": 1}},
-        [],
+    assert excinfo.value.pointer == "/routes/1/route_id"
+
+    for mapping, reason, pointer in (
+        (
+            {"providers": [], "routes": [], "default": "hosted-chat"},
+            "unknown_field",
+            "/default",
+        ),
+        ({"routes": {"a": 1}}, "invalid_type", "/routes"),
+        ([], "invalid_type", ""),
     ):
         with pytest.raises(ModelRouteError) as excinfo:
             RouteTable.from_mapping(mapping)  # type: ignore[arg-type]
-        assert excinfo.value.reason_code == "invalid_route_table"
+        assert (excinfo.value.reason_code, excinfo.value.pointer) == (
+            reason,
+            pointer,
+        )
 
     with pytest.raises(ModelRouteError) as excinfo:
         RouteTable(registry={})  # type: ignore[arg-type]
@@ -426,9 +440,11 @@ def test_table_level_errors() -> None:
         RouteTable(ProviderRegistry([]), routes=[_route()])  # type: ignore[list-item]
     assert excinfo.value.reason_code == "invalid_route"
 
-    with pytest.raises(ModelProviderError) as provider_error:
+    with pytest.raises(ModelRouteError) as provider_error:
         _table(_route(), providers=[{**REMOTE, "egress_class": "loopback"}])
     assert provider_error.value.reason_code == "egress_class_mismatch"
+    assert provider_error.value.pointer == "/providers/0/egress_class"
+    assert "llm.example.com" not in str(provider_error.value)
 
 
 def test_route_errors_are_value_free_configuration_errors() -> None:
