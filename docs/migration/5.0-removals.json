@@ -158,8 +158,8 @@
     "since": "4.3",
     "remove_in": "5.0",
     "replacement": "openmed.interop.fhir.bulk",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#fhir-bulk-import-path"
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#fhir-bulk-import-path"
   },
   {
     "id": "shift-dates-alias",
