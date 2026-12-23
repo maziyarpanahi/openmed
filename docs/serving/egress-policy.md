@@ -305,6 +305,35 @@ most 1 MiB, picks the parser from the `.toml` or `.json` suffix, and reports
 `invalid_toml`, `invalid_json`, `route_table_unreadable` or
 `route_table_too_large` without the path or content.
 
+### Check and explain from the CLI
+
+`openmed router check` validates a table offline with the same loader and
+prints the effective providers and routes, with endpoint digests instead of
+URLs and `file` or `none` instead of credential paths:
+
+```bash
+openmed router check routes.toml
+openmed router check routes.toml --json
+```
+
+It exits 0 for a valid table. For an invalid one it exits 1 and prints the
+reason code and JSON pointer (`"valid": false`, `reason_code`, `pointer` with
+`--json`).
+
+`openmed router explain` resolves one synthetic call and prints the decision
+the router returns: outcome, reason code, route, provider, egress class,
+endpoint digest and table digest.
+
+```bash
+openmed router explain --surface gateway --task chat --model hosted-model \
+  --data-class redacted_text --tripwire-passed routes.toml
+```
+
+`--data-class` defaults to `raw_text`, the router's assumption when a caller
+does not say what it sends. `explain` exits 0 when the call is allowed and 1
+when it is denied or the table cannot be loaded. Neither command echoes the
+model alias, an endpoint URL, a credential path or file content.
+
 ### Data-class matrix
 
 The provider a route picks must also be allowed to receive the request's data
