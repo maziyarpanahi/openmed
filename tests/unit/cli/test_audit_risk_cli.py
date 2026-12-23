@@ -230,6 +230,79 @@ def test_audit_verify_chain_json_uses_one_success_envelope(
     assert payload["data"]["chain"]["entries_checked"] == 1
 
 
+def _required_audit_outcome() -> dict[str, str]:
+    return {
+        "receipt_id": "rcpt_" + "0" * 32,
+        "operation": "synthetic.operation",
+        "outcome": "completed",
+        "evidence": "complete",
+        "reason": "committed",
+    }
+
+
+def test_audit_verify_chain_checks_reports_and_events_together(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    chain_path = tmp_path / "audit-chain.json"
+    chain = AuditChain()
+    chain.append(_audit_report())
+    chain.append_event(
+        "openmed.service.required_audit.outcome", _required_audit_outcome()
+    )
+    chain.write(chain_path)
+
+    result = main_module.main(["audit", "verify-chain", str(chain_path), "--json"])
+
+    assert result == 0
+    data = json.loads(capsys.readouterr().out)["data"]["chain"]
+    assert data["verified"] is True
+    assert data["entries_checked"] == 2
+    assert (data["format_version"], data["event_entries"]) == (3, 1)
+
+    document = json.loads(chain_path.read_text())
+    document["entries"][1]["payload"]["outcome"] = "denied"
+    chain_path.write_text(json.dumps(document))
+
+    result = main_module.main(["audit", "verify-chain", str(chain_path), "--json"])
+
+    assert result == 1
+    data = json.loads(capsys.readouterr().out)["data"]["chain"]
+    assert (data["code"], data["sequence"]) == ("entry_hash_mismatch", 1)
+
+
+def test_audit_verify_chain_verifies_a_legacy_compliance_payload(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fixture = (
+        Path(__file__).resolve().parents[2]
+        / "fixtures"
+        / "audit_chain"
+        / "legacy_compliance_chain.json"
+    )
+    legacy_path = tmp_path / "legacy.json"
+    legacy_path.write_bytes(fixture.read_bytes())
+
+    result = main_module.main(["audit", "verify-chain", str(legacy_path), "--json"])
+
+    assert result == 0
+    data = json.loads(capsys.readouterr().out)["data"]["chain"]
+    assert data["verified"] is True and data["read_only"] is True
+    assert data["format"] == "openmed.compliance.audit"
+    assert legacy_path.read_bytes() == fixture.read_bytes()
+
+    document = json.loads(fixture.read_text())
+    document["records"][0]["payload"]["entry_count"] = 99
+    legacy_path.write_text(json.dumps(document))
+    result = main_module.main(["audit", "verify-chain", str(legacy_path)])
+
+    assert result == 1
+    output = capsys.readouterr().out
+    assert "Failed at sequence: 0" in output
+    assert "run-synthetic-01" not in output
+
+
 def test_audit_show_prints_phi_safe_summary(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],

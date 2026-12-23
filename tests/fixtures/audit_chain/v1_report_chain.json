@@ -1,0 +1,53 @@
+{
+  "entries": [
+    {
+      "deidentified_text_hash": "sha256:b1424787464720066b26844cdce06abf1c60382f85fd4a676f7a5070d95bad00",
+      "entry_hash": "sha256:52f40cae0ca6e605f2b77718c158292554535a21a4c0d7408df3808820593c0f",
+      "input_hash": "sha256:3566faff2baf5d9971960c52b4b99db145a27fdfd58f670a85369396384fa9bc",
+      "previous_hash": "sha256:fd30ea72e585f2b7d7a8e556d1db943fb48d7d6c466d7eda43c29d4a04a0e0ee",
+      "report_hash": "sha256:94312a69212d3399ff9bdcc08f1f484ab9af6e15cbc1290b7846ca308172dba4",
+      "sequence": 0,
+      "spans": [
+        {
+          "end": 20,
+          "label": "PERSON",
+          "start": 8,
+          "text_hash": "sha256:ce3f9e5a5691c6198462bdbdc7855578d5fcd1a7cd11e36df5aa91508a917dae"
+        },
+        {
+          "end": 36,
+          "label": "PHONE",
+          "start": 28,
+          "text_hash": "sha256:25e77e5a54d1dfcd640d3c5de2f5311ceffe45f2cb67ca265a9d0697aa0de998"
+        }
+      ]
+    },
+    {
+      "deidentified_text_hash": "sha256:b1424787464720066b26844cdce06abf1c60382f85fd4a676f7a5070d95bad00",
+      "entry_hash": "sha256:7da34582c9c607c171c07b6bc57d7a291131619ab12896639fbca094e7b438f7",
+      "input_hash": "sha256:c2d0beef8a7f2396212c0fe636dba7c8e54078022560901ad189a4eaa6c93828",
+      "previous_hash": "sha256:52f40cae0ca6e605f2b77718c158292554535a21a4c0d7408df3808820593c0f",
+      "report_hash": "sha256:14d84933d04259b6026528d95cd9c97ce925715d21d8515c3c5bad8fb5af8614",
+      "sequence": 1,
+      "spans": [
+        {
+          "end": 21,
+          "label": "PERSON",
+          "start": 8,
+          "text_hash": "sha256:5cd999be85316ed81a62aecbbe245aab623160e2eb21e614784563739805aa91"
+        },
+        {
+          "end": 37,
+          "label": "PHONE",
+          "start": 29,
+          "text_hash": "sha256:7f0314e4b8beaa73c3b542fa0e3883886f2c1b86fa7faa2eabbb1d6fef4a1956"
+        }
+      ]
+    }
+  ],
+  "entry_count": 2,
+  "format": "openmed.audit-chain",
+  "genesis_hash": "sha256:fd30ea72e585f2b7d7a8e556d1db943fb48d7d6c466d7eda43c29d4a04a0e0ee",
+  "head_hash": "sha256:7da34582c9c607c171c07b6bc57d7a291131619ab12896639fbca094e7b438f7",
+  "version": 1
+}

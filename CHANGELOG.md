@@ -15,6 +15,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed ledger entry does not link to a section of it. The removals ledger
   accepts a `removed` status for entries that 5.0 deleted (#5099).
 
+### Changed
+
+- `openmed.core.audit_chain.AuditChain` records value-free audit events next to
+  de-identification reports, so one `verify_chain()` call or
+  `openmed audit verify-chain` checks both. `AuditChain.append_event` and
+  `openmed.compliance.CoreAuditSink` check each payload against a per-event
+  allowlist and refuse free text before hashing. A chain holding events is
+  written as version 3 without rehashing existing entries; verification
+  results and the CLI name the failing sequence number, and `verify-chain`
+  verifies a 4.x compliance chain payload read-only (#5093).
+
+### Removed
+
+- `openmed.compliance.HashChainAuditLog`, deprecated in 4.3, is removed. Use
+  `CoreAuditSink(AuditChain())`; its `append` now returns the core
+  `AuditEventEntry` and it no longer exposes `GENESIS_HASH` (#5093).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

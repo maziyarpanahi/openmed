@@ -185,13 +185,13 @@ def test_cli_supports_nested_part11_export_alias(tmp_path: Path) -> None:
     assert Part11AuditEmitter.load(output_path).verify() is True
 
 
-def test_part11_core_sink_verifies_and_keeps_legacy_export():
+def test_part11_refuses_a_core_sink_instead_of_mixing_record_formats():
     from openmed.compliance import CoreAuditSink
     from openmed.core.audit_chain import AuditChain
 
     core = AuditChain()
-    trail = Part11AuditEmitter(audit_sink=CoreAuditSink(core))
-    trail.emit(**_event())
-    assert trail.verify() and core.verify()
-    restored = Part11AuditEmitter.from_json(trail.to_json())
-    assert restored.verify() and restored.to_dict() == trail.to_dict()
+    with pytest.raises(TypeError):
+        Part11AuditEmitter(audit_sink=CoreAuditSink(core))
+    with pytest.raises(TypeError):
+        Part11AuditEmitter(core)  # type: ignore[arg-type]
+    assert core.entries == ()

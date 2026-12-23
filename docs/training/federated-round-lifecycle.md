@@ -228,7 +228,8 @@ rounds. Descendants are always held; remediation only describes how a clean
 replacement can be produced.
 
 ```python
-from openmed.compliance.audit_chain import HashChainAuditLog
+from openmed.compliance.audit_chain import CoreAuditSink
+from openmed.core.audit_chain import AuditChain
 from openmed.training.federated_key_compromise import (
     KeyCompromiseHoldRegistry,
     promote_round,
@@ -240,7 +241,7 @@ registry = KeyCompromiseHoldRegistry(
     revocation=identity_registry,
     commitments=commitment_store,
     lineage=lineage_store,
-    audit_sink=HashChainAuditLog(),
+    audit_sink=CoreAuditSink(AuditChain()),
     state=persisted_state,
 )
 report = registry.apply_incident(signed_incident)

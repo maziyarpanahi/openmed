@@ -1198,3 +1198,28 @@ def test_random_lifecycles_verify_and_edits_are_detected(
         tampered = _verify(chain_doc, manifest)
         assert not tampered.valid
         assert tampered.code in CONTINUITY_REASON_CODES
+
+
+def test_continuity_anchors_and_prunes_audit_event_entries(tmp_path: Path) -> None:
+    from openmed.core.audit_chain import EVENT_CHAIN_VERSION, append_event_to_chain_file
+
+    store = _initialized(tmp_path)
+    _append(store, 0, 2)
+    append_event_to_chain_file(
+        store.chain_path,
+        "dsar.erasure_preview",
+        {
+            "subject_ref": hash_text("synthetic-subject"),
+            "erasable_count": 0,
+            "text_hashes": [],
+            "destructive": False,
+        },
+    )
+    store.anchor()
+    _append(store, 2, 1)
+    store.prune_through(2, policy=POLICY)
+
+    chain, manifest = _documents(store)
+    assert chain["version"] == EVENT_CHAIN_VERSION
+    assert _verify(chain, manifest).valid
+    assert SENTINEL_PREFIX not in json.dumps(chain)

@@ -1,9 +1,11 @@
 # Tamper-evident audit log
 
-OpenMed can link de-identification audit reports into an ordered, append-only
-chain. Each entry commits to the preceding entry hash, its sequence number, the
-report reproducibility hash, the input and de-identified output hashes, and a
-minimal span summary. The retained entry count and head hash also make a
+OpenMed can link de-identification audit reports and value-free audit events
+into one ordered, append-only chain. Each report entry commits to the preceding
+entry hash, its sequence number, the report reproducibility hash, the input and
+de-identified output hashes, and a minimal span summary. Each event entry
+commits to the preceding entry hash, its sequence number, an event type and an
+allowlisted payload. The retained entry count and head hash also make a
 truncated tail detectable when the chain document is verified.
 
 The chain is designed for local compliance evidence. Creation and verification
@@ -65,13 +67,72 @@ openmed audit verify-chain audit-chain.json \
 For signed reports, omit `--key` to read `OPENMED_AUDIT_KEY`. Verification fails
 when the report signature or reproducibility hash is invalid, the report is not
 committed to the chain, or the chain shows insertion, deletion, reordering, or
-mutation. Failure output identifies the detected condition and affected entry
-when one can be identified.
+mutation. Failure output identifies the detected condition with a stable `code`
+and the `sequence` number at which verification failed when one can be
+identified. In Python, the same values are `ChainVerificationResult.code` and
+`ChainVerificationResult.sequence`.
+
+`verify-chain` also verifies a 4.x compliance chain payload (the
+`{"genesis_hash": ..., "records": [...]}` document written by the removed
+`HashChainAuditLog`) read-only, and reports its format as
+`openmed.compliance.audit`.
+
+## Audit events
+
+Compliance and service callers record events in the same chain as
+de-identification reports, so one `verify_chain()` call or one
+`openmed audit verify-chain` run checks both:
+
+```python
+from openmed.compliance import CoreAuditSink, assemble_dsar_package
+from openmed.core.audit_chain import AuditChain
+
+chain = AuditChain.load("audit-chain.json")
+sink = CoreAuditSink(chain)
+assemble_dsar_package(identifiers, vault, audit_sink=sink)
+chain.append_event(
+    "openmed.service.required_audit.outcome",
+    {
+        "receipt_id": "rcpt_00000000000000000000000000000000",
+        "operation": "synthetic.operation",
+        "outcome": "completed",
+        "evidence": "complete",
+        "reason": "committed",
+    },
+)
+assert chain.verify().valid
+chain.write("audit-chain.json")
+```
+
+`append_event_to_chain_file(path, event_type, payload)` does the same for a
+chain file.
+
+Every payload field is checked against the allowlist registered for its event
+type before anything is hashed. Values must be one of these kinds:
+
+| Kind | Accepted values |
+| --- | --- |
+| `digest`, `digest_list` | `sha256:<hex>` or `hmac-sha256:<hex>` digests |
+| `count` | non-negative integers |
+| `flag` | booleans |
+| `score` | numbers from 0 to 1 |
+| `timestamp` | ISO-8601 UTC timestamps ending in `Z` or `+00:00` |
+| `code`, `code_list` | lowercase codes without whitespace |
+| `label`, `label_list` | opaque identifiers or category labels without whitespace |
+| `count_map` | objects mapping labels to counts |
+
+An unlisted field, a missing required field, free text, a nested object or an
+unregistered event type raises `AuditEventError` and appends nothing. The
+error names the field at most, never the value. Register an application event
+type with `openmed.core.audit_events.register_audit_event`. When a chain is
+loaded, event types registered in that process are checked against their
+allowlist and other event types are checked for value-free kinds only, so a
+chain written by another application still verifies.
 
 ## What is stored
 
-The chain format is deliberately narrower than an `AuditReport`. An entry
-contains only:
+The chain format is deliberately narrower than an `AuditReport`. A report
+entry contains only:
 
 - the sequence number and previous-entry hash;
 - the report, input, and de-identified output hashes;
@@ -80,16 +141,30 @@ contains only:
 
 It does not serialize source or de-identified text, surrogates, context,
 detector evidence, mappings, free-form metadata, or residual-risk notes.
-Unknown fields are rejected when a chain is loaded so uncommitted data cannot
-be hidden alongside the verified payload.
+An event entry contains its sequence number, previous-entry hash, `kind`
+(`event`), event type, allowlisted payload and entry hash. Unknown fields are
+rejected when a chain is loaded so uncommitted data cannot be hidden alongside
+the verified payload.
+
+## Chain versions
+
+| Version | Holds |
+| --- | --- |
+| 1 | Report entries, unpruned. |
+| 2 | Report entries after pruning, with `base_sequence` and `base_hash`. |
+| 3 | Report and event entries, with `base_sequence` and `base_hash` once pruned. |
+
+Report entries hash the same way in every version. Appending the first event
+to a version 1 or 2 chain therefore changes only the envelope version; every
+existing entry and its hash stay as they were.
 
 ## Pruned chains
 
 `AuditChain.prune_through(sequence)` removes the oldest entries once a
-retention policy allows it. The pruned document uses chain version 2 and keeps
-`base_sequence` and `base_hash`, the hash of the last removed entry, so the
-remaining entries still link and verify. Unpruned chains keep the version 1
-layout. Use [audit continuity](audit-continuity.md) to record a signed,
+retention policy allows it. The pruned document uses chain version 2, or
+version 3 when the chain holds events, and keeps `base_sequence` and
+`base_hash`, the hash of the last removed entry, so the remaining entries
+still link and verify. Unpruned report-only chains keep the version 1 layout. Use [audit continuity](audit-continuity.md) to record a signed,
 value-free tombstone for each pruned segment, so verification can prove that
 the missing prefix was removed by policy and not deleted silently.
 
