@@ -70,7 +70,18 @@
           "items": {"$ref": "#/$defs/id"}
         },
         "data_class": {"enum": ["value_free", "redacted_text", "raw_text"]},
-        "allow_raw_text": {"type": "boolean"}
+        "allow_raw_text": {"type": "boolean"},
+        "challenger": {"$ref": "#/$defs/challenger"}
+      }
+    },
+    "challenger": {
+      "description": "Shadow challenger: a declared provider called on a sampled copy of the route's redacted calls after the first provider answers. Its output is compared value-free and discarded.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider_id"],
+      "properties": {
+        "provider_id": {"$ref": "#/$defs/id"},
+        "sample_fraction": {"type": "number", "minimum": 0, "maximum": 1}
       }
     }
   }

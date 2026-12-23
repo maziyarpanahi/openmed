@@ -11,6 +11,9 @@
   service circuit breaker; a fallback never widens the egress class.
 * :mod:`openmed.service.model_router.schema` defines the route-table file
   format as a registered JSON Schema with JSON-pointer errors.
+* :mod:`openmed.service.model_router.shadow` shadows a route's challenger on
+  sampled redacted calls and records a value-free comparison, never returning
+  the challenger's output.
 """
 
 from __future__ import annotations
@@ -47,6 +50,7 @@ from openmed.service.model_router.routes import (
     ROUTE_TABLE_REASON_CODES,
     SURFACE_DEFAULT_TASKS,
     TASK_HEADER,
+    ChallengerSpec,
     DataClass,
     ModelRoute,
     ModelRouteError,
@@ -64,12 +68,23 @@ from openmed.service.model_router.schema import (
     route_table_schema,
     route_table_schema_error,
 )
+from openmed.service.model_router.shadow import (
+    OBSERVATION_ERROR_CODES,
+    SHADOW_ELIGIBILITY_CODES,
+    SHADOW_EVENT_TYPE,
+    ShadowComparison,
+    ShadowObservation,
+    ShadowRunner,
+    observe_text,
+    sample_point,
+)
 
 __all__ = [
     "DATA_CLASS_DENIAL_CODES",
     "FALLBACK_REASONS",
     "MAX_ROUTE_TABLE_BYTES",
     "MODEL_WILDCARD",
+    "OBSERVATION_ERROR_CODES",
     "OFFLINE_EGRESS_CLASSES",
     "PROVIDER_REASON_CODES",
     "REMOTE_EGRESS_CLASSES",
@@ -78,9 +93,12 @@ __all__ = [
     "ROUTE_TABLE_REASON_CODES",
     "ROUTE_TABLE_SCHEMA_ID",
     "SCHEMA_ERROR_CODES",
+    "SHADOW_ELIGIBILITY_CODES",
+    "SHADOW_EVENT_TYPE",
     "SURFACE_DEFAULT_TASKS",
     "TASK_HEADER",
     "ApiShape",
+    "ChallengerSpec",
     "DataClass",
     "EgressClass",
     "ModelProviderError",
@@ -95,14 +113,19 @@ __all__ = [
     "RouteSurface",
     "RouteTable",
     "RouteTask",
+    "ShadowComparison",
+    "ShadowObservation",
+    "ShadowRunner",
     "circuit_availability",
     "data_class_denial",
     "fallback_eligible",
     "is_broader_egress",
+    "observe_text",
     "offline_denial",
     "provider_circuit_key",
     "request_task",
     "route_policy_violation",
     "route_table_schema",
     "route_table_schema_error",
+    "sample_point",
 ]

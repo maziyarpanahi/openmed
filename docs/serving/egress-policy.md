@@ -473,6 +473,10 @@ undeclared provider, repeats a route id or has an empty `tasks`, `models` or
 Callers adopt route decisions surface by surface; until a surface does, its
 existing transport configuration applies.
 
+Operating a route table after it is written, for example shadowing a
+challenger provider, is described in
+[Model router operations](model-router-operations.md).
+
 ## OS-enforced no-egress gate
 
 The policy runs inside the process, so it cannot stop a native library, a child

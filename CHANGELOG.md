@@ -54,6 +54,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `loopback` providers are eligible, everything else is denied with
   `offline_mode` ahead of any allow rule, and `openmed router explain` shows
   the mode and gains `--offline` to preview it (#5145).
+- Add shadow challengers to `openmed.service.model_router`: a route may name a
+  `challenger` provider with a `sample_fraction` (default 0) in the route-table
+  schema, the table refuses
+  a challenger whose egress class is broader than the route's first provider,
+  and `ShadowRunner` calls the challenger after the champion answers on sampled
+  `redacted_text` or `value_free` calls (deterministic by request-id digest),
+  discards its output and appends a value-free comparison of placeholder
+  integrity, schema validity, refusal and reported usage to the audit sink
+  (#5139).
 
 ## [4.3.0] - 2026-12-22
 
