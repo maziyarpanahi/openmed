@@ -92,6 +92,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails the pipeline with `model_route_denied` (reason code, provider id and
   egress class only), keeps the artifacts of the stages that ran and makes no
   network call (#5176).
+- Add the model router operator guide (`docs/service/model-router.md`): egress
+  classes, the data-class matrix and the tripwire rule per surface, the
+  deny-by-default rule, how the proxy, REST gateway and MCP surfaces find
+  their route, transport and circuit breakers, fallback, three example tables
+  that pass `openmed router check` in a test, the offline-mode override and
+  every denial reason code (#5177).
 
 ## [4.3.0] - 2026-12-22
 

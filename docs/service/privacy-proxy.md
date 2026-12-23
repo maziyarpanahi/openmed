@@ -67,7 +67,9 @@ the `x-openmed-task` header (`chat` when the header is absent), the request's
 `model` field as the model alias, and the `redacted_text` data class, because
 only the redacted payload leaves the proxy. Routing happens after the outbound
 tripwire has passed on every redacted text leaf, so the decision may pick a
-`private_network` or `public_internet` provider. See
+`private_network` or `public_internet` provider. See the
+[model router guide](model-router.md) for egress classes, example tables and
+every reason code, and
 [egress policy](../serving/egress-policy.md#model-routes-and-route-decisions)
 for the route-table format.
 

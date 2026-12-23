@@ -215,6 +215,7 @@ classification:
     - service/self-hosted-redaction.md
     - service/inbound-restoration.md
     - service/privacy-proxy.md
+    - service/model-router.md
     - mcp-clients.md
     - security/mcp-threat-model.md
     - rest-recipes.md
