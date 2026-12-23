@@ -12,7 +12,11 @@ from typing import Any, Callable
 from openmed.core.errors import LegacyRootedError
 from openmed.service.decision_screening import screen_decision_request
 from openmed.service.privacy_gateway import safety_sweep_tripwire
-from openmed.structured.decision import DecisionMode, decide
+from openmed.structured.decision import (  # noqa: F401 - 4.x import path, kept public
+    DecisionInputFormat,
+    DecisionMode,
+    decide,
+)
 from openmed.structured.decision_interop import (
     from_system_one_request,
     to_system_one_response,
