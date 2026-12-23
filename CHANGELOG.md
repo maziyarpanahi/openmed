@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `deprecation_notice` and `SHIFT_DATES_NOTICE` went with it. See
   [Date shift boolean alias](docs/migration/4.3-to-5.0.md#date-shift-boolean-alias)
   (#5170).
+- The `openmed.interop.fhir_bulk` compatibility module, deprecated in 4.3, is
+  removed; importing it raises `ModuleNotFoundError`. Import the same names
+  from `openmed.interop.fhir.bulk`. See
+  [FHIR Bulk import path](docs/migration/4.3-to-5.0.md#fhir-bulk-import-path)
+  (#5171).
 
 ### Fixed
 
