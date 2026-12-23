@@ -112,7 +112,8 @@ def test_rest_rejects_invalid_options_without_echoing_values() -> None:
 
 def test_openapi_and_mcp_share_the_canonical_decision_contract() -> None:
     request_schema = decision_request_schema()
-    result_schema = decision_result_schema()
+    # Services issue receipts, so neither surface admits the migration marker.
+    result_schema = decision_result_schema(allow_not_recorded=False)
     openapi = create_app().openapi()
     operation = openapi["paths"]["/v1/decisions"]["post"]
     request_ref = operation["requestBody"]["content"]["application/json"]["schema"][

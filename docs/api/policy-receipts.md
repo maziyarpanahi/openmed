@@ -109,6 +109,7 @@ reason code instead of raising for a bad receipt:
 | `verified` | The signature matches. |
 | `receipt_invalid` | The receipt does not parse against the schema. |
 | `receipt_unsigned` | `signature` is `null`. |
+| `receipt_not_recorded` | The value is the `not_recorded` marker of a migrated record (see below). |
 | `signature_algorithm_unsupported` | The algorithm is not `HMAC-SHA256`. |
 | `signature_key_mismatch` | The receipt names a different `key_id` than the one expected. |
 | `signature_mismatch` | Any member changed after signing, or the key is wrong. |
@@ -116,6 +117,22 @@ reason code instead of raising for a bad receipt:
 Key rotation and revocation are the caller's policy: resolve the key from the
 receipt's `key_id` with your own key store before calling
 `verify_policy_receipt`.
+
+### Records written before receipts
+
+A receipt cannot be issued after the fact for an operation that happened
+before its producer issued receipts. Record migrators put a marker in the
+receipt slot instead:
+
+```json
+{"status": "not_recorded", "receipt_type": "decision"}
+```
+
+`not_recorded_receipt(receipt_type)` builds it and `is_not_recorded_receipt`
+recognizes it. It holds no digests, counts or signature, and
+`verify_policy_receipt` reports it as `receipt_not_recorded`, never as valid.
+Treat it as absence of policy evidence, like an unsigned receipt. A mapping
+with any other member is not a marker and fails as `receipt_invalid`.
 
 ## REST responses
 

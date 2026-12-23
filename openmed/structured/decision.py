@@ -23,7 +23,9 @@ every 1.2.0 result field plus a required ``receipt`` that binds the decision
 to the backend identity, the calibration profile, the model license digest and
 the access policy that produced it. ``DecisionResult.to_unreceipted_dict()``
 keeps the 1.x rendering, whose ``schema_version`` follows the request, for the
-on-device kits that share the 1.x contract.
+on-device kits that share the 1.x contract. Stored 1.x results migrate to
+2.0.0 with a ``not_recorded`` receipt marker (:func:`migrate_decision_result`),
+because a receipt cannot be issued for a past decision.
 """
 
 from __future__ import annotations
@@ -45,9 +47,11 @@ from typing import Any, Final, Protocol, runtime_checkable
 from openmed.core.clinician_mode import ClinicianModeError, require_clinician_mode
 from openmed.core.errors import LegacyRootedError
 from openmed.core.schemas.policy_receipt import (
+    NOT_RECORDED_STATUS,
     PolicyReceipt,
     PolicyReceiptError,
     ReceiptPolicy,
+    not_recorded_receipt,
 )
 
 from .decision_media import (
@@ -2507,13 +2511,21 @@ def decision_request_schema() -> dict[str, Any]:
     }
 
 
-def decision_result_schema() -> dict[str, Any]:
+def decision_result_schema(*, allow_not_recorded: bool = True) -> dict[str, Any]:
     """Return the canonical result JSON Schema (result document 2.0.0).
 
     A 2.0.0 result carries every 1.2.0 result field whatever version the
-    request declared, ``schema_version`` ``2.0.0`` and a required ``receipt``
-    holding a policy receipt (the bundled ``policy_receipt`` schema, inlined).
-    Stored 1.x results validate against :func:`unreceipted_decision_result_schema`.
+    request declared, ``schema_version`` ``2.0.0`` and a required ``receipt``.
+    The receipt is a policy receipt (the bundled ``policy_receipt`` schema,
+    inlined) or, in a 1.x result migrated by :func:`migrate_decision_result`,
+    the ``{"status": "not_recorded", "receipt_type": "decision"}`` marker.
+
+    Args:
+        allow_not_recorded: Accept the ``not_recorded`` marker. The packaged
+            schema does; ``False`` describes a result as a service issues it.
+
+    Returns:
+        The JSON Schema document.
     """
 
     body = unreceipted_decision_result_schema()
@@ -2528,7 +2540,16 @@ def decision_result_schema() -> dict[str, Any]:
         "type": "string",
         "enum": [DECISION_RESULT_SCHEMA_VERSION],
     }
-    properties["receipt"] = _receipt_schema()
+    receipt = _receipt_schema()
+    if allow_not_recorded:
+        receipt = {
+            "description": (
+                "Value-free policy receipt of the decision, or the not_recorded "
+                "marker of a result migrated from a 1.x result."
+            ),
+            "oneOf": [receipt, _not_recorded_receipt_schema()],
+        }
+    properties["receipt"] = receipt
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": (
@@ -2571,6 +2592,24 @@ def _receipt_schema() -> dict[str, Any]:
         "key; otherwise `signature` is null."
     )
     return schema
+
+
+def _not_recorded_receipt_schema() -> dict[str, Any]:
+    """Return the schema of the marker that migrated 1.x results carry."""
+
+    return {
+        "type": "object",
+        "description": (
+            "Marker for a result written before decision results carried a "
+            "receipt. It holds no digests or signature and never verifies."
+        ),
+        "additionalProperties": False,
+        "required": ["status", "receipt_type"],
+        "properties": {
+            "status": {"type": "string", "const": NOT_RECORDED_STATUS},
+            "receipt_type": {"type": "string", "const": DECISION_RECEIPT_TYPE},
+        },
+    }
 
 
 def unreceipted_decision_result_schema() -> dict[str, Any]:
@@ -2873,31 +2912,53 @@ def migrate_decision_result(
     *,
     target_version: str = DECISION_SCHEMA_VERSION,
 ) -> dict[str, Any]:
-    """Migrate same-major results while retaining unknown fields in extensions.
+    """Migrate a stored result while retaining unknown fields in extensions.
 
-    Downgrading to 1.0.0 moves non-empty ``questions``, ``level_scores`` and
-    ``expected_level`` values into ``extensions`` and drops their empty
-    defaults. Upgrading to 1.1.0 or later lifts them back out of
-    ``extensions`` or adds the empty defaults, so a downgrade followed by an
-    upgrade is lossless. Results have the same fields at 1.1.0 and 1.2.0.
+    Within major version 1, downgrading to 1.0.0 moves non-empty
+    ``questions``, ``level_scores`` and ``expected_level`` values into
+    ``extensions`` and drops their empty defaults. Upgrading to 1.1.0 or later
+    lifts them back out of ``extensions`` or adds the empty defaults, so a
+    downgrade followed by an upgrade is lossless. Results have the same fields
+    at 1.1.0 and 1.2.0.
+
+    Migrating a 1.x result to the 2.0.0 result document is lossy: the result
+    is first brought to 1.2.0, then its ``receipt`` is the
+    ``{"status": "not_recorded", "receipt_type": "decision"}`` marker, with no
+    digests or signature, because a receipt cannot be issued for a past
+    decision. The marker never verifies. A 2.0.0 result keeps its receipt.
 
     Args:
         payload: A serialized decision result.
-        target_version: Same-major schema version to migrate to.
+        target_version: Schema version to migrate to: a 1.x contract version
+            or the result document version 2.0.0.
 
     Returns:
         A new result mapping at ``target_version``.
 
     Raises:
-        DecisionUnsupportedError: If the major versions differ, or a
-            question-set result is downgraded below 1.1.0.
+        DecisionUnsupportedError: If the target major is older than the
+            source major or neither 1 nor 2, or a question-set result is
+            downgraded below 1.1.0.
     """
 
     source_version = _semantic_version(
         payload.get("schema_version"), "decision schema version"
     )
     target = _semantic_version(target_version, "target decision schema version")
-    if source_version.split(".", 1)[0] != target.split(".", 1)[0]:
+    source_major = source_version.split(".", 1)[0]
+    target_major = target.split(".", 1)[0]
+    result_major = DECISION_RESULT_SCHEMA_VERSION.split(".", 1)[0]
+    if target_major == result_major and target == DECISION_RESULT_SCHEMA_VERSION:
+        if source_major == result_major:
+            return _migrate_receipted_result(payload)
+        if source_major == DECISION_SCHEMA_VERSION.split(".", 1)[0]:
+            upgraded = migrate_decision_result(
+                payload, target_version=DECISION_SCHEMA_VERSION
+            )
+            upgraded["schema_version"] = DECISION_RESULT_SCHEMA_VERSION
+            upgraded["receipt"] = not_recorded_receipt(DECISION_RECEIPT_TYPE)
+            return upgraded
+    if source_major != target_major or target_major == result_major:
         raise DecisionUnsupportedError("decision result schema major is unsupported")
     downgrade = _is_base_version(target)
     if downgrade and payload.get("mode") == DecisionMode.QUESTION_SET.value:
@@ -2926,6 +2987,20 @@ def migrate_decision_result(
                 )
     migrated["extensions"] = extensions
     migrated["schema_version"] = target
+    migrated.setdefault("compatibility_policy", DECISION_COMPATIBILITY_POLICY)
+    return migrated
+
+
+def _migrate_receipted_result(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a 2.0.0 result with unknown fields moved into ``extensions``."""
+
+    known = set(decision_result_schema()["properties"])
+    migrated = {key: deepcopy(value) for key, value in payload.items() if key in known}
+    extensions = dict(migrated.get("extensions") or {})
+    for key, value in payload.items():
+        if key not in known:
+            extensions[key] = deepcopy(value)
+    migrated["extensions"] = extensions
     migrated.setdefault("compatibility_policy", DECISION_COMPATIBILITY_POLICY)
     return migrated
 

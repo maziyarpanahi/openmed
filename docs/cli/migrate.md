@@ -35,6 +35,21 @@ dry run: no file was written
 
 A current record prints `migrate check: current (<schema id> <version>)`.
 
+A step that cannot carry every value forward is reported as lossy. A decision
+result written by OpenMed 4.x, for example, has no policy receipt and none can
+be issued for a past decision, so its step to the 5.0 result document adds a
+`{"status": "not_recorded", "receipt_type": "decision"}` marker:
+
+```text
+migrate check: migratable (decision_result 1.2.0 -> 2.0.0, lossy)
+  added: /receipt
+  moved: none
+  changed: /schema_version
+  dropped: none
+  step: 1.2.0 -> 2.0.0 (lossy)
+dry run: no file was written
+```
+
 With `--json`, the [result envelope](result-envelope.md) `data` object holds
 `status` (`current` or `migratable`), `schema_id`, `source_version`,
 `target_version`, `lossy`, the `added`, `moved`, `changed` and `dropped` JSON
