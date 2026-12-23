@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "notes": "Provenance for scripts/release/qualify_bundled_pii_model.py. Licenses, base models and training data are copied from the pinned Hugging Face model and dataset cards; graph digests are the LFS sha256 values at the pinned revision.",
+  "candidates": [
+    {
+      "repo_id": "OpenMed/OpenMed-PII-ClinicalE5-Small-33M-v1-onnx-android",
+      "revision": "79f7db205869b1be4be23ac4f42aa95bdedc5aee",
+      "license": "apache-2.0",
+      "architecture": "bert",
+      "param_count": 33000000,
+      "graph_sha256": {
+        "fp32": "23a3f394cf6be627947be54240c670b292464a80eeb71e54ad6b61962fe27ae6",
+        "int8": "48a0b2e9269933bef0cf8913239d07996fa2afb107cd223ced95c8decd24ae6b"
+      },
+      "source_model": {
+        "repo_id": "OpenMed/OpenMed-PII-ClinicalE5-Small-33M-v1",
+        "revision": "2ea947130eb28d610ceb96472af0b694fce9c344",
+        "license": "apache-2.0"
+      },
+      "base_model": {
+        "repo_id": "intfloat/e5-small-v2",
+        "revision": "ffb93f3bd4047442299a41ebb6fa998a38507c52",
+        "license": "mit"
+      },
+      "training_data": [
+        {
+          "id": "nvidia/Nemotron-PII",
+          "revision": "b70ffaf5ff39e079776134c5bf4381f00a9fd1ed",
+          "license": "cc-by-4.0",
+          "gated": false,
+          "synthetic": true
+        }
+      ]
+    },
+    {
+      "repo_id": "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1-onnx-android",
+      "revision": "82f57fcab68125b05f1aa9fdd41319732358311b",
+      "license": "apache-2.0",
+      "architecture": "deberta-v2",
+      "param_count": 44000000,
+      "graph_sha256": {
+        "fp32": "26307168a953c4451b23e95173df28b1ff3846df1b5e356cd08b8961a587d76e",
+        "int8": "024aee10c7141ac847d2eb91c124eb001f7a80b279b9f39617a8dd37fb60d06c"
+      },
+      "source_model": {
+        "repo_id": "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1",
+        "revision": "a2360d3f42526fc660ac3b2b2301e1c2d94eba61",
+        "license": "apache-2.0"
+      },
+      "base_model": {
+        "repo_id": "microsoft/deberta-v3-small",
+        "revision": "a36c739020e01763fe789b4b85e2df55d6180012",
+        "license": "mit"
+      },
+      "training_data": [
+        {
+          "id": "nvidia/Nemotron-PII",
+          "revision": "b70ffaf5ff39e079776134c5bf4381f00a9fd1ed",
+          "license": "cc-by-4.0",
+          "gated": false,
+          "synthetic": true
+        }
+      ]
+    }
+  ]
+}
