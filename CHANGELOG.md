@@ -38,6 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `clients/go/vX.Y.Z`; `transport.go` keeps the base-URL policy, bounded reads,
   `*APIError` and a generic NDJSON `EventStream`, and renamed or removed 4.x
   calls are mapped by HTTP method and path in the 5.0 migration guide (#5113).
+- The Go REST client parity test renders the client from
+  `docs/api/openapi.json` in memory and diffs it against the committed
+  `clients/go/client_gen.go` instead of matching hand-maintained regular
+  expressions, and a new `go-rest-client` CI job checks the generated file,
+  `gofmt`, `go vet ./...` and `go test ./...` with Go 1.22 on every pull
+  request, so a hand edit or an unregenerated OpenAPI change fails with the file
+  name (#5167).
 
 ## [4.3.0] - 2026-12-22
 

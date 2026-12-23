@@ -726,6 +726,51 @@ jobs:
     - name: Check the TypeScript REST client API baseline
       run: npm --prefix clients/typescript run api:check
 
+  # Runs for every pull request, so a change to clients/go or to
+  # docs/api/openapi.json can never skip it. The module has no dependencies and
+  # GOTOOLCHAIN=local stops Go from downloading another toolchain, so after
+  # setup-go installs Go nothing else is fetched.
+  go-rest-client:
+    needs: repo-policy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      GOTOOLCHAIN: local
+    defaults:
+      run:
+        working-directory: clients/go
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
+
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: "1.22"
+        cache: false
+
+    # Regenerates the client from docs/api/openapi.json in memory with the
+    # Python standard library and fails, naming the file, when the committed
+    # client_gen.go differs.
+    - name: Check the generated Go REST client is current
+      working-directory: .
+      run: python3 scripts/generate_rest_clients.py --check --target go
+
+    - name: Check gofmt
+      run: |
+        unformatted="$(gofmt -l .)"
+        if [ -n "$unformatted" ]; then
+          echo "gofmt would rewrite: $unformatted"
+          exit 1
+        fi
+
+    - name: Vet and test the Go REST client
+      run: |
+        go vet ./...
+        go test ./...
+
   browser-extension:
     needs: repo-policy
     runs-on: ubuntu-latest
