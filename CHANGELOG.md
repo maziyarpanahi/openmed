@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   discards its output and appends a value-free comparison of placeholder
   integrity, schema validity, refusal and reported usage to the audit sink
   (#5139).
+- Add route-table versions to `openmed.service.model_router`:
+  `RouteTableStore` stores each validated table as canonical JSON under its
+  SHA-256 digest and routes through an atomically replaced pointer that keeps
+  the `previous` and `last_known_good` digests; `openmed router stage`,
+  `promote <digest>`, `rollback` and `status` drive it, an invalid or altered
+  version is never activated, and each transition is appended to the audit
+  sink (`--audit-chain` on the command line) before the pointer moves (#5140).
 
 ## [4.3.0] - 2026-12-22
 

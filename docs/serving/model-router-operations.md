@@ -131,3 +131,73 @@ fraction, both provider ids and egress classes, both observations and whether
 they agree on placeholder integrity, schema validity and refusal. A sink that
 fails is logged with the route id and error type only, and the champion's
 answer still stands.
+
+## Route-table versions
+
+Editing a route table in place changes routing with no way back.
+`RouteTableStore` keeps every staged table as an immutable, content-addressed
+version and routes through one active pointer.
+
+```bash
+openmed router stage route-table.toml --store /var/lib/openmed/routes
+# staged sha256:4f1c...
+openmed router promote sha256:4f1c... --store /var/lib/openmed/routes \
+  --audit-chain /var/lib/openmed/route-audit-chain.json
+openmed router rollback --store /var/lib/openmed/routes \
+  --audit-chain /var/lib/openmed/route-audit-chain.json
+openmed router status --store /var/lib/openmed/routes
+```
+
+`stage` reads a JSON file, or TOML when the file ends in `.toml`, validates it
+as a route table and stores its canonical JSON (sorted keys, compact
+separators, routes kept in order) as `versions/<sha256>.json`. The version
+digest is the SHA-256 of exactly those bytes, so `sha256sum` on the file
+reproduces it. Staging never changes routing, and staging the same table twice
+returns the same digest. Every command accepts `--json`.
+
+The pointer (`pointer.json`) holds three digests and a transition `sequence`:
+
+| Field | Meaning |
+| --- | --- |
+| `active` | The version routing uses now. |
+| `previous` | The version that was active before the latest transition; after a rollback, the version rolled back from. |
+| `last_known_good` | The newest version that was active and was not rolled back from. A promote treats the version it replaces as known good. |
+
+`promote <digest>` activates a stored version. `rollback` activates
+`last_known_good`, so promote then rollback restores the previous digest
+exactly. A rollback refuses when there is no known good version or it is
+already active, so rolling back twice never returns to the version that was
+rolled back from. Roll back, rather than promote over a version, when you know
+a version is bad.
+
+Before any transition the store re-reads the target version, checks its bytes
+against its digest and validates it as a route table. A version that fails is
+never activated and the pointer is left byte-for-byte unchanged. The pointer is
+replaced atomically (a temporary file in the same directory and `os.replace`),
+and the in-process active snapshot is swapped as one reference, so a reader
+sees either the old table or the new one, never a mix. A service reads the
+active table with `RouteTableStore.active()`; `active(refresh=True)` picks up a
+transition made by another process. The store expects one writer process at a
+time.
+
+Each transition is appended to the audit sink before the pointer moves, under
+the event type `openmed.service.model_router.route_table_transition`, with the
+action, sequence, the from, to, previous and last known good digests, and the
+route-table digest decisions will carry. On the command line, `--audit-chain`
+names a core audit-chain file (created when missing) that `openmed audit
+verify-chain` checks. If the sink refuses, the transition does not happen.
+Refused commands exit 1 with one of these codes; an unreadable table file exits
+2 with `invalid_document`:
+
+| Reason code | Cause |
+| --- | --- |
+| `invalid_route_table` | The table fails validation; the message adds the table's own reason code. |
+| `invalid_document` | The file or stored version is not a JSON object. |
+| `invalid_digest` | The digest is not `sha256:` followed by 64 lower-case hex digits. |
+| `version_not_found` | No stored version has that digest. |
+| `version_digest_mismatch` | A stored version's bytes no longer hash to its digest. |
+| `already_active` | The version is already active. |
+| `no_rollback_target` | There is no last known good version to return to. |
+| `invalid_pointer` | `pointer.json` is malformed. |
+| `audit_unavailable` | The audit sink refused, or the audit-chain file does not load or verify. |
+| `store_unavailable` | The store directory cannot be read or written. |

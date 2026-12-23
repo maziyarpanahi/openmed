@@ -8,6 +8,8 @@
 * :mod:`openmed.service.model_router.shadow` shadows a route's challenger on
   sampled redacted calls and records a value-free comparison, never returning
   the challenger's output.
+* :mod:`openmed.service.model_router.versions` stores route tables as
+  content-addressed versions and promotes or rolls back an atomic pointer.
 """
 
 from __future__ import annotations
@@ -44,6 +46,18 @@ from openmed.service.model_router.shadow import (
     observe_text,
     sample_point,
 )
+from openmed.service.model_router.versions import (
+    ROUTE_VERSION_REASON_CODES,
+    TRANSITION_EVENT_TYPE,
+    RoutePointer,
+    RouteTableStore,
+    RouteTableTransition,
+    RouteTableVersion,
+    RouteTransitionAction,
+    RouteVersionError,
+    canonical_table_bytes,
+    version_digest,
+)
 
 __all__ = [
     "MODEL_WILDCARD",
@@ -51,8 +65,10 @@ __all__ = [
     "PROVIDER_REASON_CODES",
     "ROUTE_DECISION_REASON_CODES",
     "ROUTE_TABLE_REASON_CODES",
+    "ROUTE_VERSION_REASON_CODES",
     "SHADOW_ELIGIBILITY_CODES",
     "SHADOW_EVENT_TYPE",
+    "TRANSITION_EVENT_TYPE",
     "ApiShape",
     "ChallengerSpec",
     "DataClass",
@@ -65,11 +81,19 @@ __all__ = [
     "RouteContext",
     "RouteDecision",
     "RouteOutcome",
+    "RoutePointer",
     "RouteSurface",
     "RouteTable",
+    "RouteTableStore",
+    "RouteTableTransition",
+    "RouteTableVersion",
+    "RouteTransitionAction",
+    "RouteVersionError",
     "ShadowComparison",
     "ShadowObservation",
     "ShadowRunner",
+    "canonical_table_bytes",
     "observe_text",
     "sample_point",
+    "version_digest",
 ]
