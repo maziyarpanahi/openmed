@@ -143,7 +143,42 @@ def _field(kind: AuditEventFieldKind, **options: Any) -> AuditEventField:
 
 _K = AuditEventFieldKind
 
+_PRIVACY_GATEWAY_FIELDS: Final[dict[str, AuditEventField]] = {
+    "request_id": _field(_K.LABEL, required=False),
+    "request_id_hash": _field(_K.DIGEST),
+    "timestamp": _field(_K.TIMESTAMP),
+    "reason_code": _field(_K.CODE, nullable=True),
+    "policy_name": _field(_K.LABEL, required=False),
+    "policy_hash": _field(_K.DIGEST),
+    "policy_min_confidence": _field(_K.SCORE),
+    "policy_detector_confidence_floor": _field(_K.SCORE),
+    "policy_disallowed_categories": _field(_K.LABEL_LIST),
+    "entity_counts": _field(_K.COUNT_MAP),
+    "placeholder_hashes": _field(_K.DIGEST_LIST),
+    "residual_counts": _field(_K.COUNT_MAP),
+    "response_placeholder_count": _field(_K.COUNT),
+    "transport_type": _field(_K.LABEL),
+    "transport_endpoint_hash": _field(_K.DIGEST, required=False),
+}
+
+_REIDENTIFICATION_FIELDS: Final[dict[str, AuditEventField]] = {
+    "request_id": _field(_K.LABEL),
+    "timestamp": _field(_K.TIMESTAMP),
+    "principal_hash": _field(_K.DIGEST),
+    "document_keys": _field(_K.DIGEST_LIST),
+    "reason_code": _field(_K.CODE, nullable=True),
+    "placeholder_count": _field(_K.COUNT),
+}
+
 _BUILTIN_EVENTS: Final[dict[str, dict[str, AuditEventField]]] = {
+    **{
+        f"privacy_gateway.{status}": dict(_PRIVACY_GATEWAY_FIELDS)
+        for status in ("forwarded", "blocked", "rejected", "transport_error")
+    },
+    **{
+        f"reidentification.{status}": dict(_REIDENTIFICATION_FIELDS)
+        for status in ("succeeded", "denied", "rejected", "failed")
+    },
     "dsar.export": {
         "subject_ref": _field(_K.DIGEST),
         "identifier_count": _field(_K.COUNT),

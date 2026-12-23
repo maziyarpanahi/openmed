@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import openmed
+from openmed.core.audit_chain import AuditChain, AuditEventEntry, verify_chain
 from openmed.processing.outputs import EntityPrediction, PredictionResult
 from openmed.service import runtime as service_runtime
 from openmed.service.app import create_app
@@ -20,6 +21,7 @@ from openmed.service.privacy_gateway import (
     PrivacyGatewayPolicy,
     PrivacyPolicyViolation,
     PrivacyReidentificationError,
+    PrivacyTransportError,
     PrivacyTripwireViolation,
     build_placeholder_token,
     redact_text,
@@ -110,8 +112,8 @@ def test_privacy_gateway_low_confidence_fails_closed_and_forwards_nothing():
         gateway.complete(note, policy=PrivacyGatewayPolicy(min_confidence=0.9))
 
     assert transport_calls == 0
-    assert audit_trail.records[-1]["status"] == "blocked"
-    assert audit_trail.records[-1]["reason_code"] == (
+    assert audit_trail.records[-1].event_type == "privacy_gateway.blocked"
+    assert audit_trail.records[-1].payload["reason_code"] == (
         "redaction_confidence_below_threshold"
     )
 
@@ -169,9 +171,10 @@ def test_audit_trail_is_hash_chained_tamper_evident_and_phi_free():
     result = gateway.complete(note)
 
     assert audit_trail.verify() is True
-    tampered = [dict(record) for record in audit_trail.records]
-    tampered[0]["entity_counts"] = {"NAME": 99}
-    assert PrivacyGatewayAuditTrail.verify_records(tampered) is False
+    tampered = audit_trail.chain.to_dict()
+    tampered["entries"][0]["payload"]["entity_counts"] = {"NAME": 99}
+    tampered_result = verify_chain(tampered)
+    assert not tampered_result.valid and tampered_result.sequence == 0
     assert (
         audit_trail.contains_plaintext(
             [note, "Maria Garcia", result.external_response, result.reidentified_text]
@@ -253,3 +256,97 @@ def test_privacy_gateway_service_route_uses_configured_transport(
     payload = response.json()
     assert payload["reidentified_text"] == f"Route echo: {note}"
     assert "Maria Garcia" not in seen_prompts[0]
+    chain = app.state.privacy_gateway_audit_trail.chain
+    assert payload["audit"]["record_hash"] == chain.head_hash
+    assert payload["audit"]["verified"] is True
+    assert chain.event_entries[-1].event_type == "privacy_gateway.forwarded"
+
+
+def _gateway(
+    chain: AuditChain, transport: Any, *, confidence: float = 0.99
+) -> PrivacyGateway:
+    def detector(text: str, **_: Any) -> list[dict[str, Any]]:
+        return [_entity("NAME", text, "Maria Garcia", confidence=confidence)]
+
+    return PrivacyGateway(
+        transport=transport,
+        extractor=detector,
+        tripwire_extractor=lambda *args, **kwargs: [],
+        audit_trail=PrivacyGatewayAuditTrail(chain),
+    )
+
+
+def test_each_gateway_outcome_appends_one_event_on_the_unified_chain(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from openmed.cli import main_module
+
+    note = "Patient Maria Garcia called."
+    chain = AuditChain()
+
+    def failing_transport(*_: Any, **__: Any) -> str:
+        raise PrivacyTransportError(
+            "synthetic outage", reason_code="transport_unavailable"
+        )
+
+    result = _gateway(chain, lambda text, **_: f"Echo {text}").complete(
+        note, request_id="req-forwarded-1"
+    )
+    assert len(chain.entries) == 1
+    with pytest.raises(PrivacyPolicyViolation):
+        _gateway(chain, lambda text, **_: text, confidence=0.1).complete(
+            note, request_id="req-blocked-1"
+        )
+    assert len(chain.entries) == 2
+    with pytest.raises(PrivacyTransportError):
+        _gateway(chain, failing_transport).complete(note, request_id="req-error-1")
+    assert len(chain.entries) == 3
+
+    entries = chain.event_entries
+    assert all(isinstance(entry, AuditEventEntry) for entry in entries)
+    assert [entry.event_type for entry in entries] == [
+        "privacy_gateway.forwarded",
+        "privacy_gateway.blocked",
+        "privacy_gateway.transport_error",
+    ]
+    assert result.audit_record_hash == entries[0].entry_hash
+    assert [entry.payload["reason_code"] for entry in entries] == [
+        None,
+        "redaction_confidence_below_threshold",
+        "transport_unavailable",
+    ]
+    forwarded = entries[0].payload
+    assert forwarded["request_id"] == "req-forwarded-1"
+    assert forwarded["entity_counts"] == {"NAME": 1}
+    assert all(item.startswith("sha256:") for item in forwarded["placeholder_hashes"])
+    assert forwarded["policy_name"] == "strict"
+
+    path = chain.write(tmp_path / "chain.json")
+    serialized = path.read_text(encoding="utf-8")
+    for value in (note, "Maria Garcia", "synthetic outage", result.external_response):
+        assert value not in serialized
+    assert main_module.main(["audit", "verify-chain", str(path)]) == 0
+    assert "Event entries: 3" in capsys.readouterr().out
+
+
+def test_gateway_records_unsafe_policy_names_and_request_ids_by_digest_only():
+    chain = AuditChain()
+    gateway = _gateway(chain, lambda text, **_: f"Echo {text}")
+
+    gateway.complete(
+        "Patient Maria Garcia called.",
+        policy=PrivacyGatewayPolicy(name="Maria Garcia policy"),
+        request_id="-leading-dash",
+    )
+
+    payload = chain.event_entries[0].payload
+    assert "policy_name" not in payload and "request_id" not in payload
+    assert payload["policy_hash"].startswith("sha256:")
+    assert payload["request_id_hash"].startswith("sha256:")
+    assert "Maria Garcia" not in chain.to_json()
+    assert chain.verify()
+
+
+def test_gateway_trail_rejects_foreign_chains():
+    with pytest.raises(TypeError):
+        PrivacyGatewayAuditTrail(object())  # type: ignore[arg-type]

@@ -4,6 +4,10 @@ The gateway keeps the reversible placeholder map in process memory for one
 request, forwards only the redacted prompt to the configured transport, and
 restores placeholders in the returned model text after validating that the
 model did not invent or mangle gateway tokens.
+
+Every request outcome is appended as a value-free ``privacy_gateway.*`` event
+to a core :class:`~openmed.core.audit_chain.AuditChain`, so the response's
+``audit.record_hash`` can be checked with ``openmed audit verify-chain``.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from openmed.core.audit_chain import AuditChain, AuditEventEntry
 from openmed.core.errors import LegacyRootedError
 
 from .egress import (
@@ -37,7 +42,11 @@ from .request_id import is_valid_request_id
 SERVICE_PRIVACY_GATEWAY_ENDPOINT_ENV_VAR = "OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT"
 DEFAULT_PRIVACY_GATEWAY_POLICY = "strict"
 DEFAULT_PRIVACY_GATEWAY_MIN_CONFIDENCE = 0.85
-_ZERO_HASH = "0" * 64
+PRIVACY_GATEWAY_EVENT_PREFIX = "privacy_gateway."
+_AUDIT_LABEL_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@/-]{0,255}")
+_AUDIT_CODE_PATTERN = re.compile(r"[a-z0-9][a-z0-9_.:-]{0,127}")
+_HEX_DIGEST_PATTERN = re.compile(r"[0-9a-f]{64}")
+_AUDIT_DIGEST_PATTERN = re.compile(r"(?:sha256|hmac-sha256):[0-9a-f]{64}")
 _PLACEHOLDER_PATTERN = re.compile(r"<<OPENMED_PHI_[A-Z0-9_]+_[0-9A-F]{8}_[0-9]{6,}>>")
 _PLACEHOLDER_CANDIDATE_PATTERN = re.compile(r"<<OPENMED_PHI_[^<>\s]+>>")
 _PLACEHOLDER_FRAGMENT_PATTERN = re.compile(r"OPENMED[_-]PHI", re.IGNORECASE)
@@ -241,11 +250,33 @@ class InMemoryReidentificationStore:
 
 
 class PrivacyGatewayAuditTrail:
-    """Append-only, hash-chained audit trail with PHI-free records."""
+    """Record privacy-gateway outcomes as events on the core audit chain.
 
-    def __init__(self) -> None:
-        self._records: list[dict[str, Any]] = []
+    Each request appends one ``privacy_gateway.<status>`` event
+    (``forwarded``, ``blocked``, ``rejected`` or ``transport_error``) whose
+    payload holds counts, scores, codes, labels and ``sha256:`` digests only.
+    A request id or policy name that is not a whitespace-free label is recorded
+    by digest only.
+
+    Args:
+        chain: Core audit chain that receives the events. A new in-memory
+            chain is used when omitted; pass the chain that holds your
+            de-identification reports to verify both together.
+
+    Raises:
+        TypeError: If ``chain`` is not an ``AuditChain``.
+    """
+
+    def __init__(self, chain: Optional[AuditChain] = None) -> None:
+        if chain is not None and not isinstance(chain, AuditChain):
+            raise TypeError("PrivacyGatewayAuditTrail requires an openmed AuditChain")
+        self._chain = chain if chain is not None else AuditChain()
         self._lock = threading.RLock()
+
+    @property
+    def chain(self) -> AuditChain:
+        """Return the core audit chain that receives gateway events."""
+        return self._chain
 
     def append(
         self,
@@ -259,66 +290,137 @@ class PrivacyGatewayAuditTrail:
         transport: Optional[Mapping[str, Any]] = None,
         residual_counts: Optional[Mapping[str, int]] = None,
         response_placeholder_count: int = 0,
-    ) -> dict[str, Any]:
-        """Append one safe audit record and return a copy."""
-        record = {
-            "request_id": request_id,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "status": status,
-            "reason_code": reason_code,
-            "policy": policy.to_audit_dict(),
-            "entity_counts": dict(sorted(entity_counts.items())),
-            "placeholder_hashes": list(placeholder_hashes),
-            "residual_counts": dict(sorted((residual_counts or {}).items())),
-            "response_placeholder_count": int(response_placeholder_count),
-            "transport": dict(transport or {}),
-        }
+    ) -> AuditEventEntry:
+        """Append one value-free gateway event and return the chain entry.
+
+        Args:
+            request_id: Gateway request id.
+            status: ``forwarded``, ``blocked``, ``rejected`` or
+                ``transport_error``.
+            policy: Policy applied to the request.
+            entity_counts: Detected entity counts by category.
+            placeholder_hashes: SHA-256 digests of the issued placeholders.
+            reason_code: Machine code explaining a non-forwarded outcome.
+            transport: Transport audit metadata; only ``type`` and
+                ``endpoint_hash`` are recorded.
+            residual_counts: Outbound tripwire counts by category.
+            response_placeholder_count: Placeholders seen in the response.
+
+        Returns:
+            The appended :class:`~openmed.core.audit_chain.AuditEventEntry`.
+
+        Raises:
+            AuditEventError: If ``status`` is not a gateway outcome.
+        """
+        payload = _gateway_event_payload(
+            request_id=request_id,
+            policy=policy,
+            entity_counts=entity_counts,
+            placeholder_hashes=placeholder_hashes,
+            reason_code=reason_code,
+            transport=transport,
+            residual_counts=residual_counts,
+            response_placeholder_count=response_placeholder_count,
+        )
         with self._lock:
-            previous_hash = (
-                self._records[-1]["record_hash"] if self._records else _ZERO_HASH
+            return self._chain.append_event(
+                PRIVACY_GATEWAY_EVENT_PREFIX + str(status), payload
             )
-            record["previous_hash"] = previous_hash
-            record["record_hash"] = _record_hash(record)
-            self._records.append(record)
-            return dict(record)
 
     @property
-    def records(self) -> tuple[dict[str, Any], ...]:
-        """Return copies of the audit records."""
+    def records(self) -> tuple[AuditEventEntry, ...]:
+        """Return the chain's ``privacy_gateway.*`` event entries in order."""
         with self._lock:
-            return tuple(dict(record) for record in self._records)
+            return tuple(
+                entry
+                for entry in self._chain.event_entries
+                if entry.event_type.startswith(PRIVACY_GATEWAY_EVENT_PREFIX)
+            )
 
     def to_json(self) -> str:
-        """Serialize audit records deterministically."""
-        return json.dumps(
-            list(self.records),
-            separators=(",", ":"),
-            sort_keys=True,
-        )
+        """Serialize the core chain document deterministically."""
+        with self._lock:
+            return self._chain.to_json()
 
     def verify(self) -> bool:
-        """Return whether the in-memory chain is intact."""
-        return self.verify_records(self.records)
-
-    @staticmethod
-    def verify_records(records: Sequence[Mapping[str, Any]]) -> bool:
-        """Verify a supplied audit-record sequence."""
-        previous_hash = _ZERO_HASH
-        for record in records:
-            current = dict(record)
-            if current.get("previous_hash") != previous_hash:
-                return False
-            if current.get("record_hash") != _record_hash(current):
-                return False
-            previous_hash = str(current["record_hash"])
-        return True
+        """Return whether the core chain, including every gateway event, verifies."""
+        with self._lock:
+            return bool(self._chain.verify())
 
     def contains_plaintext(self, values: Sequence[str]) -> bool:
-        """Return whether any plaintext value appears in the audit JSON."""
+        """Return whether any plaintext value appears in the serialized chain."""
         audit_json = self.to_json()
         return any(
             value and len(value) >= 3 and value in audit_json for value in values
         )
+
+
+def _gateway_event_payload(
+    *,
+    request_id: str,
+    policy: PrivacyGatewayPolicy,
+    entity_counts: Mapping[str, int],
+    placeholder_hashes: Sequence[str],
+    reason_code: Optional[str],
+    transport: Optional[Mapping[str, Any]],
+    residual_counts: Optional[Mapping[str, int]],
+    response_placeholder_count: int,
+) -> dict[str, Any]:
+    policy_audit = policy.to_audit_dict()
+    transport_metadata = dict(transport or {})
+    payload: dict[str, Any] = {
+        "request_id_hash": _sha256_ref(str(request_id)),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "reason_code": _audit_code(reason_code),
+        "policy_hash": _sha256_ref(
+            json.dumps(policy_audit, separators=(",", ":"), sort_keys=True)
+        ),
+        "policy_min_confidence": float(policy.min_confidence),
+        "policy_detector_confidence_floor": float(policy.detector_confidence_floor),
+        "policy_disallowed_categories": list(
+            policy_audit["disallowed_entity_categories"]
+        ),
+        "entity_counts": dict(sorted(entity_counts.items())),
+        "placeholder_hashes": [_digest_ref(value) for value in placeholder_hashes],
+        "residual_counts": dict(sorted((residual_counts or {}).items())),
+        "response_placeholder_count": int(response_placeholder_count),
+        "transport_type": _audit_label(transport_metadata.get("type")) or "custom",
+    }
+    if _audit_label(request_id):
+        payload["request_id"] = request_id
+    if _audit_label(policy.name):
+        payload["policy_name"] = policy.name
+    endpoint_hash = transport_metadata.get("endpoint_hash")
+    if isinstance(endpoint_hash, str) and (
+        _HEX_DIGEST_PATTERN.fullmatch(endpoint_hash)
+        or _AUDIT_DIGEST_PATTERN.fullmatch(endpoint_hash)
+    ):
+        payload["transport_endpoint_hash"] = _digest_ref(endpoint_hash)
+    return payload
+
+
+def _audit_label(value: Any) -> Optional[str]:
+    if isinstance(value, str) and _AUDIT_LABEL_PATTERN.fullmatch(value):
+        return value
+    return None
+
+
+def _audit_code(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    if isinstance(value, str) and _AUDIT_CODE_PATTERN.fullmatch(value):
+        return value
+    return "unclassified"
+
+
+def _digest_ref(value: str) -> str:
+    if isinstance(value, str) and _HEX_DIGEST_PATTERN.fullmatch(value):
+        return f"sha256:{value}"
+    return value
+
+
+def _sha256_ref(value: str) -> str:
+    return f"sha256:{sha256_text(value)}"
 
 
 @dataclass(frozen=True)
@@ -511,7 +613,7 @@ class PrivacyGateway:
                 reidentified_text=reidentified,
                 entity_counts=session.entity_counts,
                 placeholder_hashes=session.placeholder_hashes,
-                audit_record_hash=str(record["record_hash"]),
+                audit_record_hash=record.entry_hash,
                 audit_verified=self.audit_trail.verify(),
             )
         except PrivacyGatewayError as exc:
@@ -840,13 +942,6 @@ def sha256_text(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def _record_hash(record: Mapping[str, Any]) -> str:
-    material = {key: value for key, value in record.items() if key != "record_hash"}
-    return sha256_text(
-        json.dumps(material, separators=(",", ":"), sort_keys=True, default=str)
-    )
-
-
 def _entity_value(entity: Any, *names: str) -> Any:
     if isinstance(entity, Mapping):
         for name in names:
@@ -866,6 +961,7 @@ __all__ = [
     "HttpExternalLLMTransport",
     "InMemoryReidentificationStore",
     "PrivacyGateway",
+    "PRIVACY_GATEWAY_EVENT_PREFIX",
     "PrivacyGatewayAuditTrail",
     "PrivacyGatewayConfigurationError",
     "PrivacyGatewayEntity",
