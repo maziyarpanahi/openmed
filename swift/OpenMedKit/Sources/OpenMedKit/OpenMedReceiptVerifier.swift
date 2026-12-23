@@ -33,7 +33,7 @@ public struct OpenMedReceiptVerifier: Sendable {
     /// The largest report accepted, in bytes.
     public static let maximumReportBytes = 8 * 1_048_576
 
-    private let key: SymmetricKey
+    let key: SymmetricKey
 
     /// Creates a verifier for reports signed with `key`.
     ///

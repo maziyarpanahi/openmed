@@ -36,7 +36,7 @@ final class DeidentificationResultJSONTests: XCTestCase {
             String(decoding: try JSONEncoder.sortedCompact.encode(record.evidence), as: UTF8.self)
         }
         let expected = """
-            {"deidentified_text":"[FULL_NAME] has ID [MEDICAL_RECORD_NUMBER].","metadata":{},"method":"mask","num_entities_redacted":2,"original_text":"Alex Example has ID TEST-123.","pii_entities":[{"action":"mask","confidence":1,"end":12,"entity_type":"full_name","evidence":\(evidence[0]),"label":"full_name","start":0,"text":"Alex Example"},{"action":"mask","confidence":0.5,"end":28,"entity_type":"medical_record_number","evidence":\(evidence[1]),"label":"medical_record_number","start":20,"text":"TEST-123"}],"timestamp":"1970-01-01T00:00:00Z"}
+            {"deidentified_text":"[FULL_NAME] has ID [MEDICAL_RECORD_NUMBER].","metadata":{},"method":"mask","num_entities_redacted":2,"original_text":"Alex Example has ID TEST-123.","pii_entities":[{"action":"mask","confidence":1,"end":12,"entity_type":"full_name","evidence":\(evidence[0]),"label":"full_name","start":0,"text":"Alex Example"},{"action":"mask","confidence":0.5,"end":28,"entity_type":"medical_record_number","evidence":\(evidence[1]),"label":"medical_record_number","start":20,"text":"TEST-123"}],"receipt":{"count_bands":{},"counts":{"actions.mask":2,"entities":2,"entities.ID_NUM":1,"entities.PERSON":1},"decision":"completed","digests":{},"evidence":[],"flags":{"mapping_returned":false},"issued_at":null,"labels":{"method":"mask"},"policy":null,"reason_codes":[],"receipt_type":"deidentification","schema_version":1,"signature":null,"source_schema":"openmed.deidentification_result.v1"},"timestamp":"1970-01-01T00:00:00Z"}
             """
         XCTAssertEqual(json, expected)
 
