@@ -54,6 +54,11 @@ EXPLAIN_CASES = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _online(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPENMED_OFFLINE", raising=False)
+
+
 @pytest.fixture
 def table_path(tmp_path: Path) -> Path:
     path = tmp_path / "routes.toml"
@@ -251,6 +256,7 @@ def test_explain_human_output(
     assert "  egress class: public_internet" in output
     assert f"  endpoint: {table.provider('hosted-chat').endpoint_digest}" in output
     assert f"  table: {table.digest}" in output
+    assert "  offline mode: off" in output
     _assert_value_free(output)
 
     code, output = _run(base + ["--model", "hosted-model", str(table_path)], capsys)
@@ -309,3 +315,88 @@ def test_explain_with_an_invalid_table_fails_with_the_reason_code(
     assert envelope["ok"] is False
     assert envelope["error"]["code"] == "missing_field"
     assert "/routes/0/" in envelope["error"]["message"]
+
+
+def _explain_argv(table_path: Path, *extra: str) -> list[str]:
+    return [
+        "router",
+        "explain",
+        "--surface",
+        "gateway",
+        "--task",
+        "chat",
+        "--model",
+        "hosted-model",
+        "--data-class",
+        "redacted_text",
+        "--tripwire-passed",
+        str(table_path),
+        *extra,
+    ]
+
+
+def test_explain_reports_offline_mode_off_by_default(
+    table_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = _run(_explain_argv(table_path, "--json"), capsys)
+
+    context = json.loads(output)["data"]["context"]
+    assert code == 0
+    assert (context["offline_mode"], context["offline_mode_source"]) == (
+        False,
+        "none",
+    )
+
+
+def test_explain_denies_a_public_route_under_openmed_offline(
+    table_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENMED_OFFLINE", "1")
+
+    code, output = _run(_explain_argv(table_path, "--json"), capsys)
+
+    envelope = json.loads(output)
+    assert code == 1
+    assert envelope["outcome"] == "refused"
+    assert envelope["data"]["decision"]["reason_code"] == "offline_mode"
+    assert envelope["data"]["decision"]["route_id"] == "gateway-chat"
+    assert envelope["data"]["provider"] is None
+    assert envelope["data"]["context"]["offline_mode"] is True
+    assert envelope["data"]["context"]["offline_mode_source"] == "environment"
+    _assert_value_free(output)
+
+    code, output = _run(_explain_argv(table_path), capsys)
+    assert output.splitlines()[0] == "deny: offline_mode"
+    assert "  offline mode: on (OPENMED_OFFLINE)" in output
+
+
+def test_explain_offline_flag_previews_the_mode(
+    table_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = _run(_explain_argv(table_path, "--offline"), capsys)
+
+    assert code == 1
+    assert output.splitlines()[0] == "deny: offline_mode"
+    assert "  offline mode: on (--offline)" in output
+
+    local = [
+        "router",
+        "explain",
+        "--surface",
+        "proxy",
+        "--task",
+        "summarize",
+        "--model",
+        "any-model",
+        "--offline",
+        str(table_path),
+        "--json",
+    ]
+    code, output = _run(local, capsys)
+    envelope = json.loads(output)
+    assert code == 0
+    assert envelope["data"]["decision"]["reason_code"] == "route_matched"
+    assert envelope["data"]["decision"]["provider_id"] == "local-summarizer"
+    assert envelope["data"]["context"]["offline_mode_source"] == "config"

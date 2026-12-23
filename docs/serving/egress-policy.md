@@ -343,9 +343,12 @@ openmed router explain --surface gateway --task chat --model hosted-model \
 ```
 
 `--data-class` defaults to `raw_text`, the router's assumption when a caller
-does not say what it sends. `explain` exits 0 when the call is allowed and 1
-when it is denied or the table cannot be loaded. Neither command echoes the
-model alias, an endpoint URL, a credential path or file content.
+does not say what it sends. `explain` also shows whether offline mode is on
+(`offline_mode` and `offline_mode_source` in the `--json` context); add
+`--offline` to preview how the table resolves in offline mode. `explain`
+exits 0 when the call is allowed and 1 when it is denied or the table cannot
+be loaded. Neither command echoes the model alias, an endpoint URL, a
+credential path or file content.
 
 ### Data-class matrix
 
@@ -429,6 +432,20 @@ failures open the circuit.
 Availability is read without reserving the half-open recovery probe. Without
 `provider_available` every provider counts as available.
 
+### Offline and local-only mode
+
+Offline mode closes egress for the router as it does for the rest of OpenMed.
+When `is_local_only()` from `openmed.core.offline` is true
+(`OPENMED_OFFLINE=1`, or `local_only` on the config passed as
+`resolve(..., config=...)`), only `local_only` and `loopback` providers are
+eligible. A winning route whose primary provider is `private_network` or
+`public_internet` is denied with `offline_mode`, before the data-class matrix
+or fallback is considered, and fallback candidates must also be `local_only`
+or `loopback`. A remote primary is not silently swapped for a local provider:
+to serve a task offline, list a local route or a local primary for it. No
+route, allow flag or config value turns the mode off while `OPENMED_OFFLINE`
+is set, and the mode is read on every call.
+
 ### Reason codes
 
 There is no implicit default route. `resolve` never raises; it returns a deny
@@ -440,6 +457,7 @@ decision with one of these reason codes:
 | `fallback_selected` | Allowed: the primary's circuit is open and a provider no broader than it serves the call. |
 | `no_eligible_fallback` | Denied: the primary's circuit is open and no available provider no broader than it passes the matrix. |
 | `no_route` | Denied: the table is empty or no route serves the surface, task and model alias. |
+| `offline_mode` | Denied: offline or local-only mode is on and the route's provider is not `local_only` or `loopback`. |
 | `task_not_allowed` | Denied: the task is outside the vocabulary, or no route serving the surface and alias lists it. |
 | `data_class_not_allowed` | Denied: a route serves the call, but none accepts its data class. |
 | `raw_text_not_permitted` | Denied: the matrix forbids raw text for the route's provider. |
