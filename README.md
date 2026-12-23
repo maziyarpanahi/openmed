@@ -142,7 +142,7 @@ On supported Apple hardware, OpenMed can use **MLX** and **[OpenMedKit](swift/Op
 ```swift
 // Add OpenMedKit to your app
 dependencies: [
-    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.2.0"),
+    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.3.0"),
 ]
 ```
 
@@ -186,11 +186,11 @@ dependencyResolutionManagement {
 }
 ```
 
-Then use the immutable OpenMed `v4.2.0` release:
+Then use the immutable OpenMed `v4.3.0` release:
 
 ```kotlin
 dependencies {
-    implementation("com.github.maziyarpanahi:openmed:v4.2.0")
+    implementation("com.github.maziyarpanahi:openmed:v4.3.0")
 }
 ```
 
@@ -674,7 +674,7 @@ MkDocs build.
 | [FAQ](docs/faq.md) | [Anonymization](docs/anonymization.md) | [Batch Processing](https://openmed.life/docs/batch-processing) |
 | [Configuration Profiles](https://openmed.life/docs/profiles) | [REST Service](docs/rest-service.md) | [MLX Backend](docs/mlx-backend.md) |
 | [Transformers.js Export](docs/export-transformersjs.md) | [FHIR Interop](docs/fhir-interop.md) | [HL7 v2 De-identification](docs/hl7v2-deidentification.md) |
-| [OpenMed 4.2.0 Migration Guide](docs/migration/4.1-to-4.2.md) | [OpenMed 4.2.0 Release Notes](CHANGELOG.md#420---2026-12-19) | [Examples](docs/examples.md) |
+| [OpenMed 4.3.0 Migration Guide](docs/migration/4.2-to-4.3.md) | [OpenMed 4.3.0 Release Notes](CHANGELOG.md#430---2026-12-22) | [Examples](docs/examples.md) |
 | [Release Streams](docs/release/semver-and-channels.md) | [Generative Model Policy](docs/generative-model-policy.md) | [Contributing](docs/contributing.md) |
 | [Security Policy](SECURITY.md) | [Compliance Posture](docs/compliance.md) | [Extension Plugin SDK](docs/plugin-sdk.md) |
 | [v1 to v2 Migration](docs/migration.md) | [MCP Client Connections](docs/mcp-clients.md) | [African Developer Onboarding](docs/africa-onboarding.md) |

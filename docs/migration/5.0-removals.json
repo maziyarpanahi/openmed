@@ -14,9 +14,11 @@
         "evidence"
       ]
     },
-    "replacement": "Typed EvidenceRef entries",
+    "replacement": "OpenMedSpan(evidence=[EvidenceRef, ...]) and OpenMedSpan.evidence_refs",
     "status": "deprecated",
-    "migration_anchor": "docs/migration/4.2-to-4.3.md#free-form-span-evidence"
+    "migration_anchor": "docs/migration/4.2-to-4.3.md#free-form-span-evidence",
+    "since": "4.3",
+    "remove_in": "5.0"
   },
   {
     "id": "P3",
@@ -45,9 +47,11 @@
         "POST /v1/decisions"
       ]
     },
-    "replacement": "Policy receipts attached to de-identification and decision responses",
+    "replacement": "Policy receipts attached to de-identification and decision responses (opt in with Prefer: return=receipt)",
     "status": "deprecated",
-    "migration_anchor": "docs/migration.md#policy-receipts"
+    "migration_anchor": "docs/migration.md#policy-receipts",
+    "since": "4.3",
+    "remove_in": "5.0"
   },
   {
     "id": "G2",

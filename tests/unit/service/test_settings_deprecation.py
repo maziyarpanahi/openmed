@@ -100,3 +100,16 @@ with warnings.catch_warnings(record=True) as seen:
         check=True,
         env=env,
     )
+
+
+def test_4_2_app_import_paths_stay_the_deprecated_helpers():
+    import openmed.service.app as app
+    from openmed.service import logging, request_limits, tracing
+
+    assert app.service_log_config_from_env is logging.service_log_config_from_env
+    assert app.request_limits_from_env is request_limits.request_limits_from_env
+    assert (
+        app.request_body_read_limits_from_env
+        is request_limits.request_body_read_limits_from_env
+    )
+    assert app.service_tracing_from_env is tracing.service_tracing_from_env
