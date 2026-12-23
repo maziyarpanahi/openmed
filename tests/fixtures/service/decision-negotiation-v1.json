@@ -47,7 +47,9 @@
         "code": null,
         "compatibility_policy": "same_major",
         "confidence": 1.0,
+        "expected_level": null,
         "extensions": {},
+        "level_scores": [],
         "margin": 0.95,
         "mode": "fixed_choice",
         "option_scores": [
@@ -62,10 +64,49 @@
             "score": 0.05
           }
         ],
+        "questions": [],
         "ranking": [
           "urgent",
           "routine"
         ],
+        "receipt": {
+          "count_bands": {},
+          "counts": {
+            "options": 2
+          },
+          "decision": "success",
+          "digests": {
+            "backend": "sha256:999a9de4834a06e92a630335053327c1a90dfbbb9264c4e04447551bdfbebf47",
+            "calibration_profile": "sha256:ab0ccea1dbda7c99566e78f5fa61300dfb0a17117fe4bdca4789d5885affa747"
+          },
+          "evidence": [],
+          "flags": {
+            "access_allowed": true,
+            "autonomous_action": false,
+            "review_required": true
+          },
+          "issued_at": "2026-12-23T00:00:00Z",
+          "labels": {
+            "backend_id": "openmed.deterministic.fixed_option.v1",
+            "backend_kind": "deterministic",
+            "calibration_id": "openmed.synthetic.fixed_option.v1",
+            "calibration_version": "1.0.0",
+            "mode": "fixed_choice",
+            "schema_version": "1.0.0"
+          },
+          "policy": {
+            "digest": "sha256:e1f2b92b730e8e1ddb311aa9155a2a81a7fbda9c11acab1c231f5eb521ded1e6",
+            "policy_id": "default",
+            "version": "1.0.0"
+          },
+          "reason_codes": [
+            "clinical_use_requires_review"
+          ],
+          "receipt_type": "decision",
+          "schema_version": 1,
+          "signature": null,
+          "source_schema": "openmed.decision_result"
+        },
         "review": {
           "reasons": [
             "clinical_use_requires_review"
@@ -73,7 +114,7 @@
           "required": true
         },
         "scalar_score": null,
-        "schema_version": "1.0.0",
+        "schema_version": "2.0.0",
         "state": "success",
         "warnings": [
           "human_review_required"
@@ -226,6 +267,45 @@
           }
         ],
         "ranking": [],
+        "receipt": {
+          "count_bands": {},
+          "counts": {
+            "options": 0,
+            "questions": 2
+          },
+          "decision": "success",
+          "digests": {
+            "backend": "sha256:999a9de4834a06e92a630335053327c1a90dfbbb9264c4e04447551bdfbebf47",
+            "calibration_profile": "sha256:ab0ccea1dbda7c99566e78f5fa61300dfb0a17117fe4bdca4789d5885affa747"
+          },
+          "evidence": [],
+          "flags": {
+            "access_allowed": true,
+            "autonomous_action": false,
+            "review_required": true
+          },
+          "issued_at": "2026-12-23T00:00:00Z",
+          "labels": {
+            "backend_id": "openmed.deterministic.fixed_option.v1",
+            "backend_kind": "deterministic",
+            "calibration_id": "openmed.synthetic.fixed_option.v1",
+            "calibration_version": "1.0.0",
+            "mode": "question_set",
+            "schema_version": "1.1.0"
+          },
+          "policy": {
+            "digest": "sha256:e1f2b92b730e8e1ddb311aa9155a2a81a7fbda9c11acab1c231f5eb521ded1e6",
+            "policy_id": "default",
+            "version": "1.0.0"
+          },
+          "reason_codes": [
+            "clinical_use_requires_review"
+          ],
+          "receipt_type": "decision",
+          "schema_version": 1,
+          "signature": null,
+          "source_schema": "openmed.decision_result"
+        },
         "review": {
           "reasons": [
             "clinical_use_requires_review"
@@ -233,7 +313,7 @@
           "required": true
         },
         "scalar_score": null,
-        "schema_version": "1.1.0",
+        "schema_version": "2.0.0",
         "state": "success",
         "warnings": [
           "human_review_required"
@@ -369,6 +449,46 @@
             "human_review_required",
             "question_set_partial"
           ]
+        },
+        "receipt": {
+          "count_bands": {},
+          "counts": {
+            "options": 0,
+            "questions": 3
+          },
+          "decision": "partial",
+          "digests": {
+            "backend": "sha256:999a9de4834a06e92a630335053327c1a90dfbbb9264c4e04447551bdfbebf47",
+            "calibration_profile": "sha256:ab0ccea1dbda7c99566e78f5fa61300dfb0a17117fe4bdca4789d5885affa747"
+          },
+          "evidence": [],
+          "flags": {
+            "access_allowed": true,
+            "autonomous_action": false,
+            "review_required": true
+          },
+          "issued_at": "2026-12-23T00:00:00Z",
+          "labels": {
+            "backend_id": "openmed.deterministic.fixed_option.v1",
+            "backend_kind": "deterministic",
+            "calibration_id": "openmed.synthetic.fixed_option.v1",
+            "calibration_version": "1.0.0",
+            "mode": "question_set",
+            "schema_version": "1.2.0"
+          },
+          "policy": {
+            "digest": "sha256:e1f2b92b730e8e1ddb311aa9155a2a81a7fbda9c11acab1c231f5eb521ded1e6",
+            "policy_id": "default",
+            "version": "1.0.0"
+          },
+          "reason_codes": [
+            "clinical_use_requires_review",
+            "question_set_partial"
+          ],
+          "receipt_type": "decision",
+          "schema_version": 1,
+          "signature": null,
+          "source_schema": "openmed.decision_result"
         }
       },
       "shape": "openai_decisions",

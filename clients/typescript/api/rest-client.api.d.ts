@@ -201,9 +201,10 @@ export interface FixedOptionDecisionResult {
     };
     advisory: string;
     autonomous_action: false;
-    schema_version: DecisionSchemaVersion;
+    schema_version: DecisionSchemaVersion | "2.0.0";
     compatibility_policy: "same_major";
     extensions: JsonObject;
+    receipt?: JsonObject;
 }
 export type OpenAIDecisionsQuestion = {
     type: "predicate";
@@ -278,6 +279,7 @@ export interface OpenAIDecisionsResponse {
     model: string;
     answers: OpenAIDecisionsAnswer[];
     openmed?: OpenAIDecisionsReview;
+    receipt?: JsonObject;
 }
 export interface DeidentifyJobDocument {
     text: string;

@@ -749,8 +749,9 @@ class OpenMedClient(JourneyWorkflowClientMixin, WorkflowClientMixin):
         """Send an OpenAI-compatible Decisions body to ``POST /v1/decisions``.
 
         The service answers in the same shape: ``model``, one entry per
-        question under ``answers``, and an ``openmed`` object carrying the
-        review requirement, advisory, calibration and backend provenance.
+        question under ``answers``, an ``openmed`` object carrying the
+        review requirement, advisory, calibration and backend provenance, and
+        a value-free policy ``receipt``.
 
         Args:
             request: ``{"model": str, "input": str, "questions": [question]}``;

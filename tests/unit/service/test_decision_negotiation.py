@@ -15,12 +15,14 @@ from copy import deepcopy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, get_args, get_origin
+from unittest.mock import ANY
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 
+from openmed.core.schemas.policy_receipt import PolicyReceipt
 from openmed.service.app import create_app
 from openmed.service.auth import hash_api_key
 from openmed.service.client import OpenMedAPIError, OpenMedClient
@@ -62,6 +64,15 @@ SERVED_MODEL = "openmed/deterministic-fixed-option"
 PRIVATE_INPUT = "Synthetic marker QX-7731 needs urgent review."
 PRIVATE_INSTRUCTIONS = "Is synthetic marker QX-7731 urgent?"
 API_KEY = "synthetic-decision-key"
+
+
+def _undated(body: dict[str, Any]) -> dict[str, Any]:
+    """Return ``body`` with its unsigned receipt's issue time removed."""
+
+    undated = deepcopy(body)
+    assert undated["receipt"]["signature"] is None
+    undated["receipt"]["issued_at"] = None
+    return undated
 
 
 def _fixture() -> dict[str, Any]:
@@ -190,7 +201,9 @@ def test_live_service_reproduces_the_shared_fixture(case: dict[str, Any]) -> Non
     assert response.status_code == case["status"]
     payload = response.json()
     if case["status"] == 200:
-        assert payload == case["response"]
+        # Every success carries a receipt; only its issue time varies by run.
+        assert payload["receipt"]["issued_at"].endswith("Z")
+        assert _undated(payload) == _undated(case["response"])
     else:
         error = payload["error"]
         assert {"code": error["code"], "details": error["details"]} == case["error"]
@@ -217,9 +230,11 @@ def test_fixture_bodies_validate_against_the_canonical_documents(
         return
     openai_request.validate(request)
     if case["status"] == 200:
-        Draft202012Validator(openai_decisions_response_schema()).validate(
-            case["response"]
-        )
+        answered = dict(case["response"])
+        receipt = PolicyReceipt.from_dict(answered.pop("receipt"))
+        assert receipt.receipt_type == "decision"
+        assert receipt.decision == answered["openmed"]["state"]
+        Draft202012Validator(openai_decisions_response_schema()).validate(answered)
 
 
 @pytest.mark.parametrize("case", _cases(typed=True), ids=lambda case: case["name"])
@@ -271,7 +286,11 @@ def test_openai_branch_matches_the_core_converters_and_policy() -> None:
         typed = OpenMedClient(client=client).openai_decisions(body)
 
     assert response.status_code == 200
-    assert response.json() == typed == expected
+    answered = response.json()
+    receipt = answered.pop("receipt")
+    assert receipt == {**decide(request).receipt.to_dict(), "issued_at": ANY}
+    assert answered == expected
+    assert {key: value for key, value in typed.items() if key != "receipt"} == expected
     review = expected["openmed"]
     assert review["schema_version"] == DECISION_SCHEMA_VERSION
     assert review["review"]["required"] is True
@@ -516,18 +535,15 @@ def test_openapi_documents_both_request_and_response_shapes() -> None:
         assert components[name]["required"] == canonical["required"]
         assert components[name]["$id"] == canonical["$id"]
         assert components[name]["additionalProperties"] is False
-    # The REST document adds only the optional opt-in receipt member (#5263).
-    documented = []
-    for variant in responses["oneOf"]:
-        variant = deepcopy(variant)
-        receipt = variant["properties"].pop("receipt")
-        assert receipt["type"] == "object"
-        assert "receipt" not in variant["required"]
-        documented.append(variant)
-    assert documented == [
-        decision_result_schema(),
-        openai_decisions_response_schema(),
-    ]
+    # The OpenMed shape is the 2.0.0 result document; the OpenAI-compatible
+    # shape gains only the required receipt member (#5109).
+    openmed_variant, openai_variant = deepcopy(responses["oneOf"])
+    assert openmed_variant == decision_result_schema()
+    receipt = openai_variant["properties"].pop("receipt")
+    openai_variant["required"].remove("receipt")
+    assert receipt["type"] == "object"
+    assert "signature" in receipt["required"]
+    assert openai_variant == openai_decisions_response_schema()
 
 
 def _literal_values(annotation: Any) -> set[Any]:

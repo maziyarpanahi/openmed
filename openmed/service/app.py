@@ -200,11 +200,11 @@ from .receipts import (
     RECEIPT_MEMBER,
     RECEIPT_PREFERENCE,
     RECEIPT_QUERY_PARAMETER,
-    decision_receipt,
     deidentification_receipt,
     prefers_receipt,
     receipt_issued_at,
     receipt_signing_keyring_from_env,
+    sign_decision_receipt,
 )
 from .replica_state import (
     ASYNC_JOBS,
@@ -420,6 +420,17 @@ _RECEIPT_REQUEST_DESCRIPTION = (
     "Opt in to the OpenMed 5.0 response shape: add a `receipt` member holding a "
     "policy receipt. Equivalent to the request header `Prefer: return=receipt`."
 )
+_DECISION_RECEIPT_HEADERS = {
+    "Preference-Applied": {
+        "description": (
+            "`return=receipt` when the request sent `Prefer: return=receipt`. "
+            "Every decision response carries a `receipt` member, so the "
+            "preference is always honoured."
+        ),
+        "schema": {"type": "string"},
+        "example": RECEIPT_PREFERENCE,
+    },
+}
 
 
 def _response_receipt_requested(
@@ -471,17 +482,31 @@ def _with_deidentification_receipt(
     return {**body, RECEIPT_MEMBER: receipt.to_dict()}
 
 
-def _with_decision_receipt(
+def _signed_decision(
     app_state: Any,
-    body: Mapping[str, Any],
-) -> Dict[str, Any]:
-    """Return a copy of a decision body with its policy receipt."""
-    receipt = decision_receipt(
-        body,
-        issued_at=receipt_issued_at(time.time()),
-        signing_key=_receipt_signing_key(app_state),
+    decision_request: CoreDecisionRequest,
+    result: DecisionResult,
+) -> DecisionResult:
+    """Return ``result`` with its receipt dated and, with a key, signed.
+
+    A signed receipt also gains a keyed digest of the request input.
+    """
+
+    return result.with_receipt(
+        sign_decision_receipt(
+            result.receipt,
+            issued_at=receipt_issued_at(time.time()),
+            signing_key=_receipt_signing_key(app_state),
+            input_text=decision_request.input_text,
+        )
     )
-    return {**body, RECEIPT_MEMBER: receipt.to_dict()}
+
+
+def _set_decision_receipt_headers(request: Request, response: Response) -> None:
+    """Acknowledge a 4.3 ``Prefer: return=receipt`` opt-in."""
+
+    if prefers_receipt(request.headers.getlist("prefer")):
+        response.headers["Preference-Applied"] = RECEIPT_PREFERENCE
 
 
 def _deidentify_response_schema() -> Dict[str, Any]:
@@ -532,6 +557,23 @@ def _with_optional_receipt(schema: Mapping[str, Any]) -> Dict[str, Any]:
     """Return ``schema`` with the optional opt-in ``receipt`` member."""
     document = copy.deepcopy(dict(schema))
     document.setdefault("properties", {})[RECEIPT_MEMBER] = _policy_receipt_schema_ref()
+    return document
+
+
+def _with_required_receipt(schema: Mapping[str, Any]) -> Dict[str, Any]:
+    """Return ``schema`` with a required ``receipt`` member."""
+    document = copy.deepcopy(dict(schema))
+    receipt = _policy_receipt_schema_ref()
+    receipt["description"] = (
+        "Policy receipt (platform contract item P1) of the decision. Signed "
+        "with HMAC-SHA256 when the service has a receipt signing key; "
+        "otherwise `signature` is null."
+    )
+    document.setdefault("properties", {})[RECEIPT_MEMBER] = receipt
+    required = list(document.get("required", []))
+    if RECEIPT_MEMBER not in required:
+        required.append(RECEIPT_MEMBER)
+    document["required"] = required
     return document
 
 
@@ -683,11 +725,15 @@ async def _openai_compatible_decision(
         request.app.state,
         decision_request,
     )
-    return to_openai_decisions_response(
-        decision_request,
-        result,
-        include_openmed=True,
-    )
+    signed = _signed_decision(request.app.state, decision_request, result)
+    return {
+        **to_openai_decisions_response(
+            decision_request,
+            signed,
+            include_openmed=True,
+        ),
+        RECEIPT_MEMBER: signed.receipt.to_dict(),
+    }
 
 
 def _result_to_dict(result: Any) -> Dict[str, Any]:
@@ -2428,16 +2474,17 @@ def create_app(
             200: {
                 "description": (
                     "A calibrated decision in the shape of the request: an "
-                    "OpenMed result for an OpenMed request, or an "
-                    "OpenAI-compatible Decisions response for that body."
+                    "OpenMed result document (schema 2.0.0) for an OpenMed "
+                    "request, or an OpenAI-compatible Decisions response for "
+                    "that body. Both carry a policy receipt."
                 ),
-                "headers": _RECEIPT_NOTICE_HEADERS,
+                "headers": _DECISION_RECEIPT_HEADERS,
                 "content": {
                     "application/json": {
                         "schema": {
                             "oneOf": [
-                                _with_optional_receipt(decision_result_schema()),
-                                _with_optional_receipt(
+                                decision_result_schema(),
+                                _with_required_receipt(
                                     openai_decisions_response_schema()
                                 ),
                             ]
@@ -2450,19 +2497,18 @@ def create_app(
     async def fixed_option_decision(
         payload: DecisionsRequestBody,
         request: Request,
-        receipt_requested: bool = Depends(_response_receipt_requested),
+        response: Response,
     ) -> Any:
         """Evaluate a bounded local decision and return a typed review result.
 
         The body is either an OpenMed decision request or an OpenAI-compatible
-        Decisions body; the response uses the same shape as the request.
+        Decisions body; the response uses the same shape as the request and
+        carries a policy receipt.
         """
 
+        _set_decision_receipt_headers(request, response)
         if isinstance(payload, OpenAIDecisionsRequest):
-            answered = await _openai_compatible_decision(payload, request)
-            if receipt_requested and isinstance(answered, Mapping):
-                return _with_decision_receipt(request.app.state, answered)
-            return answered
+            return await _openai_compatible_decision(payload, request)
         # Only caller-set fields reach the core contract, so a request without
         # extension fields still resolves to schema 1.0.0.
         body = (
@@ -2486,9 +2532,7 @@ def create_app(
             request.app.state,
             decision_request,
         )
-        if receipt_requested:
-            return _with_decision_receipt(request.app.state, result.to_dict())
-        return result.to_dict()
+        return _signed_decision(request.app.state, decision_request, result).to_dict()
 
     @app.post(
         _SYSTEM_ONE_PATH,

@@ -5238,22 +5238,8 @@
     },
     "/v1/decisions": {
       "post": {
-        "description": "Evaluate a bounded local decision and return a typed review result.\n\nThe body is either an OpenMed decision request or an OpenAI-compatible\nDecisions body; the response uses the same shape as the request.",
+        "description": "Evaluate a bounded local decision and return a typed review result.\n\nThe body is either an OpenMed decision request or an OpenAI-compatible\nDecisions body; the response uses the same shape as the request and\ncarries a policy receipt.",
         "operationId": "fixed_option_decision_v1_decisions_post",
-        "parameters": [
-          {
-            "description": "Opt in to the OpenMed 5.0 response shape: add a `receipt` member holding a policy receipt. Equivalent to the request header `Prefer: return=receipt`.",
-            "in": "query",
-            "name": "include_receipt",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Opt in to the OpenMed 5.0 response shape: add a `receipt` member holding a policy receipt. Equivalent to the request header `Prefer: return=receipt`.",
-              "title": "Include Receipt",
-              "type": "boolean"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -5279,54 +5265,10 @@
                 "schema": {
                   "oneOf": [
                     {
-                      "$id": "https://openmed.dev/schemas/decision-result/1.2.0",
+                      "$id": "https://openmed.dev/schemas/decision-result/2.0.0",
                       "$schema": "https://json-schema.org/draft/2020-12/schema",
                       "additionalProperties": false,
                       "allOf": [
-                        {
-                          "else": {
-                            "required": [
-                              "questions",
-                              "level_scores",
-                              "expected_level"
-                            ]
-                          },
-                          "if": {
-                            "properties": {
-                              "schema_version": {
-                                "const": "1.0.0"
-                              }
-                            }
-                          },
-                          "then": {
-                            "not": {
-                              "anyOf": [
-                                {
-                                  "required": [
-                                    "questions"
-                                  ]
-                                },
-                                {
-                                  "required": [
-                                    "level_scores"
-                                  ]
-                                },
-                                {
-                                  "required": [
-                                    "expected_level"
-                                  ]
-                                }
-                              ]
-                            },
-                            "properties": {
-                              "mode": {
-                                "not": {
-                                  "const": "question_set"
-                                }
-                              }
-                            }
-                          }
-                        },
                         {
                           "else": {
                             "properties": {
@@ -5492,18 +5434,18 @@
                               "type": "string"
                             },
                             "minimum_confidence": {
-                              "maximum": 1,
-                              "minimum": 0,
+                              "maximum": 1.0,
+                              "minimum": 0.0,
                               "type": "number"
                             },
                             "minimum_margin": {
-                              "maximum": 1,
-                              "minimum": 0,
+                              "maximum": 1.0,
+                              "minimum": 0.0,
                               "type": "number"
                             },
                             "multi_label_threshold": {
-                              "maximum": 1,
-                              "minimum": 0,
+                              "maximum": 1.0,
+                              "minimum": 0.0,
                               "type": "number"
                             },
                             "out_of_domain_digest": {
@@ -5558,16 +5500,16 @@
                           "type": "string"
                         },
                         "confidence": {
-                          "maximum": 1,
-                          "minimum": 0,
+                          "maximum": 1.0,
+                          "minimum": 0.0,
                           "type": [
                             "number",
                             "null"
                           ]
                         },
                         "expected_level": {
-                          "maximum": 63,
-                          "minimum": 0,
+                          "maximum": 63.0,
+                          "minimum": 0.0,
                           "type": [
                             "number",
                             "null"
@@ -5581,7 +5523,7 @@
                             "additionalProperties": false,
                             "properties": {
                               "index": {
-                                "minimum": 0,
+                                "minimum": 0.0,
                                 "type": "integer"
                               },
                               "level": {
@@ -5589,8 +5531,8 @@
                                 "type": "string"
                               },
                               "score": {
-                                "maximum": 1,
-                                "minimum": 0,
+                                "maximum": 1.0,
+                                "minimum": 0.0,
                                 "type": "number"
                               }
                             },
@@ -5605,8 +5547,8 @@
                           "type": "array"
                         },
                         "margin": {
-                          "maximum": 1,
-                          "minimum": 0,
+                          "maximum": 1.0,
+                          "minimum": 0.0,
                           "type": [
                             "number",
                             "null"
@@ -5628,7 +5570,7 @@
                             "additionalProperties": false,
                             "properties": {
                               "index": {
-                                "minimum": 0,
+                                "minimum": 0.0,
                                 "type": "integer"
                               },
                               "option": {
@@ -5636,8 +5578,8 @@
                                 "type": "string"
                               },
                               "score": {
-                                "maximum": 1,
-                                "minimum": 0,
+                                "maximum": 1.0,
+                                "minimum": 0.0,
                                 "type": "number"
                               }
                             },
@@ -5703,16 +5645,16 @@
                                 ]
                               },
                               "confidence": {
-                                "maximum": 1,
-                                "minimum": 0,
+                                "maximum": 1.0,
+                                "minimum": 0.0,
                                 "type": [
                                   "number",
                                   "null"
                                 ]
                               },
                               "expected_level": {
-                                "maximum": 63,
-                                "minimum": 0,
+                                "maximum": 63.0,
+                                "minimum": 0.0,
                                 "type": [
                                   "number",
                                   "null"
@@ -5723,7 +5665,7 @@
                                   "additionalProperties": false,
                                   "properties": {
                                     "index": {
-                                      "minimum": 0,
+                                      "minimum": 0.0,
                                       "type": "integer"
                                     },
                                     "level": {
@@ -5731,8 +5673,8 @@
                                       "type": "string"
                                     },
                                     "score": {
-                                      "maximum": 1,
-                                      "minimum": 0,
+                                      "maximum": 1.0,
+                                      "minimum": 0.0,
                                       "type": "number"
                                     }
                                   },
@@ -5747,8 +5689,8 @@
                                 "type": "array"
                               },
                               "margin": {
-                                "maximum": 1,
-                                "minimum": 0,
+                                "maximum": 1.0,
+                                "minimum": 0.0,
                                 "type": [
                                   "number",
                                   "null"
@@ -5769,7 +5711,7 @@
                                   "additionalProperties": false,
                                   "properties": {
                                     "index": {
-                                      "minimum": 0,
+                                      "minimum": 0.0,
                                       "type": "integer"
                                     },
                                     "option": {
@@ -5777,8 +5719,8 @@
                                       "type": "string"
                                     },
                                     "score": {
-                                      "maximum": 1,
-                                      "minimum": 0,
+                                      "maximum": 1.0,
+                                      "minimum": 0.0,
                                       "type": "number"
                                     }
                                   },
@@ -5829,8 +5771,8 @@
                                 "type": "object"
                               },
                               "scalar_score": {
-                                "maximum": 1,
-                                "minimum": 0,
+                                "maximum": 1.0,
+                                "minimum": 0.0,
                                 "type": [
                                   "number",
                                   "null"
@@ -5891,7 +5833,7 @@
                         },
                         "receipt": {
                           "additionalProperties": false,
-                          "description": "Policy receipt (platform contract item P1), present only when the request opted in. Signed with HMAC-SHA256 when the service has a receipt signing key; otherwise `signature` is null.",
+                          "description": "Value-free policy receipt of the decision (platform contract item P1). Signed with HMAC-SHA256 when the issuing service has a receipt signing key; otherwise `signature` is null.",
                           "properties": {
                             "count_bands": {
                               "additionalProperties": {
@@ -5906,8 +5848,8 @@
                             },
                             "counts": {
                               "additionalProperties": {
-                                "maximum": 9007199254740991,
-                                "minimum": 0,
+                                "maximum": 9007199254740991.0,
+                                "minimum": 0.0,
                                 "type": "integer"
                               },
                               "maxProperties": 256,
@@ -6001,13 +5943,13 @@
                                     "description": "Journey text_span coordinates; end must be greater than start.",
                                     "properties": {
                                       "end": {
-                                        "maximum": 9007199254740991,
-                                        "minimum": 1,
+                                        "maximum": 9007199254740991.0,
+                                        "minimum": 1.0,
                                         "type": "integer"
                                       },
                                       "start": {
-                                        "maximum": 9007199254740990,
-                                        "minimum": 0,
+                                        "maximum": 9007199254740990.0,
+                                        "minimum": 0.0,
                                         "type": "integer"
                                       }
                                     },
@@ -6224,8 +6166,8 @@
                           "type": "object"
                         },
                         "scalar_score": {
-                          "maximum": 1,
-                          "minimum": 0,
+                          "maximum": 1.0,
+                          "minimum": 0.0,
                           "type": [
                             "number",
                             "null"
@@ -6233,9 +6175,7 @@
                         },
                         "schema_version": {
                           "enum": [
-                            "1.0.0",
-                            "1.1.0",
-                            "1.2.0"
+                            "2.0.0"
                           ],
                           "type": "string"
                         },
@@ -6273,6 +6213,9 @@
                         "scalar_score",
                         "confidence",
                         "margin",
+                        "questions",
+                        "level_scores",
+                        "expected_level",
                         "calibration",
                         "backend",
                         "access",
@@ -6282,7 +6225,8 @@
                         "autonomous_action",
                         "schema_version",
                         "compatibility_policy",
-                        "extensions"
+                        "extensions",
+                        "receipt"
                       ],
                       "title": "OpenMed Fixed-Option Decision Result",
                       "type": "object"
@@ -6313,8 +6257,8 @@
                                     "type": "string"
                                   },
                                   "probability": {
-                                    "maximum": 1,
-                                    "minimum": 0,
+                                    "maximum": 1.0,
+                                    "minimum": 0.0,
                                     "type": [
                                       "number",
                                       "null"
@@ -6363,8 +6307,8 @@
                                     ]
                                   },
                                   "confidence": {
-                                    "maximum": 1,
-                                    "minimum": 0,
+                                    "maximum": 1.0,
+                                    "minimum": 0.0,
                                     "type": [
                                       "number",
                                       "null"
@@ -6378,8 +6322,8 @@
                                       "additionalProperties": false,
                                       "properties": {
                                         "probability": {
-                                          "maximum": 1,
-                                          "minimum": 0,
+                                          "maximum": 1.0,
+                                          "minimum": 0.0,
                                           "type": "number"
                                         },
                                         "value": {
@@ -6433,8 +6377,8 @@
                                     ]
                                   },
                                   "confidence": {
-                                    "maximum": 1,
-                                    "minimum": 0,
+                                    "maximum": 1.0,
+                                    "minimum": 0.0,
                                     "type": [
                                       "number",
                                       "null"
@@ -6451,12 +6395,12 @@
                                           "type": "string"
                                         },
                                         "probability": {
-                                          "maximum": 1,
-                                          "minimum": 0,
+                                          "maximum": 1.0,
+                                          "minimum": 0.0,
                                           "type": "number"
                                         },
                                         "value": {
-                                          "minimum": 0,
+                                          "minimum": 0.0,
                                           "type": "integer"
                                         }
                                       },
@@ -6471,7 +6415,7 @@
                                     "type": "array"
                                   },
                                   "score": {
-                                    "minimum": 0,
+                                    "minimum": 0.0,
                                     "type": [
                                       "number",
                                       "null"
@@ -6635,18 +6579,18 @@
                                   "type": "string"
                                 },
                                 "minimum_confidence": {
-                                  "maximum": 1,
-                                  "minimum": 0,
+                                  "maximum": 1.0,
+                                  "minimum": 0.0,
                                   "type": "number"
                                 },
                                 "minimum_margin": {
-                                  "maximum": 1,
-                                  "minimum": 0,
+                                  "maximum": 1.0,
+                                  "minimum": 0.0,
                                   "type": "number"
                                 },
                                 "multi_label_threshold": {
-                                  "maximum": 1,
-                                  "minimum": 0,
+                                  "maximum": 1.0,
+                                  "minimum": 0.0,
                                   "type": "number"
                                 },
                                 "out_of_domain_digest": {
@@ -6757,7 +6701,7 @@
                         },
                         "receipt": {
                           "additionalProperties": false,
-                          "description": "Policy receipt (platform contract item P1), present only when the request opted in. Signed with HMAC-SHA256 when the service has a receipt signing key; otherwise `signature` is null.",
+                          "description": "Policy receipt (platform contract item P1) of the decision. Signed with HMAC-SHA256 when the service has a receipt signing key; otherwise `signature` is null.",
                           "properties": {
                             "count_bands": {
                               "additionalProperties": {
@@ -6772,8 +6716,8 @@
                             },
                             "counts": {
                               "additionalProperties": {
-                                "maximum": 9007199254740991,
-                                "minimum": 0,
+                                "maximum": 9007199254740991.0,
+                                "minimum": 0.0,
                                 "type": "integer"
                               },
                               "maxProperties": 256,
@@ -6867,13 +6811,13 @@
                                     "description": "Journey text_span coordinates; end must be greater than start.",
                                     "properties": {
                                       "end": {
-                                        "maximum": 9007199254740991,
-                                        "minimum": 1,
+                                        "maximum": 9007199254740991.0,
+                                        "minimum": 1.0,
                                         "type": "integer"
                                       },
                                       "start": {
-                                        "maximum": 9007199254740990,
-                                        "minimum": 0,
+                                        "maximum": 9007199254740990.0,
+                                        "minimum": 0.0,
                                         "type": "integer"
                                       }
                                     },
@@ -7068,7 +7012,8 @@
                       },
                       "required": [
                         "model",
-                        "answers"
+                        "answers",
+                        "receipt"
                       ],
                       "title": "OpenAI-compatible Decisions Response",
                       "type": "object"
@@ -7077,32 +7022,11 @@
                 }
               }
             },
-            "description": "A calibrated decision in the shape of the request: an OpenMed result for an OpenMed request, or an OpenAI-compatible Decisions response for that body.",
+            "description": "A calibrated decision in the shape of the request: an OpenMed result document (schema 2.0.0) for an OpenMed request, or an OpenAI-compatible Decisions response for that body. Both carry a policy receipt.",
             "headers": {
-              "Deprecation": {
-                "description": "Announcement date for the legacy receipt-free representation. Sent only when the request did not opt in to a receipt.",
-                "example": "@1794069192",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Link": {
-                "description": "Migration guide for the receipt-free representation. Sent only when the request did not opt in to a receipt.",
-                "example": "<https://openmed.life/docs/migration/#policy-receipts>; rel=\"deprecation\"",
-                "schema": {
-                  "type": "string"
-                }
-              },
               "Preference-Applied": {
-                "description": "`return=receipt` when the request sent `Prefer: return=receipt` and the response carries a `receipt` member.",
+                "description": "`return=receipt` when the request sent `Prefer: return=receipt`. Every decision response carries a `receipt` member, so the preference is always honoured.",
                 "example": "return=receipt",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Vary": {
-                "description": "Always includes `Prefer`: the body depends on it.",
-                "example": "Prefer",
                 "schema": {
                   "type": "string"
                 }
