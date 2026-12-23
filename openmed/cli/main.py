@@ -694,6 +694,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .intended_use import add_intended_use_command
 
     add_intended_use_command(subparsers)
+    from .router import add_router_command
+
+    add_router_command(subparsers)
     _add_models_command(subparsers)
     add_registry_command(subparsers)
     _add_release_command(subparsers)

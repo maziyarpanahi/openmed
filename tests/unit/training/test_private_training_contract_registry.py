@@ -231,6 +231,10 @@ def test_contract_ids_do_not_collide_with_packaged_schema_ids() -> None:
     registry = default_schema_contract_registry()
 
     for contract in registry.contracts():
+        if contract.kind == "file":
+            # A file contract describes a packaged schema, so it shares its id.
+            assert contract.schema_id in packaged
+            continue
         assert not set(contract.ids) & packaged
 
 

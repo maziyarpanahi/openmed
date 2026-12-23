@@ -229,18 +229,244 @@ provider of that route serves the call. A context that leaves out its data
 class counts as `raw_text`. The same table and context always give the same
 decision.
 
+### Task allow-lists
+
+Callers name a model, not a purpose, so every route also declares the tasks
+it allows. Tasks come from a closed vocabulary: `chat`, `summarize`,
+`extract`, `classify`, `deidentify` and `code_lookup`. A route without a
+`tasks` list, or with a task outside the vocabulary, fails to load. A request
+names its task in the `x-openmed-task` header; without the header the
+surface's default applies (`chat` for `proxy`, `gateway` and `mcp`,
+`classify` for `decisions`). `request_task(surface, headers)` returns that
+value. A task outside the vocabulary, or one that no route serving the
+surface and model alias lists, is denied with `task_not_allowed`, and the task
+string is never echoed.
+
+### Route-table files
+
+Operators keep route tables in TOML (or JSON) files. The format is the
+registered JSON Schema `model_route_table.schema.json`
+(`https://openmed.life/schemas/model_route_table.schema.json`), and
+`RouteTable.from_file(path)`, `RouteTable.from_toml(text)` and
+`RouteTable.from_mapping(document)` validate every table against it before
+any other check. `schema_version` is optional; a table without it is
+version 1. Unknown keys are refused.
+
+A table that keeps every call in process:
+
+```toml
+schema_version = 1
+
+[[providers]]
+provider_id = "local-deid"
+api_shape = "openmed_local"
+egress_class = "local_only"
+
+[[routes]]
+route_id = "proxy-local"
+surface = "proxy"
+tasks = ["summarize", "extract"]
+models = ["*"]
+providers = ["local-deid"]
+data_class = "raw_text"
+```
+
+A table that keeps raw text local and sends redacted chat to one public
+provider:
+
+```toml
+schema_version = 1
+
+[[providers]]
+provider_id = "local-summarizer"
+api_shape = "openmed_local"
+egress_class = "local_only"
+
+[[providers]]
+provider_id = "hosted-chat"
+api_shape = "openai_chat"
+egress_class = "public_internet"
+endpoint = "https://llm.example.com/v1/chat/completions"
+credential_file = "/run/secrets/hosted-chat-key"
+
+[[routes]]
+route_id = "gateway-chat"
+surface = "gateway"
+tasks = ["chat"]
+models = ["hosted-model"]
+providers = ["hosted-chat"]
+data_class = "redacted_text"
+
+[[routes]]
+route_id = "gateway-local"
+surface = "gateway"
+tasks = ["chat", "summarize"]
+models = ["*"]
+providers = ["local-summarizer"]
+data_class = "raw_text"
+```
+
+A refused table raises `ModelRouteError` with a reason code and the JSON
+pointer of the offending field, never its value. A missing `egress_class` on
+the second provider fails with `missing_field` at `/providers/1/egress_class`,
+and an unknown `fallback` key on the first route fails with `unknown_field`
+at `/routes/0/fallback`. Other schema codes are `invalid_type`,
+`invalid_value` and `duplicate_value`. Semantic refusals carry a pointer too,
+for example `provider_not_declared` at `/routes/0/providers/1` or
+`egress_class_mismatch` at `/providers/0/egress_class`. `from_file` reads at
+most 1 MiB, picks the parser from the `.toml` or `.json` suffix, and reports
+`invalid_toml`, `invalid_json`, `route_table_unreadable` or
+`route_table_too_large` without the path or content.
+
+### Check and explain from the CLI
+
+`openmed router check` validates a table offline with the same loader and
+prints the effective providers and routes, with endpoint digests instead of
+URLs and `file` or `none` instead of credential paths:
+
+```bash
+openmed router check routes.toml
+openmed router check routes.toml --json
+```
+
+It exits 0 for a valid table. For an invalid one it exits 1 and prints the
+reason code and JSON pointer (`"valid": false`, `reason_code`, `pointer` with
+`--json`).
+
+`openmed router explain` resolves one synthetic call and prints the decision
+the router returns: outcome, reason code, route, provider, egress class,
+endpoint digest and table digest.
+
+```bash
+openmed router explain --surface gateway --task chat --model hosted-model \
+  --data-class redacted_text --tripwire-passed routes.toml
+```
+
+`--data-class` defaults to `raw_text`, the router's assumption when a caller
+does not say what it sends. `explain` also shows whether offline mode is on
+(`offline_mode` and `offline_mode_source` in the `--json` context); add
+`--offline` to preview how the table resolves in offline mode. `explain`
+exits 0 when the call is allowed and 1 when it is denied or the table cannot
+be loaded. Neither command echoes the model alias, an endpoint URL, a
+credential path or file content.
+
+### Data-class matrix
+
+The provider a route picks must also be allowed to receive the request's data
+class. The matrix is fixed:
+
+| Data class | `local_only` | `loopback` | `private_network` | `public_internet` |
+| --- | --- | --- | --- | --- |
+| `value_free` | allowed | allowed | allowed | allowed |
+| `redacted_text` | allowed | allowed | tripwire passed | tripwire passed |
+| `raw_text` | allowed | `allow_raw_text = true` | never | never |
+
+Raw text reaches only in-process `local_only` providers, or `loopback`
+providers on a route that sets `allow_raw_text = true`. Remote providers
+receive redacted text only when the caller reports that the outbound tripwire
+passed (`RouteContext(tripwire_passed=True)`). No table can override the
+remote rule: a route that accepts `raw_text` and lists a `private_network` or
+`public_internet` provider, even as a fallback, fails to load with
+`raw_text_to_remote_provider`. A `raw_text` route with a `loopback` provider
+and no `allow_raw_text` fails with `allow_raw_text_required`, and
+`allow_raw_text` on a route that does not accept `raw_text` fails with
+`raw_text_flag_mismatch`. `data_class_denial()` and `route_policy_violation()`
+in `openmed.service.model_router.policy` expose the same checks.
+
+### Fallback never widens egress
+
+A route's first provider is its primary. When the primary passes the matrix
+but its circuit is open, `resolve` tries the route's other providers in order
+and picks the first one that is available, has an egress class no broader
+than the primary's, and passes the matrix. Classes rank `local_only` <
+`loopback` < `private_network` < `public_internet`, so a `local_only` primary
+never fails over to a `loopback`, private-network or public provider, even
+when the data class would allow it. An allowed fallback carries
+`fallback_selected`, `fallback_reason = "primary_circuit_open"` and
+`fallback_from` (the primary's id). When no candidate qualifies, the call is
+denied with `no_eligible_fallback`.
+
+Provider health comes from the service circuit breaker in
+`openmed.service.resilience`, one breaker per provider:
+
+```python
+from openmed.service.model_router import (
+    RouteContext,
+    RouteTable,
+    circuit_availability,
+    provider_circuit_key,
+)
+from openmed.service.resilience import ResilienceManager
+
+table = RouteTable.from_mapping(
+    {
+        "providers": [
+            {"provider_id": "local-a", "api_shape": "openmed_local",
+             "egress_class": "local_only"},
+            {"provider_id": "local-b", "api_shape": "openmed_local",
+             "egress_class": "local_only"},
+        ],
+        "routes": [
+            {"route_id": "proxy-deid", "surface": "proxy",
+             "tasks": ["deidentify"], "models": ["*"],
+             "providers": ["local-a", "local-b"], "data_class": "raw_text"},
+        ],
+    }
+)
+manager = ResilienceManager()
+for _ in range(manager.config.failure_threshold):
+    manager.record_failure(provider_circuit_key("local-a"))
+
+decision = table.resolve(
+    RouteContext(surface="proxy", task="deidentify", model="deid-model"),
+    provider_available=circuit_availability(manager),
+)
+assert decision.reason_code == "fallback_selected"
+assert (decision.provider_id, decision.fallback_from) == ("local-b", "local-a")
+```
+
+In the service, run each provider call through its breaker,
+`manager.execute(provider_circuit_key(decision.provider_id), call)`, so
+failures open the circuit.
+
+Availability is read without reserving the half-open recovery probe. Without
+`provider_available` every provider counts as available.
+
+### Offline and local-only mode
+
+Offline mode closes egress for the router as it does for the rest of OpenMed.
+When `is_local_only()` from `openmed.core.offline` is true
+(`OPENMED_OFFLINE=1`, or `local_only` on the config passed as
+`resolve(..., config=...)`), only `local_only` and `loopback` providers are
+eligible. A winning route whose primary provider is `private_network` or
+`public_internet` is denied with `offline_mode`, before the data-class matrix
+or fallback is considered, and fallback candidates must also be `local_only`
+or `loopback`. A remote primary is not silently swapped for a local provider:
+to serve a task offline, list a local route or a local primary for it. No
+route, allow flag or config value turns the mode off while `OPENMED_OFFLINE`
+is set, and the mode is read on every call.
+
+### Reason codes
+
 There is no implicit default route. `resolve` never raises; it returns a deny
 decision with one of these reason codes:
 
 | Reason code | Meaning |
 | --- | --- |
 | `route_matched` | Allowed: a route applies and its first provider serves the call. |
+| `fallback_selected` | Allowed: the primary's circuit is open and a provider no broader than it serves the call. |
+| `no_eligible_fallback` | Denied: the primary's circuit is open and no available provider no broader than it passes the matrix. |
 | `no_route` | Denied: the table is empty or no route serves the surface, task and model alias. |
+| `offline_mode` | Denied: offline or local-only mode is on and the route's provider is not `local_only` or `loopback`. |
+| `task_not_allowed` | Denied: the task is outside the vocabulary, or no route serving the surface and alias lists it. |
 | `data_class_not_allowed` | Denied: a route serves the call, but none accepts its data class. |
-| `invalid_context` | Denied: the surface, data class, task or model alias is malformed. |
+| `raw_text_not_permitted` | Denied: the matrix forbids raw text for the route's provider. |
+| `tripwire_not_passed` | Denied: redacted text for a remote provider without a passing tripwire. |
+| `invalid_context` | Denied: the surface, data class or model alias is malformed. |
 
 `RouteDecision.to_safe_dict()` holds the outcome, reason code, route id,
-provider id, egress class and the table digest. It never holds the model
+provider id, egress class, fallback reason, fallback source and the table
+digest. It never holds the model
 alias, the task string, the prompt or the response. A table that names an
 undeclared provider, repeats a route id or has an empty `tasks`, `models` or
 `providers` list is refused at load with a value-free `ModelRouteError`.
