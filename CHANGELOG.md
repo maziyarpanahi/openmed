@@ -17,6 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   digest). Resolution denies by default with `no_route`, `invalid_context` or
   `data_class_not_allowed`, never raises, and `RouteDecision.to_safe_dict()`
   carries no request text (#5135).
+- Route privacy-proxy requests through the model router:
+  `openmed.service.privacy_proxy.create_app` takes a `route_table` and
+  per-provider `upstreams`, resolves each request's `model` to a
+  `RouteDecision` on the `proxy` surface before any transport call, and
+  refuses a denied request with `503 privacy_proxy_not_configured` and the
+  router's reason code (`no_route`, `data_class_not_allowed`,
+  `invalid_context`, `api_shape_unsupported`, `provider_transport_missing`).
+  An injected `transport` keeps working as the `local_only` provider
+  `injected-transport`. `openmed.service.model_router.bindings` adds
+  `RouteBinding` and the value-free `ModelRouteDenied` error that the other
+  surfaces reuse (#5143).
 
 ## [4.3.0] - 2026-12-22
 
