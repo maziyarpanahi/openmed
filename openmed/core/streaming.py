@@ -61,7 +61,6 @@ class StreamingDeidentifier:
         model_name: str | None = None,
         confidence_threshold: float = 0.7,
         keep_year: bool = False,
-        shift_dates: Optional[bool] = None,
         date_shift_days: Optional[int] = None,
         keep_mapping: bool = False,
         config: Any = None,
@@ -83,7 +82,6 @@ class StreamingDeidentifier:
         self.max_buffer = int(max_buffer)
         self.method = method
         self.keep_year = keep_year
-        self.shift_dates = shift_dates
         self.date_shift_days = date_shift_days
         self.keep_mapping = keep_mapping
         self.consistent = consistent
@@ -241,7 +239,6 @@ class StreamingDeidentifier:
             stripped,
             method=self.method,
             keep_year=self.keep_year,
-            shift_dates=self.shift_dates,
             date_shift_days=self.date_shift_days,
             keep_mapping=self.keep_mapping,
             consistent=self.consistent,

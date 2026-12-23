@@ -106,18 +106,9 @@ def _normalize_policy(value: Any) -> Optional[str]:
     return canonical_policy_name(str(value))
 
 
-def _normalize_shift_dates(values: dict[str, Any]) -> dict[str, Any]:
+def _check_date_shift_days(values: dict[str, Any]) -> dict[str, Any]:
     method = values.get("method", "mask")
-    shift_dates = values.get("shift_dates")
-    date_shift_days = values.get("date_shift_days")
-
-    if shift_dates is True and method != "shift_dates":
-        values["method"] = "shift_dates"
-        method = "shift_dates"
-    elif shift_dates is False and method == "shift_dates":
-        raise ValueError("shift_dates=false conflicts with method='shift_dates'")
-
-    if date_shift_days is not None and method != "shift_dates":
+    if values.get("date_shift_days") is not None and method != "shift_dates":
         raise ValueError("date_shift_days requires method='shift_dates'")
     return values
 
@@ -216,7 +207,6 @@ if PYDANTIC_V2:
         model_name: str = DEFAULT_PII_MODEL
         confidence_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
         keep_year: bool = False
-        shift_dates: Optional[bool] = None
         date_shift_days: Optional[int] = None
         keep_mapping: bool = False
         policy: Optional[str] = None
@@ -249,10 +239,8 @@ if PYDANTIC_V2:
             return _normalize_policy(value)
 
         @model_validator(mode="after")
-        def _validate_shift_dates(self) -> "DeidentifyArgs":
-            values = _normalize_shift_dates(self.model_dump())
-            for field_name, value in values.items():
-                setattr(self, field_name, value)
+        def _validate_date_shift_days(self) -> "DeidentifyArgs":
+            _check_date_shift_days(self.model_dump())
             return self
 
     class UnloadModelArgs(ToolArgsModel):
@@ -338,7 +326,6 @@ else:  # pragma: no cover
         model_name: str = DEFAULT_PII_MODEL
         confidence_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
         keep_year: bool = False
-        shift_dates: Optional[bool] = None
         date_shift_days: Optional[int] = None
         keep_mapping: bool = False
         policy: Optional[str] = None
@@ -367,8 +354,8 @@ else:  # pragma: no cover
             return _normalize_policy(value)
 
         @root_validator
-        def _validate_shift_dates(cls, values: dict[str, Any]) -> dict[str, Any]:
-            return _normalize_shift_dates(values)
+        def _validate_date_shift_days(cls, values: dict[str, Any]) -> dict[str, Any]:
+            return _check_date_shift_days(values)
 
     class UnloadModelArgs(ToolArgsModel):
         """Arguments for :func:`unload_model`."""
@@ -557,7 +544,6 @@ def deidentify(
     model_name: str = DEFAULT_PII_MODEL,
     confidence_threshold: float = 0.7,
     keep_year: bool = False,
-    shift_dates: Optional[bool] = None,
     date_shift_days: Optional[int] = None,
     keep_mapping: bool = False,
     policy: Optional[str] = None,
@@ -576,7 +562,6 @@ def deidentify(
         model_name=model_name,
         confidence_threshold=confidence_threshold,
         keep_year=keep_year,
-        **({"shift_dates": shift_dates} if shift_dates is not None else {}),
         date_shift_days=date_shift_days,
         keep_mapping=keep_mapping,
         policy=policy,

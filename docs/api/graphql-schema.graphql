@@ -54,7 +54,6 @@ input DeidentifyInput {
   modelName: String! = "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1"
   confidenceThreshold: Float! = 0.7
   keepYear: Boolean! = false
-  shiftDates: Boolean = null
   dateShiftDays: Int = null
   keepMapping: Boolean! = false
   policy: String = null

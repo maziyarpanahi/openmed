@@ -121,7 +121,7 @@ accelerated attention backends.
 
 | v1 surface | Status in 1.9.1 | Replacement | v2 action |
 |---|---|---|---|
-| `deidentify(..., shift_dates=True)` | Deprecated alias, still accepted | `deidentify(..., method="shift_dates")` | Use the method argument before 5.0. |
+| `deidentify(..., shift_dates=True)` | Deprecated alias, still accepted | `deidentify(..., method="shift_dates")` | Use the method argument before 5.0; [removed in 5.0](migration/4.3-to-5.0.md#date-shift-boolean-alias). |
 
 The following compatibility behaviors are not currently deprecated:
 
@@ -310,3 +310,7 @@ separate from the RFC 9745 `Deprecation` and `Link` headers that
 representation (see [Policy receipts](#policy-receipts)). RFC 9745 marks a
 whole resource as deprecated, so a request field that is deprecated uses the
 OpenMed header instead.
+
+OpenMed 5.0 removes the boolean from every surface; see
+[Date shift boolean alias](migration/4.3-to-5.0.md#date-shift-boolean-alias)
+in the 5.0 guide.

@@ -307,20 +307,10 @@ def _normalize_phenotype(value: Any) -> dict[str, Any]:
     return value
 
 
-def _normalize_shift_dates_payload(values: dict[str, Any]) -> dict[str, Any]:
+def _check_date_shift_days_payload(values: dict[str, Any]) -> dict[str, Any]:
     method = values.get("method", "mask")
-    shift_dates = values.get("shift_dates")
-    date_shift_days = values.get("date_shift_days")
-
-    if shift_dates is True and method != "shift_dates":
-        values["method"] = "shift_dates"
-        method = "shift_dates"
-    elif shift_dates is False and method == "shift_dates":
-        raise ValueError("shift_dates=false conflicts with method='shift_dates'")
-
-    if date_shift_days is not None and method != "shift_dates":
+    if values.get("date_shift_days") is not None and method != "shift_dates":
         raise ValueError("date_shift_days requires method='shift_dates'")
-
     return values
 
 
@@ -598,7 +588,6 @@ if PYDANTIC_V2:
         model_name: str = _DEFAULT_PII_MODEL
         confidence_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
         keep_year: bool = False
-        shift_dates: Optional[bool] = None
         date_shift_days: Optional[int] = None
         keep_mapping: bool = False
         policy: Optional[str] = None
@@ -655,16 +644,10 @@ if PYDANTIC_V2:
             return _validate_keep_alive_value(value)
 
         @model_validator(mode="after")
-        def _validate_shift_dates(self) -> "DeidentifyJobRequest":
-            values = _normalize_shift_dates_payload(
-                {
-                    "method": self.method,
-                    "shift_dates": self.shift_dates,
-                    "date_shift_days": self.date_shift_days,
-                }
+        def _validate_date_shift_days(self) -> "DeidentifyJobRequest":
+            _check_date_shift_days_payload(
+                {"method": self.method, "date_shift_days": self.date_shift_days}
             )
-            for field_name, value in values.items():
-                setattr(self, field_name, value)
             return self
 
     class OmopLoadRequest(_StrictModel):
@@ -972,7 +955,6 @@ else:
         model_name: str = _DEFAULT_PII_MODEL
         confidence_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
         keep_year: bool = False
-        shift_dates: Optional[bool] = None
         date_shift_days: Optional[int] = None
         keep_mapping: bool = False
         policy: Optional[str] = None
@@ -1023,8 +1005,8 @@ else:
             return _validate_keep_alive_value(value)
 
         @root_validator
-        def _validate_shift_dates(cls, values: dict[str, Any]) -> dict[str, Any]:
-            return _normalize_shift_dates_payload(values)
+        def _validate_date_shift_days(cls, values: dict[str, Any]) -> dict[str, Any]:
+            return _check_date_shift_days_payload(values)
 
     class OmopLoadRequest(_StrictModel):
         """Request schema for /omop/load."""

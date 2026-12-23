@@ -1282,7 +1282,7 @@ def _add_pii_command(subparsers: argparse._SubParsersAction) -> None:
     deid_parser.add_argument(
         "--shift-dates",
         action="store_true",
-        help="Shift dates by random offset.",
+        help="Shift dates by random offset (same as --method shift_dates).",
     )
     deid_parser.add_argument(
         "--keep-mapping",
@@ -9002,11 +9002,12 @@ def _handle_pii_deidentify(args: argparse.Namespace) -> int:
 
     result = deidentify(
         text,
-        method=args.method,
+        # The CLI flag selects the date-shift method; 5.0 removed the
+        # library's shift_dates boolean.
+        method="shift_dates" if args.shift_dates else args.method,
         model_name=args.model,
         confidence_threshold=args.confidence_threshold,
         keep_year=args.keep_year,
-        **({"shift_dates": args.shift_dates} if args.shift_dates else {}),
         keep_mapping=args.keep_mapping,
         config=config,
     )

@@ -176,7 +176,7 @@
     "since": "4.3",
     "remove_in": "5.0",
     "replacement": "deidentify(method=\"shift_dates\")",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#date-shift-boolean-alias"
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#date-shift-boolean-alias"
   }
 ]

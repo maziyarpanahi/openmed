@@ -501,7 +501,6 @@ class TestBatchProcessor:
             seed=42,
             locale="pt_BR",
             date_shift_days=30,
-            shift_dates=True,
             lang="pt",
             normalize_accents=False,
         )
@@ -515,7 +514,6 @@ class TestBatchProcessor:
         assert kwargs["seed"] == 42
         assert kwargs["locale"] == "pt_BR"
         assert kwargs["date_shift_days"] == 30
-        assert kwargs["shift_dates"] is True
         assert kwargs["lang"] == "pt"
         assert kwargs["normalize_accents"] is False
 

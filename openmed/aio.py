@@ -116,7 +116,6 @@ async def adeidentify(
     model_name: str = _DEFAULT_PII_MODEL,
     confidence_threshold: float = 0.7,
     keep_year: bool = False,
-    shift_dates: Optional[bool] = None,
     date_shift_days: Optional[int] = None,
     patient_key: Optional[str | bytes] = None,
     date_shift_max_days: Optional[int] = None,
@@ -148,9 +147,6 @@ async def adeidentify(
     subject_scope_fingerprint: Optional[str] = None,
 ) -> DeidentificationResult | "AuditReport":
     """De-identify text without blocking the current event loop."""
-    # Forward the deprecated ``shift_dates`` alias only when the caller set it,
-    # so method-only calls stay free of its deprecation warning.
-    alias = {} if shift_dates is None else {"shift_dates": shift_dates}
     return await _run_sync(
         "deidentify",
         text,
@@ -158,7 +154,6 @@ async def adeidentify(
         model_name,
         confidence_threshold,
         keep_year,
-        **alias,
         date_shift_days=date_shift_days,
         patient_key=patient_key,
         date_shift_max_days=date_shift_max_days,
