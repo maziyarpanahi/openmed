@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from scripts.release.check_removals_ledger import LEDGER, _has_marker, validate
+from scripts.release.render_removals_ledger import PAGE, RENDER_COMMAND, main, render
 
 
 def test_committed_ledger():
@@ -118,3 +119,53 @@ def test_entries_need_a_migration_heading_and_the_5_0_release(tmp_path):
         "release: invalid since version",
         "release: remove_in must be 5.0",
     ]
+
+
+def test_committed_page_matches_the_ledger():
+    root = Path(__file__).resolve().parents[3]
+    entries = json.loads((root / LEDGER).read_text(encoding="utf-8"))
+    page = (root / PAGE).read_text(encoding="utf-8")
+
+    assert main(["--root", str(root), "--check"]) == 0
+    rows = [line for line in page.splitlines() if line.startswith("| `")]
+    assert [row.split("`")[1] for row in rows] == [entry["id"] for entry in entries]
+
+
+def test_render_check_reports_a_stale_page_and_the_command(tmp_path, capsys):
+    entry = dict(
+        id="test",
+        surfaces=["python", "rest"],
+        symbols={"openmed/old.py": ["Old", "older"]},
+        status="planned",
+        replacement="New | other[int]",
+        migration_anchor="docs/migration.md#test",
+    )
+    ledger = tmp_path / LEDGER
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(json.dumps([entry]), encoding="utf-8")
+    arguments = ["--root", str(tmp_path)]
+
+    assert main([*arguments, "--check"]) == 1
+    assert main(arguments) == 0
+    assert main([*arguments, "--check"]) == 0
+    capsys.readouterr()
+
+    ledger.write_text(json.dumps([{**entry, "since": "4.3"}]), encoding="utf-8")
+    assert main([*arguments, "--check"]) == 1
+    assert RENDER_COMMAND in capsys.readouterr().out
+
+
+def test_render_uses_dashes_relative_links_and_escaped_cells():
+    entry = dict(
+        id="test",
+        surfaces=["python", "rest"],
+        symbols={"openmed/old.py": ["Old", "older"]},
+        status="planned",
+        replacement="New | other[int]",
+        migration_anchor="docs/migration.md#test",
+    )
+
+    assert render([entry]).splitlines()[-1] == (
+        "| `test` | python, rest | `openmed/old.py`: `Old`, `older` "
+        r"| New \| other\[int\] | planned | - | - | [Guide](../migration.md#test) |"
+    )
