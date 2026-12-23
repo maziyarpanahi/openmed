@@ -346,6 +346,14 @@ the repository root, which needs only the Python standard library. Never edit
 regenerate. `python3 scripts/generate_rest_clients.py --check` fails, naming the
 file, when the committed output is stale.
 
+The `go-rest-client` CI job runs on every pull request. It renders the client
+from `docs/api/openapi.json` and fails, naming `clients/go/client_gen.go`, when
+the committed file differs, whether from a hand edit or from an OpenAPI change
+that was not regenerated. It then requires `gofmt -l .` to print nothing and
+runs `go vet ./...` and `go test ./...` with Go 1.22 and `GOTOOLCHAIN=local`.
+`tests/unit/service/test_go_client_parity.py` runs the same diff in the Python
+suite.
+
 Runnable examples for `New`, `Client.PIIDeidentify`, `Client.PIIDeidentifyStream`
 and `AsAPIError` live in `example_test.go`. They call an in-process
 `httptest` server that returns synthetic JSON, so they need no running service.
