@@ -115,6 +115,7 @@ uv run --no-sync python scripts/security/vulnerability_scan_gate.py \
   --lock-report vulnerability-reports/trivy-lockfile.json \
   --lockfile uv.lock \
   --review-extra-only nltk=nltk \
+  --review-extra-only orjson=orjson \
   --output vulnerability-reports/vulnerability-scan-summary.json
 ```
 
@@ -186,10 +187,41 @@ renewed on 2026-10-20 through 2026-11-03, was retired on 2026-10-28. The
 advisory covers NLTK 3.10.3 and earlier, and the universal lock now resolves
 NLTK 3.10.4, which also fixes
 [GHSA-j456-xh4h-cpf2](https://github.com/advisories/GHSA-j456-xh4h-cpf2).
-`deploy/security/cve-allowlist.yaml` holds no waivers, and the policy remains
-at the HIGH threshold.
+The policy remains at the HIGH threshold.
 
 NLTK is still reachable only through the optional `agents`, `llamaindex`,
 `medspacy`, `quickumls`, and `scrubadub` extras, and the `--review-extra-only
 nltk=nltk` guard above keeps it out of the core closure. Any new waiver needs
 a fresh, time-boxed maintainer decision.
+
+## Time-boxed orjson exception
+
+On 2026-12-22 the scanners began reporting `CVE-2026-120506`
+([GHSA-x24x-6cph-g679](https://github.com/advisories/GHSA-x24x-6cph-g679),
+critical) and `CVE-2026-111182`
+([GHSA-8w9h-qcf8-jg86](https://github.com/advisories/GHSA-8w9h-qcf8-jg86),
+high) for orjson. No orjson release fixes either advisory: the locked 3.11.9
+and the latest 3.13.0 are both affected, so no lock refresh can clear them.
+
+orjson reaches `uv.lock` only through optional extras (the LangGraph SDK,
+Prefect and Stanza install it transitively). OpenMed's source tree never
+imports it, and the `--review-extra-only orjson=orjson` guard fails the gate if
+orjson enters the core closure or a direct import appears. The two waivers in
+`deploy/security/cve-allowlist.yaml` are scoped to the `orjson` package and
+expire on 2027-01-31. Remove them as soon as a fixed orjson release exists;
+renewing them needs a fresh maintainer review.
+
+The same day, pip-audit began reporting `CVE-2026-137940`
+([GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)) for
+Pillow 13.0.0, which is the latest release. The advisory is limited to
+`ImageMath` integer division and modulo, which OpenMed never calls. The
+`docs/security/pip-audit-ignore.toml` entry has the same 2027-01-31 review
+date.
+
+The fixable findings reported on the same day were cleared in the lock rather
+than waived: Docutils moved to 0.23.1 or later, the Snowflake connector to
+4.8.1 or later and Transformers to 5.25.0 or later. The Docutils and
+Transformers floors are `uv` overrides because upstream packages cap them below
+the fixed releases. `indic-nlp-library` lists Sphinx documentation tooling as a
+runtime requirement, and no Sphinx release for Python 3.11 or 3.12 accepts
+Docutils 0.23. GLiNER 0.2.30 caps Transformers below 5.23.

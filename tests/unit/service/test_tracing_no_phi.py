@@ -109,7 +109,9 @@ def span_exporter(
         tracer=provider.get_tracer("openmed.service.test"),
         propagator=TraceContextTextMapPropagator(),
     )
-    monkeypatch.setattr(SERVICE_APP_MODULE, "service_tracing_from_env", lambda: tracing)
+    monkeypatch.setattr(
+        SERVICE_APP_MODULE, "_service_tracing_from_env", lambda: tracing
+    )
     return exporter
 
 

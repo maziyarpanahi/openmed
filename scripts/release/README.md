@@ -33,27 +33,32 @@ OpenMed keeps package-size and core-import budgets in
    python scripts/release/check_import_budget.py
    ```
 
-The committed wheel baseline is 8,687,399 bytes. Its maximum is 9,729,887
-bytes, which provides 12% headroom. A fresh `import openmed` must remain at or
+The committed wheel baseline is 10,570,019 bytes. Its maximum is 11,627,021
+bytes, which provides 10% headroom. A fresh `import openmed` must remain at or
 below 300,000 cumulative microseconds on `ubuntu-latest`, and it must not load
 `jieba`, `opencc`, `pypinyin`, or `indicnlp`.
 
 The baseline records `master` commit
-`174fd485c1539119d6dccebdca9a9526a0f0e7e1`. A clean archived rebuild with uv
-0.11.28 and Hatchling 1.33.0 measured 8,687,399 bytes, 1,772 wheel members,
-SHA-256 `a486d783dc0689e05e3f2b73d0e68baaba91e6cd58e6eb7ba57279118a312179`.
+`c2fb96e5b71d8a24c4d4e14c701b67b2cbb5b6d9`, the v4.2.0 line. A clean archived
+rebuild with Hatchling 1.33.0 measured 10,570,019 bytes, 1,995 wheel members,
+SHA-256 `f9aa793fcd0ee328736f695d6682baa050f38cc569b84f4ac6c77d4fdb293bbf`.
 The refresh PR's build job independently rebuilds the frozen base on
 `ubuntu-latest` and requires its measured size to equal the proposed baseline;
 the local reproduction is not a substitute for that hosted check.
 
-Headroom is normally 10%. This refresh uses 12% once, for the v4.0
-integration: it merges a whole release of changes at once, and its wheel
-measures 9,702,254 bytes (1,881 members), 11.7% above the baseline. The growth
-is first-party Python source for the v4.0 service, export qualification,
-recovery, migration rehearsal and kit release features; the wheel gains no
-model weights, fixtures or build caches. The next refresh returns to 10%.
+The v4.1 and v4.2 releases grew the wheel 8.9% over the v4.0.0 baseline, so
+the v4.3 integration wheel, 10,703,078 bytes (2,032 members), measured 27,512
+bytes over the old maximum. It is 1.3% above this baseline. The growth is
+first-party Python source plus the bundled intended-use registry and other
+JSON schemas, with no model weights, fixtures or build caches. The headroom
+stays at 10%.
 
-The previous baseline, 7,848,985 bytes, recorded `master` commit
+The v4.0.0 baseline, 9,705,060 bytes, recorded `master` commit
+`5b79cae5df6bc22b0fcdc799be480ee4ffc23c57`.
+
+The previous baseline, 8,687,399 bytes, recorded `master` commit
+`174fd485c1539119d6dccebdca9a9526a0f0e7e1` with 12% headroom. Before it,
+7,848,985 bytes recorded `master` commit
 `ac3b2df82fa547a395d6b24722e556d32b2b6c2e`.
 
 The prior baseline, `a88fe2feb699fd1945d053859998e54e00237825`, rebuilds with
@@ -71,6 +76,24 @@ The JSON size report records the wheel size plus total site-packages bytes for
 `openmed`, `openmed[zh]`, and `openmed[indic]`. Each language profile includes
 its byte delta from the core installation. CI uploads this report beside the
 wheel and source distribution in the `dist-packages` artifact.
+
+## Distribution metadata
+
+After building, check that the wheel's `METADATA` and the sdist's `PKG-INFO`
+match `pyproject.toml`, then run twine's strict check:
+
+```bash
+python scripts/release/check_dist_metadata.py --dist-dir dist
+uvx --from 'twine==7.0.0' twine check --strict dist/*
+```
+
+The script compares `Requires-Python`, the `Programming Language :: Python`
+classifiers, the PEP 639 `License-Expression` and the `License-File` entries
+with `[project]`, and confirms every listed license file ships in each
+artifact. `license` must be an SPDX expression string and `license-files` a
+list of literal paths. Failures print one issue code per line (for example
+`wheel: license_expression_mismatch`) and exit 1. The CI build job runs both
+commands right after `uv build`.
 
 ## Bumping a budget
 

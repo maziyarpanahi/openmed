@@ -3,16 +3,27 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
+import copy
 import hashlib
 import json
 import os
+import random
 import time
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
@@ -20,6 +31,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 
 import openmed
+from openmed.core.capabilities import (
+    capability_descriptor,
+    load_capability_descriptor_schema,
+)
 from openmed.core.errors import (
     BudgetExceededError,
     CapabilityError,
@@ -27,6 +42,7 @@ from openmed.core.errors import (
     InferenceError,
     InputError,
     InternalError,
+    LegacyRootedError,
     OpenMedError,
     PolicyError,
 )
@@ -50,9 +66,10 @@ from openmed.structured.decision_interop import (
     openai_decisions_response_schema,
     to_openai_decisions_response,
 )
+from openmed.utils.deprecation import SHIFT_DATES_NOTICE
 from openmed.utils.validation import validate_model_name
 
-from .admission import HttpAdmission
+from .admission import AUTH_SCOPE_KEY, AdmissionRejected, AdmissionTicket, HttpAdmission
 from .auth import (
     DEVELOPMENT_DOCS_EXEMPT_PATHS,
     ROUTE_POLICIES,
@@ -143,9 +160,10 @@ from .journey_resources import (
 from .limits import get_max_text_length
 from .logging import (
     CorrelationIdMiddleware,
+    _service_log_config_from_env,
     current_request_id,
     request_scope_path,
-    service_log_config_from_env,
+    service_log_config_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
     set_access_log_brief,
     set_access_log_grounding,
     set_access_log_model_name,
@@ -178,6 +196,16 @@ from .privacy_gateway import (
     PrivacyGatewayPolicy,
     PrivacyTransportError,
 )
+from .receipts import (
+    RECEIPT_MEMBER,
+    RECEIPT_PREFERENCE,
+    RECEIPT_QUERY_PARAMETER,
+    decision_receipt,
+    deidentification_receipt,
+    prefers_receipt,
+    receipt_issued_at,
+    receipt_signing_keyring_from_env,
+)
 from .replica_state import (
     ASYNC_JOBS,
     AUTH_FAILURE_LIMITER,
@@ -195,9 +223,11 @@ from .request_limits import (
     REQUEST_BODY_TIMEOUT,
     REQUEST_SIZE_INVALID,
     BoundedRequestBodyMiddleware,
+    _request_body_read_limits_from_env,
+    _request_limits_from_env,
     connection_rejection_count,
-    request_body_read_limits_from_env,
-    request_limits_from_env,
+    request_body_read_limits_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
+    request_limits_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
 )
 from .request_signing import install_request_signing
 from .resilience import CircuitBreakerOpenError, circuit_breaker_details
@@ -243,6 +273,7 @@ from .security_profile import (
     evaluate_service_security_profile,
     log_security_profile_report,
 )
+from .signing_keys import SigningKey, SigningKeyError, SigningKeyResolver
 from .smart_backend import (
     SMARTBackendConfig,
     SMARTBackendJobManager,
@@ -259,14 +290,16 @@ from .streaming import (
 from .throttle import (
     ServiceBusyError,
     ServiceThrottle,
+    client_identity,
     current_request_work,
     format_retry_after,
 )
 from .tracing import (
     OpenTelemetryMiddleware,
+    _service_tracing_from_env,
     operational_trace_attributes,
     result_summary_attributes,
-    service_tracing_from_env,
+    service_tracing_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
     set_current_span_attributes,
     trace_service_stage,
 )
@@ -347,12 +380,194 @@ _IDEMPOTENT_JOB_RESPONSES: Dict[int | str, Dict[str, Any]] = {
     },
 }
 _DECISION_PATH = "/v1/decisions"
+# Timestamp of the public P5 migration announcement in issue 5263.
+_RECEIPT_DEPRECATION = "@1794069192"
+_RECEIPT_MIGRATION_LINK = (
+    '<https://openmed.life/docs/migration/#policy-receipts>; rel="deprecation"'
+)
+_RECEIPT_NOTICE_HEADERS = {
+    "Deprecation": {
+        "description": (
+            "Announcement date for the legacy receipt-free representation. "
+            "Sent only when the request did not opt in to a receipt."
+        ),
+        "schema": {"type": "string"},
+        "example": _RECEIPT_DEPRECATION,
+    },
+    "Link": {
+        "description": (
+            "Migration guide for the receipt-free representation. Sent only "
+            "when the request did not opt in to a receipt."
+        ),
+        "schema": {"type": "string"},
+        "example": _RECEIPT_MIGRATION_LINK,
+    },
+    "Preference-Applied": {
+        "description": (
+            "`return=receipt` when the request sent `Prefer: return=receipt` "
+            "and the response carries a `receipt` member."
+        ),
+        "schema": {"type": "string"},
+        "example": RECEIPT_PREFERENCE,
+    },
+    "Vary": {
+        "description": "Always includes `Prefer`: the body depends on it.",
+        "schema": {"type": "string"},
+        "example": "Prefer",
+    },
+}
+_RECEIPT_REQUEST_DESCRIPTION = (
+    "Opt in to the OpenMed 5.0 response shape: add a `receipt` member holding a "
+    "policy receipt. Equivalent to the request header `Prefer: return=receipt`."
+)
+
+
+def _response_receipt_requested(
+    request: Request,
+    response: Response,
+    include_receipt: bool = Query(
+        False,
+        alias=RECEIPT_QUERY_PARAMETER,
+        description=_RECEIPT_REQUEST_DESCRIPTION,
+    ),
+) -> bool:
+    """Resolve the receipt opt-in and set the matching response headers.
+
+    A request opts in with ``Prefer: return=receipt`` or
+    ``include_receipt=true``. Other successful responses keep the 4.x body and
+    announce the receipt-free representation with ``Deprecation`` and
+    ``Link``. Every response varies on ``Prefer``.
+    """
+    preferred = prefers_receipt(request.headers.getlist("prefer"))
+    response.headers.append("Vary", "Prefer")
+    if preferred:
+        response.headers["Preference-Applied"] = RECEIPT_PREFERENCE
+    if preferred or include_receipt:
+        return True
+    response.headers["Deprecation"] = _RECEIPT_DEPRECATION
+    response.headers.append("Link", _RECEIPT_MIGRATION_LINK)
+    return False
+
+
+def _with_deidentification_receipt(
+    app_state: Any,
+    payload: Any,
+    body: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """Return a copy of a de-identification body with its policy receipt."""
+    from openmed.core.policy import canonical_policy_name
+
+    method = body.get("method")
+    receipt = deidentification_receipt(
+        body,
+        input_text=payload.text,
+        method=method if isinstance(method, str) else str(payload.method),
+        policy=canonical_policy_name(payload.policy) if payload.policy else None,
+        issued_at=receipt_issued_at(time.time()),
+        signing_key=_receipt_signing_key(app_state),
+    )
+    # The body may be shared with coalesced requests and the shadow
+    # comparison, so it is copied rather than changed in place.
+    return {**body, RECEIPT_MEMBER: receipt.to_dict()}
+
+
+def _with_decision_receipt(
+    app_state: Any,
+    body: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """Return a copy of a decision body with its policy receipt."""
+    receipt = decision_receipt(
+        body,
+        issued_at=receipt_issued_at(time.time()),
+        signing_key=_receipt_signing_key(app_state),
+    )
+    return {**body, RECEIPT_MEMBER: receipt.to_dict()}
+
+
+def _deidentify_response_schema() -> Dict[str, Any]:
+    """OpenAPI schema of the de-identification body and its optional receipt."""
+    return {
+        "type": "object",
+        "description": (
+            "De-identification result. The `receipt` member is present only "
+            "when the request opted in with `Prefer: return=receipt` or "
+            "`include_receipt=true`; it becomes part of every response in 5.0."
+        ),
+        "properties": {
+            RECEIPT_MEMBER: _policy_receipt_schema_ref(),
+        },
+        "additionalProperties": True,
+    }
+
+
+def _policy_receipt_schema_ref() -> Dict[str, Any]:
+    """Inline the bundled policy receipt schema for the OpenAPI document."""
+    from openmed.core.schemas.span import load_schema
+
+    schema = load_schema("policy_receipt")
+    definitions = schema.pop("$defs", {})
+    for keyword in ("$id", "$schema", "schema_version", "title"):
+        schema.pop(keyword, None)
+
+    def inline(node: Any) -> Any:
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/$defs/"):
+                return inline(copy.deepcopy(definitions[ref[len("#/$defs/") :]]))
+            return {key: inline(value) for key, value in node.items()}
+        if isinstance(node, list):
+            return [inline(item) for item in node]
+        return node
+
+    schema = inline(schema)
+    schema["description"] = (
+        "Policy receipt (platform contract item P1), present only when the "
+        "request opted in. Signed with HMAC-SHA256 when the service has a "
+        "receipt signing key; otherwise `signature` is null."
+    )
+    return schema
+
+
+def _with_optional_receipt(schema: Mapping[str, Any]) -> Dict[str, Any]:
+    """Return ``schema`` with the optional opt-in ``receipt`` member."""
+    document = copy.deepcopy(dict(schema))
+    document.setdefault("properties", {})[RECEIPT_MEMBER] = _policy_receipt_schema_ref()
+    return document
+
+
+def _receipt_signing_key(app_state: Any) -> Optional[SigningKey]:
+    """Return the active receipt signing key, or ``None`` when unconfigured."""
+    resolver = getattr(app_state, "receipt_signing", None)
+    if resolver is None:
+        return None
+    try:
+        return resolver.current().signing_key()
+    except SigningKeyError as exc:
+        raise InternalError(
+            "The configured receipt signing key is unavailable. Restore the "
+            "receipt keyring before retrying.",
+            details={"reason": exc.code},
+        ) from None
+
+
 _MULTIMODAL_PREFLIGHT_PATH = "/experimental/multimodal/preflight"
 _MULTIMODAL_PREFLIGHT_ENV = "OPENMED_SERVICE_EXPERIMENTAL_MULTIMODAL_PREFLIGHT"
 _MANIFEST_HEADER = "X-OpenMed-Manifest"
 _MAX_MANIFEST_HEADER_BYTES = 8192
 _SYSTEM_ONE_PATH = "/v1/systemone"
 _COMPATIBILITY_PATH = "/v1/compatibility"
+CAPABILITIES_PATH = "/v1/capabilities"
+_REST_CLINICAL_ROUTES = {
+    "/analyze": "analyze_text",
+    "/brief": "brief",
+    "/ground": "ground",
+    "/pii/deidentify": "deidentify",
+    "/pii/extract": "extract_pii",
+    "/pii/extract/stream": "extract_pii",
+    "/pii/deidentify/stream": "deidentify",
+    "/v1/decisions": "decisions",
+    "/v1/journey/resources": "journey",
+}
 _MODEL_BACKED_PATHS = frozenset(
     path
     for (_, path), policy in ROUTE_POLICIES.items()
@@ -380,8 +595,10 @@ class _PIIExtractBatchJob:
 _SERVICE_WORK_TASKS: set[asyncio.Future[Any]] = set()
 
 
-class ServiceTimeoutError(RuntimeError):
+class ServiceTimeoutError(RuntimeError, LegacyRootedError):
     """Raised when a request exceeds the configured service timeout."""
+
+    code = "timeout"
 
     def __init__(self, timeout_seconds: float):
         self.timeout_seconds = float(timeout_seconds)
@@ -748,6 +965,7 @@ def _format_validation_details(exc: RequestValidationError) -> list[Dict[str, st
 
 def _attach_runtime(app: FastAPI, runtime: ServiceRuntime) -> None:
     """Persist runtime state on the FastAPI application object."""
+    app.state.shadow_task = None
     app.state.runtime = runtime
     app.state.profile = runtime.profile
     app.state.config = runtime.config
@@ -1328,6 +1546,19 @@ def _install_drain_coordinator(
     state.drain = coordinator
     state.drain_streams = streams
     state.drain_report = None
+    if runtime.shadow_sample_rate:
+        coordinator.register(
+            CallbackDrainParticipant(
+                "shadow_evaluation",
+                priority=20,
+                finish_in_flight=lambda ctx: ctx.wait_until(
+                    lambda: state.shadow_task is None or state.shadow_task.done()
+                ),
+                outstanding=lambda: int(
+                    state.shadow_task is not None and not state.shadow_task.done()
+                ),
+            )
+        )
     for participant in (
         HTTPRequestDrainParticipant(state),
         CallbackDrainParticipant(
@@ -1412,6 +1643,7 @@ def create_app(
     workflow_clock: Optional[Callable[[], int]] = None,
     journey_access_context_provider: Optional[JourneyAccessContextProvider] = None,
     job_payload_key_provider: Optional[KeyProvider] = None,
+    receipt_signing_keyring: Optional[SigningKeyResolver] = None,
 ) -> FastAPI:
     """Create the REST app, optionally enabling single-asset preflight.
 
@@ -1429,6 +1661,12 @@ def create_app(
         job_payload_key_provider: Caller-owned key provider that enables
             encrypted retention of async job payloads. Without it, job payloads
             stay in memory only.
+        receipt_signing_keyring: Caller-owned keyring whose active key signs
+            the opt-in policy receipts on de-identification and decision
+            responses. When omitted, read the
+            ``OPENMED_SERVICE_RECEIPT_SIGNING_*`` variables (see
+            :mod:`openmed.service.receipts`); without either, opt-in receipts
+            are unsigned.
 
     Returns:
         Configured application, without starting its lifespan or an effect executor.
@@ -1444,6 +1682,14 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI):
+        import logging
+
+        from openmed.core.settings_registry import service_setting_findings
+
+        for finding in service_setting_findings(os.environ):
+            logging.getLogger(__name__).warning(
+                "Service setting %s: %s", finding["name"], finding["code"]
+            )
         validate_route_policies(fastapi_app)
         validate_egress_configuration()
         runtime = ServiceRuntime.from_env(
@@ -1537,7 +1783,7 @@ def create_app(
     app.state.metrics = (
         PrometheusMetricsRegistry() if metrics_enabled_from_env() else None
     )
-    app.state.tracing = service_tracing_from_env()
+    app.state.tracing = _service_tracing_from_env()
     install_response_headers(app)
     app.state.openhim_settings = openhim_settings
     app.state.openhim_deidentifier = None
@@ -1546,13 +1792,18 @@ def create_app(
     app.state.journey_access = JourneyAccessGate.from_env(
         provider=journey_access_context_provider
     )
-    app.state.operational_limits = request_limits_from_env()
-    app.state.request_body_read_limits = request_body_read_limits_from_env()
+    app.state.operational_limits = _request_limits_from_env()
+    app.state.request_body_read_limits = _request_body_read_limits_from_env()
     app.state.replica_state = ReplicaStatePolicy.from_env()
     app.state.system_one_enabled = os.getenv(
         "OPENMED_SERVICE_SYSTEM_ONE", ""
     ).strip().lower() in {"true", "1", "yes"}
     app.state.system_one_audit_key = os.urandom(32)
+    app.state.receipt_signing = (
+        receipt_signing_keyring
+        if receipt_signing_keyring is not None
+        else receipt_signing_keyring_from_env()
+    )
     app.state.decision_backend = DETERMINISTIC_DECISION_BACKEND
     app.state.decision_access_policy = DecisionAccessPolicy()
     app.state.decision_calibration_profiles = None
@@ -1972,6 +2223,12 @@ def create_app(
         _: Request,
         exc: OpenMedError,
     ) -> JSONResponse:
+        if isinstance(exc, LegacyRootedError):
+            # Rerooted legacy errors keep their pre-taxonomy handling. Their
+            # builtin bases precede OpenMedError in the MRO, so no handler for
+            # one of them was bypassed; re-raising reaches the catch-all
+            # handler exactly as the unrooted class did.
+            raise exc
         return _openmed_error_response(exc)
 
     @app.exception_handler(IdempotencyError)
@@ -2174,12 +2431,15 @@ def create_app(
                     "OpenMed result for an OpenMed request, or an "
                     "OpenAI-compatible Decisions response for that body."
                 ),
+                "headers": _RECEIPT_NOTICE_HEADERS,
                 "content": {
                     "application/json": {
                         "schema": {
                             "oneOf": [
-                                decision_result_schema(),
-                                openai_decisions_response_schema(),
+                                _with_optional_receipt(decision_result_schema()),
+                                _with_optional_receipt(
+                                    openai_decisions_response_schema()
+                                ),
                             ]
                         }
                     }
@@ -2190,6 +2450,7 @@ def create_app(
     async def fixed_option_decision(
         payload: DecisionsRequestBody,
         request: Request,
+        receipt_requested: bool = Depends(_response_receipt_requested),
     ) -> Any:
         """Evaluate a bounded local decision and return a typed review result.
 
@@ -2198,7 +2459,10 @@ def create_app(
         """
 
         if isinstance(payload, OpenAIDecisionsRequest):
-            return await _openai_compatible_decision(payload, request)
+            answered = await _openai_compatible_decision(payload, request)
+            if receipt_requested and isinstance(answered, Mapping):
+                return _with_decision_receipt(request.app.state, answered)
+            return answered
         # Only caller-set fields reach the core contract, so a request without
         # extension fields still resolves to schema 1.0.0.
         body = (
@@ -2222,6 +2486,8 @@ def create_app(
             request.app.state,
             decision_request,
         )
+        if receipt_requested:
+            return _with_decision_receipt(request.app.state, result.to_dict())
         return result.to_dict()
 
     @app.post(
@@ -2394,6 +2660,37 @@ def create_app(
         runtime = _get_service_runtime(request)
         return runtime.loaded_models()
 
+    @app.get(
+        CAPABILITIES_PATH,
+        response_model=None,
+        tags=["capabilities"],
+        responses={
+            200: {
+                "description": (
+                    "The canonical, value-free capability descriptor of this "
+                    "server: installed backends and surfaces, served public "
+                    "model ids, canonical schema versions, policy profiles and "
+                    "a digest of the descriptor."
+                ),
+                "content": {
+                    "application/json": {"schema": load_capability_descriptor_schema()}
+                },
+            }
+        },
+    )
+    async def capabilities(request: Request) -> Dict[str, Any]:
+        """Return the capability descriptor without paths or settings."""
+        runtime = _get_service_runtime(request)
+        return await run_in_threadpool(
+            capability_descriptor,
+            served_models=runtime.served_model_ids(),
+            enabled_capabilities={
+                _REST_CLINICAL_ROUTES[route.path]
+                for route in app.routes
+                if getattr(route, "path", None) in _REST_CLINICAL_ROUTES
+            },
+        )
+
     @app.post("/models/unload")
     async def unload_models(
         payload: ModelUnloadRequest,
@@ -2519,11 +2816,30 @@ def create_app(
             )
         )
 
-    @app.post("/pii/deidentify")
+    @app.post(
+        "/pii/deidentify",
+        responses={200: {"headers": _RECEIPT_NOTICE_HEADERS}},
+        openapi_extra={
+            "responses": {
+                "200": {
+                    "content": {
+                        "application/json": {
+                            "schema": _deidentify_response_schema(),
+                        }
+                    }
+                }
+            }
+        },
+    )
     async def pii_deidentify(
         payload: PIIDeidentifyRequest,
         request: Request,
+        background_tasks: BackgroundTasks,
+        response: Response,
+        receipt_requested: bool = Depends(_response_receipt_requested),
     ) -> Dict[str, Any]:
+        if payload.shift_dates is not None:
+            response.headers["OpenMed-Deprecation"] = SHIFT_DATES_NOTICE
         set_access_log_model_name(request, payload.model_name)
         runtime = _get_service_runtime(request)
         priority = _request_priority(request)
@@ -2546,13 +2862,37 @@ def create_app(
             ):
                 return await _run_with_timeout(runtime, _model_operation)
 
-        return await _run_maybe_coalesced(
+        active = await _run_maybe_coalesced(
             request,
             "/pii/deidentify",
             payload,
             _operation,
             priority=priority,
         )
+        if (
+            runtime.shadow_sample_rate
+            and runtime.shadow_model != payload.model_name
+            and random.random() < runtime.shadow_sample_rate
+        ):
+            throttle = request.app.state.throttle
+            ticket = runtime.admission_controller.ticket(
+                request.scope.get(AUTH_SCOPE_KEY), transport="rest"
+            )
+            key = client_identity(
+                request, throttle.config.key_by, throttle.config.proxies
+            )
+            background_tasks.add_task(
+                _start_shadow_comparison,
+                request.app.state,
+                runtime,
+                ticket,
+                key,
+                payload,
+                active,
+            )
+        if receipt_requested:
+            return _with_deidentification_receipt(request.app.state, payload, active)
+        return active
 
     @app.post("/pii/deidentify/stream")
     async def pii_deidentify_stream(
@@ -2563,9 +2903,12 @@ def create_app(
         runtime = _get_service_runtime(request)
         events = deidentify_ndjson_stream(payload, runtime)
         controls = NDJSONStreamControls.for_request(request.scope, runtime)
-        return controls.response(
+        response = controls.response(
             _drain_aware_stream(request, events, retain=controls.retain)
         )
+        if payload.shift_dates is not None:
+            response.headers["OpenMed-Deprecation"] = SHIFT_DATES_NOTICE
+        return response
 
     @app.post(_PRIVACY_GATEWAY_PATH)
     async def privacy_gateway_complete(
@@ -3010,6 +3353,8 @@ def create_app(
                 request.headers.getlist(IDEMPOTENCY_KEY_HEADER)
             ),
         )
+        if payload.shift_dates is not None:
+            response.headers["OpenMed-Deprecation"] = SHIFT_DATES_NOTICE
         record = submission.record
         if not submission.created:
             response.headers[IDEMPOTENCY_REPLAYED_HEADER] = "true"
@@ -3083,7 +3428,7 @@ def create_app(
     )
     app.add_middleware(
         CorrelationIdMiddleware,
-        log_config=service_log_config_from_env(),
+        log_config=_service_log_config_from_env(),
         minimal_log_paths=(_MULTIMODAL_PREFLIGHT_PATH,),
     )
     app.add_middleware(
@@ -3536,6 +3881,89 @@ def _pii_extract_payload(
         return response
 
 
+async def _start_shadow_comparison(state, runtime, ticket, key, payload, active):
+    """Retain at most one background task, after the response has been sent."""
+    if (state.shadow_task and not state.shadow_task.done()) or getattr(
+        state, "shutting_down", False
+    ):
+        if runtime.metrics is not None:
+            runtime.metrics.record_shadow("busy")
+        return
+    # A fresh context keeps the active request's trace, request ID and work
+    # tracking out of the comparison, so its spans never join that request.
+    state.shadow_task = asyncio.create_task(
+        _shadow_comparison(state, runtime, ticket, key, payload, active),
+        context=contextvars.Context(),
+    )
+
+
+async def _shadow_comparison(
+    state, runtime, ticket: AdmissionTicket, key, payload, active
+):
+    """After the response body, attempt one local comparison without queuing notes."""
+    from types import SimpleNamespace
+
+    from openmed.core.labels import normalize_label
+    from openmed.eval.shadow_compare import compare_shadow_spans
+
+    def record(code, count=1):
+        if runtime.metrics is not None:
+            runtime.metrics.record_shadow(code, count)
+
+    def spans(result):
+        return [
+            SimpleNamespace(
+                doc_id="current",
+                start=e["start"],
+                end=e["end"],
+                canonical_label=normalize_label(e.get("canonical_label") or e["label"]),
+            )
+            for e in result["pii_entities"]
+        ]
+
+    def compare():
+        if not runtime.get_loader().shadow_models_fit(
+            {payload.model_name, runtime.shadow_model}
+        ):
+            record("budget")
+            return
+        candidate = (
+            payload.model_copy(update={"model_name": runtime.shadow_model})
+            if hasattr(payload, "model_copy")
+            else payload.copy(update={"model_name": runtime.shadow_model})
+        )
+        result = runtime.run_model_request(
+            candidate.model_name,
+            None,
+            lambda: _pii_deidentify_payload(candidate, runtime),
+        )
+        counts = compare_shadow_spans(spans(active), spans(result))
+        record("compared")
+        record("missed_direct_identifiers", counts["missed_direct_identifiers"])
+        for group in counts["by_policy_label"].values():
+            for code, value in group.items():
+                record(code, value)
+
+    permit = slot = None
+    try:
+        permit = await runtime.admission_controller.acquire(ticket, timeout=0)
+        gate = state.throttle.concurrency_gate
+        slot = await gate.acquire(key)
+        if gate.enabled and slot is None:
+            record("busy")
+            return
+        await run_in_threadpool(compare)
+    except AdmissionRejected:
+        record("busy")
+    except Exception:
+        record("error")
+    finally:
+        if slot is not None:
+            slot.release()
+        if permit is not None:
+            permit.release()
+
+
 def _pii_deidentify_payload(
     payload: PIIDeidentifyRequest,
     runtime: ServiceRuntime,
@@ -3559,7 +3987,11 @@ def _pii_deidentify_payload(
             model_name=payload.model_name,
             confidence_threshold=payload.confidence_threshold,
             keep_year=payload.keep_year,
-            shift_dates=payload.shift_dates,
+            **(
+                {"shift_dates": payload.shift_dates}
+                if payload.shift_dates is not None
+                else {}
+            ),
             date_shift_days=payload.date_shift_days,
             keep_mapping=payload.keep_mapping,
             config=runtime.config,

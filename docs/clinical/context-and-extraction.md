@@ -312,6 +312,61 @@ assertion = ClinicalAssertion(
 print(assertion.to_dict())
 ```
 
+## Cross-runtime Assertion Vectors
+
+`tests/fixtures/parity/clinical_assertion_v1.json` pins what
+`assert_context` returns today so a Swift, Kotlin or web port can prove the
+same answers without re-deriving them. The file is synthetic, versioned and
+English-only. Each case carries `id`, `category`, `text`, explicit `sentences`
+offsets, the `target` span and the four `expected` axes. Offsets are
+half-open Unicode scalar offsets, so a non-BMP character counts once. Every
+case is computed as
+`assert_context(text, [target], sentences=sentences)`; because the sentence
+offsets are recorded, the result does not depend on the optional pySBD
+splitter.
+
+Categories cover affirmed controls, forward and backward negation,
+pseudo-negation, possibility, hypothetical, historical, family and other
+experiencers, conditional findings, a `but`/`however` scope break and a cue in
+the previous sentence, with at least three cases each. Each category declares
+its `intended` axes. When today's output contradicts them, the case keeps the
+actual output in `expected` and names the gap in `reference_gap`, so every
+runtime reproduces the current answer and the gap stays visible:
+
+| `reference_gap` | Current behavior |
+|---|---|
+| `no_conditional_axis` | ConText has no conditional value: `Chest pain when climbing stairs.` is affirmed, certain and recent. |
+| `negation_scope_ends_at_or` | `or` ends a negation scope: `cough` in `No fever or cough.` is affirmed. |
+| `negation_scope_ends_at_and` | `and` ends a negation scope too: `cough` in `Denies fever and cough.` is affirmed. |
+
+Cases without a gap have `reference_gap: null`.
+
+`tests/fixtures/parity/context_cues_en_v1.json` is the English cue table the
+ports copy: every `ClinicalCueLexicon` field plus the experiencer family and
+other subject cues, as sorted JSON. The vectors record its SHA-256 as
+`cue_table_sha256`. After changing an English cue, regenerate both with:
+
+```bash
+python scripts/parity/export_context_cues.py
+python scripts/parity/export_context_cues.py --check
+```
+
+`tests/unit/clinical/test_clinical_assertion_vectors.py` recomputes every case,
+checks the gap rule, compares the cue table with the live lexicon and checks
+the digest. A cue edit that is not regenerated fails it.
+
+The Android OpenMedKit port, `com.openmed.openmedkit.clinical.ClinicalContext`,
+bundles a byte-identical copy of the cue table and replays every case in
+`ClinicalAssertionParityTest`; see
+[Android task packs](../android-integration.md#clinical-entities).
+
+OpenMedKit for Swift ships a byte-identical copy of the cue table as
+`swift/OpenMedKit/Sources/OpenMedKit/Resources/clinical/context_cues_en_v1.json`
+and replays every case, gaps included, in `ClinicalAssertionParityTests`. Copy
+the regenerated table there too;
+`tests/unit/clinical/test_swift_context_cue_resource.py` fails while the Swift
+copy is stale.
+
 ## Axis To FHIR Mapping
 
 The context layer emits axis values. A FHIR exporter decides whether and how to
@@ -455,3 +510,104 @@ Medication sig, problem status, family-history, and relation outputs should feed
 the same record shape: normalized text or coding, assertion axes, section or
 experiencer metadata, offsets, and provenance. Keep raw clinical text out of
 audit artifacts unless the caller explicitly owns that PHI boundary.
+
+## Looking up intended use
+
+Use the packaged registry to look up an operation before enabling it. The same
+declaration is available under its stable capability code and its reviewed Python
+entry points. Loading the registry reads local package data.
+
+```python
+from openmed.core.intended_use import load_intended_use_registry
+
+registry = load_intended_use_registry()
+declaration = registry.resolve("openmed.analyze_text")
+assert declaration == registry.resolve("analyze_text")
+assert declaration.regulatory_tier.value == "assistive_review"
+```
+
+Use the more specific `mental_health` declaration when configuring a mental-health
+extraction workflow. The specialty currently has no dedicated Python entry point.
+The `languages` code `und` leaves language support unspecified and `zxx` denotes
+language-independent waveform input. Each declaration lists excluded uses, required
+human oversight and the obligations attached to its tier.
+
+Resolve the versioned notice with `OpenMedDisclaimer.for_capability(code)` from
+`openmed.core.disclaimer`. Display its English `text` and request explicit
+acknowledgement when `requires_acknowledgement` is true. After acknowledgement,
+pass an application-supplied timezone-aware `datetime` to `acknowledge(at=...)`.
+The resulting receipt contains the notice ID, version digest and UTC instant.
+
+
+From the command line, list capabilities by tier or inspect the full declaration
+for a single capability. Both commands accept `--json` for machine-readable output.
+
+```console
+openmed intended-use list --tier restricted
+openmed intended-use show deidentify --json
+```
+
+
+## Restricted clinician review scopes
+
+Applications invoke restricted Python capabilities inside an explicit scope.
+Present the current restricted notice to the qualified reviewer and create the
+acknowledgement only after they accept it. Under that condition:
+
+```python
+from datetime import datetime, timezone
+from openmed.core.clinician_mode import clinician_mode
+from openmed.core.disclaimer import OpenMedDisclaimer
+from openmed.structured import decide
+
+notice = OpenMedDisclaimer.for_tier("restricted")
+ack = notice.acknowledge(at=datetime.now(timezone.utc))
+with clinician_mode(purpose="review", acknowledgement=ack) as receipt:
+    result = decide(request)
+```
+
+The guard covers the entry points listed in the intended-use registry. The
+command line, the REST service and the MCP server cannot open a scope, so
+`openmed decision-qualify` fails with `clinician_mode_required` and their
+decision endpoints return a denied result. Decision calibration evaluation and
+qualification refuse outside a scope instead of reporting every example as
+denied.
+
+The accepted purposes are `review`, `research` and `quality_assurance`.
+The receipt carries the purpose, notice ID and version digest. Structured
+decisions return a denied result outside the scope. Other restricted entry
+points raise `ClinicianModeError("clinician_mode_required")`. Scope exit
+revokes the receipt's authority, including in tasks that inherited its
+context. A receipt is evidence of the scope, not a credential for re-entry.
+The clinical output-use policy continues to deny decision-triggering use.
+
+
+## Displaying crisis resources
+
+Use `CrisisRouting` from `openmed.clinical.crisis_routing` with an explicit
+boolean signal supplied by the host. For example,
+`CrisisRouting().route(capability="mental_health", locale="en-AU", signal=True)`
+returns the mandatory local emergency notice and source-attributed resources.
+Render the returned text even when the list is empty. The kit performs no
+language detection, geolocation, navigation, messaging or phone calls.
+
+The local table at `openmed/clinical/data/crisis_resources.json` records a
+source URL and verification date for each resource. Pass a local file of the
+same shape via `override_file` to replace entries for specified locales.
+Lookup tries the exact tag, then language-region and language-script for a
+three-part tag, then an explicit language-only entry. Unmatched locales get
+the generic message. The router refuses suppression for required or unknown
+capabilities when a signal is present.
+
+
+## Local use-error counts
+
+Create a `UseErrorRecorder` from `openmed.clinical.use_errors` to collect
+counts in memory. Inside `with recorder.capture():`, clinician-mode refusals
+and skipped required acknowledgements increment the corresponding count.
+Use `notice.require_acknowledgement(receipt, capability="decisions")` when a
+host enforces a displayed notice. A host can also explicitly call
+`recorder.record("export_before_review", "decisions", "restricted")` when it
+refuses that action. Each `snapshot()` contains a schema version and sorted
+counts by event code, registered capability and tier. The generic `notice`
+and `clinician_mode` codes identify checks made before choosing a capability.
