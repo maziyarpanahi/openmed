@@ -296,6 +296,11 @@ Expected result:
 Successfully installed openmed-...
 ```
 
+Only need to redact PII and secrets from text? `openmed[pii]` installs ONNX
+Runtime without Torch, and the
+[offline redaction quickstart](docs/offline-redaction-quickstart.md) redacts a
+file or a pipe with no network after a one-time model download.
+
 <table>
 <tr>
 <td width="33%" valign="top">

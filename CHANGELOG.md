@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `docs/offline-redaction-quickstart.md` walks through the slim
+  `openmed[pii]` install: secret redaction with no model, a one-time pinned
+  model download, PII and secret redaction of a file, piped text through
+  `/dev/stdin`, and a report-based exit status for scripts. It is linked from
+  the persona quickstarts and the README quick start, and a test runs every
+  documented command against synthetic samples with sockets and Torch
+  blocked (#5180).
 - `scripts/install/smoke_check.py --artifacts DIR --profile pii` installs the
   built wheel with `[pii]` and a synthetic companion model into a fresh venv.
   It then redacts a synthetic note through the installed `openmed redact` while a
@@ -49,6 +56,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   artifact is the only one that fits a companion wheel. A tiny synthetic ONNX
   PII classifier in `tests/fixtures/onnx/tiny_pii` backs offline runtime
   tests (#5156).
+- Add `openmed.redact`, which redacts PII and secrets in one call and returns
+  one merged, value-free span set with label, offsets and source detector.
+  A secret finding wins over an overlapping credential-labelled PII span,
+  otherwise the longer span wins, and `pii=False` loads no model (#5154).
+
+### Changed
+
+- `openmed redact` and `redact-files` now redact secrets as well as PII by
+  default through `openmed.redact`, add `--secrets/--no-secrets` and
+  `--only {pii,secrets}`, and report `secret_counts` by category, `detectors`
+  and a per-offset `source`. `--only secrets` loads no model, and `--only pii`
+  keeps the 4.x output (#5155).
 
 ## [4.3.0] - 2026-12-22
 
