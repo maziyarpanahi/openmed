@@ -158,6 +158,40 @@ packaging and runtime resolution work in #5158 and #5159 can target the
 ClinicalE5 INT8 artifact at the pinned revision, but the slim install must not
 default to it until the recall gates pass.
 
+### Companion wheel
+
+`packaging/pii-model-en/` builds the `openmed-pii-model-en` wheel. Its
+`manifest.json` pins the ClinicalE5 INT8 repository, revision, licenses and
+the size and sha256 of each of the seven model files. The manifest also
+records `"qualification": {"status": "not_qualified"}` with the reason codes
+above. Weights are never committed. The build reads them from a local
+snapshot, or downloads them from the pinned revision only when you pass
+`--fetch`. It refuses any file whose size or digest differs from the manifest,
+then writes a reproducible wheel: entries are sorted, timestamps come from
+`SOURCE_DATE_EPOCH` (or 1980-01-01), and file modes are fixed.
+
+```bash
+python packaging/pii-model-en/build_wheel.py \
+  --source-dir candidates/clinicale5 --out-dir dist/
+# or, with network access:
+python packaging/pii-model-en/build_wheel.py --fetch --out-dir dist/
+```
+
+Built from the snapshot above with the first command, the wheel is 56,323,149
+bytes and holds 70,376,994 bytes of model files. That is 54% of PyPI's
+default per-file limit. Two builds produced the same wheel sha256
+(`8772dcba61c2ee614c5fe249bb22aa34850c25f671c14e30d99f3391dbbcc0e3`), and
+`twine check` passed. When installed, `openmed_pii_model_en.model_dir()`
+returns the `model/` directory inside the package, and
+`openmed_pii_model_en.verify()` lists any file that no longer matches the
+manifest.
+
+Publishing is a maintainer step, separate from `.github/workflows/publish.yml`.
+The `openmed[pii]` extra does not depend on the companion yet: an unpublished
+requirement would break `uv lock` and every pip install. Add it to the extra
+only after the wheel is on PyPI and a qualified model replaces the pinned
+files.
+
 ## What has to change before bundling
 
 - Close the threshold gap, for example with per-label calibrated thresholds

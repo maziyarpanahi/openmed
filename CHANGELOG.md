@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `packaging/pii-model-en/` builds the `openmed-pii-model-en` companion wheel
+  reproducibly with the standard library. Model files are read from a local
+  snapshot, or fetched with `--fetch` from the Hugging Face revision pinned in
+  `manifest.json`. Every file must match its committed size and sha256 before
+  the wheel is written. The installed package exposes `model_dir()`,
+  `manifest()` and `verify()` and ships LICENSE and NOTICE. The pinned
+  ClinicalE5 INT8 model is marked `not_qualified`, and the wheel is not
+  published or added to `openmed[pii]` (#5158).
 - `openmed[pii]` is the smallest de-identification install: ONNX Runtime,
   `tokenizers` and NumPy, without Torch or Transformers. With only that extra
   installed, `openmed.deidentify()` and `openmed redact` pick the ONNX backend
