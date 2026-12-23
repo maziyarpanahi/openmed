@@ -115,7 +115,7 @@ When a webhook delivery is refused, it stops with `webhook_delivery.error`
 set to `egress_denied` and is not retried. When privacy-gateway forwarding is
 refused, the request fails with `privacy_gateway_transport_error` and reason
 `egress_denied`. When a [privacy-proxy upstream](../service/privacy-proxy.md#remote-upstreams)
-call is refused, the proxy returns HTTP 503 with `privacy_proxy_upstream_denied`
+call is refused, the proxy returns HTTP 503 with `privacy_proxy_not_configured`
 and reason `egress_denied`.
 
 Every decision produces a value-free receipt. It holds the policy version and

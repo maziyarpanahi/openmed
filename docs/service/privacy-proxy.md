@@ -84,7 +84,7 @@ them as usual. Each call runs in this order:
 
 1. **Egress decision.** The [service egress policy](../serving/egress-policy.md)
    must allow the provider origin for the `privacy_gateway` purpose. A denial
-   returns `503 privacy_proxy_upstream_denied` with reason `egress_denied`.
+   returns `503 privacy_proxy_not_configured` with reason `egress_denied`.
    It happens before the credential is read or the body is serialized, so no
    socket is opened.
 2. **Credential.** The key is read from the mounted secret file on every
@@ -202,9 +202,8 @@ replacement map.
 | 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response`; for upstreams `upstream_redirect_refused`, `upstream_unauthorized`, `upstream_rate_limited`, `upstream_client_error`, `upstream_server_error`, `upstream_unexpected_status`, `upstream_unreachable`, `upstream_invalid_response`, `upstream_response_too_large`, `upstream_request_invalid`, `upstream_api_unsupported` |
 | 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk` and restoration reasons |
 | 502 | `privacy_proxy_error` | `privacy_proxy_error` (unexpected failure) |
-| 503 | `privacy_proxy_not_configured` | `missing_transport`, `upstream_credential_unavailable` |
-| 503 | `privacy_proxy_upstream_denied` | `egress_denied` |
-| 504 | `privacy_proxy_upstream_timeout` | `upstream_timeout` |
+| 503 | `privacy_proxy_not_configured` | `missing_transport`; for upstreams `egress_denied`, `upstream_credential_unavailable` |
+| 504 | `privacy_proxy_timeout` | `upstream_timeout` (upstreams) |
 | Stream event | `privacy_proxy_timeout` | `stream_duration_exceeded` |
 
 These checks cover inbound requests only. The transport you inject still

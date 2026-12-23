@@ -382,7 +382,7 @@ def test_egress_denial_returns_503_before_any_request_is_built(
 
     assert response.status_code == 503
     error = response.json()["error"]
-    assert error["code"] == "privacy_proxy_upstream_denied"
+    assert error["code"] == "privacy_proxy_not_configured"
     assert error["details"] == {"reason": "egress_denied"}
     assert built == []
     assert recorder.requests == []

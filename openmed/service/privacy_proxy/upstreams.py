@@ -149,13 +149,16 @@ class PrivacyProxyUpstreamError(PrivacyProxyTransportError):
 class PrivacyProxyUpstreamDeniedError(PrivacyProxyUpstreamError):
     """Raised when the egress policy refuses the upstream call (HTTP 503).
 
+    The response uses the registered ``privacy_proxy_not_configured`` code: no
+    egress rule lets this proxy reach the provider.
+
     Attributes:
         egress_reason_code: The controlled egress-policy reason, for example
             ``no_matching_rule`` or ``budget_exceeded``.
     """
 
     status_code = 503
-    error_code = "privacy_proxy_upstream_denied"
+    error_code = "privacy_proxy_not_configured"
     reason_code = "egress_denied"
 
     def __init__(self, *, egress_reason_code: str = "no_decision") -> None:
@@ -164,10 +167,13 @@ class PrivacyProxyUpstreamDeniedError(PrivacyProxyUpstreamError):
 
 
 class PrivacyProxyUpstreamTimeoutError(PrivacyProxyUpstreamError):
-    """Raised when the upstream does not answer within its timeout (HTTP 504)."""
+    """Raised when the upstream does not answer within its timeout (HTTP 504).
+
+    The response uses the registered ``privacy_proxy_timeout`` code.
+    """
 
     status_code = 504
-    error_code = "privacy_proxy_upstream_timeout"
+    error_code = "privacy_proxy_timeout"
     reason_code = "upstream_timeout"
 
 
