@@ -379,7 +379,7 @@ def test_secret_set_inline_and_as_file_conflicts(tmp_path):
 
 def test_open_secret_file_is_refused_under_prod_without_echo(tmp_path):
     headers_file = tmp_path / "otlp"
-    headers_file.write_text(SENTINEL, encoding="utf-8")
+    headers_file.write_text(f"X-Synthetic={SENTINEL}", encoding="utf-8")
     headers_file.chmod(0o644)
 
     issues = _issues({OTLP_HEADERS_FILE: str(headers_file)})
@@ -607,7 +607,7 @@ def test_offline_check_matches_the_loader_without_opening_files(tmp_path):
             "suggestion": BATCH_MAX_SIZE,
         },
     ]
-    assert check_service_settings({OTLP_HEADERS: "a", OTLP_HEADERS_FILE: "x"}) == [
+    assert check_service_settings({OTLP_HEADERS: "a=b", OTLP_HEADERS_FILE: "x"}) == [
         SettingIssue(OTLP_HEADERS_FILE, "secret_source_conflict")
     ]
 

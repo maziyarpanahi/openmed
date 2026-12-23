@@ -44,6 +44,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mTLS is enabled without a CA bundle, or when a forwarded client-certificate
   header has no trusted proxies. `OPENMED_SERVICE_AUTH_FAILURE_RATE_LIMIT_KEY`
   no longer accepts the 4.x aliases (#5115).
+- Tracing, metrics, access logs, request limits, async jobs, bulk data and the
+  CORS and trusted-host allowlists are built from the validated settings, and
+  `tracing.py`, `metrics.py`, `logging.py`, `limits.py`, `request_limits.py`,
+  `jobs.py`, `bulk_data.py` and `security_headers.py` no longer read the
+  environment. New `*_from_settings` builders sit beside the existing
+  `*_from_env` wrappers, which now load every service setting. The loader
+  rejects OTLP header entries that are not `key=value` and a bulk running
+  ceiling above the retained cap, matches enumerated values
+  case-insensitively, and the environment-variable reference lists every
+  `ServiceSettings` section (#5168).
+
+### Removed
+
+- The service environment helpers deprecated in 4.3:
+  `request_limits_from_env`, `request_body_read_limits_from_env` and
+  `server_connection_limits_from_env` in `openmed.service.request_limits`,
+  `service_log_config_from_env` in `openmed.service.logging`, and
+  `service_trace_config_from_env` and `service_tracing_from_env` in
+  `openmed.service.tracing`, plus the 4.2 import paths
+  `openmed.service.app.request_limits_from_env`,
+  `request_body_read_limits_from_env`, `service_log_config_from_env` and
+  `service_tracing_from_env`. Use the matching `*_from_settings` builders
+  (#5168).
 
 ## [4.3.0] - 2026-12-22
 

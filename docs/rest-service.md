@@ -108,7 +108,9 @@ app = create_app(settings=settings)
 
 Sections follow the module that owns each setting, so
 `OPENMED_SERVICE_BATCH_MAX_SIZE` is `settings.runtime.batch_max_size` and
-`OPENMED_SERVICE_AUTH_ENABLED` is `settings.auth.enabled`.
+`OPENMED_SERVICE_AUTH_ENABLED` is `settings.auth.enabled`. The
+[environment variable reference](configuration/environment-variables.md#service-settings-sections)
+lists every section and its fields.
 `settings.to_safe_dict()` omits secrets and file paths and keeps only the
 origin of URL settings, so it is safe to log.
 
@@ -119,7 +121,13 @@ changing the environment after `create_app()` has no effect on that app. Use
 Authentication, mutual TLS and the live API docs come from the same snapshot,
 and the loader refuses `OPENMED_SERVICE_AUTH_ENABLED=true` without an API-key,
 JWKS or mTLS source, and `OPENMED_SERVICE_MTLS_ENABLED=true` without a CA
-bundle.
+bundle. Tracing, the `/metrics` flag, access logs, request-body and connection
+bounds, async jobs, bulk data roots and the CORS and trusted-host allowlists
+come from it too, through builders such as
+`service_tracing_from_settings(settings)` and
+`request_limits_from_settings(settings)`; the reference launcher
+(`python -m openmed.service.logging`) validates every setting before it starts
+the server.
 
 ## Experimental multimodal preflight
 

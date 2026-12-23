@@ -95,7 +95,7 @@ from .bulk_data import (
     BulkStoragePolicy,
     FHIRBulkJobConfig,
     FHIRBulkJobManager,
-    bulk_job_bounds_from_env,
+    bulk_job_bounds_from_settings,
 )
 from .coalesce import RequestCoalescer, coalescing_key
 from .compatibility import (
@@ -143,7 +143,7 @@ from .jobs import (
     JobDigestPolicy,
     JobStoreSchemaError,
     job_response_payload,
-    parse_jobs_store_path,
+    jobs_store_path_from_settings,
 )
 from .journey_access import (
     JourneyAccessContextProvider,
@@ -160,10 +160,9 @@ from .journey_resources import (
 from .limits import get_max_text_length
 from .logging import (
     CorrelationIdMiddleware,
-    _service_log_config_from_env,
     current_request_id,
     request_scope_path,
-    service_log_config_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
+    service_log_config_from_settings,
     set_access_log_brief,
     set_access_log_grounding,
     set_access_log_model_name,
@@ -171,7 +170,7 @@ from .logging import (
 from .metrics import (
     PROMETHEUS_CONTENT_TYPE,
     PrometheusMetricsRegistry,
-    metrics_enabled_from_env,
+    metrics_enabled_from_settings,
 )
 from .mtls import ServiceMTLS, parse_service_mtls_config
 from .openhim_mediator import (
@@ -223,11 +222,9 @@ from .request_limits import (
     REQUEST_BODY_TIMEOUT,
     REQUEST_SIZE_INVALID,
     BoundedRequestBodyMiddleware,
-    _request_body_read_limits_from_env,
-    _request_limits_from_env,
     connection_rejection_count,
-    request_body_read_limits_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
-    request_limits_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
+    request_body_read_limits_from_settings,
+    request_limits_from_settings,
 )
 from .request_signing import install_request_signing
 from .resilience import CircuitBreakerOpenError, circuit_breaker_details
@@ -297,10 +294,9 @@ from .throttle import (
 )
 from .tracing import (
     OpenTelemetryMiddleware,
-    _service_tracing_from_env,
     operational_trace_attributes,
     result_summary_attributes,
-    service_tracing_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
+    service_tracing_from_settings,
     set_current_span_attributes,
     trace_service_stage,
 )
@@ -988,8 +984,9 @@ def _attach_runtime(app: FastAPI, runtime: ServiceRuntime) -> None:
         if existing_job_queue is not None:
             existing_job_queue.shutdown()
         try:
-            app.state.job_queue = DeidentifyJobQueue.from_env(
+            app.state.job_queue = DeidentifyJobQueue.from_settings(
                 runtime,
+                _app_settings(app),
                 key_provider=getattr(app.state, "job_payload_key_provider", None),
                 digests=getattr(app.state, "job_digests", None),
             )
@@ -1258,8 +1255,9 @@ def _get_job_queue(request: Request) -> DeidentifyJobQueue:
     queue = getattr(request.app.state, "job_queue", None)
     if queue is None:
         runtime = _get_service_runtime(request)
-        queue = DeidentifyJobQueue.from_env(
+        queue = DeidentifyJobQueue.from_settings(
             runtime,
+            _app_settings(request.app),
             key_provider=getattr(request.app.state, "job_payload_key_provider", None),
             digests=getattr(request.app.state, "job_digests", None),
         )
@@ -1374,9 +1372,7 @@ def _create_compatibility_gate(
             # Async jobs are off on this replica, so no job store is shared.
             return SchemaObservation.absent()
         # No queue yet, for example because the store was refused on open.
-        return job_store_observation(
-            parse_jobs_store_path(os.getenv(SERVICE_JOBS_STORE_ENV_VAR))
-        )
+        return job_store_observation(jobs_store_path_from_settings(_app_settings(app)))
 
     return CompatibilityGate(
         local_descriptor(runtime),
@@ -1778,11 +1774,11 @@ def create_app(
         redoc_url=api_docs.redoc_url,
     )
     app.state.settings = settings
-    security_config = parse_service_security_config()
+    security_config = parse_service_security_config(settings)
     app.state.security = security_config
     app.state.job_payload_key_provider = job_payload_key_provider
-    app.state.bulk_storage = BulkStoragePolicy.from_env()
-    app.state.bulk_job_bounds = bulk_job_bounds_from_env()
+    app.state.bulk_storage = BulkStoragePolicy.from_settings(settings)
+    app.state.bulk_job_bounds = bulk_job_bounds_from_settings(settings)
     auth_config = parse_service_auth_config(settings)
     if api_docs.public:
         auth_config = replace(
@@ -1798,11 +1794,13 @@ def create_app(
         authentication_enabled=app.state.auth.enabled or app.state.mtls.enabled
     )
     # One deployment key serves owner, span, document and webhook URL digests.
-    app.state.job_digests = JobDigestPolicy.from_env(key=app.state.job_ownership.key)
-    app.state.metrics = (
-        PrometheusMetricsRegistry() if metrics_enabled_from_env() else None
+    app.state.job_digests = JobDigestPolicy.from_settings(
+        settings, key=app.state.job_ownership.key
     )
-    app.state.tracing = _service_tracing_from_env()
+    app.state.metrics = (
+        PrometheusMetricsRegistry() if metrics_enabled_from_settings(settings) else None
+    )
+    app.state.tracing = service_tracing_from_settings(settings)
     install_response_headers(app)
     app.state.openhim_settings = openhim_settings
     app.state.openhim_deidentifier = None
@@ -1811,8 +1809,10 @@ def create_app(
     app.state.journey_access = JourneyAccessGate.from_env(
         provider=journey_access_context_provider
     )
-    app.state.operational_limits = _request_limits_from_env()
-    app.state.request_body_read_limits = _request_body_read_limits_from_env()
+    app.state.operational_limits = request_limits_from_settings(settings)
+    app.state.request_body_read_limits = request_body_read_limits_from_settings(
+        settings
+    )
     app.state.replica_state = ReplicaStatePolicy.from_env()
     app.state.system_one_enabled = settings.app.system_one
     app.state.system_one_audit_key = os.urandom(32)
@@ -3419,7 +3419,7 @@ def create_app(
         int(max_request_body_bytes)
         if max_request_body_bytes is not None
         else (
-            get_max_text_length() * _REQUEST_BODY_ENCODING_MULTIPLIER
+            get_max_text_length(settings) * _REQUEST_BODY_ENCODING_MULTIPLIER
             + _REQUEST_BODY_OVERHEAD_BYTES
         )
     )
@@ -3445,7 +3445,7 @@ def create_app(
     )
     app.add_middleware(
         CorrelationIdMiddleware,
-        log_config=_service_log_config_from_env(),
+        log_config=service_log_config_from_settings(settings),
         minimal_log_paths=(_MULTIMODAL_PREFLIGHT_PATH,),
     )
     app.add_middleware(

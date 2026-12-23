@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 import time
 from contextlib import contextmanager
@@ -12,8 +11,6 @@ from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
 
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
-
-from openmed.utils.deprecation import deprecated
 
 from .egress import (
     EgressAdapter,
@@ -31,7 +28,7 @@ from .operational import (
     OperationalEvent,
     OperationalState,
 )
-from .secret_files import read_secret_setting
+from .settings import ServiceSettings, parse_setting_value, plain_value
 
 try:  # pragma: no cover - exercised when the optional service extra is absent.
     from opentelemetry import trace
@@ -71,8 +68,6 @@ OTLP_TIMEOUT_ENV_VAR = "OPENMED_SERVICE_OTLP_TIMEOUT_SECONDS"
 DEFAULT_OTLP_TIMEOUT_SECONDS = 10.0
 TRACER_NAME = "openmed.service"
 
-_ENABLED_VALUES = {"1", "true", "yes", "on", "enabled"}
-_DISABLED_VALUES = {"0", "false", "no", "off", "disabled"}
 _SAFE_LABEL_PATTERN = re.compile(r"^[A-Za-z0-9_.:/ -]{1,128}$")
 _CURRENT_TRACING: ContextVar[Optional["ServiceTracing"]] = ContextVar(
     "openmed_service_tracing",
@@ -213,35 +208,65 @@ class OpenTelemetryMiddleware:
                 _CURRENT_TRACING.reset(tracing_token)
 
 
-def _service_trace_config_from_env() -> ServiceTraceConfig:
-    """Implement ``service_trace_config_from_env`` without the deprecation warning."""
-    endpoint = _clean_env_value(os.getenv(OTLP_ENDPOINT_ENV_VAR))
-    enabled = parse_tracing_enabled(
-        os.getenv(TRACING_ENABLED_ENV_VAR),
-        otlp_endpoint=endpoint,
-    )
+def service_trace_config_from_settings(
+    settings: Optional[ServiceSettings] = None,
+) -> ServiceTraceConfig:
+    """Build the tracing configuration from validated service settings.
+
+    Tracing is on when ``OPENMED_SERVICE_TRACING_ENABLED`` is true, or when it
+    is unset and ``OPENMED_SERVICE_OTLP_ENDPOINT`` is configured. A blank flag
+    turns tracing off. Exporter headers come from
+    ``OPENMED_SERVICE_OTLP_HEADERS`` or the secret file named by
+    ``OPENMED_SERVICE_OTLP_HEADERS_FILE``.
+
+    Args:
+        settings: Loaded service settings; defaults to
+            ``ServiceSettings.load()``.
+
+    Returns:
+        The tracing configuration.
+
+    Raises:
+        ServiceSettingsError: If ``settings`` is omitted and a service setting
+            is invalid.
+    """
+    if settings is None:
+        settings = ServiceSettings.load()
+    endpoint = settings.value(OTLP_ENDPOINT_ENV_VAR)
+    if settings.is_set(TRACING_ENABLED_ENV_VAR):
+        enabled = bool(settings.value(TRACING_ENABLED_ENV_VAR))
+    else:
+        enabled = bool(endpoint)
     return ServiceTraceConfig(
         enabled=enabled,
         otlp_endpoint=endpoint,
-        otlp_headers=parse_otlp_headers(read_secret_setting(OTLP_HEADERS_ENV_VAR)),
-        otlp_timeout_seconds=parse_otlp_timeout(os.getenv(OTLP_TIMEOUT_ENV_VAR)),
+        otlp_headers=parse_otlp_headers(
+            plain_value(settings.secret(OTLP_HEADERS_ENV_VAR))
+        ),
+        otlp_timeout_seconds=settings.value(OTLP_TIMEOUT_ENV_VAR),
     )
 
 
-@deprecated(
-    since="4.3",
-    remove_in="5.0",
-    replacement="openmed.core.settings_registry.setting_declarations and openmed config service-check",
-    once=True,
-)
-def service_trace_config_from_env() -> ServiceTraceConfig:
-    """Build tracing settings from environment variables."""
-    return _service_trace_config_from_env()
+def service_tracing_from_settings(
+    settings: Optional[ServiceSettings] = None,
+) -> ServiceTracing:
+    """Create the app-local tracing runtime from validated service settings.
 
+    Args:
+        settings: Loaded service settings; defaults to
+            ``ServiceSettings.load()``.
 
-def _service_tracing_from_env() -> ServiceTracing:
-    """Implement ``service_tracing_from_env`` without the deprecation warning."""
-    config = _service_trace_config_from_env()
+    Returns:
+        A disabled runtime when tracing is off, otherwise a runtime with a
+        tracer provider and, when an endpoint is configured, an egress-guarded
+        OTLP exporter.
+
+    Raises:
+        ServiceSettingsError: If ``settings`` is omitted and a service setting
+            is invalid.
+        RuntimeError: If tracing is on but OpenTelemetry is not installed.
+    """
+    config = service_trace_config_from_settings(settings)
     if not config.enabled:
         return ServiceTracing.disabled(config)
     if _OTEL_IMPORT_ERROR is not None:
@@ -261,17 +286,6 @@ def _service_tracing_from_env() -> ServiceTracing:
         tracer=provider.get_tracer(TRACER_NAME),
         propagator=TraceContextTextMapPropagator(),
     )
-
-
-@deprecated(
-    since="4.3",
-    remove_in="5.0",
-    replacement="openmed.core.settings_registry.setting_declarations and openmed config service-check",
-    once=True,
-)
-def service_tracing_from_env() -> ServiceTracing:
-    """Create the app-local tracing runtime from environment variables."""
-    return _service_tracing_from_env()
 
 
 class _EgressGuardedSpanExporter(SpanExporter or object):  # type: ignore[misc]
@@ -361,20 +375,23 @@ def guarded_otlp_exporter(
 def parse_tracing_enabled(
     raw_value: Optional[str], *, otlp_endpoint: Any = None
 ) -> bool:
-    """Parse the tracing feature flag, treating an endpoint as explicit opt-in."""
+    """Parse the tracing feature flag, treating an endpoint as explicit opt-in.
+
+    Args:
+        raw_value: Raw ``OPENMED_SERVICE_TRACING_ENABLED`` text, or ``None``
+            when unset.
+        otlp_endpoint: Configured OTLP endpoint; an unset flag follows it.
+
+    Returns:
+        Whether tracing is on. A blank flag turns it off.
+
+    Raises:
+        ServiceSettingsError: If the flag is not a boolean. The error names
+            the setting, never the value.
+    """
     if raw_value is None:
         return bool(otlp_endpoint)
-
-    normalized = raw_value.strip().lower()
-    if not normalized:
-        return False
-    if normalized in _ENABLED_VALUES:
-        return True
-    if normalized in _DISABLED_VALUES:
-        return False
-    raise ValueError(
-        f"{TRACING_ENABLED_ENV_VAR} must be a boolean value like 'true' or 'false'"
-    )
+    return bool(parse_setting_value(TRACING_ENABLED_ENV_VAR, raw_value))
 
 
 def parse_otlp_headers(raw_value: Optional[str]) -> dict[str, str]:
@@ -399,16 +416,12 @@ def parse_otlp_headers(raw_value: Optional[str]) -> dict[str, str]:
 
 
 def parse_otlp_timeout(raw_value: Optional[str]) -> float:
-    """Parse the OTLP exporter timeout in seconds."""
-    if raw_value is None or not raw_value.strip():
-        return DEFAULT_OTLP_TIMEOUT_SECONDS
-    try:
-        timeout = float(raw_value)
-    except ValueError as exc:
-        raise ValueError(f"{OTLP_TIMEOUT_ENV_VAR} must be a positive number") from exc
-    if timeout <= 0:
-        raise ValueError(f"{OTLP_TIMEOUT_ENV_VAR} must be a positive number")
-    return timeout
+    """Parse the OTLP exporter timeout in seconds as the settings loader does.
+
+    Raises:
+        ServiceSettingsError: If the value is not a positive finite number.
+    """
+    return parse_setting_value(OTLP_TIMEOUT_ENV_VAR, raw_value)
 
 
 @contextmanager
@@ -591,15 +604,6 @@ def _current_request_id() -> Optional[str]:
     return current_request_id()
 
 
-def _clean_env_value(value: Optional[str]) -> Optional[str]:
-    if value is None:
-        return None
-    cleaned = value.strip()
-    if not cleaned:
-        return None
-    return cleaned
-
-
 __all__ = [
     "DEFAULT_OTLP_TIMEOUT_SECONDS",
     "OTLP_ENDPOINT_ENV_VAR",
@@ -617,8 +621,8 @@ __all__ = [
     "operational_trace_attributes",
     "result_summary_attributes",
     "safe_trace_attributes",
-    "service_trace_config_from_env",
-    "service_tracing_from_env",
+    "service_trace_config_from_settings",
+    "service_tracing_from_settings",
     "set_current_span_attributes",
     "trace_service_stage",
 ]
