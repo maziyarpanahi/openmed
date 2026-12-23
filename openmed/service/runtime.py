@@ -498,12 +498,12 @@ def parse_service_batching_config(
     runtime = settings.runtime
     high_watermark = (
         runtime.batch_high_watermark
-        if settings.is_set(SERVICE_BATCH_HIGH_WATERMARK_ENV_VAR)
+        if settings.has_value(SERVICE_BATCH_HIGH_WATERMARK_ENV_VAR)
         else runtime.batch_max_queue_size
     )
     low_watermark = (
         runtime.batch_low_watermark
-        if settings.is_set(SERVICE_BATCH_LOW_WATERMARK_ENV_VAR)
+        if settings.has_value(SERVICE_BATCH_LOW_WATERMARK_ENV_VAR)
         else max(0, high_watermark // 2)
     )
     return ServiceBatchingConfig(

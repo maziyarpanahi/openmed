@@ -167,7 +167,15 @@ def test_batch_watermarks_derive_from_the_queue_size() -> None:
         _settings(BATCH_HIGH_WATERMARK="30", BATCH_LOW_WATERMARK="10")
     )
 
+    blank = rt.parse_service_batching_config(
+        _settings(
+            BATCH_MAX_QUEUE_SIZE="40", BATCH_HIGH_WATERMARK=" ", BATCH_LOW_WATERMARK=""
+        )
+    )
+
     assert (derived.high_watermark, derived.low_watermark) == (40, 20)
+    # A blank watermark is unset, as in 4.x.
+    assert (blank.high_watermark, blank.low_watermark) == (40, 20)
     assert (explicit_high.high_watermark, explicit_high.low_watermark) == (30, 15)
     assert (explicit_both.high_watermark, explicit_both.low_watermark) == (30, 10)
 
