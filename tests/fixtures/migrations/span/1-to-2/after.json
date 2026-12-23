@@ -1,0 +1,47 @@
+{
+  "schema_version": 2,
+  "doc_id": "synthetic-span-doc",
+  "start": 8,
+  "end": 20,
+  "text_hash": "hmac-sha256:5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+  "entity_type": "SYNTHETIC_RECORD_ID",
+  "canonical_label": "ID_NUM",
+  "policy_label": "DIRECT_IDENTIFIER",
+  "regulatory_tags": [],
+  "score": 0.93,
+  "detector": "rules:regex",
+  "evidence": [
+    {
+      "digest": "hmac-sha256:5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+      "evidence_type": "text",
+      "kind": "text_span",
+      "schema_version": 1,
+      "location": {
+        "end": 20,
+        "start": 8
+      }
+    },
+    {
+      "digest": "sha256:7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+      "evidence_type": "document",
+      "kind": "digest",
+      "schema_version": 1,
+      "media_type": "text/plain"
+    }
+  ],
+  "action": "redact",
+  "replacement": "[ID_NUM]",
+  "reversible_id": null,
+  "section": null,
+  "metadata": {
+    "detection": {
+      "patterns_version": "synthetic-patterns-1",
+      "rule": "synthetic-record-id",
+      "source": "synthetic-fixture",
+      "structure_valid": true,
+      "token_count": 3,
+      "validator": "synthetic-checksum"
+    },
+    "synthetic": true
+  }
+}

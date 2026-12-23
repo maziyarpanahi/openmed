@@ -12,12 +12,6 @@
       "from_version": "1.1.0",
       "to_version": "1.2.0",
       "reason": "Results have the same fields at 1.1.0 and 1.2.0, and the 1.2.0 schema accepts stored 1.0.0 and 1.1.0 results unchanged. migrate_decision_result already relabels them on request."
-    },
-    {
-      "schema": "span",
-      "from_version": "1",
-      "to_version": "2",
-      "reason": "Temporary while the 5.0 span evidence break lands as a stack: the openmed migrate span rule (span 1 -> 2) is registered by #5161 in the same release, which removes this entry. Until then OpenMedSpan.from_dict refuses version 1 spans with an error that names that rule."
     }
   ]
 }

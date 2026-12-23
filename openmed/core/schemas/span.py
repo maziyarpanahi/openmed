@@ -484,6 +484,122 @@ def read_span_v1(payload: Mapping[str, Any]) -> dict[str, Any]:
     return json.loads(json.dumps(record, sort_keys=True))
 
 
+_V1_RECORD_FIELDS: Final = frozenset(
+    {
+        "schema_version",
+        "doc_id",
+        "start",
+        "end",
+        "text_hash",
+        "entity_type",
+        "canonical_label",
+        "policy_label",
+        "regulatory_tags",
+        "score",
+        "detector",
+        "evidence",
+        "action",
+        "replacement",
+        "reversible_id",
+        "section",
+        "metadata",
+    }
+)
+
+
+def unknown_span_evidence_keys(payload: Mapping[str, Any]) -> tuple[str, ...]:
+    """Return the 4.x ``evidence`` keys of a span that the span rule does not know.
+
+    The ``openmed migrate`` span rule (:data:`SPAN_EVIDENCE_MIGRATION_RULE`)
+    knows the detector keys in :data:`DETECTION_EVIDENCE_KEYS` and the 4.3
+    ``refs`` list (:data:`EVIDENCE_REFS_KEY`). Any other key is still moved,
+    with its value, to ``metadata["detection"]``; this function names those
+    keys so tools can report them by name and count, never by value.
+
+    Args:
+        payload: A stored span record.
+
+    Returns:
+        The sorted unknown key names, or an empty tuple when ``evidence`` is
+        not a JSON object.
+    """
+
+    evidence = payload.get("evidence") if isinstance(payload, Mapping) else None
+    if not isinstance(evidence, Mapping):
+        return ()
+    known = {*DETECTION_EVIDENCE_KEYS, EVIDENCE_REFS_KEY}
+    return tuple(sorted(str(key) for key in evidence if key not in known))
+
+
+def migrate_span_v1(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Convert one stored 4.x (schema version 1) span record to version 2.
+
+    This is the ``openmed migrate`` span rule
+    (:data:`SPAN_EVIDENCE_MIGRATION_RULE`). The conversion keeps every value:
+
+    * every 4.x ``evidence`` key except ``refs`` moves, with its value, to
+      ``metadata["detection"]`` (:data:`DETECTION_METADATA_KEY`); keys outside
+      :data:`DETECTION_EVIDENCE_KEYS` move too and are named by
+      :func:`unknown_span_evidence_keys`;
+    * ``evidence`` becomes a list that starts with the span's own text locator
+      (:func:`span_text_locator`, none for an empty range), followed by the
+      4.3 ``refs`` entries that differ from it, in their stored order;
+    * ``schema_version`` becomes 2. Other fields are read with the 4.x rules
+      of :func:`read_span_v1`.
+
+    The result is a version 2 record that :meth:`OpenMedSpan.from_dict`
+    accepts. Converting it again is refused, because it is no longer a
+    version 1 span.
+
+    Args:
+        payload: A version 1 span record.
+
+    Returns:
+        A new version 2 span record.
+
+    Raises:
+        ValueError: The record is not a valid version 1 span, has fields the
+            version 1 schema does not define, or ``metadata["detection"]``
+            already holds a different value for a moved key. Messages name
+            the field and never echo a record value.
+        TypeError: ``evidence``, ``metadata`` or ``metadata["detection"]``
+            is not a JSON object, or ``refs`` is not a list.
+        EvidenceRefError: A ``refs`` entry is not a valid ``EvidenceRef``.
+    """
+
+    if isinstance(payload, Mapping) and not set(payload) <= _V1_RECORD_FIELDS:
+        raise ValueError("span record has fields the version 1 schema does not define")
+    record = read_span_v1(payload)
+    evidence = dict(record.pop("evidence"))
+    refs = evidence.pop(EVIDENCE_REFS_KEY, None)
+    metadata = dict(record["metadata"])
+    if evidence:
+        existing = metadata.get(DETECTION_METADATA_KEY, {})
+        if not isinstance(existing, Mapping):
+            raise TypeError(
+                f'metadata["{DETECTION_METADATA_KEY}"] must be a JSON object'
+            )
+        detection = dict(existing)
+        for key, value in evidence.items():
+            if key in detection and detection[key] != value:
+                raise ValueError(
+                    f'metadata["{DETECTION_METADATA_KEY}"] already holds a '
+                    "different value for a moved evidence key"
+                )
+            detection[key] = value
+        metadata[DETECTION_METADATA_KEY] = detection
+    if refs is not None and not isinstance(refs, list):
+        raise TypeError(f"evidence {EVIDENCE_REFS_KEY} must be a list")
+    own = span_text_locator(record["start"], record["end"], record["text_hash"])
+    stored = parse_span_evidence(refs or [])
+    record.update(
+        schema_version=CURRENT_SCHEMA_VERSION,
+        evidence=[*own, *(ref for ref in stored if ref not in own)],
+        metadata=metadata,
+    )
+    return OpenMedSpan.from_dict(record).to_dict()
+
+
 @dataclass(frozen=True)
 class _SpanFields:
     """The fields :func:`_check_span_fields` validates, for the v1 reader."""
@@ -1135,6 +1251,7 @@ __all__ = [
     "load_schema",
     "load_schema_bundle",
     "load_schema_snapshot",
+    "migrate_span_v1",
     "read_span_v1",
     "relocate_span",
     "schema_aliases",
@@ -1144,4 +1261,5 @@ __all__ = [
     "schema_version_of",
     "parse_span_evidence",
     "span_text_locator",
+    "unknown_span_evidence_keys",
 ]

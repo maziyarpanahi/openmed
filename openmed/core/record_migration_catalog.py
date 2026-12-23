@@ -16,6 +16,9 @@ Registered edges:
 - ``dp_budget_ledger`` unversioned to ``openmed.dp_budget_ledger.v1``, lossy,
   through ``openmed.risk.budget_migration.BudgetLedgerSnapshot`` and checked
   with ``enforce_budget_migration``.
+- ``span`` 1 to 2, lossless, through
+  ``openmed.core.schemas.span.migrate_span_v1`` (the ``span 1 -> 2`` rule that
+  turns stored 4.x span evidence into ``EvidenceRef`` lists).
 """
 
 from __future__ import annotations
@@ -44,9 +47,15 @@ DP_BUDGET_LEDGER_VERSION: Final = "openmed.dp_budget_ledger.v1"
 UNVERSIONED: Final = "unversioned"
 """Version assigned to budget snapshots that carry no ``schema_version``."""
 
+SPAN: Final = "span"
+"""Canonical spans (``span.schema.json``), integer-versioned."""
+
 _REVIEW_PACKET_FIELDS = frozenset({"packet_id", "conflict_id", "fact_ids", "state"})
 _DECISION_RESULT_FIELDS = frozenset(
     {"advisory", "autonomous_action", "mode", "option_scores", "state"}
+)
+_SPAN_FIELDS = frozenset(
+    {"doc_id", "start", "end", "text_hash", "entity_type", "canonical_label"}
 )
 
 
@@ -115,6 +124,10 @@ def register_record_migrations(registry: MigratorRegistry) -> None:
         lossless=False,
         fixture="dp_budget_ledger/unversioned-to-v1",
     )
+    registry.register_schema(SPAN, current_version=2, matcher=_is_span)
+    registry.register_migrator(
+        SPAN, 1, 2, _span_to_2, lossless=True, fixture="span/1-to-2"
+    )
 
 
 def _clinical_review_packet_to_1_1_0(record: dict[str, Any]) -> dict[str, Any]:
@@ -156,6 +169,21 @@ def _dp_budget_snapshot_to_ledger(record: dict[str, Any]) -> dict[str, Any]:
     return migrated
 
 
+def _span_to_2(record: dict[str, Any]) -> dict[str, Any]:
+    from .schemas.span import migrate_span_v1
+
+    return migrate_span_v1(record)
+
+
+def _is_span(record: Mapping[str, Any]) -> bool:
+    version = record.get("schema_version")
+    return (
+        isinstance(version, int)
+        and not isinstance(version, bool)
+        and _SPAN_FIELDS <= record.keys()
+    )
+
+
 def _is_clinical_review_packet(record: Mapping[str, Any]) -> bool:
     return isinstance(record.get("schema_version"), str) and (
         _REVIEW_PACKET_FIELDS <= record.keys()
@@ -181,6 +209,7 @@ __all__ = [
     "DECISION_RESULT",
     "DP_BUDGET_LEDGER",
     "DP_BUDGET_LEDGER_VERSION",
+    "SPAN",
     "UNVERSIONED",
     "BuiltinMigrationError",
     "register_record_migrations",

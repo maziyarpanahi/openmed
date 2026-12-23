@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails when an `announced_breaks` entry, a REST break-allowlist entry or a
   removed ledger entry does not link to a section of it. The removals ledger
   accepts a `removed` status for entries that 5.0 deleted (#5099).
+- `openmed migrate` converts stored 4.x spans with the lossless `span 1 -> 2`
+  rule (`openmed.core.schemas.span.migrate_span_v1`): evidence keys move to
+  `metadata["detection"]`, `evidence` becomes an `EvidenceRef` list led by the
+  span's own text locator, and unknown evidence keys are reported by name and
+  count only. `openmed migrate check` and `openmed migrate records` gain
+  `--write`, which replaces fully losslessly migratable files atomically;
+  both commands stay dry runs by default, and `records` no longer requires
+  `--dry-run` (#5161).
 
 ### Changed
 
