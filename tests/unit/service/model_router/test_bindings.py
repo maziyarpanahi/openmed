@@ -14,6 +14,7 @@ from openmed.service.model_router import (
     ModelProviderError,
     RouteContext,
     RouteTable,
+    RouteTask,
 )
 from openmed.service.model_router.bindings import (
     BINDING_REASON_CODES,
@@ -73,6 +74,7 @@ def _context(model: str, **overrides: Any) -> RouteContext:
         "task": "chat",
         "model": model,
         "data_class": "redacted_text",
+        "tripwire_passed": True,
     }
     values.update(overrides)
     return RouteContext(**values)
@@ -198,7 +200,7 @@ def test_repr_hides_transports() -> None:
 
 
 def test_injected_transport_table_is_one_local_only_wildcard_route() -> None:
-    table = injected_transport_table("gateway", "chat")
+    table = injected_transport_table("gateway")
     binding = RouteBinding(table, {INJECTED_TRANSPORT_PROVIDER_ID: object()})
 
     (provider,) = table.registry.providers
@@ -207,7 +209,7 @@ def test_injected_transport_table_is_one_local_only_wildcard_route() -> None:
     assert provider.egress_class is EgressClass.LOCAL_ONLY
     assert provider.api_shape is ApiShape.OPENMED_LOCAL
     assert route.models == ("*",)
-    assert route.tasks == ("chat",)
+    assert set(route.tasks) == {task.value for task in RouteTask}
     decision = binding.select(
         _context("any-model:v1", surface="gateway"),
     ).decision
@@ -243,3 +245,125 @@ def test_denial_error_pickles_with_its_decision() -> None:
     assert restored.reason_code == "provider_transport_missing"
     assert restored.decision == exc_info.value.decision
     assert str(restored) == str(exc_info.value)
+
+
+def test_remote_provider_needs_a_passing_tripwire() -> None:
+    binding = RouteBinding(_table(), {"hosted-messages": object()})
+
+    with pytest.raises(ModelRouteDenied) as exc_info:
+        binding.select(_context("hosted-model", tripwire_passed=False))
+
+    assert exc_info.value.reason_code == "tripwire_not_passed"
+    assert binding.select(_context("hosted-model")).decision.allowed
+
+
+def test_offline_mode_denies_a_remote_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    binding = RouteBinding(
+        _table(), {"local-chat": object(), "hosted-messages": object()}
+    )
+    monkeypatch.setenv("OPENMED_OFFLINE", "1")
+
+    with pytest.raises(ModelRouteDenied) as exc_info:
+        binding.select(_context("hosted-model"))
+
+    assert exc_info.value.reason_code == "offline_mode"
+    assert binding.select(_context("local-model")).decision.allowed
+
+
+def _fallback_table() -> RouteTable:
+    return RouteTable.from_mapping(
+        {
+            "providers": [
+                {
+                    "provider_id": "primary-gpu",
+                    "api_shape": "openmed_local",
+                    "egress_class": "private_network",
+                    "endpoint": "http://10.0.0.7:8000/v1/complete",
+                },
+                {
+                    "provider_id": "local-chat",
+                    "api_shape": "openmed_local",
+                    "egress_class": "local_only",
+                },
+            ],
+            "routes": [
+                {
+                    "route_id": "chat",
+                    "surface": "proxy",
+                    "tasks": ["chat"],
+                    "models": ["*"],
+                    "providers": ["primary-gpu", "local-chat"],
+                    "data_class": "redacted_text",
+                }
+            ],
+        }
+    )
+
+
+def test_resilience_records_calls_and_fails_over_on_an_open_circuit() -> None:
+    from openmed.service.model_router import provider_circuit_key
+    from openmed.service.resilience import (
+        ResilienceManager,
+        ServiceResilienceConfig,
+    )
+
+    resilience = ResilienceManager(
+        ServiceResilienceConfig(max_attempts=1, failure_threshold=1),
+        sleep=lambda _seconds: None,
+    )
+    calls: list[str] = []
+
+    def primary(text: str, **_: Any) -> str:
+        calls.append("primary")
+        raise RuntimeError("synthetic outage")
+
+    def local(text: str, **_: Any) -> str:
+        calls.append("local")
+        return text
+
+    binding = RouteBinding(
+        _fallback_table(),
+        {"primary-gpu": primary, "local-chat": local},
+        resilience=resilience,
+    )
+
+    first = binding.select(_context("any-model"))
+    with pytest.raises(RuntimeError):
+        first.guarded_transport()("redacted", request_id="r1", metadata={})
+    second = binding.select(_context("any-model"))
+
+    assert first.decision.provider_id == "primary-gpu"
+    assert not resilience.is_available(provider_circuit_key("primary-gpu"))
+    assert second.decision.provider_id == "local-chat"
+    assert second.decision.reason_code == "fallback_selected"
+    assert second.run(lambda: second.transport("redacted")) == "redacted"
+    assert calls == ["primary", "local"]
+
+
+def test_guarded_transport_keeps_the_audit_metadata_of_the_transport() -> None:
+    from openmed.service.resilience import ResilienceManager
+
+    class Audited:
+        def __call__(self, text: str, **_: Any) -> str:
+            return text
+
+        def audit_metadata(self) -> dict[str, str]:
+            return {"type": "Audited", "endpoint_digest": "sha256:fixture"}
+
+    plain = RouteBinding(_table(), {"local-chat": Audited()})
+    guarded = RouteBinding(
+        _table(), {"local-chat": Audited()}, resilience=ResilienceManager()
+    )
+
+    unguarded = plain.select(_context("local-model"))
+    wrapped = guarded.select(_context("local-model")).guarded_transport()
+
+    assert unguarded.guarded_transport() is unguarded.transport
+    assert wrapped("redacted", request_id="r1", metadata={}) == "redacted"
+    assert wrapped.audit_metadata() == {
+        "type": "Audited",
+        "endpoint_digest": "sha256:fixture",
+    }
+    assert "sha256" not in repr(wrapped)

@@ -14,9 +14,13 @@ could carry request text.
 Routes are checked in table order and the first route that applies wins. A
 route applies when its surface equals the context surface, its ``models``
 list holds the model alias (or the explicit wildcard ``"*"``), its ``tasks``
-list holds the task, and the request's data class is no more sensitive than
-the route's ``data_class``. The first provider of the winning route serves the
-call. The same table and the same context always produce the same decision.
+allow-list holds the task (a :class:`RouteTask`), and the request's data class
+is no more sensitive than the route's ``data_class``. The first provider of
+the winning route serves the call when the data-class matrix in
+:mod:`openmed.service.model_router.policy` lets it receive the request: raw
+text only reaches in-process providers (or opted-in loopback ones), and remote
+providers only receive redacted text whose tripwire passed. The same table and
+the same context always produce the same decision.
 
 Decisions are value-free: they carry the outcome, a reason code, the route
 id, the provider id, its egress class and a digest of the table. They never
@@ -60,18 +64,38 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import tomllib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Final, Optional
+from types import MappingProxyType
+from typing import Any, Final, Optional, Union
 
 from openmed.core.errors import ConfigurationError
+from openmed.core.offline import is_local_only
+from openmed.service.model_router.fallback import ProviderAvailability
+from openmed.service.model_router.policy import (
+    DATA_CLASS_DENIAL_CODES,
+    REMOTE_EGRESS_CLASSES,
+    ROUTE_POLICY_VIOLATION_CODES,
+    DataClass,
+    data_class_denial,
+    fallback_eligible,
+    offline_denial,
+    route_policy_violation,
+)
 from openmed.service.model_router.providers import (
+    PROVIDER_REASON_CODES,
     EgressClass,
     ModelProviderError,
     ProviderRegistry,
     ProviderSpec,
+)
+from openmed.service.model_router.schema import (
+    SCHEMA_ERROR_CODES,
+    route_table_schema_error,
 )
 
 
@@ -84,17 +108,34 @@ class RouteSurface(str, Enum):
     DECISIONS = "decisions"
 
 
-class DataClass(str, Enum):
-    """What a request carries, from least to most sensitive.
+class RouteTask(str, Enum):
+    """Closed vocabulary of purposes a model call may serve.
 
-    * ``value_free``: codes, counts, digests and other value-free fields.
-    * ``redacted_text``: text that went through local redaction.
-    * ``raw_text``: text that may hold identifiers.
+    Every route lists the tasks it allows. A call for a task outside this
+    vocabulary, or for a task its route does not list, is denied with
+    ``task_not_allowed``.
     """
 
-    VALUE_FREE = "value_free"
-    REDACTED_TEXT = "redacted_text"
-    RAW_TEXT = "raw_text"
+    CHAT = "chat"
+    SUMMARIZE = "summarize"
+    EXTRACT = "extract"
+    CLASSIFY = "classify"
+    DEIDENTIFY = "deidentify"
+    CODE_LOOKUP = "code_lookup"
+
+
+TASK_HEADER: Final = "x-openmed-task"
+"""Request header that names the task of a model call."""
+
+SURFACE_DEFAULT_TASKS: Final = MappingProxyType(
+    {
+        RouteSurface.PROXY: RouteTask.CHAT,
+        RouteSurface.GATEWAY: RouteTask.CHAT,
+        RouteSurface.MCP: RouteTask.CHAT,
+        RouteSurface.DECISIONS: RouteTask.CLASSIFY,
+    }
+)
+"""Task assumed for a surface when the request does not name one."""
 
 
 class RouteOutcome(str, Enum):
@@ -104,78 +145,150 @@ class RouteOutcome(str, Enum):
     DENY = "deny"
 
 
-ROUTE_DECISION_REASON_CODES: Final = frozenset(
-    {
-        "data_class_not_allowed",
-        "invalid_context",
-        "no_route",
-        "provider_not_declared",
-        "route_matched",
-    }
+ROUTE_DECISION_REASON_CODES: Final = (
+    frozenset(
+        {
+            "data_class_not_allowed",
+            "fallback_selected",
+            "invalid_context",
+            "no_eligible_fallback",
+            "no_route",
+            "offline_mode",
+            "provider_not_declared",
+            "route_matched",
+            "task_not_allowed",
+        }
+    )
+    | DATA_CLASS_DENIAL_CODES
 )
 """Reason codes a :class:`RouteDecision` can carry."""
 
-ROUTE_TABLE_REASON_CODES: Final = frozenset(
-    {
-        "duplicate_route",
-        "duplicate_route_model",
-        "duplicate_route_provider",
-        "duplicate_route_task",
-        "invalid_model_alias",
-        "invalid_route",
-        "invalid_route_id",
-        "invalid_route_table",
-        "invalid_task",
-        "missing_data_class",
-        "provider_not_declared",
-        "route_without_models",
-        "route_without_providers",
-        "route_without_tasks",
-        "unknown_data_class",
-        "unknown_surface",
-    }
+ROUTE_TABLE_REASON_CODES: Final = (
+    frozenset(
+        {
+            "duplicate_route",
+            "duplicate_route_model",
+            "duplicate_route_provider",
+            "duplicate_route_task",
+            "invalid_model_alias",
+            "invalid_route",
+            "invalid_route_id",
+            "invalid_route_table",
+            "invalid_task",
+            "missing_data_class",
+            "provider_not_declared",
+            "route_without_models",
+            "route_without_providers",
+            "route_without_tasks",
+            "unknown_data_class",
+            "unknown_surface",
+            "route_table_too_large",
+            "route_table_unreadable",
+            "invalid_json",
+            "invalid_toml",
+            "unsupported_route_table_format",
+        }
+    )
+    | ROUTE_POLICY_VIOLATION_CODES
+    | SCHEMA_ERROR_CODES
+    | PROVIDER_REASON_CODES
 )
-"""Reason codes a :class:`ModelRouteError` can carry when a table is refused."""
+"""Reason codes a :class:`ModelRouteError` can carry when a table is refused.
+
+They include the schema codes of
+:data:`openmed.service.model_router.schema.SCHEMA_ERROR_CODES` and the provider
+codes of :data:`openmed.service.model_router.providers.PROVIDER_REASON_CODES`
+for providers declared in a table.
+"""
+
+MAX_ROUTE_TABLE_BYTES: Final = 1_048_576
+"""Largest route-table file :meth:`RouteTable.from_file` reads."""
 
 MODEL_WILDCARD: Final = "*"
 """Model alias that makes a route match every valid alias."""
 
 _ROUTE_ID_RE: Final = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
-_TASK_RE: Final = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+_TASKS: Final = frozenset(task.value for task in RouteTask)
 _MODEL_ALIAS_RE: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
-_TABLE_FIELDS: Final = frozenset({"providers", "routes"})
-_ROUTE_FIELDS: Final = frozenset(
+_REQUIRED_ROUTE_FIELDS: Final = frozenset(
     {"route_id", "surface", "tasks", "models", "providers", "data_class"}
 )
+_ROUTE_FIELDS: Final = _REQUIRED_ROUTE_FIELDS | {"allow_raw_text"}
 _TABLE_DIGEST_DOMAIN: Final = b"openmed.model_router.route_table.v1\0"
 _DATA_CLASS_ORDER: Final = {value: rank for rank, value in enumerate(DataClass)}
+_PRIMARY_CIRCUIT_OPEN: Final = "primary_circuit_open"
+_POINTER_RE: Final = re.compile(r"^(?:/[A-Za-z0-9_.~-]*)*$")
+_PROVIDER_ERROR_FIELDS: Final = {
+    "credential_file": ("invalid_credential_file", "local_only_has_credential"),
+    "egress_class": ("egress_class_mismatch", "unknown_egress_class"),
+    "endpoint": (
+        "endpoint_address_not_permitted",
+        "invalid_endpoint",
+        "local_only_has_endpoint",
+        "missing_endpoint",
+    ),
+    "provider_id": ("invalid_provider_id",),
+    "api_shape": ("unknown_api_shape",),
+}
+_ROUTE_ERROR_FIELDS: Final = {
+    "route_id": ("invalid_route_id",),
+    "surface": ("unknown_surface",),
+    "data_class": ("missing_data_class", "unknown_data_class"),
+    "tasks": ("duplicate_route_task", "invalid_task", "route_without_tasks"),
+    "models": ("duplicate_route_model", "invalid_model_alias", "route_without_models"),
+    "providers": ("duplicate_route_provider", "route_without_providers"),
+}
 
 
 class ModelRouteError(ConfigurationError):
     """Raised when a route table is refused at load.
 
-    The message and details carry only a controlled reason code; route ids,
-    provider ids, model aliases and endpoints are never attached.
+    The message and details carry only a controlled reason code and, when
+    known, the JSON pointer of the offending field (for example
+    ``/providers/1/egress_class``). Values such as route ids, provider ids,
+    model aliases, endpoints and file paths are never attached.
 
     Args:
         reason_code: One of :data:`ROUTE_TABLE_REASON_CODES`. Any other value
             is reported as ``invalid_route_table``.
+        pointer: RFC 6901 JSON pointer of the offending field, ``""`` for the
+            document root, or ``None`` when no field applies. A pointer with
+            characters outside plain keys and indices is dropped.
+
+    Attributes:
+        reason_code: The controlled reason code.
+        pointer: The JSON pointer, or ``None``.
     """
 
-    def __init__(self, reason_code: str) -> None:
+    def __init__(self, reason_code: str, *, pointer: Optional[str] = None) -> None:
         safe_reason = (
             reason_code
             if reason_code in ROUTE_TABLE_REASON_CODES
             else "invalid_route_table"
         )
+        safe_pointer = (
+            pointer
+            if isinstance(pointer, str) and _POINTER_RE.fullmatch(pointer)
+            else None
+        )
+        where = ""
+        if safe_pointer is not None:
+            where = f" at {safe_pointer}" if safe_pointer else " at the document root"
         super().__init__(
-            f"Model route table refused: {safe_reason}",
-            details={"reason_code": safe_reason},
+            f"Model route table refused: {safe_reason}{where}",
+            details={"reason_code": safe_reason, "pointer": safe_pointer},
         )
         self.reason_code = safe_reason
+        self.pointer = safe_pointer
 
-    def __reduce__(self) -> tuple[Any, tuple[str]]:
-        return (type(self), (self.reason_code,))
+    def __reduce__(self) -> tuple[Any, tuple[Any, ...]]:
+        return (_rebuild_route_error, (type(self), self.reason_code, self.pointer))
+
+
+def _rebuild_route_error(
+    cls: type[ModelRouteError], reason_code: str, pointer: Optional[str]
+) -> ModelRouteError:
+    return cls(reason_code, pointer=pointer)
 
 
 @dataclass(frozen=True)
@@ -185,13 +298,18 @@ class ModelRoute:
     Attributes:
         route_id: Stable lower-case id shown in decisions.
         surface: Surface the route serves.
-        tasks: Tasks the route serves; at least one, no duplicates.
+        tasks: Tasks the route allows, from :class:`RouteTask`; at least
+            one, no duplicates. A route without declared tasks is refused.
         models: Model aliases the route serves; at least one, no duplicates.
             ``"*"`` matches every valid alias and must be the only entry.
         providers: Ordered provider ids. The first one serves the call; the
             rest are fallback candidates. At least one, no duplicates.
         data_class: Most sensitive data class the route accepts. Requests
             carrying a more sensitive class do not match the route.
+        allow_raw_text: Opt-in that lets a ``raw_text`` route list
+            ``loopback`` providers. It never admits ``private_network`` or
+            ``public_internet`` providers; see
+            :mod:`openmed.service.model_router.policy`.
 
     Raises:
         ModelRouteError: If a field is invalid.
@@ -203,6 +321,7 @@ class ModelRoute:
     models: tuple[str, ...]
     providers: tuple[str, ...]
     data_class: DataClass
+    allow_raw_text: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -210,6 +329,8 @@ class ModelRoute:
             or _ROUTE_ID_RE.fullmatch(self.route_id) is None
         ):
             raise ModelRouteError("invalid_route_id")
+        if not isinstance(self.allow_raw_text, bool):
+            raise ModelRouteError("invalid_route")
         object.__setattr__(
             self, "surface", _enum(RouteSurface, self.surface, "unknown_surface")
         )
@@ -218,8 +339,11 @@ class ModelRoute:
             "data_class",
             _enum(DataClass, self.data_class, "unknown_data_class"),
         )
-        tasks = _string_tuple(self.tasks, "route_without_tasks", "invalid_task")
-        if any(_TASK_RE.fullmatch(task) is None for task in tasks):
+        tasks = tuple(
+            task.value if isinstance(task, RouteTask) else task
+            for task in _string_tuple(self.tasks, "route_without_tasks", "invalid_task")
+        )
+        if any(task not in _TASKS for task in tasks):
             raise ModelRouteError("invalid_task")
         if len(set(tasks)) != len(tasks):
             raise ModelRouteError("duplicate_route_task")
@@ -250,8 +374,8 @@ class ModelRoute:
 
         Args:
             value: Mapping with ``route_id``, ``surface``, ``tasks``,
-                ``models``, ``providers`` and ``data_class``. Unknown fields
-                are refused.
+                ``models``, ``providers`` and ``data_class``, and optionally
+                ``allow_raw_text``. Unknown fields are refused.
 
         Returns:
             The validated route.
@@ -265,7 +389,7 @@ class ModelRoute:
             raise ModelRouteError("invalid_route")
         if "data_class" not in value:
             raise ModelRouteError("missing_data_class")
-        if not _ROUTE_FIELDS <= set(value):
+        if not _REQUIRED_ROUTE_FIELDS <= set(value):
             raise ModelRouteError("invalid_route")
         return cls(
             route_id=value["route_id"],
@@ -274,6 +398,7 @@ class ModelRoute:
             models=value["models"],
             providers=value["providers"],
             data_class=value["data_class"],
+            allow_raw_text=value.get("allow_raw_text", False),
         )
 
     def serves(self, surface: RouteSurface, task: str, model: str) -> bool:
@@ -289,10 +414,21 @@ class ModelRoute:
             separately.
         """
 
-        return (
-            surface is self.surface
-            and task in self.tasks
-            and (self.models == (MODEL_WILDCARD,) or model in self.models)
+        return task in self.tasks and self.serves_model(surface, model)
+
+    def serves_model(self, surface: RouteSurface, model: str) -> bool:
+        """Return whether the route serves this surface and model alias.
+
+        Args:
+            surface: Validated surface of the call.
+            model: Validated model alias of the call.
+
+        Returns:
+            ``True`` when both match, whatever the task.
+        """
+
+        return surface is self.surface and (
+            self.models == (MODEL_WILDCARD,) or model in self.models
         )
 
     def accepts(self, data_class: DataClass) -> bool:
@@ -306,8 +442,8 @@ class ModelRoute:
         Every field is operator configuration, not request content.
 
         Returns:
-            ``route_id``, ``surface``, ``tasks``, ``models``, ``providers``
-            and ``data_class``.
+            ``route_id``, ``surface``, ``tasks``, ``models``, ``providers``,
+            ``data_class`` and ``allow_raw_text``.
         """
 
         return {
@@ -317,6 +453,7 @@ class ModelRoute:
             "models": list(self.models),
             "providers": list(self.providers),
             "data_class": self.data_class.value,
+            "allow_raw_text": self.allow_raw_text,
         }
 
 
@@ -332,17 +469,23 @@ class RouteContext:
     Attributes:
         surface: Surface the call enters through, a :class:`RouteSurface`
             value.
-        task: Task the caller asks for, for example ``"summarize"``.
+        task: Task the caller asks for, a :class:`RouteTask` value such as
+            ``"summarize"``; see :func:`request_task`.
         model: Model alias the caller names.
         data_class: Data class of the content the provider would receive.
             Defaults to ``raw_text``, the most sensitive class, so a caller
             that does not say what it sends is treated as sending raw text.
+        tripwire_passed: Whether the outbound tripwire ran on the redacted
+            content and found nothing. ``private_network`` and
+            ``public_internet`` providers receive ``redacted_text`` only when
+            this is the literal ``True``.
     """
 
     surface: Any
     task: Any = field(repr=False)
     model: Any = field(repr=False)
     data_class: Any = DataClass.RAW_TEXT
+    tripwire_passed: Any = False
 
 
 @dataclass(frozen=True)
@@ -357,6 +500,11 @@ class RouteDecision:
             on; ``None`` when no route was involved.
         provider_id: Provider that serves an allowed call; ``None`` on deny.
         egress_class: Egress class of ``provider_id``; ``None`` on deny.
+        fallback_reason: Why the route's primary provider was passed over
+            (``primary_circuit_open``), on a ``fallback_selected`` allow or a
+            ``no_eligible_fallback`` deny; otherwise ``None``.
+        fallback_from: Id of the primary provider that was passed over, or
+            ``None``.
     """
 
     outcome: RouteOutcome
@@ -365,6 +513,8 @@ class RouteDecision:
     route_id: Optional[str] = None
     provider_id: Optional[str] = None
     egress_class: Optional[EgressClass] = None
+    fallback_reason: Optional[str] = None
+    fallback_from: Optional[str] = None
 
     @property
     def allowed(self) -> bool:
@@ -377,7 +527,8 @@ class RouteDecision:
 
         Returns:
             ``outcome``, ``reason_code``, ``route_id``, ``provider_id``,
-            ``egress_class`` and ``table_digest``.
+            ``egress_class``, ``fallback_reason``, ``fallback_from`` and
+            ``table_digest``.
         """
 
         return {
@@ -388,6 +539,8 @@ class RouteDecision:
             "egress_class": (
                 self.egress_class.value if self.egress_class is not None else None
             ),
+            "fallback_reason": self.fallback_reason,
+            "fallback_from": self.fallback_from,
             "table_digest": self.table_digest,
         }
 
@@ -401,9 +554,12 @@ class RouteTable:
         routes: Routes in priority order; route ids must be unique.
 
     Raises:
-        ModelRouteError: With ``duplicate_route`` for a repeated route id or
+        ModelRouteError: With ``duplicate_route`` for a repeated route id,
             ``provider_not_declared`` when a route names an undeclared
-            provider.
+            provider, or a data-class matrix code (for example
+            ``raw_text_to_remote_provider``) when a route could send raw text
+            where the matrix forbids it. The pointer names the route field,
+            for example ``/routes/2/providers/1``.
     """
 
     def __init__(
@@ -415,17 +571,31 @@ class RouteTable:
             raise ModelRouteError("invalid_route_table")
         checked: list[ModelRoute] = []
         seen: set[str] = set()
-        for route in routes:
+        for index, route in enumerate(routes):
             if not isinstance(route, ModelRoute):
-                raise ModelRouteError("invalid_route")
+                raise ModelRouteError("invalid_route", pointer=f"/routes/{index}")
             if route.route_id in seen:
-                raise ModelRouteError("duplicate_route")
+                raise ModelRouteError(
+                    "duplicate_route", pointer=f"/routes/{index}/route_id"
+                )
             seen.add(route.route_id)
-            for provider_id in route.providers:
+            egress_classes = []
+            for position, provider_id in enumerate(route.providers):
                 try:
-                    registry.get(provider_id)
+                    egress_classes.append(registry.get(provider_id).egress_class)
                 except ModelProviderError:
-                    raise ModelRouteError("provider_not_declared") from None
+                    raise ModelRouteError(
+                        "provider_not_declared",
+                        pointer=f"/routes/{index}/providers/{position}",
+                    ) from None
+            violation = route_policy_violation(
+                route.data_class, route.allow_raw_text, egress_classes
+            )
+            if violation is not None:
+                raise ModelRouteError(
+                    violation,
+                    pointer=_violation_pointer(index, violation, egress_classes),
+                )
             checked.append(route)
         self._registry = registry
         self._routes = tuple(checked)
@@ -440,31 +610,130 @@ class RouteTable:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> "RouteTable":
-        """Build a table from its JSON object form.
+        """Build a table from its document form (parsed TOML or JSON).
+
+        The document is first checked against the bundled route-table JSON
+        Schema (see :mod:`openmed.service.model_router.schema`), then against
+        the semantic rules: unique ids, declared providers, egress classes
+        that match their endpoints and the data-class matrix.
 
         Args:
-            value: Mapping with a ``providers`` list (see
-                :meth:`ProviderRegistry.from_declarations`) and a ``routes``
-                list (see :meth:`ModelRoute.from_mapping`). Unknown top-level
-                fields are refused. Both lists may be empty; an empty table
-                denies every call.
+            value: Mapping with an optional ``schema_version`` (``1``), a
+                ``providers`` list (see :meth:`ProviderSpec.from_mapping`)
+                and a ``routes`` list (see :meth:`ModelRoute.from_mapping`).
+                Unknown fields are refused. Both lists may be empty; an empty
+                table denies every call.
 
         Returns:
             The validated table.
 
         Raises:
-            ModelRouteError: If the table or a route is refused.
-            ModelProviderError: If a provider declaration is refused.
+            ModelRouteError: With a reason code and the JSON pointer of the
+                offending field when the document is refused, including when
+                a provider declaration is refused.
         """
 
-        if not isinstance(value, Mapping) or not set(value) <= _TABLE_FIELDS:
-            raise ModelRouteError("invalid_route_table")
-        providers = value.get("providers", [])
-        routes = value.get("routes", [])
-        if not _is_list(providers) or not _is_list(routes):
-            raise ModelRouteError("invalid_route_table")
-        registry = ProviderRegistry.from_declarations(providers)
-        return cls(registry, [ModelRoute.from_mapping(route) for route in routes])
+        problem = route_table_schema_error(value)
+        if problem is not None:
+            reason, pointer = problem
+            raise ModelRouteError(reason, pointer=pointer)
+        specs: list[ProviderSpec] = []
+        declared: set[str] = set()
+        for index, declaration in enumerate(value.get("providers", [])):
+            try:
+                spec = ProviderSpec.from_mapping(declaration)
+            except ModelProviderError as error:
+                raise ModelRouteError(
+                    error.reason_code,
+                    pointer=_field_pointer(
+                        f"/providers/{index}",
+                        error.reason_code,
+                        _PROVIDER_ERROR_FIELDS,
+                    ),
+                ) from None
+            if spec.provider_id in declared:
+                raise ModelRouteError(
+                    "duplicate_provider", pointer=f"/providers/{index}/provider_id"
+                )
+            declared.add(spec.provider_id)
+            specs.append(spec)
+        routes: list[ModelRoute] = []
+        for index, route in enumerate(value.get("routes", [])):
+            try:
+                routes.append(ModelRoute.from_mapping(route))
+            except ModelRouteError as error:
+                raise ModelRouteError(
+                    error.reason_code,
+                    pointer=_field_pointer(
+                        f"/routes/{index}", error.reason_code, _ROUTE_ERROR_FIELDS
+                    ),
+                ) from None
+        return cls(ProviderRegistry(specs), routes)
+
+    @classmethod
+    def from_toml(cls, text: str) -> "RouteTable":
+        """Build a table from route-table TOML.
+
+        Args:
+            text: TOML document; see :meth:`from_mapping` for its fields.
+
+        Returns:
+            The validated table.
+
+        Raises:
+            ModelRouteError: With ``invalid_toml`` when the text is not TOML,
+                or any :meth:`from_mapping` refusal.
+        """
+
+        try:
+            document = tomllib.loads(text)
+        except (tomllib.TOMLDecodeError, TypeError):
+            raise ModelRouteError("invalid_toml") from None
+        return cls.from_mapping(document)
+
+    @classmethod
+    def from_file(cls, path: Union[str, os.PathLike[str]]) -> "RouteTable":
+        """Load a route table from a ``.toml`` or ``.json`` file.
+
+        The file is read locally, at most :data:`MAX_ROUTE_TABLE_BYTES`, and
+        validated like :meth:`from_mapping`. Errors never carry the path or
+        file content.
+
+        Args:
+            path: Route-table file. The suffix selects the parser.
+
+        Returns:
+            The validated table.
+
+        Raises:
+            ModelRouteError: With ``unsupported_route_table_format`` for
+                another suffix, ``route_table_unreadable`` when the file
+                cannot be read as UTF-8, ``route_table_too_large``,
+                ``invalid_toml`` or ``invalid_json``, or any
+                :meth:`from_mapping` refusal.
+        """
+
+        suffix = os.path.splitext(os.fspath(path))[1].lower()
+        if suffix not in {".toml", ".json"}:
+            raise ModelRouteError("unsupported_route_table_format")
+        try:
+            with open(path, "rb") as handle:
+                payload = handle.read(MAX_ROUTE_TABLE_BYTES + 1)
+        except OSError:
+            raise ModelRouteError("route_table_unreadable") from None
+        if len(payload) > MAX_ROUTE_TABLE_BYTES:
+            raise ModelRouteError("route_table_too_large")
+        try:
+            text = payload.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ModelRouteError("route_table_unreadable") from None
+        if suffix == ".toml":
+            return cls.from_toml(text)
+        try:
+            document = json.loads(text)
+        except ValueError:
+            raise ModelRouteError("invalid_json") from None
+        return cls.from_mapping(document)
 
     @property
     def registry(self) -> ProviderRegistry:
@@ -507,21 +776,58 @@ class RouteTable:
 
         return self._registry.get(provider_id)
 
-    def resolve(self, context: RouteContext) -> RouteDecision:
+    def resolve(
+        self,
+        context: RouteContext,
+        *,
+        provider_available: Optional[ProviderAvailability] = None,
+        config: Any = None,
+    ) -> RouteDecision:
         """Resolve one call to an allow or deny decision.
 
-        Resolution never raises and is deterministic for the same table and
-        context.
+        Resolution never raises and is deterministic for the same table,
+        context, provider availability and offline mode.
+
+        Offline and local-only mode comes first: when
+        :func:`openmed.core.offline.is_local_only` is true (``OPENMED_OFFLINE``
+        or ``config.local_only``), a winning route whose primary provider is
+        not ``local_only`` or ``loopback`` is denied with ``offline_mode``
+        before the data-class matrix or fallback are considered, and only
+        ``local_only`` or ``loopback`` fallbacks are eligible. No route or
+        allow rule overrides the mode.
+
+        When the winning route's primary provider passes the data-class
+        matrix but is unavailable, the next listed provider that is
+        available, has an egress class no broader than the primary's and
+        passes the matrix serves the call instead (``fallback_selected``).
+        When none qualifies, the call is denied with ``no_eligible_fallback``.
+        A fallback never widens where data goes.
 
         Args:
             context: What the caller knows about the call.
+            provider_available: Reports whether a provider id can take a call,
+                usually :func:`openmed.service.model_router.circuit_availability`
+                over the service resilience manager. ``None`` treats every
+                provider as available. A callable that raises counts the
+                provider as unavailable.
+            config: Optional OpenMed config; its ``local_only`` flag turns
+                offline mode on. ``OPENMED_OFFLINE`` turns it on whatever the
+                config says, and nothing passed here turns it off.
 
         Returns:
             ``allow`` with ``route_matched`` and the first provider of the
             first route that applies; otherwise ``deny`` with
-            ``invalid_context`` for a malformed context,
+            ``invalid_context`` for a malformed surface, data class or alias,
+            ``offline_mode`` when offline mode forbids the route's provider,
+            ``task_not_allowed`` for a task outside :class:`RouteTask` or one
+            that no route serving the surface and alias lists,
             ``data_class_not_allowed`` when a route serves the surface, task
-            and alias but none accepts the data class, or ``no_route``.
+            and alias but none accepts the data class,
+            ``raw_text_not_permitted`` or ``tripwire_not_passed`` when the
+            data-class matrix forbids the provider, ``no_eligible_fallback``
+            when the primary is unavailable and no fallback qualifies, or
+            ``no_route``. An allowed fallback carries ``fallback_selected``.
+            The task string is never echoed.
         """
 
         if not isinstance(context, RouteContext):
@@ -533,24 +839,39 @@ class RouteTable:
         if (
             surface is None
             or data_class is None
-            or not isinstance(task, str)
-            or _TASK_RE.fullmatch(task) is None
             or not isinstance(model, str)
             or _MODEL_ALIAS_RE.fullmatch(model) is None
         ):
             return self._deny("invalid_context")
+        if isinstance(task, RouteTask):
+            task = task.value
+        if not isinstance(task, str) or task not in _TASKS:
+            return self._deny("task_not_allowed")
 
         refused_route: Optional[str] = None
+        unlisted_route: Optional[str] = None
         for route in self._routes:
-            if not route.serves(surface, task, model):
+            if not route.serves_model(surface, model):
+                continue
+            if task not in route.tasks:
+                if unlisted_route is None:
+                    unlisted_route = route.route_id
                 continue
             if not route.accepts(data_class):
                 if refused_route is None:
                     refused_route = route.route_id
                 continue
-            return self._allow(route)
+            return self._allow(
+                route,
+                data_class,
+                context.tripwire_passed,
+                provider_available,
+                _offline(config),
+            )
         if refused_route is not None:
             return self._deny("data_class_not_allowed", route_id=refused_route)
+        if unlisted_route is not None:
+            return self._deny("task_not_allowed", route_id=unlisted_route)
         return self._deny("no_route")
 
     def to_safe_dict(self) -> dict[str, Any]:
@@ -569,30 +890,166 @@ class RouteTable:
             "routes": [route.to_safe_dict() for route in self._routes],
         }
 
-    def _allow(self, route: ModelRoute) -> RouteDecision:
-        provider_id = route.providers[0]
+    def _allow(
+        self,
+        route: ModelRoute,
+        data_class: DataClass,
+        tripwire_passed: Any,
+        provider_available: Optional[ProviderAvailability],
+        local_only: bool,
+    ) -> RouteDecision:
+        tripwire = tripwire_passed is True
         try:
-            provider = self._registry.get(provider_id)
+            primary = self._registry.get(route.providers[0])
         except ModelProviderError:
             return self._deny("provider_not_declared", route_id=route.route_id)
+        if offline_denial(primary.egress_class, local_only) is not None:
+            return self._deny("offline_mode", route_id=route.route_id)
+        denial = data_class_denial(
+            data_class,
+            primary.egress_class,
+            allow_raw_text=route.allow_raw_text,
+            tripwire_passed=tripwire,
+        )
+        if denial is not None:
+            return self._deny(denial, route_id=route.route_id)
+        if _is_available(provider_available, primary.provider_id):
+            return self._grant(route, primary, "route_matched")
+        for provider_id in route.providers[1:]:
+            try:
+                candidate = self._registry.get(provider_id)
+            except ModelProviderError:
+                continue
+            if (
+                offline_denial(candidate.egress_class, local_only) is None
+                and fallback_eligible(
+                    primary.egress_class,
+                    candidate.egress_class,
+                    data_class,
+                    allow_raw_text=route.allow_raw_text,
+                    tripwire_passed=tripwire,
+                )
+                and _is_available(provider_available, candidate.provider_id)
+            ):
+                return self._grant(
+                    route,
+                    candidate,
+                    "fallback_selected",
+                    fallback_from=primary.provider_id,
+                )
+        return self._deny(
+            "no_eligible_fallback",
+            route_id=route.route_id,
+            fallback_from=primary.provider_id,
+        )
+
+    def _grant(
+        self,
+        route: ModelRoute,
+        provider: ProviderSpec,
+        reason_code: str,
+        *,
+        fallback_from: Optional[str] = None,
+    ) -> RouteDecision:
         return RouteDecision(
             outcome=RouteOutcome.ALLOW,
-            reason_code="route_matched",
+            reason_code=reason_code,
             table_digest=self._digest,
             route_id=route.route_id,
             provider_id=provider.provider_id,
             egress_class=provider.egress_class,
+            fallback_reason=(
+                _PRIMARY_CIRCUIT_OPEN if fallback_from is not None else None
+            ),
+            fallback_from=fallback_from,
         )
 
     def _deny(
-        self, reason_code: str, *, route_id: Optional[str] = None
+        self,
+        reason_code: str,
+        *,
+        route_id: Optional[str] = None,
+        fallback_from: Optional[str] = None,
     ) -> RouteDecision:
         return RouteDecision(
             outcome=RouteOutcome.DENY,
             reason_code=reason_code,
             table_digest=self._digest,
             route_id=route_id,
+            fallback_reason=(
+                _PRIMARY_CIRCUIT_OPEN if fallback_from is not None else None
+            ),
+            fallback_from=fallback_from,
         )
+
+
+def _offline(config: Any) -> bool:
+    try:
+        return is_local_only(config)
+    except Exception:  # noqa: BLE001 - an unreadable config fails closed
+        return True
+
+
+def _is_available(
+    provider_available: Optional[ProviderAvailability], provider_id: str
+) -> bool:
+    if provider_available is None:
+        return True
+    try:
+        return provider_available(provider_id) is True
+    except Exception:  # noqa: BLE001 - a failing health check is unavailable
+        return False
+
+
+def request_task(
+    surface: Any, headers: Optional[Mapping[str, Any]] = None
+) -> Optional[str]:
+    """Return the task a request asks for: its header, else the surface default.
+
+    The ``x-openmed-task`` header is matched case-insensitively and returned
+    as sent, stripped of surrounding whitespace, without validation:
+    :meth:`RouteTable.resolve` denies a task outside :class:`RouteTask` with
+    ``task_not_allowed`` and never echoes it.
+
+    Args:
+        surface: Surface of the request, a :class:`RouteSurface` value.
+        headers: Request headers, or ``None``.
+
+    Returns:
+        The header value when present, otherwise the surface's entry in
+        :data:`SURFACE_DEFAULT_TASKS`, or ``None`` for an unknown surface
+        without a header.
+    """
+
+    for name, value in (headers or {}).items():
+        if isinstance(name, str) and name.lower() == TASK_HEADER:
+            return value.strip() if isinstance(value, str) else value
+    member = _coerce(RouteSurface, surface)
+    if member is None:
+        return None
+    return SURFACE_DEFAULT_TASKS[member].value
+
+
+def _field_pointer(
+    base: str, reason_code: str, fields: Mapping[str, tuple[str, ...]]
+) -> str:
+    for name, reasons in fields.items():
+        if reason_code in reasons:
+            return f"{base}/{name}"
+    return base
+
+
+def _violation_pointer(
+    index: int, violation: str, egress_classes: list[EgressClass]
+) -> str:
+    base = f"/routes/{index}"
+    if violation == "raw_text_to_remote_provider":
+        for position, egress in enumerate(egress_classes):
+            if egress in REMOTE_EGRESS_CLASSES:
+                return f"{base}/providers/{position}"
+    if violation in {"allow_raw_text_required", "raw_text_flag_mismatch"}:
+        return base + "/allow_raw_text"
+    return base
 
 
 def _enum(enum_type: type[Enum], value: Any, reason_code: str) -> Any:
@@ -638,6 +1095,7 @@ def _table_digest(registry: ProviderRegistry, routes: tuple[ModelRoute, ...]) ->
 
 
 __all__ = [
+    "MAX_ROUTE_TABLE_BYTES",
     "MODEL_WILDCARD",
     "ROUTE_DECISION_REASON_CODES",
     "ROUTE_TABLE_REASON_CODES",
@@ -649,4 +1107,8 @@ __all__ = [
     "RouteOutcome",
     "RouteSurface",
     "RouteTable",
+    "RouteTask",
+    "SURFACE_DEFAULT_TASKS",
+    "TASK_HEADER",
+    "request_task",
 ]
