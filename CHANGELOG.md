@@ -34,6 +34,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   codes; the chat shape keeps the 4.x `code`, `message` and `details` fields
   (#5131).
 
+### Fixed
+
+- Preserve OpenAI tool-call names and IDs while redacting JSON-encoded
+  `function.arguments` string leaves and restoring non-streaming response
+  arguments without breaking JSON. Invalid arguments fail closed with
+  `tool_arguments_invalid` (#5121).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
@@ -1302,10 +1309,6 @@ This candidate concerns the library and SDKs. Clinical use requires independent 
 
 ### Fixed
 
-- Preserve OpenAI tool-call names and IDs while redacting JSON-encoded
-  `function.arguments` string leaves and restoring non-streaming response
-  arguments without breaking JSON. Invalid arguments fail closed with
-  `tool_arguments_invalid` (#5121).
 - Key opt-in result-cache entries on the model revision and a model generation
   counter, and clear the cache when a registry promotion, pointer flip or
   rollback changes the served weights, so a model that keeps its name no longer
