@@ -379,10 +379,15 @@ or medical-device decisions.
 When `allow_external_llm=true`, the external `ground` stage is resolved
 through the model router before any call. The route context uses the `mcp`
 surface, the `code_lookup` task, the model alias `privacy-gateway` and the
-`redacted_text` data class. Pass `model_route_table` (a `RouteTable`, see
+`redacted_text` data class. The privacy gateway calls the routed provider
+only after its outbound tripwire cleared the redacted request, so the decision
+may pick a `private_network` or `public_internet` provider. Pass
+`model_route_table` (a `RouteTable`, see
 [egress policy](serving/egress-policy.md#model-routes-and-route-decisions))
 and `model_route_transports` (transports keyed by provider id) to
-`create_mcp_server` or `build_mcp_tool_handlers`. Without a table, an
+`create_mcp_server` or `build_mcp_tool_handlers`. Route-table providers share
+the service runtime's circuit breakers, so an open provider fails over only to
+a listed provider whose egress class is no broader. Without a table, an
 injected privacy-gateway provider is the `local_only` route. Failing that,
 `OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT` becomes the single
 `public_internet` provider `legacy-privacy-gateway`, as for
@@ -390,8 +395,8 @@ injected privacy-gateway provider is the `local_only` route. Failing that,
 
 If no route allows the stage, the pipeline makes no network call and returns
 `status: "failed"` with error code `model_route_denied`. The error's details
-carry the router's reason code (for example `no_route`), the provider id and
-the egress class, and nothing else. The artifacts and trace of the stages
+carry the router's reason code (for example `no_route`, `task_not_allowed`
+or `offline_mode`), the provider id and the egress class, and nothing else. The artifacts and trace of the stages
 that already ran are kept. Stages after the denied one do not run.
 
 ## Remote authentication and protocol headers

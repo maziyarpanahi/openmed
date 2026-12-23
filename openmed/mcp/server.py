@@ -1413,6 +1413,7 @@ def openmed_clinical_pipeline(
                 privacy_gateway_provider,
                 route_table=model_route_table,
                 route_transports=model_route_transports,
+                runtime_provider=runtime_provider,
             )
             response = execute_clinical_pipeline(
                 stages,
@@ -1700,13 +1701,17 @@ def _clinical_external_stage_gateway(
     *,
     route_table: Optional[RouteTable] = None,
     route_transports: Optional[Mapping[str, Any]] = None,
+    runtime_provider: Optional[RuntimeProvider] = None,
 ) -> Callable[[str, Mapping[str, Any]], Mapping[str, Any]]:
     """Build a fail-closed external stage route over the privacy gateway.
 
     Each call resolves a model-router decision on the ``mcp`` surface for the
     stage's task before the gateway is built, and raises
     :class:`~openmed.service.model_router.bindings.ModelRouteDenied` when no
-    route allows the stage.
+    route allows the stage. The privacy gateway calls the routed transport
+    only after its outbound tripwire cleared the redacted request, so the
+    decision is resolved with ``tripwire_passed=True``. Route-table providers
+    share the service runtime's circuit breakers and offline setting.
     """
 
     def route(stage: str, request: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -1726,20 +1731,24 @@ def _clinical_external_stage_gateway(
                 details={"supported_stages": ["ground"]},
             )
         injected = route_table is None and gateway_provider is not None
+        runtime = _runtime(runtime_provider) if route_table is not None else None
         binding = gateway_route_binding(
             surface=RouteSurface.MCP,
-            task=task,
             route_table=route_table,
             transports=route_transports,
             injected_transport=gateway_provider if injected else None,
+            resilience=runtime.get_resilience() if runtime is not None else None,
         )
         if binding is None:
             raise ModelRouteDenied("no_route")
-        routed = binding.select(gateway_route_context(RouteSurface.MCP, task))
+        routed = binding.select(
+            gateway_route_context(RouteSurface.MCP, task, tripwire_passed=True),
+            config=runtime.config if runtime is not None else None,
+        )
         gateway = (
             routed.transport()
             if injected
-            else PrivacyGateway(transport=routed.transport)
+            else PrivacyGateway(transport=routed.guarded_transport())
         )
         result = gateway.complete(json.dumps(dict(request), sort_keys=True))
         response_text = getattr(result, "reidentified_text", None)

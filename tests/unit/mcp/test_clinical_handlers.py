@@ -393,10 +393,10 @@ def test_legacy_endpoint_routes_the_external_stage_as_public_internet(
         options={"ground": {"vocabularies": ["icd10cm"]}},
         allow_external_llm=True,
     )
-    binding = gateway_route_binding(surface=RouteSurface.MCP, task="code_lookup")
+    binding = gateway_route_binding(surface=RouteSurface.MCP)
     assert binding is not None
     decision = binding.select(
-        gateway_route_context(RouteSurface.MCP, "code_lookup")
+        gateway_route_context(RouteSurface.MCP, "code_lookup", tripwire_passed=True)
     ).decision
 
     assert result["status"] == "completed", result["error"]
@@ -437,3 +437,97 @@ def test_external_stage_denial_names_the_provider_without_values(monkeypatch) ->
     for value in (_SOURCE_TEXT, "example.test", table.digest):
         assert value not in serialized
     assert http_calls == []
+
+
+def test_external_stage_route_must_list_the_code_lookup_task(monkeypatch) -> None:
+    http_calls = _offline_gateway(monkeypatch)
+
+    result = mcp_server.openmed_clinical_pipeline(
+        stages=["ground"],
+        spans=[_clinical_span()],
+        options={"ground": {"vocabularies": ["icd10cm"]}},
+        allow_external_llm=True,
+        model_route_table=_grounder_table(task="chat"),
+    )
+
+    assert result["error"]["code"] == "model_route_denied"
+    assert result["error"]["details"]["reason_code"] == "task_not_allowed"
+    assert http_calls == []
+
+
+def test_offline_mode_denies_a_remote_external_stage(monkeypatch) -> None:
+    http_calls = _offline_gateway(monkeypatch)
+    monkeypatch.setenv("OPENMED_OFFLINE", "1")
+
+    result = mcp_server.openmed_clinical_pipeline(
+        stages=["ground"],
+        text=_SOURCE_TEXT,
+        spans=[_clinical_span()],
+        options={"ground": {"vocabularies": ["icd10cm"]}},
+        allow_external_llm=True,
+        model_route_table=_grounder_table(),
+    )
+
+    assert result["status"] == "failed"
+    assert result["error"]["code"] == "model_route_denied"
+    assert result["error"]["details"]["reason_code"] == "offline_mode"
+    assert http_calls == []
+    assert _SOURCE_TEXT not in json.dumps(result, sort_keys=True)
+
+
+def test_external_stage_reads_provider_health_from_the_runtime(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from openmed.service.model_router import provider_circuit_key
+    from openmed.service.resilience import ResilienceManager, ServiceResilienceConfig
+
+    http_calls = _offline_gateway(monkeypatch)
+    resilience = ResilienceManager(ServiceResilienceConfig(failure_threshold=1))
+    resilience.record_failure(provider_circuit_key("mcp-grounder"))
+    runtime = SimpleNamespace(get_resilience=lambda: resilience, config=None)
+
+    result = mcp_server.openmed_clinical_pipeline(
+        stages=["ground"],
+        spans=[_clinical_span()],
+        options={"ground": {"vocabularies": ["icd10cm"]}},
+        allow_external_llm=True,
+        runtime_provider=lambda: runtime,
+        model_route_table=_grounder_table(),
+    )
+
+    assert result["error"]["code"] == "model_route_denied"
+    assert result["error"]["details"] == {
+        "reason_code": "no_eligible_fallback",
+        "provider_id": None,
+        "egress_class": None,
+    }
+    assert http_calls == []
+
+
+def test_routed_external_stage_call_is_recorded_in_the_runtime_breaker(
+    monkeypatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from openmed.service.model_router import provider_circuit_key
+    from openmed.service.resilience import ResilienceManager, ServiceResilienceConfig
+
+    _offline_gateway(monkeypatch)
+    resilience = ResilienceManager(ServiceResilienceConfig(failure_threshold=1))
+    runtime = SimpleNamespace(get_resilience=lambda: resilience, config=None)
+
+    def failing(*_args: object, **_kwargs: object) -> str:
+        raise RuntimeError("synthetic outage")
+
+    result = mcp_server.openmed_clinical_pipeline(
+        stages=["ground"],
+        spans=[_clinical_span()],
+        options={"ground": {"vocabularies": ["icd10cm"]}},
+        allow_external_llm=True,
+        runtime_provider=lambda: runtime,
+        model_route_table=_grounder_table(),
+        model_route_transports={"mcp-grounder": failing},
+    )
+
+    assert result["error"]["code"] == "stage_execution_failed"
+    assert not resilience.is_available(provider_circuit_key("mcp-grounder"))

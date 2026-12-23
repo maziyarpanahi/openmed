@@ -85,7 +85,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   router: `openmed_clinical_pipeline`, `build_mcp_tool_handlers` and
   `create_mcp_server` take `model_route_table` and `model_route_transports`,
   and the stage resolves a `RouteDecision` on the `mcp` surface with the
-  `code_lookup` task before the privacy gateway calls anything. Without a
+  `code_lookup` task before the privacy gateway calls anything; route-table
+  providers share the service runtime's circuit breakers. Without a
   table, an injected privacy-gateway provider and then the legacy
   `OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT` translation apply. A denied stage
   fails the pipeline with `model_route_denied` (reason code, provider id and
