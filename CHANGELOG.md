@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `docs/migration/4.3-to-5.0.md` opens the 4.x to 5.0 migration guide with one
+  section per planned break, and `scripts/release/check_migration_guide_coverage.py`
+  fails when an `announced_breaks` entry, a REST break-allowlist entry or a
+  removed ledger entry does not link to a section of it. The removals ledger
+  accepts a `removed` status for entries that 5.0 deleted (#5099).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

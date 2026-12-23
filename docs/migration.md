@@ -166,6 +166,10 @@ promoting the new version.
 
 ## Planned 5.0 changes
 
+The [4.x to 5.0 migration guide](migration/4.3-to-5.0.md) has one section per
+5.0 break, with before and after examples and the matching `openmed migrate`
+rule or codemod.
+
 The [removals ledger](migration/5.0-removals.json) tracks the warning status and
 replacement for each planned change. Run
 `python scripts/release/check_removals_ledger.py` from the repository root to
