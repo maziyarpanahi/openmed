@@ -21,6 +21,7 @@ from openmed.service.privacy_proxy.app import (
     PrivacyProxyConfigurationError,
     create_app,
 )
+from openmed.service.resilience import ResilienceManager, ServiceResilienceConfig
 
 SYNTHETIC_NAME = "Avery Example"
 ALPHA_URL = "http://127.0.0.1:9101/v1/chat/completions"
@@ -138,6 +139,7 @@ def _routed_client(
     upstreams: dict[str, Any],
     *,
     table: RouteTable | None = None,
+    resilience: ResilienceManager | None = None,
 ) -> TestClient:
     return TestClient(
         create_app(
@@ -145,6 +147,7 @@ def _routed_client(
             upstreams=upstreams,
             extractor=_extractor,
             tripwire_extractor=_no_tripwire,
+            resilience=resilience,
         ),
         base_url="http://127.0.0.1",
     )
@@ -275,6 +278,8 @@ def test_route_exposes_the_value_free_decision_for_receipts() -> None:
         "route_id": "beta-chat",
         "provider_id": "beta-upstream",
         "egress_class": "public_internet",
+        "fallback_reason": None,
+        "fallback_from": None,
         "table_digest": proxy.route_table.digest,
     }
     assert result["choices"][0]["message"]["content"].startswith("Call <<OPENMED_PHI")
@@ -339,9 +344,116 @@ def test_route_table_configuration_is_checked_at_construction() -> None:
         PrivacyProxy(transport=lambda *_: "", route_table=_table())
     with pytest.raises(ValueError, match="require a route table"):
         PrivacyProxy(upstreams=upstreams)
+    with pytest.raises(ValueError, match="resilience requires a route table"):
+        PrivacyProxy(resilience=ResilienceManager())
     with pytest.raises(ModelProviderError) as exc_info:
         create_app(
             route_table=_table(), upstreams={"undeclared": upstreams["alpha-upstream"]}
         )
 
     assert exc_info.value.reason_code == "provider_not_declared"
+
+
+def test_task_header_selects_the_task_and_is_never_echoed(no_sockets: None) -> None:
+    upstreams = _Upstreams()
+    with _routed_client(upstreams.mapping()) as client:
+        chat = client.post(
+            "/v1/chat/completions",
+            json=_chat("alpha-model"),
+            headers={"X-OpenMed-Task": "chat"},
+        )
+        unlisted = client.post(
+            "/v1/chat/completions",
+            json=_chat("alpha-model"),
+            headers={"x-openmed-task": "summarize"},
+        )
+        unknown = client.post(
+            "/v1/chat/completions",
+            json=_chat("alpha-model"),
+            headers={"x-openmed-task": "task-sentinel-xyz"},
+        )
+
+    assert chat.status_code == 200
+    for response in (unlisted, unknown):
+        assert response.status_code == 503
+        assert response.json()["error"]["details"] == {"reason": "task_not_allowed"}
+    assert "task-sentinel-xyz" not in unknown.text
+    assert [str(request.url) for request in upstreams.requests] == [ALPHA_URL]
+
+
+def test_offline_mode_refuses_a_remote_upstream_before_any_call(
+    monkeypatch: pytest.MonkeyPatch, no_sockets: None
+) -> None:
+    monkeypatch.setenv("OPENMED_OFFLINE", "1")
+    upstreams = _Upstreams()
+    with _routed_client(upstreams.mapping()) as client:
+        loopback = client.post("/v1/chat/completions", json=_chat("alpha-model"))
+        remote = client.post("/v1/chat/completions", json=_chat("beta-model"))
+
+    assert loopback.status_code == 200
+    assert remote.status_code == 503
+    assert remote.json()["error"]["details"] == {"reason": "offline_mode"}
+    assert [str(request.url) for request in upstreams.requests] == [ALPHA_URL]
+
+
+def _fallback_table() -> RouteTable:
+    return RouteTable.from_mapping(
+        {
+            "providers": [
+                {
+                    "provider_id": "primary-upstream",
+                    "api_shape": "openai_chat",
+                    "egress_class": "public_internet",
+                    "endpoint": BETA_URL,
+                },
+                {
+                    "provider_id": "alpha-upstream",
+                    "api_shape": "openai_chat",
+                    "egress_class": "loopback",
+                    "endpoint": ALPHA_URL,
+                },
+            ],
+            "routes": [
+                {
+                    "route_id": "chat",
+                    "surface": "proxy",
+                    "tasks": ["chat"],
+                    "models": ["*"],
+                    "providers": ["primary-upstream", "alpha-upstream"],
+                    "data_class": "redacted_text",
+                }
+            ],
+        }
+    )
+
+
+def test_upstream_failures_open_the_circuit_and_fail_over_without_widening(
+    no_sockets: None,
+) -> None:
+    upstreams = _Upstreams()
+    failures: list[str] = []
+
+    def failing(payload: dict[str, Any], **_: Any) -> Any:
+        failures.append("primary")
+        raise RuntimeError("synthetic upstream outage")
+
+    resilience = ResilienceManager(
+        ServiceResilienceConfig(max_attempts=1, failure_threshold=2),
+        sleep=lambda _seconds: None,
+    )
+    mapping = {
+        "primary-upstream": failing,
+        "alpha-upstream": upstreams.transport_for(ALPHA_URL),
+    }
+    with _routed_client(
+        mapping, table=_fallback_table(), resilience=resilience
+    ) as client:
+        first = client.post("/v1/chat/completions", json=_chat("any-model"))
+        second = client.post("/v1/chat/completions", json=_chat("any-model"))
+        third = client.post("/v1/chat/completions", json=_chat("any-model"))
+
+    assert first.status_code == second.status_code == 502
+    assert failures == ["primary", "primary"]
+    assert third.status_code == 200
+    assert [str(request.url) for request in upstreams.requests] == [ALPHA_URL]
+    assert SYNTHETIC_NAME not in first.text

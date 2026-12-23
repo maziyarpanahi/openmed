@@ -62,9 +62,12 @@ as an event.
 ## Model routing
 
 Every completion request is resolved to a model-router decision before any
-transport is called. The decision uses the `proxy` surface, the `chat` task,
-the request's `model` field as the model alias, and the `redacted_text` data
-class, because only the redacted payload leaves the proxy. See
+transport is called. The decision uses the `proxy` surface, the task named by
+the `x-openmed-task` header (`chat` when the header is absent), the request's
+`model` field as the model alias, and the `redacted_text` data class, because
+only the redacted payload leaves the proxy. Routing happens after the outbound
+tripwire has passed on every redacted text leaf, so the decision may pick a
+`private_network` or `public_internet` provider. See
 [egress policy](../serving/egress-policy.md#model-routes-and-route-decisions)
 for the route-table format.
 
@@ -134,10 +137,19 @@ of these reasons, and never echoes the model alias or message text:
 | Reason | Meaning |
 | --- | --- |
 | `no_route` | No route serves the request's model alias. |
+| `task_not_allowed` | The `x-openmed-task` value is outside the task vocabulary, or no route for the alias lists it. |
 | `data_class_not_allowed` | A route serves the alias but does not accept redacted text. |
+| `offline_mode` | `OPENMED_OFFLINE` is on and the route's provider is not `local_only` or `loopback`. |
+| `no_eligible_fallback` | The route's first provider has an open circuit and no listed fallback is available without a broader egress class. |
 | `invalid_context` | The model alias is malformed for the router. |
 | `api_shape_unsupported` | The routed provider does not speak `openai_chat` or `openmed_local`. |
 | `provider_transport_missing` | No upstream transport is bound to the routed provider. |
+
+Pass `create_app(resilience=ResilienceManager(...))` with a route table to run
+every upstream call through a circuit breaker per provider. When a route's
+first provider has an open circuit, the next listed provider whose egress
+class is no broader serves the request, and the decision carries
+`fallback_selected`.
 
 `create_app(transport=...)` without a route table keeps working: the injected
 transport becomes the `local_only` provider `injected-transport`, with one

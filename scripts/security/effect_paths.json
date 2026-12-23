@@ -572,6 +572,11 @@
     },
     {
       "classification": "operational",
+      "function": "RoutedTransport.run",
+      "module": "openmed.service.model_router.bindings"
+    },
+    {
+      "classification": "operational",
       "function": "OpenHIMMediatorClient.heartbeat",
       "module": "openmed.service.openhim_mediator"
     },
