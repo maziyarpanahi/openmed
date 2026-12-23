@@ -203,6 +203,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   non-loopback listener. OpenMed 5.0 will refuse that bind. For remote access,
   place the loopback listener behind an authenticated reverse proxy (#5269).
 
+### Fixed
+
+- Accept `bytearray` and `memoryview` sources in `read_edf`,
+  `read_wfdb_record` and `read_wav_metadata`. `read_edf` now refuses an object
+  that is neither a byte buffer nor a stream with `edf_source_invalid` instead
+  of `edf_stream_read_error` (#6022).
+
 ### Security
 
 - Lock Transformers 5.27.1 (CVE-2026-145808), Docutils 0.23.2

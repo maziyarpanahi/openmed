@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import struct
+import tracemalloc
 import wave
 
 import pytest
@@ -344,3 +345,40 @@ def test_stdlib_generated_riff_wave_still_works_end_to_end(tmp_path) -> None:
     assert (result.channels, result.sample_rate_hz, result.frame_count) == expected
     assert result.data_byte_count == 0
     assert result.duration_seconds == 0.0
+
+
+def test_byte_buffers_match_bytes() -> None:
+    payload = _wav(_chunk(b"fmt ", _fmt()), _chunk(b"data", b"\x00" * 16))
+    buffer = bytearray(payload)
+    expected = read_wav_metadata(payload)
+
+    assert read_wav_metadata(buffer) == expected
+    assert read_wav_metadata(memoryview(buffer)) == expected
+    assert read_wav_metadata(memoryview(buffer).cast("H")) == expected
+    assert buffer == payload
+
+
+def test_bytearray_over_header_limit_is_refused_without_copy() -> None:
+    size = 4 * 1024 * 1024
+    source = bytearray(_wav(_chunk(b"JUNK", bytes(size))))
+    tracemalloc.start()
+    try:
+        with pytest.raises(WavMetadataError, match="^wav_header_limit_exceeded$"):
+            read_wav_metadata(source)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    assert peak < 1024 * 1024
+
+
+def test_refused_bytearray_can_grow_while_the_error_is_handled() -> None:
+    payload = _wav(_chunk(b"fmt ", _fmt()), _chunk(b"data", b""))
+    buffer = bytearray(payload[:20])
+    try:
+        read_wav_metadata(buffer)
+    except WavMetadataError as error:
+        assert error.category == "wav_header_truncated"
+        buffer.extend(payload[20:])
+
+    assert read_wav_metadata(buffer) == read_wav_metadata(payload)
