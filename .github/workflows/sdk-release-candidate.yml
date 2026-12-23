@@ -11,6 +11,7 @@ on:
       - 'openmed/eval/release_readiness.py'
       - 'scripts/release/deprecation_gate.py'
       - 'scripts/release/api_surface_diff.py'
+      - 'scripts/release/openapi_release_diff.py'
       - 'CHANGELOG.md'
       - 'docs/migration/**'
       - 'docs/release/**'
@@ -207,6 +208,18 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.candidate.outputs.version }}
         run: uv run --frozen python scripts/release/deprecation_gate.py --version "$RELEASE_VERSION" --candidate "$CANDIDATE_SHA"
+      - name: Diff the REST contract against the latest 4.3 release
+        # 5.x holds the REST contract to the last 4.x line. Until a v4.3.* tag
+        # exists the diff has no baseline and reports a skip instead.
+        if: steps.candidate.outputs.evaluate == 'true'
+        run: |
+          uv run --frozen python scripts/release/openapi_release_diff.py \
+            --base-series 4.3 \
+            --skip-missing-base \
+            --head-ref "$CANDIDATE_SHA" \
+            --json artifacts/sdk-readiness/openapi-release-diff.json
+          status="$(jq -r .status artifacts/sdk-readiness/openapi-release-diff.json)"
+          echo "REST contract diff against the latest 4.3 tag: $status" >> "$GITHUB_STEP_SUMMARY"
       - name: Run end-to-end golden suite
         if: steps.candidate.outputs.evaluate == 'true'
         run: |
