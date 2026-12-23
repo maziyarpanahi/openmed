@@ -4,6 +4,10 @@ import com.openmed.openmedkit.OpenMedArgumentException
 import com.openmed.openmedkit.OpenMedErrorCode
 import com.openmed.openmedkit.UnicodeOffsetContract
 import com.openmed.openmedkit.evidence.EvidenceRef
+import com.openmed.openmedkit.policy.PolicyProfiles
+import com.openmed.openmedkit.receipt.DeidentificationReceipts
+import com.openmed.openmedkit.receipt.PolicyReceipt
+import com.openmed.openmedkit.receipt.ReceiptOptions
 import com.openmed.openmedkit.secrets.OpenMedSecretException
 import com.openmed.openmedkit.secrets.OpenMedSecretFailure
 import com.openmed.openmedkit.secrets.OpenMedSecretPolicy
@@ -86,11 +90,30 @@ class DeidentifyEngine private constructor(
         hashKeyPolicy: HashKeyPolicy = HashKeyPolicy.STRICT,
     ) : this(RawSaltHashKeys(hashSalt, hashKeyPolicy))
 
+    /**
+     * How each result's [DeidentifyResult.receipt] is built:
+     * [ReceiptOptions.UNSIGNED] unless set with [withReceiptOptions].
+     */
+    var receiptOptions: ReceiptOptions = ReceiptOptions.UNSIGNED
+        private set
+
+    /**
+     * A copy of this engine, with the same hash-key source, whose results carry
+     * receipts built with [options], for example signed with a host-held key
+     * and naming the model in use.
+     */
+    fun withReceiptOptions(options: ReceiptOptions): DeidentifyEngine =
+        DeidentifyEngine(hashKeys).also { it.receiptOptions = options }
+
+    /**
+     * Rewrites every span with [method]. The result's receipt records the
+     * method as its `method` label.
+     */
     fun deidentify(
         text: String,
         spans: List<OpenMedSpan>,
         method: DeidentifyMethod,
-    ): DeidentifyResult = deidentify(text, spans) { method }
+    ): DeidentifyResult = apply(text, spans, method) { method }
 
     fun deidentify(
         text: String,
@@ -104,13 +127,24 @@ class DeidentifyEngine private constructor(
         }
     }
 
+    /**
+     * Rewrites each span with the method [actionForSpan] picks. The result's
+     * receipt counts each span's method and has no `method` label.
+     */
     fun deidentify(
         text: String,
         spans: List<OpenMedSpan>,
         actionForSpan: (OpenMedSpan) -> DeidentifyMethod,
+    ): DeidentifyResult = apply(text, spans, null, actionForSpan)
+
+    private fun apply(
+        text: String,
+        spans: List<OpenMedSpan>,
+        method: DeidentifyMethod?,
+        actionForSpan: (OpenMedSpan) -> DeidentifyMethod,
     ): DeidentifyResult {
         if (spans.isEmpty()) {
-            return DeidentifyResult(text, emptyList())
+            return DeidentifyResult(text, emptyList(), methodReceipt(text, text, emptyList(), method, receiptOptions))
         }
 
         validateBounds(text, spans)
@@ -151,7 +185,8 @@ class DeidentifyEngine private constructor(
             redacted.replace(action.span.start, action.span.end, action.replacement)
         }
 
-        return DeidentifyResult(redacted.toString(), actions)
+        val output = redacted.toString()
+        return DeidentifyResult(output, actions, methodReceipt(text, output, actions, method, receiptOptions))
     }
 
     // Engine offsets are UTF-16 indices; locators use Unicode scalar offsets.
@@ -376,6 +411,27 @@ class DeidentifyEngine private constructor(
         private fun legacySalt(): ByteArray =
             LEGACY_PUBLIC_HASH_SALT.toByteArray(StandardCharsets.UTF_8)
         private val HEX_CHARS = "0123456789abcdef".toCharArray()
+
+        /**
+         * The receipt of a method result: spans counted by the portable
+         * canonical label of each span's label and by the applied method.
+         */
+        internal fun methodReceipt(
+            originalText: String,
+            redactedText: String,
+            actions: List<DeidentifyAction>,
+            method: DeidentifyMethod?,
+            options: ReceiptOptions,
+        ): PolicyReceipt = DeidentificationReceipts.build(
+            originalText = originalText,
+            deidentifiedText = redactedText,
+            spans = actions.map {
+                DeidentificationReceipts.Span(PolicyProfiles.canonicalLabel(it.span.canonicalLabel), it.method.wireName)
+            },
+            method = method?.wireName,
+            policy = null,
+            options = options,
+        )
 
         fun normalizeLabel(label: String): String {
             val normalized = label.trim()

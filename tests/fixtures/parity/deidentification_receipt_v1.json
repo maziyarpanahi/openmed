@@ -1,0 +1,646 @@
+{
+  "schema": "openmed.deidentification_receipt_vectors",
+  "version": 1,
+  "synthetic_only": true,
+  "description": "Kit de-identification receipts: the bytes a kit builds for a result, receipts it must verify, and receipts it must refuse. Regenerate with python scripts/parity/generate_deidentification_receipt_vectors.py --write.",
+  "profile": {
+    "receipt_type": "deidentification",
+    "decision": "completed",
+    "source_schema": "openmed.deidentification_result.v1",
+    "default_key_id": "default",
+    "counts": "entities = number of result spans; entities.<canonical label> per span, or entities.unmapped when the label is not a portable taxonomy label; actions.<action> per span, or actions.other when the action is not a token",
+    "labels": "method (method results only); model.id, model.format and model.revision from the receipt options. model.id lowercases a hub-style id and maps '/' to ':'; a path-like or malformed id becomes 'local'. A malformed format or revision is dropped",
+    "flags": "mapping_returned = false",
+    "digests": "model and bundle from the receipt options; input_text and output_text only when a receipt key is configured",
+    "policy": "policy results only: policy_id = portable profile name, version = profile document schema_version, digest = profile digest",
+    "content_digest": "hmac-sha256 of the UTF-8 text keyed with HMAC-SHA256(receipt key, 'openmed.policy_receipt.content_digest.v1' + 0x00 + digest name)",
+    "issued_at": "caller-supplied in the receipt options; kits never read a clock",
+    "signature": "HMAC-SHA256 over the unsigned canonical bytes when a key is set"
+  },
+  "test_keys": [
+    {
+      "key_id": "test-only",
+      "material": "OpenMed receipt vectors v1: test only, never production",
+      "encoding": "utf-8",
+      "test_only": true
+    },
+    {
+      "key_id": "test-only-other",
+      "material": "OpenMed receipt vectors v1: a second test key",
+      "encoding": "utf-8",
+      "test_only": true
+    }
+  ],
+  "planted_identifiers": [
+    "Quorble Zyxwick",
+    "MRN-PLANTED-0042"
+  ],
+  "options": [
+    {
+      "id": "unsigned"
+    },
+    {
+      "id": "signed",
+      "key_id": "test-only",
+      "issued_at": "2026-01-02T03:04:05Z"
+    },
+    {
+      "id": "signed_model",
+      "key_id": "test-only",
+      "issued_at": "2026-01-02T03:04:05Z",
+      "model_id": "OpenMed/Synthetic-PII-Test-v1",
+      "model_format": "mlx",
+      "model_revision": "0123456789abcdef0123456789abcdef01234567",
+      "model_digest": "sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a",
+      "bundle_digest": "sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215"
+    },
+    {
+      "id": "unsigned_model",
+      "model_id": "synthetic/../weights",
+      "model_format": "Not A Label",
+      "model_revision": "not-hex"
+    }
+  ],
+  "policy_cases": [
+    {
+      "id": "threshold_label_floor_edges",
+      "profile": "hipaa_safe_harbor",
+      "text": "Seen 2026-03-02 and again 2026-04-09.",
+      "detections": [
+        {
+          "label": "date",
+          "start": 5,
+          "end": 15,
+          "confidence_ppm": 550000
+        },
+        {
+          "label": "date",
+          "start": 26,
+          "end": 36,
+          "confidence_ppm": 549999
+        }
+      ],
+      "options": "unsigned",
+      "expected_deidentified_text": "Seen [DATE] and again 2026-04-09.",
+      "receipt_json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":1,\"entities\":1,\"entities.DATE\":1},\"decision\":\"completed\",\"digests\":{},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":null,\"labels\":{},\"policy\":{\"digest\":\"sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04\",\"policy_id\":\"hipaa_safe_harbor\",\"version\":\"1\"},\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":null,\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "receipt_digest": "sha256:6757709de8f114085e0637d25f8d13effbb4dc4ff668af2e912cf7f6300a9c45"
+    },
+    {
+      "id": "unknown_label_masked_by_default_profile",
+      "profile": "hipaa_safe_harbor",
+      "text": "Spring visit; diet low-sodium via oral route.",
+      "detections": [
+        {
+          "label": "season_hint",
+          "start": 0,
+          "end": 6,
+          "confidence_ppm": 900000
+        },
+        {
+          "label": "diet_type",
+          "start": 19,
+          "end": 29,
+          "confidence_ppm": 900000
+        }
+      ],
+      "options": "signed",
+      "expected_deidentified_text": "[OTHER] visit; diet [DIET_TYPE] via oral route.",
+      "receipt_json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.DIET_TYPE\":1,\"entities.OTHER\":1},\"decision\":\"completed\",\"digests\":{\"input_text\":\"hmac-sha256:73aba9979e757c97d3a5309d8d0c6d83391941d10f844db012435f42789c8d95\",\"output_text\":\"hmac-sha256:a36f092c0bc1fd1a71ef242cd0dbdef9c5a2acb06f15bb340f20d891d7c76001\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{},\"policy\":{\"digest\":\"sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04\",\"policy_id\":\"hipaa_safe_harbor\",\"version\":\"1\"},\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d845daa622bb0c6c9f4ff8570e895668678589401c9ed9afa6b04239bca6fcb7\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "receipt_digest": "sha256:f1b8c03c01c2cfcbf821ce47379396ce2114c4686787bbfcadc7de45bb3d13aa"
+    },
+    {
+      "id": "identifier_aliases",
+      "profile": "research_limited_dataset",
+      "text": "Passport X1234567, member M-88, ip 10.0.0.7.",
+      "detections": [
+        {
+          "label": "passport_number",
+          "start": 9,
+          "end": 17,
+          "confidence_ppm": 950000
+        },
+        {
+          "label": "member_id",
+          "start": 26,
+          "end": 30,
+          "confidence_ppm": 950000
+        },
+        {
+          "label": "ipv4",
+          "start": 35,
+          "end": 43,
+          "confidence_ppm": 950000
+        }
+      ],
+      "options": "signed_model",
+      "expected_deidentified_text": "Passport [ID_NUM], member [ID_NUM], ip [IP_ADDRESS].",
+      "receipt_json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":3,\"entities\":3,\"entities.ID_NUM\":2,\"entities.IP_ADDRESS\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:af1d31fbfb1ec388dfc793708f193bf9eddff5845e015b8c7c08278e497790cb\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:295d9b71c633ce537a8f30bee30be235223a4418bde91a55b2af2d05befe2c8c\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":{\"digest\":\"sha256:e75acd6219a206fe77e2cb74b3d1904aa8972182fc38377de0884a4d5db9e5c4\",\"policy_id\":\"research_limited_dataset\",\"version\":\"1\"},\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"4c80333ba92e813eb503290d80482013b97d9d8ae2b320efbe34eee2d69ab329\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "receipt_digest": "sha256:eac28b41880c0ec0be0320552f263293ed7772d9131dd1e310070ad5fa11a55c"
+    },
+    {
+      "id": "profile_keep_versus_mask",
+      "profile": "clinical_minimal_redaction",
+      "text": "Ada Quill seen 2026-03-02 for asthma.",
+      "detections": [
+        {
+          "label": "name",
+          "start": 0,
+          "end": 9,
+          "confidence_ppm": 990000
+        },
+        {
+          "label": "date",
+          "start": 15,
+          "end": 25,
+          "confidence_ppm": 990000
+        },
+        {
+          "label": "condition",
+          "start": 30,
+          "end": 36,
+          "confidence_ppm": 990000
+        }
+      ],
+      "options": "unsigned_model",
+      "expected_deidentified_text": "[PERSON] seen 2026-03-02 for asthma.",
+      "receipt_json": "{\"count_bands\":{},\"counts\":{\"actions.keep\":2,\"actions.mask\":1,\"entities\":3,\"entities.CONDITION\":1,\"entities.DATE\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":null,\"labels\":{\"model.id\":\"local\"},\"policy\":{\"digest\":\"sha256:69821bbd6352264432b2cf5e130456791fe6a81b9f3c0c9bdd8455fedff9f82b\",\"policy_id\":\"clinical_minimal_redaction\",\"version\":\"1\"},\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":null,\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "receipt_digest": "sha256:04de2f2c224fc0a6236e47f4c6095122f97720708b86519320d2481752975b53"
+    },
+    {
+      "id": "high_recall_union_keeps_strongest_action",
+      "profile": "gdpr_art9_health",
+      "text": "Born 1980-02-03 per chart.",
+      "detections": [
+        {
+          "label": "date",
+          "start": 5,
+          "end": 15,
+          "confidence_ppm": 990000
+        },
+        {
+          "label": "date_of_birth",
+          "start": 5,
+          "end": 15,
+          "confidence_ppm": 700000
+        }
+      ],
+      "options": "signed",
+      "expected_deidentified_text": "Born [DATE] per chart.",
+      "receipt_json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":1,\"entities\":1,\"entities.DATE\":1},\"decision\":\"completed\",\"digests\":{\"input_text\":\"hmac-sha256:5398fe0b4bccd77c99a1e501cc572e70f3ae515505ccf2d4a046039658d63f60\",\"output_text\":\"hmac-sha256:31b8556c83abd68500286c5af6d5f84c4be531bcc29200b969c98dcd327a4e22\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{},\"policy\":{\"digest\":\"sha256:ab685660368099b681a018b500b7f5b1f1c02d95563fbdc95359519c8aa452a4\",\"policy_id\":\"gdpr_art9_health\",\"version\":\"1\"},\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"17d89b2713975d4734499225fa475f1044fb71fbfec3a6d6504b53f3a1e44284\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "receipt_digest": "sha256:feff4b992aa085b481166575c56742de9e1d84a2a18a9d0e129fa3a8ffdfe787"
+    },
+    {
+      "id": "overlap_specificity_wins_union_extent",
+      "profile": "hipaa_safe_harbor",
+      "text": "Ada Quill called.",
+      "detections": [
+        {
+          "label": "name",
+          "start": 0,
+          "end": 9,
+          "confidence_ppm": 990000
+        },
+        {
+          "label": "first_name",
+          "start": 0,
+          "end": 3,
+          "confidence_ppm": 600000
+        }
+      ],
+      "options": "unsigned",
+      "expected_deidentified_text": "[FIRST_NAME] called.",
+      "receipt_json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":1,\"entities\":1,\"entities.FIRST_NAME\":1},\"decision\":\"completed\",\"digests\":{},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":null,\"labels\":{},\"policy\":{\"digest\":\"sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04\",\"policy_id\":\"hipaa_safe_harbor\",\"version\":\"1\"},\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":null,\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "receipt_digest": "sha256:9266d384011897c6ac113dcc46d880e622d36d790ae4fceaef16abbcf4602f32"
+    },
+    {
+      "id": "replace_without_key_uses_placeholder",
+      "profile": "gdpr_pseudonymization",
+      "text": "Ada Quill met Bo Reed; Ada Quill left.",
+      "detections": [
+        {
+          "label": "name",
+          "start": 0,
+          "end": 9,
+          "confidence_ppm": 990000
+        },
+        {
+          "label": "name",
+          "start": 14,
+          "end": 21,
+          "confidence_ppm": 990000
+        }
+      ],
+      "options": "signed_model",
+      "expected_deidentified_text": "[PERSON_REPLACED] met [PERSON_REPLACED]; Ada Quill left.",
+      "receipt_json": "{\"count_bands\":{},\"counts\":{\"actions.replace\":2,\"entities\":2,\"entities.PERSON\":2},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:c344f9429627b5a3e49f64d43ab7cb87d667c0173952fc0a1d276c5a3baa66d1\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:96117d85a26041d2fb30901b061c0db65eef61431fbaffcaa0ff50d392d2e2f8\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":{\"digest\":\"sha256:1ef398103a78adac0a50645f2dd030afb36c8c87ca31e7e2364031e556eb766f\",\"policy_id\":\"gdpr_pseudonymization\",\"version\":\"1\"},\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"29f0a66a480f44728cebde3d07b26ab728fb0f47efb0b79f88e985d7fc6ea33e\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "receipt_digest": "sha256:07c2b3881272a172ae0d80dcdae9160bee975c208032c2a0f18c008d0b8d7fc5"
+    },
+    {
+      "id": "empty_input",
+      "profile": "hipaa_safe_harbor",
+      "text": "",
+      "detections": [],
+      "options": "signed",
+      "expected_deidentified_text": "",
+      "receipt_json": "{\"count_bands\":{},\"counts\":{\"entities\":0},\"decision\":\"completed\",\"digests\":{\"input_text\":\"hmac-sha256:ab74d9a21ec698af304a75df8e82db217a6fb86c665b01ab11a123c0cd6a716b\",\"output_text\":\"hmac-sha256:24685c94f9d887457d486ed97fa2a69c7338115d454e5a46bcd4b83f7aad0727\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{},\"policy\":{\"digest\":\"sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04\",\"policy_id\":\"hipaa_safe_harbor\",\"version\":\"1\"},\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"3c9a5bee3aa66d5a39080c84c65e619c1ed8f07e3eddba478257e846757c5ec1\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "receipt_digest": "sha256:e71f88774e4704b713e61cc4e914de3ef66c92233c16b5981d9e9bf983d2b6a1"
+    }
+  ],
+  "method_cases": [
+    {
+      "id": "mask_two_identifiers",
+      "original_text": "Patient Quorble Zyxwick has record MRN-PLANTED-0042.",
+      "deidentified_text": "Patient [full_name] has record [medical_record_number].",
+      "method": "mask",
+      "entities": [
+        {
+          "label": "full_name",
+          "start": 8,
+          "end": 23
+        },
+        {
+          "label": "medical_record_number",
+          "start": 35,
+          "end": 51
+        }
+      ],
+      "options": "signed_model",
+      "receipt_json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "receipt_digest": "sha256:a8e30828aa170b7ef441e25e866fe8a2741cf3c1227517f9547ba8c2e697d27b"
+    },
+    {
+      "id": "remove_unknown_label",
+      "original_text": "Patient Quorble Zyxwick has record MRN-PLANTED-0042.",
+      "deidentified_text": "Patient  has record .",
+      "method": "remove",
+      "entities": [
+        {
+          "label": "synthetic_unknown_kind",
+          "start": 8,
+          "end": 23
+        },
+        {
+          "label": "mrn",
+          "start": 35,
+          "end": 51
+        }
+      ],
+      "options": "signed",
+      "receipt_json": "{\"count_bands\":{},\"counts\":{\"actions.remove\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.OTHER\":1},\"decision\":\"completed\",\"digests\":{\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"output_text\":\"hmac-sha256:2db1a21b1b15c2b261989d977e18692ae84088068035f1b1c38e9618cef59f76\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"remove\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"8aebf8c6b2ef7ac59d20cd0aff0ed9eb81c0d4cce96980261309b80cd9245eaa\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "receipt_digest": "sha256:7bc0e6906cbe157e72dc73f000d2a27e73c15d3a0d70e41d2e5cb0e78a06809e"
+    },
+    {
+      "id": "mask_no_entities",
+      "original_text": "Synthetic note without identifiers.",
+      "deidentified_text": "Synthetic note without identifiers.",
+      "method": "mask",
+      "entities": [],
+      "options": "unsigned",
+      "receipt_json": "{\"count_bands\":{},\"counts\":{\"entities\":0},\"decision\":\"completed\",\"digests\":{},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":null,\"labels\":{\"method\":\"mask\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":null,\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "receipt_digest": "sha256:0de6778fd2fc00b38469083b3993790022fd448ddaa84a62fa8961e96a3457b4"
+    },
+    {
+      "id": "mask_local_model",
+      "original_text": "Patient Quorble Zyxwick has record MRN-PLANTED-0042.",
+      "deidentified_text": "Patient [full_name] has record [medical_record_number].",
+      "method": "mask",
+      "entities": [
+        {
+          "label": "full_name",
+          "start": 8,
+          "end": 23
+        },
+        {
+          "label": "medical_record_number",
+          "start": 35,
+          "end": 51
+        }
+      ],
+      "options": "unsigned_model",
+      "receipt_json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":null,\"labels\":{\"method\":\"mask\",\"model.id\":\"local\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":null,\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "receipt_digest": "sha256:1e242e9437a05ab4934785cf5dba52f00d8833b05209b9cea82c324c99970f89"
+    }
+  ],
+  "verification": [
+    {
+      "id": "signed_verifies",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "key": "test-only",
+      "expected_key_id": null,
+      "reason_code": "verified",
+      "valid": true,
+      "receipt_digest": "sha256:a8e30828aa170b7ef441e25e866fe8a2741cf3c1227517f9547ba8c2e697d27b"
+    },
+    {
+      "id": "signed_verifies_with_key_id",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "key": "test-only",
+      "expected_key_id": "test-only",
+      "reason_code": "verified",
+      "valid": true,
+      "receipt_digest": "sha256:a8e30828aa170b7ef441e25e866fe8a2741cf3c1227517f9547ba8c2e697d27b"
+    },
+    {
+      "id": "unsigned_is_unsigned",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":null,\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "key": "test-only",
+      "expected_key_id": null,
+      "reason_code": "receipt_unsigned",
+      "valid": false,
+      "receipt_digest": "sha256:a8e30828aa170b7ef441e25e866fe8a2741cf3c1227517f9547ba8c2e697d27b"
+    },
+    {
+      "id": "tampered_count",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":3,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "key": "test-only",
+      "expected_key_id": null,
+      "reason_code": "signature_mismatch",
+      "valid": false,
+      "receipt_digest": "sha256:75c010af6aad0ee83a5247eeff20be9c722b61d75c07eb067dff04c151a2adde"
+    },
+    {
+      "id": "wrong_key",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "key": "test-only-other",
+      "expected_key_id": null,
+      "reason_code": "signature_mismatch",
+      "valid": false,
+      "receipt_digest": "sha256:a8e30828aa170b7ef441e25e866fe8a2741cf3c1227517f9547ba8c2e697d27b"
+    },
+    {
+      "id": "key_id_mismatch",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "key": "test-only",
+      "expected_key_id": "test-only-other",
+      "reason_code": "signature_key_mismatch",
+      "valid": false,
+      "receipt_digest": "sha256:a8e30828aa170b7ef441e25e866fe8a2741cf3c1227517f9547ba8c2e697d27b"
+    },
+    {
+      "id": "algorithm_unsupported",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA512\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "key": "test-only",
+      "expected_key_id": null,
+      "reason_code": "signature_algorithm_unsupported",
+      "valid": false,
+      "receipt_digest": null
+    },
+    {
+      "id": "invalid_receipt",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"Mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "key": "test-only",
+      "expected_key_id": null,
+      "reason_code": "receipt_invalid",
+      "valid": false,
+      "receipt_digest": null
+    }
+  ],
+  "invalid": [
+    {
+      "id": "not_an_object",
+      "json": "[]",
+      "reason_code": "record_invalid",
+      "field": null
+    },
+    {
+      "id": "not_json",
+      "json": "{",
+      "reason_code": "record_invalid",
+      "field": null
+    },
+    {
+      "id": "float_member",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2.0,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "record_invalid",
+      "field": null
+    },
+    {
+      "id": "duplicate_key",
+      "json": "{\"decision\":\"completed\",\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "record_invalid",
+      "field": null
+    },
+    {
+      "id": "unknown_member",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"note\":\"x\",\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "field_unknown",
+      "field": null
+    },
+    {
+      "id": "missing_flags",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "field_missing",
+      "field": "flags"
+    },
+    {
+      "id": "missing_signature",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "field_missing",
+      "field": "signature"
+    },
+    {
+      "id": "policy_not_object",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":\"hipaa_safe_harbor\",\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "record_invalid",
+      "field": "policy"
+    },
+    {
+      "id": "policy_unknown_member",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":{\"digest\":null,\"name\":\"x\",\"policy_id\":\"x\",\"version\":null},\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "field_unknown",
+      "field": "policy"
+    },
+    {
+      "id": "policy_missing_version",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":{\"digest\":null,\"policy_id\":\"x\"},\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "field_missing",
+      "field": "policy.version"
+    },
+    {
+      "id": "policy_bad_id",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":{\"digest\":null,\"policy_id\":\"Bad\",\"version\":null},\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "token_invalid",
+      "field": "policy.policy_id"
+    },
+    {
+      "id": "policy_bad_digest",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":{\"digest\":\"sha256:xyz\",\"policy_id\":\"x\",\"version\":null},\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "digest_invalid",
+      "field": "policy.digest"
+    },
+    {
+      "id": "policy_bad_version",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":{\"digest\":null,\"policy_id\":\"x\",\"version\":\"-1\"},\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "version_invalid",
+      "field": "policy.version"
+    },
+    {
+      "id": "counts_not_object",
+      "json": "{\"count_bands\":{},\"counts\":[1],\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "mapping_invalid",
+      "field": "counts"
+    },
+    {
+      "id": "count_negative",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":-1,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "count_invalid",
+      "field": "counts"
+    },
+    {
+      "id": "count_bool",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":true,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "count_invalid",
+      "field": "counts"
+    },
+    {
+      "id": "count_unsafe",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":9007199254740992,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "count_invalid",
+      "field": "counts"
+    },
+    {
+      "id": "count_key_invalid",
+      "json": "{\"count_bands\":{},\"counts\":{\"Entities\":1,\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "key_invalid",
+      "field": "counts"
+    },
+    {
+      "id": "too_many_counts",
+      "json": "{\"count_bands\":{},\"counts\":{\"entities.k0\":1,\"entities.k1\":1,\"entities.k10\":1,\"entities.k100\":1,\"entities.k101\":1,\"entities.k102\":1,\"entities.k103\":1,\"entities.k104\":1,\"entities.k105\":1,\"entities.k106\":1,\"entities.k107\":1,\"entities.k108\":1,\"entities.k109\":1,\"entities.k11\":1,\"entities.k110\":1,\"entities.k111\":1,\"entities.k112\":1,\"entities.k113\":1,\"entities.k114\":1,\"entities.k115\":1,\"entities.k116\":1,\"entities.k117\":1,\"entities.k118\":1,\"entities.k119\":1,\"entities.k12\":1,\"entities.k120\":1,\"entities.k121\":1,\"entities.k122\":1,\"entities.k123\":1,\"entities.k124\":1,\"entities.k125\":1,\"entities.k126\":1,\"entities.k127\":1,\"entities.k128\":1,\"entities.k129\":1,\"entities.k13\":1,\"entities.k130\":1,\"entities.k131\":1,\"entities.k132\":1,\"entities.k133\":1,\"entities.k134\":1,\"entities.k135\":1,\"entities.k136\":1,\"entities.k137\":1,\"entities.k138\":1,\"entities.k139\":1,\"entities.k14\":1,\"entities.k140\":1,\"entities.k141\":1,\"entities.k142\":1,\"entities.k143\":1,\"entities.k144\":1,\"entities.k145\":1,\"entities.k146\":1,\"entities.k147\":1,\"entities.k148\":1,\"entities.k149\":1,\"entities.k15\":1,\"entities.k150\":1,\"entities.k151\":1,\"entities.k152\":1,\"entities.k153\":1,\"entities.k154\":1,\"entities.k155\":1,\"entities.k156\":1,\"entities.k157\":1,\"entities.k158\":1,\"entities.k159\":1,\"entities.k16\":1,\"entities.k160\":1,\"entities.k161\":1,\"entities.k162\":1,\"entities.k163\":1,\"entities.k164\":1,\"entities.k165\":1,\"entities.k166\":1,\"entities.k167\":1,\"entities.k168\":1,\"entities.k169\":1,\"entities.k17\":1,\"entities.k170\":1,\"entities.k171\":1,\"entities.k172\":1,\"entities.k173\":1,\"entities.k174\":1,\"entities.k175\":1,\"entities.k176\":1,\"entities.k177\":1,\"entities.k178\":1,\"entities.k179\":1,\"entities.k18\":1,\"entities.k180\":1,\"entities.k181\":1,\"entities.k182\":1,\"entities.k183\":1,\"entities.k184\":1,\"entities.k185\":1,\"entities.k186\":1,\"entities.k187\":1,\"entities.k188\":1,\"entities.k189\":1,\"entities.k19\":1,\"entities.k190\":1,\"entities.k191\":1,\"entities.k192\":1,\"entities.k193\":1,\"entities.k194\":1,\"entities.k195\":1,\"entities.k196\":1,\"entities.k197\":1,\"entities.k198\":1,\"entities.k199\":1,\"entities.k2\":1,\"entities.k20\":1,\"entities.k200\":1,\"entities.k201\":1,\"entities.k202\":1,\"entities.k203\":1,\"entities.k204\":1,\"entities.k205\":1,\"entities.k206\":1,\"entities.k207\":1,\"entities.k208\":1,\"entities.k209\":1,\"entities.k21\":1,\"entities.k210\":1,\"entities.k211\":1,\"entities.k212\":1,\"entities.k213\":1,\"entities.k214\":1,\"entities.k215\":1,\"entities.k216\":1,\"entities.k217\":1,\"entities.k218\":1,\"entities.k219\":1,\"entities.k22\":1,\"entities.k220\":1,\"entities.k221\":1,\"entities.k222\":1,\"entities.k223\":1,\"entities.k224\":1,\"entities.k225\":1,\"entities.k226\":1,\"entities.k227\":1,\"entities.k228\":1,\"entities.k229\":1,\"entities.k23\":1,\"entities.k230\":1,\"entities.k231\":1,\"entities.k232\":1,\"entities.k233\":1,\"entities.k234\":1,\"entities.k235\":1,\"entities.k236\":1,\"entities.k237\":1,\"entities.k238\":1,\"entities.k239\":1,\"entities.k24\":1,\"entities.k240\":1,\"entities.k241\":1,\"entities.k242\":1,\"entities.k243\":1,\"entities.k244\":1,\"entities.k245\":1,\"entities.k246\":1,\"entities.k247\":1,\"entities.k248\":1,\"entities.k249\":1,\"entities.k25\":1,\"entities.k250\":1,\"entities.k251\":1,\"entities.k252\":1,\"entities.k253\":1,\"entities.k254\":1,\"entities.k255\":1,\"entities.k256\":1,\"entities.k26\":1,\"entities.k27\":1,\"entities.k28\":1,\"entities.k29\":1,\"entities.k3\":1,\"entities.k30\":1,\"entities.k31\":1,\"entities.k32\":1,\"entities.k33\":1,\"entities.k34\":1,\"entities.k35\":1,\"entities.k36\":1,\"entities.k37\":1,\"entities.k38\":1,\"entities.k39\":1,\"entities.k4\":1,\"entities.k40\":1,\"entities.k41\":1,\"entities.k42\":1,\"entities.k43\":1,\"entities.k44\":1,\"entities.k45\":1,\"entities.k46\":1,\"entities.k47\":1,\"entities.k48\":1,\"entities.k49\":1,\"entities.k5\":1,\"entities.k50\":1,\"entities.k51\":1,\"entities.k52\":1,\"entities.k53\":1,\"entities.k54\":1,\"entities.k55\":1,\"entities.k56\":1,\"entities.k57\":1,\"entities.k58\":1,\"entities.k59\":1,\"entities.k6\":1,\"entities.k60\":1,\"entities.k61\":1,\"entities.k62\":1,\"entities.k63\":1,\"entities.k64\":1,\"entities.k65\":1,\"entities.k66\":1,\"entities.k67\":1,\"entities.k68\":1,\"entities.k69\":1,\"entities.k7\":1,\"entities.k70\":1,\"entities.k71\":1,\"entities.k72\":1,\"entities.k73\":1,\"entities.k74\":1,\"entities.k75\":1,\"entities.k76\":1,\"entities.k77\":1,\"entities.k78\":1,\"entities.k79\":1,\"entities.k8\":1,\"entities.k80\":1,\"entities.k81\":1,\"entities.k82\":1,\"entities.k83\":1,\"entities.k84\":1,\"entities.k85\":1,\"entities.k86\":1,\"entities.k87\":1,\"entities.k88\":1,\"entities.k89\":1,\"entities.k9\":1,\"entities.k90\":1,\"entities.k91\":1,\"entities.k92\":1,\"entities.k93\":1,\"entities.k94\":1,\"entities.k95\":1,\"entities.k96\":1,\"entities.k97\":1,\"entities.k98\":1,\"entities.k99\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "too_many_entries",
+      "field": "counts"
+    },
+    {
+      "id": "band_invalid",
+      "json": "{\"count_bands\":{\"entities\":\"GE 10\"},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "band_invalid",
+      "field": "count_bands"
+    },
+    {
+      "id": "digest_invalid",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"md5:abc\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "digest_invalid",
+      "field": "digests"
+    },
+    {
+      "id": "label_invalid",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"Mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "label_invalid",
+      "field": "labels"
+    },
+    {
+      "id": "flag_not_bool",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":0},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "flag_invalid",
+      "field": "flags"
+    },
+    {
+      "id": "reason_codes_not_list",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":\"ok\",\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "reason_codes_invalid",
+      "field": "reason_codes"
+    },
+    {
+      "id": "reason_code_invalid",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[\"Bad Code\"],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "reason_code_invalid",
+      "field": "reason_codes"
+    },
+    {
+      "id": "reason_codes_unsorted",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[\"b\",\"a\"],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "record_not_canonical",
+      "field": null
+    },
+    {
+      "id": "reason_codes_duplicated",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[\"a\",\"a\"],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "record_not_canonical",
+      "field": null
+    },
+    {
+      "id": "evidence_not_list",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":{},\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "evidence_invalid",
+      "field": "evidence"
+    },
+    {
+      "id": "evidence_item_invalid",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[{\"kind\":\"digest\"}],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "evidence_invalid",
+      "field": "evidence"
+    },
+    {
+      "id": "evidence_not_canonical",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[{\"digest\":\"hmac-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":4,\"start\":0},\"schema_version\":1},{\"digest\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"evidence_type\":\"round_manifest\",\"kind\":\"digest\",\"schema_version\":1}],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "record_not_canonical",
+      "field": null
+    },
+    {
+      "id": "issued_at_invalid",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02 03:04:05\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "timestamp_invalid",
+      "field": "issued_at"
+    },
+    {
+      "id": "schema_version_two",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":2,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "schema_version_unsupported",
+      "field": "schema_version"
+    },
+    {
+      "id": "schema_version_bool",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":true,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "schema_version_unsupported",
+      "field": "schema_version"
+    },
+    {
+      "id": "receipt_type_invalid",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"De-Id\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "token_invalid",
+      "field": "receipt_type"
+    },
+    {
+      "id": "decision_invalid",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"Completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "token_invalid",
+      "field": "decision"
+    },
+    {
+      "id": "source_schema_invalid",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"Bad Schema\"}",
+      "reason_code": "schema_invalid",
+      "field": "source_schema"
+    },
+    {
+      "id": "signature_not_object",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":\"abc\",\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "record_invalid",
+      "field": "signature"
+    },
+    {
+      "id": "signature_missing_value",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "field_missing",
+      "field": "signature.value"
+    },
+    {
+      "id": "signature_algorithm",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-MD5\",\"key_id\":\"test-only\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "signature_algorithm_unsupported",
+      "field": "signature"
+    },
+    {
+      "id": "signature_key_id_invalid",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"-bad\",\"value\":\"d1634139497cc7ce8a84dd612e336ba908bca75fbbe03c1a971b791686034569\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "key_id_invalid",
+      "field": "signature.key_id"
+    },
+    {
+      "id": "signature_value_invalid",
+      "json": "{\"count_bands\":{},\"counts\":{\"actions.mask\":2,\"entities\":2,\"entities.ID_NUM\":1,\"entities.PERSON\":1},\"decision\":\"completed\",\"digests\":{\"bundle\":\"sha256:f8fd7e07662c2a8854af01a7b5c64340b983f466fa48f602e8efd9760a709215\",\"input_text\":\"hmac-sha256:7fbdd2d182fc5f8ac55ee882b8e940082a60e7e169c554fcb33eff23c0a47283\",\"model\":\"sha256:ac09cdebf758dc9030d88cc022b58ead1b50843557d2b459d2231e345c57ce6a\",\"output_text\":\"hmac-sha256:5ad51fe7ae04b557632a2ab6859026eac40ec42aa3a052c3d4595bb1d1e7a890\"},\"evidence\":[],\"flags\":{\"mapping_returned\":false},\"issued_at\":\"2026-01-02T03:04:05Z\",\"labels\":{\"method\":\"mask\",\"model.format\":\"mlx\",\"model.id\":\"openmed:synthetic-pii-test-v1\",\"model.revision\":\"0123456789abcdef0123456789abcdef01234567\"},\"policy\":null,\"reason_codes\":[],\"receipt_type\":\"deidentification\",\"schema_version\":1,\"signature\":{\"algorithm\":\"HMAC-SHA256\",\"key_id\":\"test-only\",\"value\":\"ABC\"},\"source_schema\":\"openmed.deidentification_result.v1\"}",
+      "reason_code": "signature_invalid",
+      "field": "signature.value"
+    }
+  ]
+}
