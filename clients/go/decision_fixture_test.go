@@ -10,7 +10,7 @@ import (
 	"reflect"
 	"testing"
 
-	openmed "github.com/maziyarpanahi/openmed/clients/go"
+	openmed "github.com/maziyarpanahi/openmed/clients/go/v5"
 )
 
 // decisionFixtureCase is one exchange of the shared POST /v1/decisions
@@ -81,18 +81,36 @@ func TestDecisionNegotiationFixturesRoundTrip(t *testing.T) {
 				}})
 			})
 			ctx := context.Background()
-			var err error
+			var body openmed.FixedOptionDecisionBody
 			switch *tc.Shape {
 			case "openmed":
 				var req openmed.FixedOptionDecisionRequest
 				if decodeErr := json.Unmarshal(tc.Request, &req); decodeErr != nil {
 					t.Fatalf("typed request: %v", decodeErr)
 				}
-				var got *openmed.FixedOptionDecisionResult
-				got, err = client.Decision(ctx, req)
-				if err == nil {
-					want := decodeJSON(t, tc.Response).(map[string]any)
-					if string(got.State) != want["state"] || got.SchemaVersion != want["schema_version"] {
+				body = req
+			case "openai_decisions":
+				var req openmed.OpenAIDecisionsRequest
+				if decodeErr := json.Unmarshal(tc.Request, &req); decodeErr != nil {
+					t.Fatalf("typed request: %v", decodeErr)
+				}
+				body = req
+			default:
+				t.Fatalf("unknown shape %q", *tc.Shape)
+			}
+			response, err := client.FixedOptionDecision(ctx, body, nil)
+			if err == nil {
+				want := decodeJSON(t, tc.Response).(map[string]any)
+				if !reflect.DeepEqual(decodeJSON(t, response.Raw()), any(want)) {
+					t.Fatal("response body changed in transport")
+				}
+				switch *tc.Shape {
+				case "openmed":
+					got, decodeErr := response.AsOpenMedFixedOptionDecisionResult()
+					if decodeErr != nil {
+						t.Fatalf("decode OpenMed result: %v", decodeErr)
+					}
+					if got.State != want["state"] || got.SchemaVersion != want["schema_version"] {
 						t.Fatalf("result state/version = %s/%s", got.State, got.SchemaVersion)
 					}
 					if got.AutonomousAction || got.Advisory != want["advisory"] {
@@ -102,36 +120,21 @@ func TestDecisionNegotiationFixturesRoundTrip(t *testing.T) {
 					if len(got.Questions) != len(questions) {
 						t.Fatalf("questions = %d, want %d", len(got.Questions), len(questions))
 					}
-				}
-			case "openai_decisions":
-				var req openmed.OpenAIDecisionsRequest
-				if decodeErr := json.Unmarshal(tc.Request, &req); decodeErr != nil {
-					t.Fatalf("typed request: %v", decodeErr)
-				}
-				var got *openmed.OpenAIDecisionsResponse
-				got, err = client.OpenAIDecisions(ctx, req)
-				if err == nil {
-					want := decodeJSON(t, tc.Response).(map[string]any)
-					answers := want["answers"].([]any)
-					if got.Model != want["model"] || len(got.Answers) != len(answers) {
-						t.Fatalf("model/answers = %s/%d", got.Model, len(got.Answers))
+				case "openai_decisions":
+					got, decodeErr := response.AsOpenAICompatibleDecisionsResponse()
+					if decodeErr != nil {
+						t.Fatalf("decode OpenAI-compatible result: %v", decodeErr)
 					}
-					for i, raw := range answers {
-						answer := raw.(map[string]any)
-						if got.Answers[i].Name != answer["name"] || got.Answers[i].Type != answer["type"] {
-							t.Fatalf("answer %d = %s/%s", i, got.Answers[i].Name, got.Answers[i].Type)
-						}
-						if state, ok := answer["state"]; ok && (got.Answers[i].State == nil || string(*got.Answers[i].State) != state) {
-							t.Fatalf("answer %d lost its non-success state", i)
-						}
+					answers := want["answers"].([]any)
+					if got.Model != want["model"] || !reflect.DeepEqual(got.Answers, answers) {
+						t.Fatalf("model/answers = %s/%v", got.Model, got.Answers)
 					}
 					review := want["openmed"].(map[string]any)
-					if !reflect.DeepEqual(got.OpenMed, openmed.JSONObject(review)) {
+					if got.Openmed == nil || got.Openmed.State != review["state"] ||
+						got.Openmed.AutonomousAction || got.Openmed.Advisory != review["advisory"] {
 						t.Fatal("openmed review envelope was not preserved")
 					}
 				}
-			default:
-				t.Fatalf("unknown shape %q", *tc.Shape)
 			}
 			if !reflect.DeepEqual(decodeJSON(t, sent), decodeJSON(t, tc.Request)) {
 				t.Fatalf("wire body differs from the shared fixture: %s", sent)

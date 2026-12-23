@@ -30,6 +30,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   expressions, and the `typescript-rest-client` CI job runs
   `npm run generate:check` before it builds, so a hand edit or an unregenerated
   OpenAPI change fails with the file name (#5166).
+- The Go REST client is generated from `docs/api/openapi.json` into
+  `clients/go/client_gen.go` by the same script (`go generate ./...`), with one
+  method per OpenAPI operation and one type per schema, and the hand-written
+  `client.go` is removed. The module path is now
+  `github.com/maziyarpanahi/openmed/clients/go/v5`, tagged in lockstep as
+  `clients/go/vX.Y.Z`; `transport.go` keeps the base-URL policy, bounded reads,
+  `*APIError` and a generic NDJSON `EventStream`, and renamed or removed 4.x
+  calls are mapped by HTTP method and path in the 5.0 migration guide (#5113).
 
 ## [4.3.0] - 2026-12-22
 

@@ -166,10 +166,11 @@ with OpenMedClient("http://127.0.0.1:8080") as client:
     )
 ```
 
-TypeScript uses `client.decision(request)`. Go uses
-`client.Decision(ctx, openmed.FixedOptionDecisionRequest{...})`. Both clients
-expose the typed result and all non-success states without remapping them to
-success.
+TypeScript uses `client.fixedOptionDecision(body)`. Go uses
+`client.FixedOptionDecision(ctx, openmed.FixedOptionDecisionRequest{...}, nil)`
+and decodes the result with `AsOpenMedFixedOptionDecisionResult()`. Both
+clients expose the typed result and all non-success states without remapping
+them to success.
 
 ### One route, two request shapes
 
@@ -221,7 +222,9 @@ curl --request POST http://127.0.0.1:8080/v1/decisions \
 The Python client keeps one method per shape, `client.openai_decisions(body)`.
 The generated TypeScript client has one method for the route,
 `client.fixedOptionDecision(body)`, whose body type is the union of both
-shapes, and Go `client.OpenAIDecisions(ctx, openmed.OpenAIDecisionsRequest{...})`. The
+shapes. The generated Go client also has one method,
+`client.FixedOptionDecision(ctx, openmed.OpenAIDecisionsRequest{...}, nil)`,
+whose result `AsOpenAICompatibleDecisionsResponse()` decodes. The
 canonical JSON Schemas are `openai_decisions_request_schema()` and
 `openai_decisions_response_schema()` in
 `openmed.structured.decision_interop`, committed as

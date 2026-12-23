@@ -242,3 +242,201 @@ def test_shared_enum_drift_fails_generation(no_bindings) -> None:
 
     with pytest.raises(generator.GenerationError, match="PIILanguage differs"):
         generator.render_typescript(document)
+
+
+# ---------------------------------------------------------------------------
+# Go target
+# ---------------------------------------------------------------------------
+
+GO_OUTPUT = ROOT / "clients/go/client_gen.go"
+
+
+def _go_methods(source: str) -> list[str]:
+    return re.findall(r"^func \(c \*Client\) (\w+)\(", source, re.MULTILINE)
+
+
+def _go_struct(source: str, name: str) -> dict[str, tuple[str, str]]:
+    match = re.search(
+        rf"^type {name} struct \{{\n(?P<body>.*?)^\}}\n",
+        source,
+        re.MULTILINE | re.DOTALL,
+    )
+    assert match is not None, name
+    return {
+        tag: (field_type, options)
+        for field_type, tag, options in re.findall(
+            r'^\t\w+ +(\S+) +`json:"([^",]+)([^"]*)"`$',
+            match.group("body"),
+            re.MULTILINE,
+        )
+    }
+
+
+def test_go_rendering_is_deterministic_and_marked_generated() -> None:
+    document = _document()
+
+    first = generator.render_go(document)
+
+    assert first == generator.render_go(copy.deepcopy(document))
+    assert re.match(r"^// Code generated .* DO NOT EDIT\.$", first.splitlines()[0])
+    assert "\npackage openmed\n" in first
+
+
+def test_committed_go_client_matches_the_document() -> None:
+    assert generator.main(["--check", "--target", "go"]) == 0
+
+
+def test_go_check_names_the_stale_file(tmp_path, capsys) -> None:
+    document = _document()
+    document["info"]["version"] = "0.0.0-synthetic"
+    changed = tmp_path / "openapi.json"
+    changed.write_text(json.dumps(document), encoding="utf-8")
+
+    assert generator.main(["--check", "--target", "go", "--openapi", str(changed)]) == 1
+    error = capsys.readouterr().err
+    assert "clients/go/client_gen.go" in error
+    assert "0.0.0-synthetic" not in error
+
+
+def test_every_operation_has_exactly_one_go_method() -> None:
+    document = _document()
+    source = GO_OUTPUT.read_text(encoding="utf-8")
+    operations = generator.collect_operations(document)
+
+    methods = _go_methods(source)
+
+    assert len(methods) == len(_operations(document)) == len(operations)
+    assert methods == [generator.pascal_case(op.base_name) for op in operations]
+    assert {"PIIDeidentify", "OMOPLoad", "FixedOptionDecision"} <= set(methods)
+
+
+def test_go_structs_match_the_component_schemas() -> None:
+    document = _document()
+    source = GO_OUTPUT.read_text(encoding="utf-8")
+
+    for name, schema in document["components"]["schemas"].items():
+        if not schema.get("properties"):
+            continue
+        fields = _go_struct(source, generator.pascal_case(name))
+        assert set(fields) == set(schema["properties"]), name
+        required = set(schema.get("required", []))
+        for prop, (_, options) in fields.items():
+            assert ("omitempty" in options) is (prop not in required), (name, prop)
+
+
+def test_go_field_types_follow_the_zero_value_rules() -> None:
+    source = GO_OUTPUT.read_text(encoding="utf-8")
+
+    analyze = _go_struct(source, "AnalyzeRequest")
+    assert analyze["text"] == ("string", "")
+    assert analyze["group_entities"] == ("bool", ",omitempty")  # default false
+    assert analyze["sentence_detection"] == ("*bool", ",omitempty")  # default true
+    assert analyze["confidence_threshold"] == ("*float64", ",omitempty")  # nullable
+    assert analyze["aggregation_strategy"] == ("*AggregationStrategy", ",omitempty")
+    assert analyze["keep_alive"] == ("any", ",omitempty")  # union
+
+    stream = _go_struct(source, "PIIExtractStreamRequest")
+    assert stream["tokenizer_context_chars"] == ("*int", ",omitempty")  # zero valid
+    assert stream["chunk_size"] == ("int", ",omitempty")  # zero rejected
+    assert stream["lang"] == ("PIILanguage", ",omitempty")
+
+    reference = _go_struct(source, "GovernedWorkflowReference")
+    assert reference["expected_state_digest"] == ("*string", "")  # required, null
+    job = _go_struct(source, "DeidentifyJobRequest")
+    assert job["webhook"] == ("*JobWebhookRequest", ",omitempty")
+    assert job["documents"] == ("[]DeidentifyJobDocument", "")
+    assert _go_struct(source, "GovernedWorkflowReview")["receipt"] == (
+        "GovernedWorkflowReviewReceipt",
+        "",
+    )
+
+
+def test_go_unions_and_open_objects_keep_every_member() -> None:
+    source = GO_OUTPUT.read_text(encoding="utf-8")
+
+    assert "type FixedOptionDecisionBody interface {" in source
+    assert "func (OpenAIDecisionsRequest) isFixedOptionDecisionBody() {}" in source
+    assert (
+        "func (v FixedOptionDecisionResponse) AsOpenAICompatibleDecisionsResponse() "
+        "(*OpenAICompatibleDecisionsResponse, error) {"
+    ) in source
+    assert '\tExtra map[string]any `json:"-"`\n' in source
+    assert 'unmarshalWithExtra(data, (*declared)(v), []string{"receipt"})' in source
+    assert "\treturn c.stream(ctx, req)\n" in source
+
+
+def test_go_enum_constants_cover_every_value() -> None:
+    document = _document()
+    source = GO_OUTPUT.read_text(encoding="utf-8")
+    kinds = document["components"]["schemas"]["JourneyResourceKind"]["enum"]
+
+    for value in kinds:
+        constant = "JourneyResourceKind" + generator.pascal_case(
+            value, initialisms=False
+        )
+        assert re.search(
+            rf'^\t{constant} +JourneyResourceKind = "{value}"$', source, re.MULTILINE
+        ), value
+    assert 'PIILanguageEs PIILanguage = "es"' in source
+
+
+def test_go_aligned_reproduces_gofmt_columns() -> None:
+    rows = [
+        (["A doc"], ["A", "int", '`json:"a"`']),
+        (["Bee doc"], ["BeeLong", "*string", '`json:"bee"`']),
+        ([], ["C", "[]map[string]any", '`json:"c"`']),
+    ]
+
+    assert generator.go_aligned(rows) == [
+        "\t// A doc",
+        '\tA int `json:"a"`',
+        "\t// Bee doc",
+        '\tBeeLong *string          `json:"bee"`',
+        '\tC       []map[string]any `json:"c"`',
+    ]
+
+
+def test_go_comments_drop_quote_markup_gofmt_would_rewrite() -> None:
+    assert generator.go_comment(["Request for ``POST /x`` and ''y''.", ""]) == [
+        "// Request for POST /x and 'y'.",
+        "//",
+    ]
+
+
+def test_go_rejects_a_non_string_path_parameter(no_bindings) -> None:
+    document = _minimal_document()
+    document["paths"]["/items/{item_id}"] = {
+        "get": {
+            "operationId": "read_item_get",
+            "parameters": [
+                {
+                    "name": "item_id",
+                    "in": "path",
+                    "required": True,
+                    "schema": {"type": "integer"},
+                }
+            ],
+            "responses": {},
+        }
+    }
+
+    with pytest.raises(generator.GenerationError, match="path parameters"):
+        generator.render_go(document)
+
+
+def test_go_rejects_colliding_type_names(no_bindings) -> None:
+    document = _minimal_document()
+    document["components"] = {
+        "schemas": {
+            "Thing": {
+                "type": "object",
+                "properties": {
+                    "inner": {"type": "object", "properties": {"x": {"type": "string"}}}
+                },
+            },
+            "ThingInner": {"type": "object", "properties": {"y": {"type": "string"}}},
+        }
+    }
+
+    with pytest.raises(generator.GenerationError, match="collides"):
+        generator.render_go(document)

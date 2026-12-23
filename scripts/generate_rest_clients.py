@@ -11,6 +11,9 @@ Targets:
 * ``typescript``: ``clients/typescript/src/rest.generated.ts``. The generated
   ``OpenMedClient`` extends the hand-written runtime in ``src/runtime.ts``
   (transport, error envelope, NDJSON reader and workflow polling).
+* ``go``: ``clients/go/client_gen.go``, gofmt-clean and standard library only.
+  The generated ``Client`` methods call the hand-written ``transport.go``
+  (base-URL policy, bounded reads, ``*APIError`` and the NDJSON reader).
 
 Usage::
 
@@ -20,7 +23,8 @@ Usage::
 
 Method names come from the FastAPI operation ids: the route suffix that FastAPI
 appends (``_<path>_<method>``) and a trailing ``_route`` are dropped, so
-``pii_deidentify_pii_deidentify_post`` becomes ``piiDeidentify``.
+``pii_deidentify_pii_deidentify_post`` becomes ``piiDeidentify`` in TypeScript
+and ``PIIDeidentify`` in Go.
 """
 
 from __future__ import annotations
@@ -37,6 +41,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 OPENAPI_PATH = ROOT / "docs" / "api" / "openapi.json"
 TYPESCRIPT_OUTPUT = ROOT / "clients" / "typescript" / "src" / "rest.generated.ts"
+GO_OUTPUT = ROOT / "clients" / "go" / "client_gen.go"
 
 HTTP_METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
 
@@ -919,10 +924,839 @@ def render_typescript(document: Mapping[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Go
+# ---------------------------------------------------------------------------
+
+_GO_KEYWORDS = frozenset(
+    {
+        "break", "case", "chan", "const", "continue", "default", "defer", "else",
+        "fallthrough", "for", "func", "go", "goto", "if", "import", "interface",
+        "map", "package", "range", "return", "select", "struct", "switch", "type",
+        "var",
+    }
+)  # fmt: skip
+# Names the generated method bodies use for their own variables.
+_GO_METHOD_LOCALS = frozenset({"c", "ctx", "body", "params", "req", "out", "err"})
+
+
+@dataclass(frozen=True)
+class GoType:
+    """A rendered Go type and the facts the field rules need about it."""
+
+    expr: str
+    kind: str
+    nullable: bool = False
+
+    def with_null(self, nullable: bool) -> GoType:
+        """Return this type with ``nullable`` added."""
+        return GoType(self.expr, self.kind, self.nullable or nullable)
+
+
+_GO_SCALARS = frozenset({"string", "bool", "int", "number", "enum"})
+_GO_ZERO = {"string": '""', "bool": "false", "int": "0", "number": "0"}
+
+
+def go_field_name(name: str) -> str:
+    """Return the exported Go identifier for a JSON property or parameter."""
+    ident = pascal_case(name)
+    if not ident:
+        raise GenerationError("property name has no identifier characters")
+    if ident[0].isdigit():
+        ident = "V" + ident
+    return ident
+
+
+def go_arg_name(name: str) -> str:
+    """Return the lowerCamel Go identifier for a path parameter."""
+    words = split_words(name)
+    if not words:
+        raise GenerationError("parameter name has no identifier characters")
+    head = words[0].lower()
+    rest = pascal_case("_".join(words[1:])) if len(words) > 1 else ""
+    ident = head + rest
+    if ident[0].isdigit():
+        ident = "v" + ident
+    if ident in _GO_KEYWORDS or ident in _GO_METHOD_LOCALS:
+        ident += "Value"
+    return ident
+
+
+def go_comment(lines: Iterable[str], indent: str = "") -> list[str]:
+    """Return ``//`` comment lines with leading whitespace removed per line."""
+    out = []
+    for line in lines:
+        # gofmt turns `` and '' into typographic quotes in doc comments.
+        text = line.strip().replace("``", "").replace("''", "'")
+        out.append(f"{indent}// {text}" if text else f"{indent}//")
+    return out
+
+
+def go_aligned(
+    rows: list[tuple[list[str], list[str]]], indent: str = "\t"
+) -> list[str]:
+    """Return struct-field or const lines aligned the way gofmt aligns them.
+
+    ``rows`` holds ``(comment_lines, cells)`` pairs. gofmt aligns every cell but
+    the last across consecutive lines; a comment line ends the run.
+    """
+    out: list[str] = []
+    group: list[list[str]] = []
+
+    def flush() -> None:
+        if not group:
+            return
+        widths = [
+            max(len(cells[i]) for cells in group) for i in range(len(group[0]) - 1)
+        ]
+        for cells in group:
+            head = "".join(
+                cell.ljust(widths[i]) + " " for i, cell in enumerate(cells[:-1])
+            )
+            out.append(f"{indent}{head}{cells[-1]}")
+        group.clear()
+
+    for comments, cells in rows:
+        if comments or (group and len(cells) != len(group[0])):
+            flush()
+        out.extend(go_comment(comments, indent))
+        group.append(cells)
+    flush()
+    return out
+
+
+def _go_string(value: str) -> str:
+    return json.dumps(value)
+
+
+def _go_default_note(schema: Mapping[str, Any]) -> str:
+    if "default" not in schema:
+        return ""
+    text = json.dumps(schema["default"])
+    if len(text) > 60:
+        return ""
+    return f"Server default when omitted: {text}."
+
+
+class GoRenderer:
+    """Render the Go REST client (``clients/go/client_gen.go``)."""
+
+    def __init__(self, document: Mapping[str, Any]) -> None:
+        self.document = document
+        self.schemas: Mapping[str, Any] = document.get("components", {}).get(
+            "schemas", {}
+        )
+        self.names = {name: pascal_case(name) for name in self.schemas}
+        self.taken: set[str] = set()
+        self.shared_enums: dict[str, list[Any]] = {}
+        self.blocks: list[list[str]] = []
+        self.imports: set[str] = {"context"}
+
+    # Names ----------------------------------------------------------------
+
+    def _claim(self, name: str) -> str:
+        if not name or name in self.taken:
+            raise GenerationError(
+                f"generated type name {name} collides with another type"
+            )
+        self.taken.add(name)
+        return name
+
+    # Type expressions -----------------------------------------------------
+
+    def component_kind(self, name: str) -> str:
+        """Return the kind of the Go type declared for a component schema."""
+        schema = self.schemas[name]
+        if not isinstance(schema, dict):
+            return "any"
+        if "enum" in schema and all(isinstance(v, str) for v in schema["enum"]):
+            return "enum"
+        if schema.get("properties"):
+            return "struct"
+        return self._expr_kind(schema)
+
+    def _expr_kind(self, schema: Any) -> str:
+        if not isinstance(schema, dict) or not schema:
+            return "any"
+        kind = schema.get("type")
+        if kind == "array":
+            return "slice"
+        if kind == "object" or "additionalProperties" in schema:
+            return "map"
+        return {"string": "string", "boolean": "bool", "integer": "int"}.get(
+            kind, "number" if kind == "number" else "any"
+        )
+
+    def type_of(
+        self, schema: Any, hint: str, prop: str | None = None, origin: str = ""
+    ) -> GoType:
+        """Return the Go type for a JSON Schema.
+
+        Args:
+            schema: The schema.
+            hint: Type name to use if the schema needs a named struct.
+            prop: Property name, used to find shared enums.
+            origin: Where the schema sits, for the doc comment of a struct.
+        """
+        if schema is True or schema is None or schema == {} or schema is False:
+            return GoType("any", "any")
+        if not isinstance(schema, dict):
+            raise GenerationError("unsupported schema")
+        if "$ref" in schema:
+            name = ref_name(schema["$ref"])
+            if name not in self.schemas:
+                raise GenerationError("dangling component reference")
+            return GoType(self.names[name], self.component_kind(name))
+        if "const" in schema:
+            return self._literal_type([schema["const"]])
+        if "enum" in schema:
+            values = list(schema["enum"])
+            nullable = None in values
+            values = [v for v in values if v is not None]
+            shared = SHARED_ENUM_NAMES.get(prop or "")
+            if shared and values and all(isinstance(v, str) for v in values):
+                known = self.shared_enums.setdefault(shared, values)
+                if known != values:
+                    raise GenerationError(
+                        f"shared enum {shared} differs between schemas"
+                    )
+                return GoType(shared, "enum", nullable)
+            return self._literal_type(values).with_null(nullable)
+        for key in ("anyOf", "oneOf"):
+            if key in schema:
+                return self._union(schema, key, hint, prop, origin)
+        if "allOf" in schema:
+            rest = {k: v for k, v in schema.items() if k != "allOf"}
+            parts = [m for m in schema["allOf"] if not is_conditional(m)]
+            if not parts:
+                if not _has_shape(rest):
+                    return GoType("any", "any")
+                return self.type_of(rest, hint, prop, origin)
+            if len(parts) == 1 and not _has_shape(rest):
+                return self.type_of(parts[0], hint, prop, origin)
+            return GoType("any", "any")
+        kind = schema.get("type")
+        if isinstance(kind, list):
+            members = [
+                {**schema, "type": k} if k != "null" else {"type": k} for k in kind
+            ]
+            return self._union({"anyOf": members}, "anyOf", hint, prop, origin)
+        if kind == "string":
+            return GoType("string", "string")
+        if kind == "integer":
+            return GoType("int", "int")
+        if kind == "number":
+            return GoType("float64", "number")
+        if kind == "boolean":
+            return GoType("bool", "bool")
+        if kind == "null":
+            return GoType("any", "any", True)
+        if kind == "array":
+            item = self.type_of(
+                schema.get("items", {}), hint + "Item", prop, f"one element of {origin}"
+            )
+            return GoType("[]" + self._element(item), "slice")
+        if (
+            kind == "object"
+            or "properties" in schema
+            or "additionalProperties" in schema
+        ):
+            if schema.get("properties"):
+                docs = comment_lines(
+                    f"{hint} is {origin}.", str(schema.get("description", ""))
+                )
+                return GoType(self.struct(hint, schema, docs), "struct")
+            extra = schema.get("additionalProperties")
+            if extra in (None, True, False, {}):
+                return GoType("JSONObject", "map")
+            value = self.type_of(extra, hint + "Value", prop, f"one value of {origin}")
+            return GoType("map[string]" + self._element(value), "map")
+        return GoType("any", "any")
+
+    def _literal_type(self, values: list[Any]) -> GoType:
+        if not values:
+            return GoType("any", "any")
+        if all(isinstance(v, bool) for v in values):
+            return GoType("bool", "bool")
+        if all(isinstance(v, int) and not isinstance(v, bool) for v in values):
+            return GoType("int", "int")
+        if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values):
+            return GoType("float64", "number")
+        if all(isinstance(v, str) for v in values):
+            return GoType("string", "string")
+        return GoType("any", "any")
+
+    def _union(
+        self,
+        schema: Mapping[str, Any],
+        key: str,
+        hint: str,
+        prop: str | None,
+        origin: str,
+    ) -> GoType:
+        rest = {k: v for k, v in schema.items() if k != key}
+        members = []
+        nullable = False
+        for member in schema[key]:
+            if (
+                isinstance(member, dict)
+                and member.get("type") == "null"
+                and len(set(member) - {"type", "title", "description"}) == 0
+            ):
+                nullable = True
+                continue
+            members.append({**rest, **member} if _merge_ok(rest, member) else member)
+        if not members:
+            return GoType("any", "any", True)
+        if len(members) == 1:
+            return self.type_of(members[0], hint, prop, origin).with_null(nullable)
+        simple = [
+            m
+            for m in members
+            if isinstance(m, dict)
+            and not (
+                {"$ref", "properties", "items", "anyOf", "oneOf", "allOf"} & set(m)
+            )
+            and m.get("type") not in ("object", "array")
+        ]
+        if len(simple) == len(members):
+            types = {self.type_of(m, hint, prop) for m in members}
+            exprs = {t.expr for t in types}
+            if len(exprs) == 1:
+                first = next(iter(types))
+                return first.with_null(nullable)
+        return GoType("any", "any", nullable)
+
+    def _element(self, item: GoType) -> str:
+        """Return the element type of a slice or map value."""
+        if item.nullable and item.kind in _GO_SCALARS | {"struct"}:
+            return "*" + item.expr
+        return item.expr
+
+    def field_type(self, item: GoType, schema: Any, required: bool) -> tuple[str, bool]:
+        """Return the Go field type and whether its tag has ``omitempty``."""
+        schema = schema if isinstance(schema, dict) else {}
+        pointer = "*" + item.expr
+        if required:
+            if item.nullable and item.kind in _GO_SCALARS | {"struct"}:
+                return pointer, False
+            return item.expr, False
+        if item.kind == "struct":
+            return pointer, True
+        if item.kind in {"slice", "map", "any"}:
+            return item.expr, True
+        if item.nullable:
+            return pointer, True
+        default = _schema_default(schema)
+        if item.kind == "bool":
+            return (item.expr, True) if default is False else (pointer, True)
+        if item.kind in {"int", "number"}:
+            if default == 0 or _zero_rejected(schema):
+                return item.expr, True
+            return pointer, True
+        return item.expr, True
+
+    # Declarations ---------------------------------------------------------
+
+    def struct(self, name: str, schema: Mapping[str, Any], docs: list[str]) -> str:
+        """Declare a struct for an object schema and return its name."""
+        self._claim(name)
+        slot = len(self.blocks)
+        self.blocks.append([])
+        props: Mapping[str, Any] = schema.get("properties", {})
+        required = set(schema.get("required", []))
+        rows: list[tuple[list[str], list[str]]] = []
+        fields: dict[str, str] = {}
+        for prop, prop_schema in props.items():
+            if any(c in prop for c in '"`, '):
+                raise GenerationError(f"{name}: unsupported property name")
+            field_name = go_field_name(prop)
+            if field_name in fields:
+                raise GenerationError(f"{name}: duplicate Go field {field_name}")
+            fields[field_name] = prop
+            item = self.type_of(
+                prop_schema, name + field_name, prop, f"the {prop} property of {name}"
+            )
+            expr, omitempty = self.field_type(item, prop_schema, prop in required)
+            tag = f'`json:"{prop}{",omitempty" if omitempty else ""}"`'
+            rows.append(
+                (
+                    self._field_docs(prop_schema, prop in required),
+                    [field_name, expr, tag],
+                )
+            )
+        extra = schema.get("additionalProperties")
+        open_object = extra is True or (isinstance(extra, dict) and extra != {})
+        if open_object:
+            if "Extra" in fields:
+                raise GenerationError(f"{name}: duplicate Go field Extra")
+            rows.append(
+                (
+                    ["Extra holds the properties the schema does not declare."],
+                    ["Extra", "map[string]any", '`json:"-"`'],
+                )
+            )
+        lines = [*go_comment(docs), f"type {name} struct {{", *go_aligned(rows), "}"]
+        if open_object:
+            known = ", ".join(_go_string(p) for p in props)
+            lines.extend(
+                [
+                    "",
+                    "// MarshalJSON encodes the declared fields and Extra.",
+                    f"func (v {name}) MarshalJSON() ([]byte, error) {{",
+                    f"\ttype declared {name}",
+                    "\treturn marshalWithExtra(declared(v), v.Extra)",
+                    "}",
+                    "",
+                    "// UnmarshalJSON decodes the declared fields and keeps the rest in Extra.",
+                    f"func (v *{name}) UnmarshalJSON(data []byte) error {{",
+                    f"\ttype declared {name}",
+                    f"\textra, err := unmarshalWithExtra(data, (*declared)(v), []string{{{known}}})",
+                    "\tif err != nil {",
+                    "\t\treturn err",
+                    "\t}",
+                    "\tv.Extra = extra",
+                    "\treturn nil",
+                    "}",
+                ]
+            )
+        self.blocks[slot] = lines
+        return name
+
+    def _field_docs(self, schema: Any, required: bool) -> list[str]:
+        if not isinstance(schema, dict):
+            return []
+        docs = comment_lines(str(schema.get("description", "")))
+        notes = []
+        if "const" in schema:
+            notes.append(f"Always {json.dumps(schema['const'])}.")
+        elif not required:
+            note = _go_default_note(schema)
+            if note:
+                notes.append(note)
+        if schema.get("deprecated"):
+            notes.append("Deprecated: Deprecated in the OpenAPI document.")
+        for note in notes:
+            if docs:
+                docs.append("")
+            docs.append(note)
+        return docs
+
+    def enum(self, name: str, values: list[str], docs: list[str]) -> list[str]:
+        """Return a named string type and one constant per value."""
+        rows = []
+        seen: set[str] = set()
+        for value in values:
+            suffix = pascal_case(value, initialisms=False)
+            if not suffix or suffix[0].isdigit():
+                suffix = "V" + re.sub(r"[^A-Za-z0-9]+", "_", value).strip("_")
+            const = name + suffix
+            if const in seen or const in self.taken:
+                raise GenerationError(f"enum constant {const} collides")
+            seen.add(const)
+            rows.append(([], [const, name, f"= {_go_string(value)}"]))
+        return [
+            *go_comment(docs),
+            f"type {name} string",
+            "",
+            f"// Values of {name}.",
+            "const (",
+            *go_aligned(rows),
+            ")",
+        ]
+
+    def component(self, name: str) -> None:
+        """Declare the Go type of one component schema."""
+        schema = self.schemas[name]
+        go_name = self.names[name]
+        description = (
+            str(schema.get("description", "")) if isinstance(schema, dict) else ""
+        )
+        intro = f"{go_name} is the {name} schema of the OpenAPI document."
+        docs = comment_lines(intro, description)
+        if isinstance(schema, dict) and schema.get("deprecated"):
+            docs.extend(["", "Deprecated: Deprecated in the OpenAPI document."])
+        kind = self.component_kind(name)
+        if kind == "enum":
+            self._claim(go_name)
+            self.blocks.append(self.enum(go_name, list(schema["enum"]), docs))
+        elif kind == "struct":
+            self.struct(go_name, schema, docs)
+        else:
+            self._claim(go_name)
+            slot = len(self.blocks)
+            self.blocks.append([])
+            item = self.type_of(
+                schema, go_name + "Value", origin=f"a value of {go_name}"
+            )
+            self.blocks[slot] = [*go_comment(docs), f"type {go_name} = {item.expr}"]
+
+    # Operations -----------------------------------------------------------
+
+    def operation(self, op: Operation) -> list[str]:
+        """Declare the types of one operation and return its method."""
+        label = f"{op.method.upper()} {op.path}"
+        base = pascal_case(op.base_name)
+        args = ["ctx context.Context"]
+        body_lines: list[str] = [
+            f"\treq := newRequest({_go_string(op.method.upper())}, {_go_string(op.path)})"
+        ]
+        used = set(_GO_METHOD_LOCALS)
+        for param in op.path_parameters:
+            if self._param_kind(param, label) != "string":
+                raise GenerationError(f"{label}: path parameters must be strings")
+            arg = go_arg_name(param.name)
+            if arg in used:
+                raise GenerationError(f"{label}: duplicate parameter name {arg}")
+            used.add(arg)
+            args.append(f"{arg} string")
+            body_lines.append(f"\treq.pathParam({_go_string(param.name)}, {arg})")
+
+        if op.body is not None:
+            body_type = self._body_type(op, base)
+            if op.body_required:
+                args.append(f"body {body_type}")
+                body_lines.append("\treq.setBody(body)")
+            else:
+                args.append(f"body *{body_type}")
+                body_lines.extend(
+                    ["\tif body != nil {", "\t\treq.setBody(body)", "\t}"]
+                )
+
+        options = op.options_parameters
+        if options:
+            params_name = self._params(op, base, options)
+            has_required = any(p.required for p in options)
+            args.append(f"params {'' if has_required else '*'}{params_name}")
+            setters = [self._param_setter(p, label) for p in options]
+            if has_required:
+                body_lines.extend("\t" + s for s in setters)
+            else:
+                body_lines.append("\tif params != nil {")
+                body_lines.extend("\t\t" + s for s in setters)
+                body_lines.append("\t}")
+
+        docs = [
+            f"{base} calls {label} (operation {op.operation_id}).",
+            *operation_docs(op)[:2],
+        ]
+        if op.binding == "ndjson":
+            returns = "(*EventStream, error)"
+            body_lines.append("\treturn c.stream(ctx, req)")
+            docs.append(
+                "The response is NDJSON, read one event at a time; close the "
+                "returned stream when done."
+            )
+        else:
+            result, kind = self._response(op, base)
+            if result is None:
+                returns = "error"
+                body_lines.append("\treturn c.call(ctx, req, nil)")
+            else:
+                pointer = kind == "struct"
+                returns = f"({'*' if pointer else ''}{result}, error)"
+                zero = "nil" if pointer or kind not in _GO_ZERO else _GO_ZERO[kind]
+                body_lines.extend(
+                    [
+                        f"\tvar out {result}",
+                        "\tif err := c.call(ctx, req, &out); err != nil {",
+                        f"\t\treturn {zero}, err",
+                        "\t}",
+                        f"\treturn {'&' if pointer else ''}out, nil",
+                    ]
+                )
+        if op.deprecated:
+            docs.append("Deprecated: Deprecated in the OpenAPI document.")
+        signature = f"func (c *Client) {base}({', '.join(args)}) {returns} {{"
+        if len(signature) > 100:
+            signature_lines = [
+                f"func (c *Client) {base}(",
+                *[f"\t{a}," for a in args],
+                f") {returns} {{",
+            ]
+        else:
+            signature_lines = [signature]
+        return [
+            *go_comment(comment_lines(*docs)),
+            *signature_lines,
+            *body_lines,
+            "}",
+        ]
+
+    def _param_kind(self, param: Parameter, label: str) -> str:
+        item = self.type_of(param.schema, "", param.name)
+        if item.kind not in _GO_SCALARS:
+            raise GenerationError(f"{label}: unsupported parameter schema")
+        return "string" if item.kind == "enum" else item.kind
+
+    def _params(self, op: Operation, base: str, options: list[Parameter]) -> str:
+        name = self._claim(f"{base}Params")
+        label = f"{op.method.upper()} {op.path}"
+        rows = []
+        seen: set[str] = set()
+        for param in options:
+            field_name = go_field_name(param.name)
+            if field_name in seen:
+                raise GenerationError(f"{label}: duplicate parameter {field_name}")
+            seen.add(field_name)
+            item = self.type_of(param.schema, "", param.name)
+            kind = self._param_kind(param, label)
+            if param.required or kind == "string":
+                expr = item.expr
+            else:
+                expr = "*" + item.expr
+            where = "header" if param.location == "header" else "query parameter"
+            docs = comment_lines(
+                f"{field_name} is sent as the {param.name} {where}"
+                + ("." if param.required else " when set."),
+                param.description,
+            )
+            rows.append((docs, [field_name, expr]))
+        lines = [
+            *go_comment([f"{name} holds the query and header parameters of {label}."]),
+            f"type {name} struct {{",
+        ]
+        for docs, (field_name, expr) in rows:
+            lines.extend(go_comment(docs, "\t"))
+            lines.append(f"\t{field_name} {expr}")
+        lines.append("}")
+        self.blocks.append(lines)
+        return name
+
+    def _param_setter(self, param: Parameter, label: str) -> str:
+        field = "params." + go_field_name(param.name)
+        name = _go_string(param.name)
+        kind = self._param_kind(param, label)
+        item = self.type_of(param.schema, "", param.name)
+        value = f"string({field})" if item.kind == "enum" else field
+        if param.location == "header":
+            if kind != "string":
+                raise GenerationError(f"{label}: header parameters must be strings")
+            return f"req.setHeader({name}, {value})"
+        if param.required:
+            if kind == "string":
+                return f"req.queryRequired({name}, {value})"
+            self.imports.add("strconv")
+            formatted = {
+                "int": f"strconv.Itoa({field})",
+                "bool": f"strconv.FormatBool({field})",
+                "number": f"strconv.FormatFloat({field}, 'g', -1, 64)",
+            }[kind]
+            return f"req.queryRequired({name}, {formatted})"
+        if kind == "string":
+            return f"req.queryString({name}, {value})"
+        helper = {"int": "queryInt", "bool": "queryBool", "number": "queryNumber"}[kind]
+        return f"req.{helper}({name}, {field})"
+
+    def _body_type(self, op: Operation, base: str) -> str:
+        schema = op.body
+        if isinstance(schema, dict) and "$ref" in schema:
+            return self.type_of(schema, "").expr
+        variants = schema.get("oneOf") if isinstance(schema, dict) else None
+        if variants and all(isinstance(v, dict) and "$ref" in v for v in variants):
+            name = self._claim(f"{base}Body")
+            marker = f"is{name}"
+            members = [self.names[ref_name(v["$ref"])] for v in variants]
+            lines = [
+                *go_comment(
+                    comment_lines(
+                        f"{name} is the request body of {op.method.upper()} "
+                        f"{op.path}: one of {', '.join(members)}."
+                    )
+                ),
+                f"type {name} interface {{",
+                f"\t{marker}()",
+                "}",
+            ]
+            for member in members:
+                lines.extend(
+                    [
+                        "",
+                        f"func ({member}) {marker}() {{}}",
+                    ]
+                )
+            self.blocks.append(lines)
+            return name
+        name = f"{base}Body"
+        item = self.type_of(
+            schema, name, origin=f"the request body of {op.method.upper()} {op.path}"
+        )
+        if item.kind == "struct" and item.expr == name:
+            return name
+        self._claim(name)
+        self.blocks.append(
+            [
+                f"// {name} is the request body of {op.method.upper()} {op.path}.",
+                f"type {name} = {item.expr}",
+            ]
+        )
+        return name
+
+    def _response(self, op: Operation, base: str) -> tuple[str | None, str]:
+        schema = op.response
+        if schema is None:
+            return None, ""
+        if isinstance(schema, dict) and "$ref" in schema:
+            item = self.type_of(schema, "")
+            return item.expr, item.kind
+        name = f"{base}Response"
+        label = f"the response body of {op.method.upper()} {op.path}"
+        variants = schema.get("oneOf") if isinstance(schema, dict) else None
+        if variants and all(isinstance(v, dict) and "$ref" not in v for v in variants):
+            self._claim(name)
+            slot = len(self.blocks)
+            self.blocks.append([])
+            members = []
+            for index, variant in enumerate(variants, start=1):
+                title = str(variant.get("title", ""))
+                variant_name = pascal_case(title) if title else f"{name}Variant{index}"
+                item = self.type_of(
+                    variant, variant_name, origin=f"one shape of {label}"
+                )
+                if item.kind != "struct" or item.expr != variant_name:
+                    raise GenerationError(f"{name}: unsupported response variant")
+                members.append(variant_name)
+            self.imports.add("encoding/json")
+            lines = [
+                *go_comment(
+                    comment_lines(
+                        f"{name} is {label}: one of {', '.join(members)}, in "
+                        "the shape of the request that was sent. Decode it with "
+                        "the As method for that shape.",
+                    )
+                ),
+                f"type {name} struct {{",
+                "\traw json.RawMessage",
+                "}",
+                "",
+                "// MarshalJSON returns the response body unchanged.",
+                f"func (v {name}) MarshalJSON() ([]byte, error) {{",
+                "\treturn marshalRaw(v.raw)",
+                "}",
+                "",
+                "// UnmarshalJSON keeps a copy of the response body.",
+                f"func (v *{name}) UnmarshalJSON(data []byte) error {{",
+                "\tv.raw = cloneRaw(data)",
+                "\treturn nil",
+                "}",
+                "",
+                "// Raw returns a copy of the response body.",
+                f"func (v {name}) Raw() json.RawMessage {{",
+                "\treturn cloneRaw(v.raw)",
+                "}",
+            ]
+            for member in members:
+                lines.extend(
+                    [
+                        "",
+                        f"// As{member} decodes the response as {member}.",
+                        f"func (v {name}) As{member}() (*{member}, error) {{",
+                        f"\tvar out {member}",
+                        f"\tif err := decodeVariant(v.raw, &out); err != nil {{",
+                        "\t\treturn nil, err",
+                        "\t}",
+                        "\treturn &out, nil",
+                        "}",
+                    ]
+                )
+            self.blocks[slot] = lines
+            return name, "struct"
+        item = self.type_of(schema, name, origin=label)
+        if item.kind == "struct" and item.expr == name:
+            return name, "struct"
+        self._claim(name)
+        self.blocks.append([f"// {name} is {label}.", f"type {name} = {item.expr}"])
+        kind = "map" if item.kind in {"map", "slice", "any"} else item.kind
+        return name, kind
+
+    # Rendering ------------------------------------------------------------
+
+    def render(self) -> str:
+        """Return the complete ``client_gen.go`` source."""
+        operations = collect_operations(self.document)
+        for name in sorted(self.schemas):
+            self.component(name)
+        component_blocks = self.blocks
+        self.blocks = []
+        methods = [self.operation(op) for op in operations]
+        operation_blocks = self.blocks
+        enum_blocks = []
+        for name, values in sorted(self.shared_enums.items()):
+            self._claim(name)
+            enum_blocks.append(
+                self.enum(
+                    name,
+                    values,
+                    [
+                        f"{name} is a value the service accepts wherever the schemas "
+                        "use this list."
+                    ],
+                )
+            )
+        imports = sorted(self.imports)
+        out = [
+            f"// {_GENERATED_NOTICE}",
+            "// Regenerate with `go generate` after docs/api/openapi.json changes.",
+            "",
+            "package openmed",
+            "",
+            "import (",
+            *[f"\t{_go_string(path)}" for path in imports],
+            ")",
+            "",
+            "// OpenAPIVersion is the version of the OpenAPI document this client was",
+            "// generated from.",
+            f"const OpenAPIVersion = {_go_string(str(self.document.get('info', {}).get('version', '')))}",
+        ]
+        for section in (enum_blocks, component_blocks, operation_blocks, methods):
+            for block in section:
+                if block:
+                    out.append("")
+                    out.extend(block)
+        return "\n".join(out) + "\n"
+
+
+def _schema_default(schema: Mapping[str, Any]) -> Any:
+    if "default" in schema:
+        return schema["default"]
+    for key in ("anyOf", "oneOf"):
+        for member in schema.get(key, []):
+            if isinstance(member, dict) and "default" in member:
+                return member["default"]
+    return None
+
+
+def _zero_rejected(schema: Mapping[str, Any]) -> bool:
+    candidates = [schema, *schema.get("anyOf", []), *schema.get("oneOf", [])]
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            continue
+        minimum = candidate.get("minimum")
+        exclusive = candidate.get("exclusiveMinimum")
+        if (isinstance(minimum, (int, float)) and minimum > 0) or (
+            isinstance(exclusive, (int, float)) and exclusive >= 0
+        ):
+            return True
+    return False
+
+
+def render_go(document: Mapping[str, Any]) -> str:
+    """Return the generated Go client for ``document``.
+
+    Args:
+        document: The parsed OpenAPI document.
+
+    Returns:
+        The source of ``clients/go/client_gen.go``.
+    """
+    return GoRenderer(document).render()
+
+
+# ---------------------------------------------------------------------------
 # Command line
 # ---------------------------------------------------------------------------
 
 TARGETS: dict[str, tuple[Path, Callable[[Mapping[str, Any]], str]]] = {
+    "go": (GO_OUTPUT, render_go),
     "typescript": (TYPESCRIPT_OUTPUT, render_typescript),
 }
 

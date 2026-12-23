@@ -63,9 +63,9 @@
         "Client"
       ]
     },
-    "replacement": "Clients generated from the OpenAPI contract",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#generated-clients"
+    "replacement": "Client generated from docs/api/openapi.json in clients/go/client_gen.go (module github.com/maziyarpanahi/openmed/clients/go/v5)",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#generated-clients-go"
   },
   {
     "id": "G2-typescript",

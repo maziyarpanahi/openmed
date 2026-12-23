@@ -1,4 +1,4 @@
-"""Parity checks for the Go REST client SDK.
+"""Parity checks for the generated Go REST client SDK.
 
 These tests are a structural drift guard: they assert that the committed Go
 client in ``clients/go`` stays aligned with the service surface published in the
@@ -16,7 +16,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[3]
 OPENAPI_PATH = ROOT / "docs/api/openapi.json"
 SDK_ROOT = ROOT / "clients/go"
-SDK_SOURCE_PATH = SDK_ROOT / "client.go"
+SDK_SOURCE_PATH = SDK_ROOT / "client_gen.go"
+SDK_TRANSPORT_PATH = SDK_ROOT / "transport.go"
 SDK_README_PATH = SDK_ROOT / "README.md"
 SDK_GOMOD_PATH = SDK_ROOT / "go.mod"
 
@@ -25,17 +26,17 @@ CLIENT_METHOD_BY_OPERATION = {
     ("post", "/v1/workflows/preflight"): "WorkflowPreflight",
     ("post", "/v1/workflows/preview"): "WorkflowPreview",
     ("post", "/v1/workflows/status"): "WorkflowStatus",
-    ("post", "/v1/workflows/review-receipts"): "WorkflowSubmitReceipt",
+    ("post", "/v1/workflows/review-receipts"): "WorkflowReviewReceipts",
     ("post", "/v1/workflows/cancel"): "WorkflowCancel",
     ("post", "/brief"): "Brief",
     ("post", "/analyze"): "Analyze",
-    ("post", "/cohort/resolve"): "ResolveCohort",
-    ("post", "/v1/decisions"): "Decision",
-    ("post", "/v1/systemone"): "SystemOne",
-    ("post", "/fhir/smart-backend/ingestions"): "StartSMARTBackendIngestion",
-    ("get", "/fhir/smart-backend/ingestions/{job_id}"): ("SMARTBackendIngestionStatus"),
+    ("post", "/cohort/resolve"): "CohortResolve",
+    ("post", "/v1/decisions"): "FixedOptionDecision",
+    ("post", "/v1/systemone"): "PrivateSystemOne",
+    ("post", "/fhir/smart-backend/ingestions"): "StartSmartBackendIngestion",
+    ("get", "/fhir/smart-backend/ingestions/{job_id}"): ("SmartBackendIngestionStatus"),
     ("get", "/fhir/smart-backend/ingestions/{job_id}/summary"): (
-        "SMARTBackendIngestionSummary"
+        "SmartBackendIngestionSummary"
     ),
     ("post", "/ground"): "Ground",
     ("get", "/health"): "Health",
@@ -45,15 +46,15 @@ CLIENT_METHOD_BY_OPERATION = {
     ("get", "/models/loaded"): "LoadedModels",
     ("get", "/v1/capabilities"): "Capabilities",
     ("post", "/models/unload"): "UnloadModels",
-    ("post", "/omop/load"): "LoadOMOP",
-    ("post", "/pii/deidentify"): "Deidentify",
-    ("post", "/pii/deidentify/stream"): "DeidentifyStream",
-    ("post", "/pii/extract"): "ExtractPII",
-    ("post", "/pii/extract/stream"): "ExtractPIIStream",
-    ("post", "/privacy-gateway/complete"): "PrivacyGateway",
+    ("post", "/omop/load"): "OMOPLoad",
+    ("post", "/pii/deidentify"): "PIIDeidentify",
+    ("post", "/pii/deidentify/stream"): "PIIDeidentifyStream",
+    ("post", "/pii/extract"): "PIIExtract",
+    ("post", "/pii/extract/stream"): "PIIExtractStream",
+    ("post", "/privacy-gateway/complete"): "PrivacyGatewayComplete",
     ("post", "/profile"): "Profile",
     ("get", "/readyz"): "Readyz",
-    ("get", "/v1/journey/resources"): "JourneyResources",
+    ("get", "/v1/journey/resources"): "ListJourneyResources",
 }
 
 GO_REQUEST_STRUCT_BY_SCHEMA = {
@@ -86,8 +87,6 @@ GO_NAMED_STRING_TYPE_BY_FIELD = {
     "aggregation_strategy": "AggregationStrategy",
     "lang": "PIILanguage",
     "method": "DeidentificationMethod",
-    "mode": "DecisionMode",
-    "policy": "PrivacyPolicy",
 }
 
 
@@ -106,8 +105,8 @@ def test_go_client_covers_openapi_paths_and_request_fields() -> None:
         ), f"{http_method.upper()} {path} is missing Client.{method_name}()."
         method_body = _go_client_method_body(source, method_name)
         verb_markers = {
-            "get": ("c.get(", "http.MethodGet"),
-            "post": ("c.post(", "http.MethodPost"),
+            "get": ('newRequest("GET"',),
+            "post": ('newRequest("POST"',),
         }
         assert any(marker in method_body for marker in verb_markers[http_method]), (
             f"Client.{method_name} does not issue {http_method.upper()}."
@@ -127,20 +126,22 @@ def test_go_client_covers_openapi_paths_and_request_fields() -> None:
             assert schema_name in GO_REQUEST_STRUCT_BY_SCHEMA
 
 
-def test_go_decision_bodies_have_one_method_per_shape() -> None:
+def test_go_decision_shapes_share_one_generated_method() -> None:
     source = SDK_SOURCE_PATH.read_text(encoding="utf-8")
 
-    for method_name, request_type, response_type in (
-        ("Decision", "FixedOptionDecisionRequest", "FixedOptionDecisionResult"),
-        ("OpenAIDecisions", "OpenAIDecisionsRequest", "OpenAIDecisionsResponse"),
+    assert "type FixedOptionDecisionBody interface {" in source
+    for request_type in ("FixedOptionDecisionRequest", "OpenAIDecisionsRequest"):
+        assert f"func ({request_type}) isFixedOptionDecisionBody() {{}}" in source
+    for variant in (
+        "OpenMedFixedOptionDecisionResult",
+        "OpenAICompatibleDecisionsResponse",
     ):
-        assert re.search(
-            rf"^func \(c \*Client\) {method_name}\(ctx context\.Context, "
-            rf"req {request_type}\) \(\*{response_type}, error\) \{{",
-            source,
-            re.MULTILINE,
-        ), f"Client.{method_name} must send {request_type}."
-        assert '"/v1/decisions"' in _go_client_method_body(source, method_name)
+        assert (
+            f"func (v FixedOptionDecisionResponse) As{variant}() (*{variant}, error)"
+            in source
+        )
+    assert "\tbody FixedOptionDecisionBody,\n" in source
+    assert '"/v1/decisions"' in _go_client_method_body(source, "FixedOptionDecision")
 
 
 def test_go_request_structs_match_openapi_components() -> None:
@@ -237,7 +238,7 @@ def test_go_pii_languages_match_core_and_openapi() -> None:
     source = SDK_SOURCE_PATH.read_text(encoding="utf-8")
     go_languages = set(
         re.findall(
-            r'^\s*Lang[A-Z]{2}\s+PIILanguage\s*=\s*"([a-z]{2})"$',
+            r'^\s*PIILanguage[A-Z][a-z]\s+PIILanguage\s*=\s*"([a-z]{2})"$',
             source,
             flags=re.MULTILINE,
         )
@@ -276,7 +277,7 @@ def test_go_openapi_enum_constants_match() -> None:
 
     go_methods = set(
         re.findall(
-            r'^\s*Method\w+\s+DeidentificationMethod\s*=\s*"([^"]+)"$',
+            r'^\s*DeidentificationMethod\w+\s+DeidentificationMethod\s*=\s*"([^"]+)"$',
             source,
             flags=re.MULTILINE,
         )
@@ -308,7 +309,8 @@ def test_go_module_has_no_external_dependencies() -> None:
 
 
 def test_go_client_error_type_is_implemented_and_documented() -> None:
-    source = SDK_SOURCE_PATH.read_text(encoding="utf-8")
+    generated = SDK_SOURCE_PATH.read_text(encoding="utf-8")
+    source = SDK_TRANSPORT_PATH.read_text(encoding="utf-8")
     readme = SDK_README_PATH.read_text(encoding="utf-8")
 
     # Typed error carrying the service envelope, with a context on every call.
@@ -316,7 +318,7 @@ def test_go_client_error_type_is_implemented_and_documented() -> None:
     assert "func (e *APIError) Error() string" in source
     assert "type ErrorEnvelope struct" in source
     assert "func AsAPIError(err error) (*APIError, bool)" in source
-    assert source.count("ctx context.Context") >= len(CLIENT_METHOD_BY_OPERATION)
+    assert generated.count("ctx context.Context") >= len(CLIENT_METHOD_BY_OPERATION)
 
     assert "APIError" in readme
     assert "AsAPIError" in readme
@@ -433,9 +435,17 @@ def _go_type_matches_schema(go_type: str, schema: dict[str, Any]) -> bool:
     active = variants[0]
     ref = active.get("$ref")
     if isinstance(ref, str):
-        return base_go_type == ref.removeprefix("#/components/schemas/")
+        component = ref.removeprefix("#/components/schemas/")
+        return base_go_type == GO_REQUEST_STRUCT_BY_SCHEMA.get(component, component)
+    if "oneOf" in active:
+        return base_go_type == "any"
 
     schema_type = active.get("type")
+    if schema_type == "object" and active.get("properties"):
+        # Inline objects become generated structs named after their owner.
+        return re.fullmatch(r"[A-Z]\w*", base_go_type) is not None
+    if schema_type == "object" and isinstance(active.get("additionalProperties"), dict):
+        return base_go_type.startswith("map[string]") or base_go_type == "JSONObject"
     if schema_type == "array":
         return base_go_type.startswith("[]") and _go_type_matches_schema(
             base_go_type[2:], active["items"]
@@ -449,10 +459,8 @@ def _go_type_matches_schema(go_type: str, schema: dict[str, Any]) -> bool:
         "string": {
             "string",
             "AggregationStrategy",
-            "DecisionMode",
             "DeidentificationMethod",
             "PIILanguage",
-            "PrivacyPolicy",
         },
     }
     return base_go_type in go_types_by_schema_type.get(schema_type, set())
