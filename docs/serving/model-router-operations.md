@@ -55,8 +55,13 @@ The table refuses a challenger at load when:
 | `challenger_egress_broader` | The challenger's egress class is broader than the route's first provider (the champion). |
 | `challenger_is_champion` | The challenger is the champion itself. |
 | `provider_not_declared` | The challenger is not a declared provider. |
-| `invalid_sample_fraction` | The fraction is not a finite number from `0` to `1`. |
-| `invalid_challenger` | The challenger object is malformed or has unknown fields. |
+| `invalid_value`, `invalid_type`, `missing_field`, `unknown_field` | The `challenger` object does not match the route-table schema, for example a fraction outside `0` to `1` or an unknown key. |
+| `invalid_sample_fraction` | The fraction is not a finite number (for example NaN). |
+
+Every refusal carries the JSON pointer of the field, for example
+`/routes/0/challenger/provider_id`, never its value. The `challenger` object is
+part of the route-table schema (`model_route_table.schema.json`), so
+`openmed router check` validates it too.
 
 The data-class matrix only narrows as the egress class widens, so a challenger
 no broader than the champion may receive whatever the champion may receive.
@@ -148,8 +153,9 @@ openmed router rollback --store /var/lib/openmed/routes \
 openmed router status --store /var/lib/openmed/routes
 ```
 
-`stage` reads a JSON file, or TOML when the file ends in `.toml`, validates it
-as a route table and stores its canonical JSON (sorted keys, compact
+`stage` reads a `.json` or `.toml` file under the same rules as
+`openmed router check` (route-table schema first, then the semantic checks),
+validates it as a route table and stores its canonical JSON (sorted keys, compact
 separators, routes kept in order) as `versions/<sha256>.json`. The version
 digest is the SHA-256 of exactly those bytes, so `sha256sum` on the file
 reproduces it. Staging never changes routing, and staging the same table twice
@@ -186,12 +192,15 @@ action, sequence, the from, to, previous and last known good digests, and the
 route-table digest decisions will carry. On the command line, `--audit-chain`
 names a core audit-chain file (created when missing) that `openmed audit
 verify-chain` checks. If the sink refuses, the transition does not happen.
-Refused commands exit 1 with one of these codes; an unreadable table file exits
-2 with `invalid_document`:
+A table file that cannot be read exits 2 with the same codes as
+`openmed router check` (`unsupported_route_table_format`,
+`route_table_unreadable`, `route_table_too_large`, `invalid_toml`,
+`invalid_json`), or `invalid_document` when it does not hold one object.
+Other refusals exit 1 with one of these codes:
 
 | Reason code | Cause |
 | --- | --- |
-| `invalid_route_table` | The table fails validation; the message adds the table's own reason code. |
+| `invalid_route_table` | The table fails validation; the message adds the table's own reason code and JSON pointer, for example `(missing_field at /providers/1/egress_class)`. |
 | `invalid_document` | The file or stored version is not a JSON object. |
 | `invalid_digest` | The digest is not `sha256:` followed by 64 lower-case hex digits. |
 | `version_not_found` | No stored version has that digest. |

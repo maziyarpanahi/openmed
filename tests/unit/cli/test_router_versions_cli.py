@@ -151,7 +151,10 @@ def test_promote_of_an_invalid_table_is_refused_and_pointer_unchanged(
     assert code == 1
     assert refused["ok"] is False
     assert refused["error"]["code"] == "invalid_route_table"
-    assert "provider_not_declared" in refused["error"]["message"]
+    assert (
+        "(provider_not_declared at /routes/0/providers/0)"
+        in refused["error"]["message"]
+    )
     assert not_found[0] == 1
     assert not_found[1]["error"]["code"] == "version_not_found"
     assert RouteTableStore(store).pointer().active == staged["data"]["digest"]
@@ -169,13 +172,23 @@ def test_rollback_without_target_is_refused(
 
 
 @pytest.mark.parametrize(
-    ("name", "content"),
-    [("table.json", "{not json"), ("table.toml", "= broken"), ("table.json", "[1, 2]")],
-    ids=["json", "toml", "list"],
+    ("name", "content", "expected"),
+    [
+        ("table.json", "{not json", "invalid_json"),
+        ("table.toml", "= broken", "invalid_toml"),
+        ("table.json", "[1, 2]", "invalid_document"),
+        ("table.yaml", "routes: []", "unsupported_route_table_format"),
+    ],
+    ids=["json", "toml", "list", "yaml"],
 )
 def test_unreadable_table_files_are_usage_errors(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, content: str
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    content: str,
+    expected: str,
 ) -> None:
+    # File-level codes match ``openmed router check``.
     path = tmp_path / name
     path.write_text(content)
 
@@ -192,8 +205,10 @@ def test_unreadable_table_files_are_usage_errors(
     )
 
     assert code == missing[0] == 2
-    assert refused["error"]["code"] == missing[1]["error"]["code"] == "invalid_document"
+    assert refused["error"]["code"] == expected
+    assert missing[1]["error"]["code"] == "route_table_unreadable"
     assert content not in json.dumps(refused)
+    assert str(tmp_path) not in json.dumps(refused) + json.dumps(missing[1])
 
 
 def test_corrupt_audit_chain_blocks_the_transition(
