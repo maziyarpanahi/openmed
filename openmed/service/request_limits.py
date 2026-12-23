@@ -19,7 +19,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-import os
 import threading
 import time
 from collections import deque
@@ -39,7 +38,8 @@ from openmed.guard.operational_limits import (
     JsonStructureScanner,
     OperationalLimits,
 )
-from openmed.utils.deprecation import deprecated
+
+from .settings import ServiceSettings, declared_setting_text
 
 MAX_REQUEST_BYTES_ENV_VAR: Final = "OPENMED_SERVICE_MAX_REQUEST_BYTES"
 JSON_STRUCTURE_LIMIT_FIELDS: Final = frozenset(
@@ -90,44 +90,50 @@ _REJECTION_STATUS: Final = {
 _CONNECTION_LIMIT_WARNING: Final = "Exceeded concurrency limit."
 
 
+def request_limits_from_settings(
+    settings: ServiceSettings | None = None,
+) -> OperationalLimits:
+    """Build the service request limits from validated settings.
+
+    Args:
+        settings: Loaded service settings; defaults to
+            ``ServiceSettings.load()``.
+
+    Returns:
+        Operational limits with ``OPENMED_SERVICE_MAX_REQUEST_BYTES`` applied,
+        or the defaults when it is unset or blank.
+
+    Raises:
+        ServiceSettingsError: If ``settings`` is omitted and a service setting
+            is invalid.
+    """
+    if settings is None:
+        settings = ServiceSettings.load()
+    if not settings.has_value(MAX_REQUEST_BYTES_ENV_VAR):
+        return OperationalLimits()
+    return OperationalLimits(
+        max_request_bytes=settings.value(MAX_REQUEST_BYTES_ENV_VAR)
+    )
+
+
 def _request_limits_from_env(
     env_var: str = MAX_REQUEST_BYTES_ENV_VAR,
 ) -> OperationalLimits:
-    """Implement ``request_limits_from_env`` without the deprecation warning."""
-    default = OperationalLimits()
-    raw = os.getenv(env_var)
+    """Return request limits from one declared request-byte setting.
+
+    Surfaces with their own listener, such as the privacy proxy, pass their
+    own setting name. The value is read with
+    :func:`openmed.service.settings.declared_setting_text`; the REST service
+    uses :func:`request_limits_from_settings`.
+    """
+    raw = declared_setting_text(env_var)
     if raw is None or not raw.strip():
-        return default
+        return OperationalLimits()
     try:
         maximum = int(raw)
     except ValueError:
         raise ValueError(f"{env_var} must be an integer number of bytes") from None
     return OperationalLimits(max_request_bytes=maximum)
-
-
-@deprecated(
-    since="4.3",
-    remove_in="5.0",
-    replacement="openmed.core.settings_registry.setting_declarations and openmed config service-check",
-    once=True,
-)
-def request_limits_from_env(
-    env_var: str = MAX_REQUEST_BYTES_ENV_VAR,
-) -> OperationalLimits:
-    """Load the bounded request-byte override from the environment.
-
-    Args:
-        env_var: Setting that holds the byte override. Service surfaces with
-            their own listener, such as the privacy proxy, pass their own name.
-
-    Returns:
-        Operational limits with the override applied, or the defaults.
-
-    Raises:
-        ValueError: If the override is not an integer or is outside the
-            safe operational range.
-    """
-    return _request_limits_from_env(env_var)
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,53 +172,32 @@ class RequestBodyReadLimits:
             raise ValueError("request-body read limit is outside the safe range")
 
 
-def _request_body_read_limits_from_env(
-    environ: Mapping[str, str] | None = None,
+def request_body_read_limits_from_settings(
+    settings: ServiceSettings | None = None,
 ) -> RequestBodyReadLimits:
-    """Implement ``request_body_read_limits_from_env`` without the deprecation warning."""
-    source = os.environ if environ is None else environ
-    return RequestBodyReadLimits(
-        timeout_seconds=_env_seconds(
-            source, REQUEST_BODY_TIMEOUT_ENV_VAR, DEFAULT_REQUEST_BODY_TIMEOUT_SECONDS
-        ),
-        grace_seconds=_env_seconds(
-            source, REQUEST_BODY_GRACE_ENV_VAR, DEFAULT_REQUEST_BODY_GRACE_SECONDS
-        ),
-        min_bytes_per_second=_env_int(
-            source,
-            REQUEST_BODY_MIN_RATE_ENV_VAR,
-            DEFAULT_REQUEST_BODY_MIN_BYTES_PER_SECOND,
-            minimum=0,
-            maximum=_MAX_MIN_BYTES_PER_SECOND,
-        ),
-    )
-
-
-@deprecated(
-    since="4.3",
-    remove_in="5.0",
-    replacement="openmed.core.settings_registry.setting_declarations and openmed config service-check",
-    once=True,
-)
-def request_body_read_limits_from_env(
-    environ: Mapping[str, str] | None = None,
-) -> RequestBodyReadLimits:
-    """Load request-body time bounds from the environment.
+    """Build request-body time bounds from validated settings.
 
     Args:
-        environ: Mapping to read instead of ``os.environ``.
+        settings: Loaded service settings; defaults to
+            ``ServiceSettings.load()``.
 
     Returns:
-        Limits built from ``OPENMED_SERVICE_REQUEST_BODY_TIMEOUT_SECONDS``,
+        Limits from ``OPENMED_SERVICE_REQUEST_BODY_TIMEOUT_SECONDS``,
         ``OPENMED_SERVICE_REQUEST_BODY_GRACE_SECONDS`` and
-        ``OPENMED_SERVICE_REQUEST_BODY_MIN_BYTES_PER_SECOND``; unset or empty
-        variables keep the defaults.
+        ``OPENMED_SERVICE_REQUEST_BODY_MIN_BYTES_PER_SECOND``; unset or blank
+        settings keep the defaults.
 
     Raises:
-        ValueError: A variable is not a number inside its safe range. The
-            message names the variable, never its value.
+        ServiceSettingsError: If ``settings`` is omitted and a service setting
+            is invalid.
     """
-    return _request_body_read_limits_from_env(environ)
+    if settings is None:
+        settings = ServiceSettings.load()
+    return RequestBodyReadLimits(
+        timeout_seconds=settings.value(REQUEST_BODY_TIMEOUT_ENV_VAR),
+        grace_seconds=settings.value(REQUEST_BODY_GRACE_ENV_VAR),
+        min_bytes_per_second=settings.value(REQUEST_BODY_MIN_RATE_ENV_VAR),
+    )
 
 
 class RequestBodyTimeout(LegacyRootedError):
@@ -553,61 +538,32 @@ class ServerConnectionLimits:
         }
 
 
-def _server_connection_limits_from_env(
-    environ: Mapping[str, str] | None = None,
+def server_connection_limits_from_settings(
+    settings: ServiceSettings | None = None,
 ) -> ServerConnectionLimits:
-    """Implement ``server_connection_limits_from_env`` without the deprecation warning."""
-    source = os.environ if environ is None else environ
-    return ServerConnectionLimits(
-        limit_concurrency=_env_int(
-            source,
-            LIMIT_CONCURRENCY_ENV_VAR,
-            DEFAULT_LIMIT_CONCURRENCY,
-            minimum=1,
-            maximum=_MAX_LIMIT_CONCURRENCY,
-        ),
-        timeout_keep_alive=_env_int(
-            source,
-            TIMEOUT_KEEP_ALIVE_ENV_VAR,
-            DEFAULT_TIMEOUT_KEEP_ALIVE_SECONDS,
-            minimum=1,
-            maximum=_MAX_SERVER_SECONDS,
-        ),
-        timeout_graceful_shutdown=_env_int(
-            source,
-            TIMEOUT_GRACEFUL_SHUTDOWN_ENV_VAR,
-            DEFAULT_TIMEOUT_GRACEFUL_SHUTDOWN_SECONDS,
-            minimum=1,
-            maximum=_MAX_SERVER_SECONDS,
-        ),
-    )
-
-
-@deprecated(
-    since="4.3",
-    remove_in="5.0",
-    replacement="openmed.core.settings_registry.setting_declarations and openmed config service-check",
-    once=True,
-)
-def server_connection_limits_from_env(
-    environ: Mapping[str, str] | None = None,
-) -> ServerConnectionLimits:
-    """Load the reference launcher's connection bounds from the environment.
+    """Build the reference launcher's connection bounds from validated settings.
 
     Args:
-        environ: Mapping to read instead of ``os.environ``.
+        settings: Loaded service settings; defaults to
+            ``ServiceSettings.load()``.
 
     Returns:
-        Limits built from ``OPENMED_SERVICE_LIMIT_CONCURRENCY``,
+        Limits from ``OPENMED_SERVICE_LIMIT_CONCURRENCY``,
         ``OPENMED_SERVICE_TIMEOUT_KEEP_ALIVE`` and
-        ``OPENMED_SERVICE_TIMEOUT_GRACEFUL_SHUTDOWN``; unset or empty
-        variables keep the defaults.
+        ``OPENMED_SERVICE_TIMEOUT_GRACEFUL_SHUTDOWN``; unset or blank settings
+        keep the defaults.
 
     Raises:
-        ValueError: A variable is not an integer inside its safe range. The
-            message names the variable, never its value.
+        ServiceSettingsError: If ``settings`` is omitted and a service setting
+            is invalid.
     """
-    return _server_connection_limits_from_env(environ)
+    if settings is None:
+        settings = ServiceSettings.load()
+    return ServerConnectionLimits(
+        limit_concurrency=settings.value(LIMIT_CONCURRENCY_ENV_VAR),
+        timeout_keep_alive=settings.value(TIMEOUT_KEEP_ALIVE_ENV_VAR),
+        timeout_graceful_shutdown=settings.value(TIMEOUT_GRACEFUL_SHUTDOWN_ENV_VAR),
+    )
 
 
 class _AggregateCounter:
@@ -654,42 +610,6 @@ class ConnectionLimitLogFilter(logging.Filter):
         ):
             _CONNECTION_REJECTIONS.increment()
         return True
-
-
-def _env_seconds(source: Mapping[str, str], name: str, default: float) -> float:
-    raw = source.get(name)
-    if raw is None or not raw.strip():
-        return default
-    try:
-        value = float(raw)
-    except ValueError:
-        value = math.nan
-    if not math.isfinite(value) or not 0 < value <= _MAX_BODY_SECONDS:
-        raise ValueError(
-            f"{name} must be a number of seconds above 0 and at most "
-            f"{_MAX_BODY_SECONDS:g}"
-        )
-    return value
-
-
-def _env_int(
-    source: Mapping[str, str],
-    name: str,
-    default: int,
-    *,
-    minimum: int,
-    maximum: int,
-) -> int:
-    raw = source.get(name)
-    if raw is None or not raw.strip():
-        return default
-    try:
-        value = int(raw.strip())
-    except ValueError:
-        value = minimum - 1
-    if not minimum <= value <= maximum:
-        raise ValueError(f"{name} must be an integer from {minimum} to {maximum}")
-    return value
 
 
 def _relative_path(scope: Scope) -> str:
@@ -766,7 +686,7 @@ __all__ = [
     "TIMEOUT_KEEP_ALIVE_ENV_VAR",
     "body_limit_response",
     "connection_rejection_count",
-    "request_body_read_limits_from_env",
-    "request_limits_from_env",
-    "server_connection_limits_from_env",
+    "request_body_read_limits_from_settings",
+    "request_limits_from_settings",
+    "server_connection_limits_from_settings",
 ]

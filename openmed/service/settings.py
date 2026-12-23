@@ -611,15 +611,28 @@ class ServiceSettings:
         )
 
 
-def setting_fields() -> tuple[SettingField, ...]:
+def setting_fields(
+    declarations: Optional[Iterable[SettingDeclaration]] = None,
+) -> tuple[SettingField, ...]:
     """Return every setting the loader owns, sorted by variable name.
+
+    Args:
+        declarations: Declarations to map instead of the installed schema,
+            for tools such as the settings reference renderer that read
+            another schema file. Declarations the loader does not own are
+            skipped.
 
     Returns:
         One :class:`SettingField` per declaration of the ``service`` schema
-        section.
+        section and per remote MCP gateway security setting.
+
+    Raises:
+        RuntimeError: If two declarations map to the same section field.
     """
 
-    return _cached_fields()
+    if declarations is None:
+        return _cached_fields()
+    return _fields_for(_owned_declarations(declarations))
 
 
 def setting_field(name: str) -> SettingField:
@@ -741,6 +754,15 @@ def _batch_watermarks(
         yield SettingIssue(low, CONFLICTING_SETTINGS, related=high)
 
 
+def _bulk_job_bounds(
+    values: Mapping[str, Any], sources: Mapping[str, str]
+) -> Iterator[SettingIssue]:
+    running = "OPENMED_SERVICE_BULK_MAX_RUNNING_JOBS"
+    retained = "OPENMED_SERVICE_BULK_MAX_RETAINED_JOBS"
+    if _all_int(values, running, retained) and values[running] > values[retained]:
+        yield SettingIssue(running, CONFLICTING_SETTINGS, related=retained)
+
+
 def _shadow_model(
     values: Mapping[str, Any], sources: Mapping[str, str]
 ) -> Iterator[SettingIssue]:
@@ -803,6 +825,7 @@ def _mtls_sources(
 _CROSS_FIELD_RULES: tuple[CrossFieldRule, ...] = (
     _auth_credentials,
     _batch_watermarks,
+    _bulk_job_bounds,
     _mtls_sources,
     _shadow_model,
 )
@@ -821,9 +844,19 @@ def _ip_networks(value: Any) -> bool:
     return True
 
 
+def _key_value_pairs(value: Any) -> bool:
+    """Accept comma-separated ``key=value`` entries, as OTLP headers use."""
+    for item in str(value).split(","):
+        key, separator, _ = item.strip().partition("=")
+        if item.strip() and not (separator and key.strip()):
+            return False
+    return True
+
+
 #: Checks that the schema cannot express, keyed by setting name. Each returns
 #: ``False`` or raises ``ValueError`` for an invalid parsed value.
 _VALUE_CHECKS: dict[str, Callable[[Any], bool]] = {
+    "OPENMED_SERVICE_OTLP_HEADERS": _key_value_pairs,
     "OPENMED_SERVICE_TRUSTED_PROXIES": _ip_networks,
     _MTLS_TRUSTED_PROXIES: _ip_networks,
 }
@@ -907,6 +940,15 @@ def _parse_text(declaration: SettingDeclaration, raw_value: str) -> Any:
         if not math.isfinite(number):
             raise ValueError("number setting is not finite")
         return number
+    return _declared_spelling(declaration, value)
+
+
+def _declared_spelling(declaration: SettingDeclaration, value: str) -> str:
+    """Match a declared string choice case-insensitively, as 4.x modules did."""
+    folded = value.casefold()
+    for choice in declaration.json_schema().get("enum", ()):
+        if isinstance(choice, str) and choice.casefold() == folded:
+            return choice
     return value
 
 
@@ -1053,16 +1095,21 @@ def _section_and_field(declaration: SettingDeclaration) -> tuple[str, str]:
     return section, stem
 
 
-def _loader_declarations() -> tuple[SettingDeclaration, ...]:
+def _owned_declarations(
+    declarations: Iterable[SettingDeclaration],
+) -> tuple[SettingDeclaration, ...]:
     # The MCP gateway security settings are read by the service security
     # module, so the loader owns them too; the MCP server's own transport
     # settings stay with the server.
-    gateway = tuple(
+    return tuple(
         declaration
-        for declaration in setting_declarations(_SECTION_MCP)
-        if declaration.module == _GATEWAY_SECURITY_MODULE
+        for declaration in declarations
+        if declaration.section == SECTION_SERVICE
+        or (
+            declaration.section == _SECTION_MCP
+            and declaration.module == _GATEWAY_SECURITY_MODULE
+        )
     )
-    return (*setting_declarations(SECTION_SERVICE), *gateway)
 
 
 _SECTION_MCP = "mcp"
@@ -1071,9 +1118,15 @@ _GATEWAY_SECURITY_MODULE = "openmed.service.security"
 
 @lru_cache(maxsize=1)
 def _cached_fields() -> tuple[SettingField, ...]:
+    return _fields_for(_owned_declarations(setting_declarations()))
+
+
+def _fields_for(
+    declarations: Iterable[SettingDeclaration],
+) -> tuple[SettingField, ...]:
     fields = []
     seen: dict[tuple[str, str], str] = {}
-    for declaration in sorted(_loader_declarations(), key=lambda item: item.name):
+    for declaration in sorted(declarations, key=lambda item: item.name):
         section, field = _section_and_field(declaration)
         if (
             not _FIELD_RE.fullmatch(section)
@@ -1191,6 +1244,33 @@ def plain_value(value: Any) -> Any:
     return _thaw(value)
 
 
+def declared_setting_text(
+    name: str, environ: Optional[Mapping[str, str]] = None
+) -> Optional[str]:
+    """Return the raw environment text of one declared setting.
+
+    Service code reads a loaded :class:`ServiceSettings`. This helper is the
+    one exception, for the few values read per call from the live environment:
+    the request text cap that request validators consult outside an app, and
+    the request-byte limit of a surface that declares its own setting name,
+    such as the privacy proxy. The caller parses the text.
+
+    Args:
+        name: A setting declared anywhere in the settings schema.
+        environ: Environment mapping; defaults to :data:`os.environ`.
+
+    Returns:
+        The raw text, or ``None`` when the setting is unset.
+
+    Raises:
+        KeyError: If the schema does not declare ``name``.
+    """
+    if name not in declared_setting_names():
+        raise KeyError(f"undeclared setting: {name!r}")
+    source = os.environ if environ is None else environ
+    return source.get(name)
+
+
 __all__ = [
     "CONFLICTING_SETTINGS",
     "INVALID_SETTING_NAME",
@@ -1214,6 +1294,7 @@ __all__ = [
     "SettingIssue",
     "UNKNOWN_SETTING",
     "check_service_settings",
+    "declared_setting_text",
     "parse_byte_size",
     "parse_setting_value",
     "plain_value",

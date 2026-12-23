@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import os
 import re
 import time
 import uuid
@@ -41,7 +40,7 @@ from .job_bounds import (
     ensure_job_capacity,
     prune_job_records,
 )
-from .jobs import _parse_positive_int
+from .settings import ServiceSettings
 from .smart_backend import (
     SMARTBackendBulkIngestor,
     SMARTBackendConfig,
@@ -58,6 +57,8 @@ _R = TypeVar("_R")
 BULK_MAX_RUNNING_JOBS_ENV_VAR = "OPENMED_SERVICE_BULK_MAX_RUNNING_JOBS"
 BULK_MAX_RETAINED_JOBS_ENV_VAR = "OPENMED_SERVICE_BULK_MAX_RETAINED_JOBS"
 BULK_JOB_TTL_ENV_VAR = "OPENMED_SERVICE_BULK_JOB_TTL_SECONDS"
+BULK_INPUT_ROOTS_ENV_VAR = "OPENMED_SERVICE_BULK_INPUT_ROOTS"
+BULK_OUTPUT_ROOT_ENV_VAR = "OPENMED_SERVICE_BULK_OUTPUT_ROOT"
 
 
 class BulkPathError(ValueError, LegacyRootedError):
@@ -99,15 +100,31 @@ class BulkStoragePolicy:
     output_root: Path | None = None
 
     @classmethod
-    def from_env(cls) -> "BulkStoragePolicy":
-        """Read trusted root configuration once, before handling requests."""
+    def from_settings(cls, settings: ServiceSettings) -> "BulkStoragePolicy":
+        """Build the trusted roots from validated settings, before any request.
+
+        Args:
+            settings: Loaded service settings.
+
+        Returns:
+            Resolved input roots from ``OPENMED_SERVICE_BULK_INPUT_ROOTS`` and
+            the output root from ``OPENMED_SERVICE_BULK_OUTPUT_ROOT``.
+        """
         roots = tuple(
-            Path(item.strip()).expanduser().resolve()
-            for item in os.getenv("OPENMED_SERVICE_BULK_INPUT_ROOTS", "").split(",")
-            if item.strip()
+            Path(item).expanduser().resolve()
+            for item in settings.value(BULK_INPUT_ROOTS_ENV_VAR)
         )
-        output = os.getenv("OPENMED_SERVICE_BULK_OUTPUT_ROOT")
+        output = settings.value(BULK_OUTPUT_ROOT_ENV_VAR)
         return cls(roots, Path(output).expanduser().resolve() if output else None)
+
+    @classmethod
+    def from_env(cls) -> "BulkStoragePolicy":
+        """Load the service settings and build the trusted roots from them.
+
+        Raises:
+            ServiceSettingsError: If any service setting is invalid.
+        """
+        return cls.from_settings(ServiceSettings.load())
 
     @_private_path_errors
     def prepare(
@@ -158,45 +175,39 @@ class BulkStoragePolicy:
         return source, destination, destination / f".checkpoint-{job_id}.json"
 
 
-def bulk_job_bounds_from_env() -> BulkJobBounds:
-    """Read bulk and SMART job ceilings once, before handling requests.
+def bulk_job_bounds_from_settings(settings: ServiceSettings) -> BulkJobBounds:
+    """Build bulk and SMART job ceilings from validated settings.
 
-    Each manager applies the same ceilings independently. Values must be
-    positive integers, and the running ceiling must not exceed the retained
-    cap so admission can always make room for a new record.
+    Each manager applies the same ceilings independently. The settings loader
+    already rejects a running ceiling above the retained cap, so admission can
+    always make room for a new record.
+
+    Args:
+        settings: Loaded service settings.
 
     Returns:
-        Validated admission and retention bounds.
-
-    Raises:
-        ValueError: If a value is malformed or the ceilings are inconsistent.
+        Admission and retention bounds.
     """
 
-    running = _parse_positive_int(
-        os.getenv(BULK_MAX_RUNNING_JOBS_ENV_VAR),
-        env_var=BULK_MAX_RUNNING_JOBS_ENV_VAR,
-        default=DEFAULT_MAX_RUNNING_JOBS,
-    )
-    retained = _parse_positive_int(
-        os.getenv(BULK_MAX_RETAINED_JOBS_ENV_VAR),
-        env_var=BULK_MAX_RETAINED_JOBS_ENV_VAR,
-        default=DEFAULT_MAX_RETAINED_JOBS,
-    )
-    ttl_seconds = _parse_positive_int(
-        os.getenv(BULK_JOB_TTL_ENV_VAR),
-        env_var=BULK_JOB_TTL_ENV_VAR,
-        default=int(DEFAULT_TERMINAL_TTL_SECONDS),
-    )
-    if running > retained:
-        raise ValueError(
-            f"{BULK_MAX_RUNNING_JOBS_ENV_VAR} must not exceed "
-            f"{BULK_MAX_RETAINED_JOBS_ENV_VAR}"
-        )
     return BulkJobBounds(
-        max_running_jobs=running,
-        max_retained_jobs=retained,
-        terminal_ttl_seconds=ttl_seconds,
+        max_running_jobs=settings.value(BULK_MAX_RUNNING_JOBS_ENV_VAR),
+        max_retained_jobs=settings.value(BULK_MAX_RETAINED_JOBS_ENV_VAR),
+        terminal_ttl_seconds=settings.value(BULK_JOB_TTL_ENV_VAR),
     )
+
+
+def bulk_job_bounds_from_env() -> BulkJobBounds:
+    """Load the service settings and build the bulk job ceilings from them.
+
+    Returns:
+        :func:`bulk_job_bounds_from_settings` of ``ServiceSettings.load()``.
+
+    Raises:
+        ServiceSettingsError: If any service setting is invalid, including a
+            running ceiling above the retained cap.
+    """
+
+    return bulk_job_bounds_from_settings(ServiceSettings.load())
 
 
 def _relative_path_parts(value: str) -> tuple[str, ...]:
@@ -729,11 +740,14 @@ def _safe_job_error(exc: BaseException) -> str:
 
 
 __all__ = [
+    "BULK_INPUT_ROOTS_ENV_VAR",
     "BULK_JOB_TTL_ENV_VAR",
     "BULK_MAX_RETAINED_JOBS_ENV_VAR",
     "BULK_MAX_RUNNING_JOBS_ENV_VAR",
+    "BULK_OUTPUT_ROOT_ENV_VAR",
     "FHIRBulkJobConfig",
     "FHIRBulkJobManager",
     "FHIRBulkJobStatus",
     "bulk_job_bounds_from_env",
+    "bulk_job_bounds_from_settings",
 ]

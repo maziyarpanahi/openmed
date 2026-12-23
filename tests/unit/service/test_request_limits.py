@@ -30,8 +30,9 @@ from openmed.service.request_limits import (
     REQUEST_BODY_TIMEOUT_ENV_VAR,
     BoundedRequestBodyMiddleware,
     RequestBodyReadLimits,
-    request_body_read_limits_from_env,
+    request_body_read_limits_from_settings,
 )
+from openmed.service.settings import ServiceSettings, ServiceSettingsError
 
 
 def _client(*, maximum: int) -> TestClient:
@@ -777,9 +778,13 @@ def test_invalid_byte_budget_is_rejected() -> None:
         BoundedRequestBodyMiddleware(app, max_bytes=0)
 
 
-def test_read_limits_load_from_environment_without_echoing_values() -> None:
-    assert request_body_read_limits_from_env({}) == RequestBodyReadLimits()
-    assert request_body_read_limits_from_env(
+def _read_limits(environ: dict[str, str]) -> RequestBodyReadLimits:
+    return request_body_read_limits_from_settings(ServiceSettings.load(environ))
+
+
+def test_read_limits_load_from_settings_without_echoing_values() -> None:
+    assert _read_limits({}) == RequestBodyReadLimits()
+    assert _read_limits(
         {
             REQUEST_BODY_TIMEOUT_ENV_VAR: "120",
             REQUEST_BODY_GRACE_ENV_VAR: "2.5",
@@ -797,9 +802,11 @@ def test_read_limits_load_from_environment_without_echoing_values() -> None:
         (REQUEST_BODY_MIN_RATE_ENV_VAR, "-1"),
         (REQUEST_BODY_MIN_RATE_ENV_VAR, "1.5"),
     ):
-        with pytest.raises(ValueError) as caught:
-            request_body_read_limits_from_env({name: raw})
-        assert str(caught.value).startswith(f"{name} must be ")
+        with pytest.raises(ServiceSettingsError) as caught:
+            _read_limits({name: raw})
+        assert [issue.to_dict() for issue in caught.value.issues] == [
+            {"name": name, "code": "invalid_value"}
+        ]
         assert "synthetic" not in str(caught.value)
 
 

@@ -1,5 +1,6 @@
 """Value-free configuration checks from the 4.3 migration, enforced in 5.0."""
 
+import importlib
 import json
 import os
 import subprocess
@@ -62,25 +63,39 @@ def test_valid_formats_ranges_and_invalid_values():
     ]
 
 
-def test_legacy_call_warns_once_per_process():
-    subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            """
-import warnings
-from openmed.service.logging import service_log_config_from_env
-with warnings.catch_warnings(record=True) as seen:
-    warnings.simplefilter("always", DeprecationWarning)
-    assert service_log_config_from_env() == service_log_config_from_env()
-    assert len([w for w in seen if "service_log_config_from_env is deprecated" in str(w.message)]) == 1
-""",
-        ],
-        check=True,
-    )
+REMOVED_HELPERS = {
+    "openmed.service.request_limits": (
+        "request_limits_from_env",
+        "request_body_read_limits_from_env",
+        "server_connection_limits_from_env",
+    ),
+    "openmed.service.logging": ("service_log_config_from_env",),
+    "openmed.service.tracing": (
+        "service_trace_config_from_env",
+        "service_tracing_from_env",
+    ),
+    # 4.3 kept these 4.2 import paths on the app module; 5.0 removes them.
+    "openmed.service.app": (
+        "service_log_config_from_env",
+        "request_body_read_limits_from_env",
+        "request_limits_from_env",
+        "service_tracing_from_env",
+    ),
+}
 
 
-def test_service_startup_does_not_consume_the_legacy_warning():
+@pytest.mark.parametrize(
+    ("module_name", "name"),
+    [(module, name) for module, names in REMOVED_HELPERS.items() for name in names],
+)
+def test_legacy_service_settings_helpers_are_removed(module_name, name):
+    module = importlib.import_module(module_name)
+
+    assert not hasattr(module, name)
+    assert name not in getattr(module, "__all__", ())
+
+
+def test_service_startup_emits_no_settings_deprecation_warning():
     env = {k: v for k, v in os.environ.items() if not k.startswith("OPENMED_SERVICE_")}
     env["OPENMED_PROFILE"] = "test"
     subprocess.run(
@@ -90,30 +105,13 @@ def test_service_startup_does_not_consume_the_legacy_warning():
             """
 import warnings
 from openmed.service.app import create_app
-from openmed.service.tracing import service_tracing_from_env
-def legacy(seen):
-    return [w for w in seen if "_from_env is deprecated" in str(w.message)]
 with warnings.catch_warnings(record=True) as seen:
     warnings.simplefilter("always", DeprecationWarning)
     create_app()
-    assert legacy(seen) == [], [str(w.message) for w in legacy(seen)]
-    service_tracing_from_env()
-    assert len(legacy(seen)) == 1
+legacy = [w for w in seen if "_from_env is deprecated" in str(w.message)]
+assert legacy == [], [str(w.message) for w in legacy]
 """,
         ],
         check=True,
         env=env,
     )
-
-
-def test_4_2_app_import_paths_stay_the_deprecated_helpers():
-    import openmed.service.app as app
-    from openmed.service import logging, request_limits, tracing
-
-    assert app.service_log_config_from_env is logging.service_log_config_from_env
-    assert app.request_limits_from_env is request_limits.request_limits_from_env
-    assert (
-        app.request_body_read_limits_from_env
-        is request_limits.request_body_read_limits_from_env
-    )
-    assert app.service_tracing_from_env is tracing.service_tracing_from_env

@@ -25,7 +25,7 @@ from openmed.service.tracing import (
     ServiceTraceConfig,
     ServiceTracing,
     safe_trace_attributes,
-    service_tracing_from_env,
+    service_tracing_from_settings,
 )
 
 LOOPBACK_BASE_URL = "http://127.0.0.1"
@@ -110,7 +110,7 @@ def span_exporter(
         propagator=TraceContextTextMapPropagator(),
     )
     monkeypatch.setattr(
-        SERVICE_APP_MODULE, "_service_tracing_from_env", lambda: tracing
+        SERVICE_APP_MODULE, "service_tracing_from_settings", lambda settings: tracing
     )
     return exporter
 
@@ -130,7 +130,7 @@ def test_tracing_is_disabled_by_default_without_otlp_exporter(
 
     monkeypatch.setattr(service_tracing, "OTLPSpanExporter", ExporterSentinel)
 
-    tracing = service_tracing_from_env()
+    tracing = service_tracing_from_settings()
 
     assert not tracing.enabled
 

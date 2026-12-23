@@ -950,6 +950,27 @@ def test_settings_reference_lists_excluded_identifiers_with_reasons() -> None:
     assert all(cells[1] for cells in rows.values())
 
 
+def test_settings_reference_lists_every_service_settings_section() -> None:
+    from openmed.service.settings import setting_fields
+
+    page = SETTINGS_REFERENCE.read_text(encoding="utf-8")
+    block = page.partition("## Service settings sections")[2].partition(
+        SETTINGS_EXCLUDED_HEADING
+    )[0]
+    listed = {
+        line.split("`")[1].removeprefix("settings."): line
+        for line in block.splitlines()
+        if line.startswith("- `settings.")
+    }
+
+    expected: dict[str, set[str]] = {}
+    for item in setting_fields():
+        expected.setdefault(item.section, set()).add(item.field)
+    assert set(listed) == set(expected)
+    for section, fields in expected.items():
+        assert all(f"`{field}`" in listed[section] for field in fields), section
+
+
 def test_settings_reference_never_renders_a_secret_default() -> None:
     from types import MappingProxyType
 

@@ -88,11 +88,17 @@
       "openmed/service/tracing.py": [
         "service_trace_config_from_env",
         "service_tracing_from_env"
+      ],
+      "openmed/service/app.py": [
+        "service_log_config_from_env",
+        "request_body_read_limits_from_env",
+        "request_limits_from_env",
+        "service_tracing_from_env"
       ]
     },
     "replacement": "Validated service settings loader",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#service-settings",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#service-settings-removed-helpers",
     "since": "4.3",
     "remove_in": "5.0"
   },

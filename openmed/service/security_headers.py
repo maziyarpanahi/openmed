@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
@@ -10,6 +9,8 @@ from starlette.datastructures import Headers
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
+
+from .settings import ServiceSettings
 
 SERVICE_CORS_ORIGINS_ENV_VAR = "OPENMED_SERVICE_CORS_ORIGINS"
 SERVICE_TRUSTED_HOSTS_ENV_VAR = "OPENMED_SERVICE_TRUSTED_HOSTS"
@@ -100,11 +101,32 @@ def service_cors_allow_headers(*, auth_enabled: bool) -> Tuple[str, ...]:
     return SERVICE_CORS_HEADERS
 
 
-def parse_service_security_config() -> ServiceSecurityConfig:
-    """Read CORS and trusted-host settings from the process environment."""
+def parse_service_security_config(
+    settings: Optional[ServiceSettings] = None,
+) -> ServiceSecurityConfig:
+    """Build the CORS and trusted-host allowlists from validated settings.
+
+    Args:
+        settings: Loaded service settings; defaults to
+            ``ServiceSettings.load()``.
+
+    Returns:
+        Exact CORS origins from ``OPENMED_SERVICE_CORS_ORIGINS`` and trusted
+        hosts from ``OPENMED_SERVICE_TRUSTED_HOSTS``, or the loopback default.
+
+    Raises:
+        ServiceSettingsError: If ``settings`` is omitted and a service setting
+            is invalid.
+        ValueError: If an allowlist holds a wildcard origin or the global
+            ``*`` host.
+    """
+    if settings is None:
+        settings = ServiceSettings.load()
+    origins = settings.value(SERVICE_CORS_ORIGINS_ENV_VAR)
+    hosts = settings.value(SERVICE_TRUSTED_HOSTS_ENV_VAR)
     return ServiceSecurityConfig(
-        cors_origins=parse_cors_origins(os.getenv(SERVICE_CORS_ORIGINS_ENV_VAR)),
-        trusted_hosts=parse_trusted_hosts(os.getenv(SERVICE_TRUSTED_HOSTS_ENV_VAR)),
+        cors_origins=parse_cors_origins(",".join(origins)),
+        trusted_hosts=parse_trusted_hosts(",".join(hosts)),
     )
 
 

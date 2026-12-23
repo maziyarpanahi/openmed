@@ -512,7 +512,7 @@ def test_otlp_headers_load_from_file(
     path = _secret(tmp_path, "Authorization=Bearer-synthetic,X-Scope=clinic-a\n")
     monkeypatch.setenv("OPENMED_SERVICE_OTLP_HEADERS_FILE", str(path))
 
-    config = tracing.service_trace_config_from_env()
+    config = tracing.service_trace_config_from_settings()
 
     assert dict(config.otlp_headers) == {
         "Authorization": "Bearer-synthetic",
@@ -527,10 +527,27 @@ def test_otlp_headers_inline_and_file_conflict(
     monkeypatch.setenv("OPENMED_SERVICE_OTLP_HEADERS", "X-Other=1")
     monkeypatch.setenv("OPENMED_SERVICE_OTLP_HEADERS_FILE", str(path))
 
-    with pytest.raises(SecretSourceError) as raised:
-        tracing.service_trace_config_from_env()
+    with pytest.raises(ServiceSettingsError) as raised:
+        tracing.service_trace_config_from_settings()
 
-    assert raised.value.code == "secret_source_conflict"
+    assert _issues(raised.value) == [
+        ("OPENMED_SERVICE_OTLP_HEADERS_FILE", "secret_source_conflict")
+    ]
+    _assert_value_free(raised.value, path, "Bearer-synthetic")
+
+
+def test_otlp_headers_file_entries_must_be_key_value_pairs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _secret(tmp_path, "Bearer-synthetic-without-key")
+    monkeypatch.setenv("OPENMED_SERVICE_OTLP_HEADERS_FILE", str(path))
+
+    with pytest.raises(ServiceSettingsError) as raised:
+        tracing.service_trace_config_from_settings()
+
+    assert _issues(raised.value) == [
+        ("OPENMED_SERVICE_OTLP_HEADERS_FILE", "invalid_value")
+    ]
     _assert_value_free(raised.value, path, "Bearer-synthetic")
 
 
