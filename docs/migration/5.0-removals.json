@@ -56,13 +56,9 @@
   {
     "id": "G2",
     "surfaces": [
-      "typescript",
       "go"
     ],
     "symbols": {
-      "clients/typescript/src/index.ts": [
-        "OpenMedClient"
-      ],
       "clients/go/client.go": [
         "Client"
       ]
@@ -70,6 +66,20 @@
     "replacement": "Clients generated from the OpenAPI contract",
     "status": "deprecated",
     "migration_anchor": "docs/migration.md#generated-clients"
+  },
+  {
+    "id": "G2-typescript",
+    "surfaces": [
+      "typescript"
+    ],
+    "symbols": {
+      "clients/typescript/src/index.ts": [
+        "OpenMedClient"
+      ]
+    },
+    "replacement": "OpenMedClient generated from docs/api/openapi.json in clients/typescript/src/rest.generated.ts",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#generated-clients-typescript"
   },
   {
     "id": "C2",

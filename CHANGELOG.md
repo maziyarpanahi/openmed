@@ -15,6 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed ledger entry does not link to a section of it. The removals ledger
   accepts a `removed` status for entries that 5.0 deleted (#5099).
 
+### Changed
+
+- `@openmed/rest-client` is generated from `docs/api/openapi.json` by the new
+  stdlib-only `scripts/generate_rest_clients.py` (`npm run generate`, with
+  `--check` for drift). `OpenMedClient` now has exactly one method per OpenAPI
+  operation with request and response types taken from the document, the
+  hand-written runtime keeps transport, error envelopes, NDJSON streams (now
+  an async iterable `EventStream`) and workflow polling, and renamed or removed
+  4.x calls are mapped by HTTP method and path in the 5.0 migration guide (#5112).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

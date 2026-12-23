@@ -20,11 +20,11 @@ for (const vector of fixture.cases) test(vector.name, async () => {
       return new Response(JSON.stringify(body), { status: vector.status, headers: { "Content-Type": "application/json" } });
     },
   });
-  const method = vector.shape === "openai_decisions" ? "openaiDecisions" : "decision";
+  // Both request shapes share the one generated method of POST /v1/decisions.
   if (vector.status === 200) {
-    assert.deepEqual(await client[method](vector.request), vector.response);
+    assert.deepEqual(await client.fixedOptionDecision(vector.request), vector.response);
   } else {
-    await assert.rejects(client[method](vector.request), (error) => {
+    await assert.rejects(client.fixedOptionDecision(vector.request), (error) => {
       assert.ok(error instanceof OpenMedApiError);
       assert.equal(error.status, vector.status);
       assert.equal(error.code, vector.error.code);

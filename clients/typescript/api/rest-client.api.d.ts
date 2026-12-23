@@ -3,750 +3,10 @@
 // Review every change, then refresh it with `npm run api:update`.
 
 // index.d.ts
-import { type WorkflowSnapshot, type WorkflowReadOptions, type WorkflowMutationOptions, type WorkflowPollOptions } from "./workflow-client.js";
-export { WorkflowClientError, parseWorkflowResponse, type WorkflowSnapshot, type WorkflowEffect, type WorkflowOutcome, type WorkflowPhase, type WorkflowReadOptions, type WorkflowMutationOptions, type WorkflowPollOptions, type WorkflowMutationOutcome } from "./workflow-client.js";
-import { type JourneyResourcePage, type JourneyResourceQuery, type JourneyWorkflowName, type JourneyWorkflowQuery } from "./journey-workflows.generated.js";
+export * from "./rest.generated.js";
+export { DEFAULT_MAX_STREAM_EVENT_BYTES, EventStream, OpenMedApiError, type FetchLike, type JsonObject, type OpenMedClientOptions, type OpenMedErrorEnvelope, type OpenMedValidationDetail, type RequestOptions, type StreamEvent, } from "./runtime.js";
+export { WorkflowClientError, parseWorkflowResponse, type WorkflowEffect, type WorkflowMutationOptions, type WorkflowMutationOutcome, type WorkflowOutcome, type WorkflowPhase, type WorkflowPollOptions, type WorkflowReadOptions, type WorkflowSnapshot, } from "./workflow-client.js";
 export { JOURNEY_WORKFLOW_RESOURCE_TYPES, type JourneyResourcePage, type JourneyResourceQuery, type JourneyResourceState, type JourneyResourceType, type JourneyWorkflowName, type JourneyWorkflowQuery, } from "./journey-workflows.generated.js";
-export type JsonObject = Record<string, unknown>;
-export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
-export type KeepAliveValue = number | string;
-export type AggregationStrategy = "simple" | "first" | "average" | "max";
-export type PIILanguage = "am" | "as" | "bn" | "en" | "fr" | "de" | "it" | "es" | "nl" | "hi" | "gu" | "kn" | "ml" | "mr" | "ne" | "or" | "pl" | "pa" | "si" | "ta" | "te" | "ur" | "pt" | "ar" | "fa" | "he" | "ja" | "tr" | "id" | "th" | "ko" | "ro" | "ru" | "sv" | "da" | "no" | "sw" | "zu" | "xh" | "zh" | "uk" | "ur" | "cs" | "el" | "vi";
-export type DeidentificationMethod = "mask" | "remove" | "replace" | "hash" | "shift_dates";
-export interface OpenMedClientOptions {
-    baseUrl: string;
-    fetch?: FetchLike;
-}
-export interface AnalyzeRequest {
-    text: string;
-    model_name?: string;
-    confidence_threshold?: number | null;
-    group_entities?: boolean;
-    aggregation_strategy?: AggregationStrategy | null;
-    sentence_detection?: boolean;
-    sentence_language?: string;
-    sentence_clean?: boolean;
-    use_fast_tokenizer?: boolean;
-    keep_alive?: KeepAliveValue | null;
-}
-export interface GroundRequest {
-    entities?: JsonObject[] | null;
-    offline?: boolean;
-    source_language?: string;
-    systems?: string[];
-    text?: string | null;
-    top_k?: number;
-}
-export type JSONObject = Record<string, unknown>;
-export interface GovernedWorkflowReference {
-    schema_version: "openmed.service.workflow_request.v1";
-    run_id: string;
-    workflow_id: string;
-    action_digest: string;
-    expected_state_digest: string | null;
-    request_id: string | null;
-}
-export interface GovernedWorkflowMutation extends GovernedWorkflowReference {
-    expected_state_digest: string;
-    request_id: string;
-}
-export interface GovernedWorkflowReceipt {
-    schema_version: "openmed.agent.approval_receipt.v2";
-    action_digest: string;
-    token_digest: string;
-    code: "approved";
-}
-export interface GovernedWorkflowReview extends GovernedWorkflowMutation {
-    receipt: GovernedWorkflowReceipt;
-}
-export interface PIIExtractRequest {
-    text: string;
-    model_name?: string;
-    confidence_threshold?: number;
-    use_smart_merging?: boolean;
-    lang?: PIILanguage;
-    normalize_accents?: boolean | null;
-    keep_alive?: KeepAliveValue | null;
-}
-export interface PIIExtractStreamRequest extends PIIExtractRequest {
-    chunk_size?: number;
-    window_chars?: number;
-    tokenizer_context_chars?: number;
-    max_entity_chars?: number;
-    include_text?: boolean;
-}
-export interface PIIDeidentifyRequest {
-    text: string;
-    method?: DeidentificationMethod;
-    model_name?: string;
-    confidence_threshold?: number;
-    keep_year?: boolean;
-    shift_dates?: boolean | null;
-    date_shift_days?: number | null;
-    keep_mapping?: boolean;
-    policy?: string | null;
-    use_smart_merging?: boolean;
-    use_safety_sweep?: boolean;
-    lang?: PIILanguage;
-    normalize_accents?: boolean | null;
-    keep_alive?: KeepAliveValue | null;
-}
-export interface PIIDeidentifyStreamRequest extends PIIDeidentifyRequest {
-    chunk_size?: number;
-}
-export interface PrivacyGatewayRequest {
-    text: string;
-    model_name?: string;
-    confidence_threshold?: number;
-    detector_confidence_floor?: number;
-    policy?: string;
-    disallowed_entity_categories?: string[];
-    use_smart_merging?: boolean;
-    lang?: PIILanguage;
-    normalize_accents?: boolean | null;
-    keep_alive?: KeepAliveValue | null;
-}
-export type DecisionMode = "fixed_choice" | "boolean_choice" | "ordered_preference" | "scalar_score" | "multi_label" | "question_set";
-export type DecisionState = "success" | "abstained" | "partial" | "unknown" | "conflict" | "unsupported" | "denied" | "failure";
-export type DecisionQuestionMode = Exclude<DecisionMode, "question_set">;
-export type DecisionSchemaVersion = "1.0.0" | "1.1.0" | "1.2.0";
-export interface DecisionQuestion {
-    question_id: string;
-    mode: DecisionQuestionMode;
-    options?: string[];
-    option_descriptions?: (string | null)[];
-    instructions?: string | null;
-    levels?: string[];
-}
-export interface DecisionMedia {
-    media_type: "image/png" | "image/jpeg" | "video/mp4" | "audio/wav";
-    byte_size: number;
-    sha256: string;
-    data: string;
-}
-export interface SystemOneRequest {
-    state: string | Record<string, unknown> | unknown[];
-    questions: Record<string, Record<string, unknown>>;
-}
-export interface FixedOptionDecisionRequest {
-    mode: DecisionMode;
-    input_text: string;
-    options?: string[];
-    namespace?: string;
-    purpose?: string;
-    calibration_id?: string;
-    timeout_ms?: number;
-    schema_version?: DecisionSchemaVersion;
-    compatibility_policy?: "same_major";
-    question_id?: string;
-    instructions?: string | null;
-    option_descriptions?: (string | null)[];
-    levels?: string[];
-    questions?: DecisionQuestion[];
-    media?: DecisionMedia[];
-    input_format?: "text" | "json";
-    max_input_chars?: number;
-}
-export interface DecisionOptionScore {
-    index: number;
-    option: string;
-    score: number;
-}
-export interface DecisionLevelScore {
-    index: number;
-    level: string;
-    score: number;
-}
-export interface DecisionQuestionResult {
-    question_id: string;
-    mode: DecisionQuestionMode;
-    state: DecisionState;
-    code: string | null;
-    option_scores: DecisionOptionScore[];
-    choice: string | null;
-    choices: string[];
-    ranking: string[];
-    scalar_score: number | null;
-    confidence: number | null;
-    margin: number | null;
-    level_scores: DecisionLevelScore[];
-    expected_level: number | null;
-    warnings: string[];
-    review: {
-        required: true;
-        reasons: string[];
-    };
-}
-export interface FixedOptionDecisionResult {
-    mode: DecisionMode;
-    state: DecisionState;
-    code: string | null;
-    option_scores: DecisionOptionScore[];
-    choice: string | null;
-    choices: string[];
-    ranking: string[];
-    scalar_score: number | null;
-    confidence: number | null;
-    margin: number | null;
-    level_scores?: DecisionLevelScore[];
-    expected_level?: number | null;
-    questions?: DecisionQuestionResult[];
-    calibration: JsonObject;
-    backend: JsonObject;
-    access: JsonObject;
-    warnings: string[];
-    review: {
-        required: true;
-        reasons: string[];
-    };
-    advisory: string;
-    autonomous_action: false;
-    schema_version: DecisionSchemaVersion;
-    compatibility_policy: "same_major";
-    extensions: JsonObject;
-}
-export type OpenAIDecisionsQuestion = {
-    type: "predicate";
-    name: string;
-    instructions?: string | null;
-} | {
-    type: "choice";
-    name: string;
-    instructions?: string | null;
-    choices: {
-        value: string;
-        description?: string | null;
-    }[];
-} | {
-    type: "score";
-    name: string;
-    instructions?: string | null;
-    levels: {
-        label: string;
-    }[];
-};
-export interface OpenAIDecisionsRequest {
-    model: string;
-    input: string;
-    questions: OpenAIDecisionsQuestion[];
-}
-export interface OpenAIDecisionsOutcome {
-    state?: Exclude<DecisionState, "success">;
-    code?: string | null;
-}
-export type OpenAIDecisionsAnswer = ({
-    type: "predicate";
-    name: string;
-    probability: number | null;
-} & OpenAIDecisionsOutcome) | ({
-    type: "choice";
-    name: string;
-    choice: string | null;
-    confidence: number | null;
-    probabilities?: {
-        value: string;
-        probability: number;
-    }[];
-} & OpenAIDecisionsOutcome) | ({
-    type: "score";
-    name: string;
-    score: number | null;
-    confidence: number | null;
-    probabilities?: {
-        label: string;
-        value: number;
-        probability: number;
-    }[];
-} & OpenAIDecisionsOutcome);
-export interface OpenAIDecisionsReview {
-    state: DecisionState;
-    code: string | null;
-    warnings: string[];
-    review: {
-        required: true;
-        reasons: string[];
-    };
-    advisory: string;
-    autonomous_action: false;
-    calibration: JsonObject;
-    backend: JsonObject;
-    access: JsonObject;
-    schema_version: DecisionSchemaVersion;
-    compatibility_policy: "same_major";
-}
-export interface OpenAIDecisionsResponse {
-    model: string;
-    answers: OpenAIDecisionsAnswer[];
-    openmed?: OpenAIDecisionsReview;
-}
-export interface DeidentifyJobDocument {
-    text: string;
-    id?: string | null;
-}
-export interface JobWebhookRequest {
-    url: string;
-    secret: string;
-    max_attempts?: number;
-    backoff_seconds?: number;
-}
-export interface DeidentifyJobRequest {
-    documents: DeidentifyJobDocument[];
-    webhook?: JobWebhookRequest | null;
-    method?: DeidentificationMethod;
-    model_name?: string;
-    confidence_threshold?: number;
-    keep_year?: boolean;
-    shift_dates?: boolean | null;
-    date_shift_days?: number | null;
-    keep_mapping?: boolean;
-    policy?: string | null;
-    use_smart_merging?: boolean;
-    use_safety_sweep?: boolean;
-    lang?: PIILanguage;
-    normalize_accents?: boolean | null;
-    keep_alive?: KeepAliveValue | null;
-    payload_retention_seconds?: number | null;
-    subject_ref_digest?: string | null;
-}
-export interface ModelUnloadRequest {
-    model_name?: string | null;
-    all?: boolean;
-}
-export interface SMARTBackendIngestionRequest {
-    fhir_base_url: string;
-    token_url: string;
-    client_id: string;
-    private_key_pem: string;
-    output_dir: string;
-    checkpoint_path?: string | null;
-    key_id?: string | null;
-    scope?: string;
-    export_path?: string;
-    max_inflight_downloads?: number;
-    poll_interval_seconds?: number;
-    request_timeout_seconds?: number;
-    policy?: string | null;
-    method?: DeidentificationMethod;
-    model_name?: string;
-    confidence_threshold?: number;
-    use_smart_merging?: boolean;
-    use_safety_sweep?: boolean;
-    lang?: PIILanguage;
-    normalize_accents?: boolean | null;
-    keep_alive?: KeepAliveValue | null;
-}
-export interface StartJobOptions {
-    idempotencyKey?: string;
-}
-export interface OMOPLoadRequest {
-    records_jsonl: string;
-    vocabulary_version?: string | null;
-    validate_constraints?: boolean;
-    completeness_floor?: number | null;
-    required_fields?: string[];
-}
-export interface OMOPRejectedSpan {
-    reason: string;
-    source_note_hash: string;
-    start: number | null;
-    end: number | null;
-    domain: string | null;
-}
-export interface OMOPConstraintViolations {
-    count: number;
-    by_reason: Record<string, number>;
-}
-export interface OMOPLoadResponse {
-    row_counts: Record<string, number>;
-    rejection_counts: Record<string, number>;
-    rejected_spans: OMOPRejectedSpan[];
-    source_note_hashes: string[];
-    constraint_violations?: OMOPConstraintViolations;
-}
-export interface ConceptAncestorRequest {
-    ancestor_concept_id: number;
-    descendant_concept_id: number;
-}
-export interface CohortResolveRequest {
-    phenotype: JsonObject;
-    records_jsonl: string;
-    concept_ancestors?: ConceptAncestorRequest[];
-    completeness_floor?: number | null;
-    required_fields?: string[];
-}
-export interface ProfileRequest {
-    records_jsonl: string;
-    completeness_floor?: number;
-    required_fields?: string[];
-    athena_index?: JsonObject | null;
-}
-export type ProfileResponse = JsonObject;
-export interface CohortEvidencePointer {
-    criterion_id: string;
-    concept_set_id: string;
-    concept_id: number;
-    vocabulary: string;
-    domain_table: string;
-    event_id: number;
-    note_id: number;
-    note_nlp_id: number;
-    source_note_hash: string;
-    start: number;
-    end: number;
-}
-export interface CohortResolveResponse {
-    schema_version: string;
-    advisory: string;
-    patient_ids: number[];
-    evidence: Array<{
-        patient_id: number;
-        matches: CohortEvidencePointer[];
-    }>;
-    provenance: JsonObject;
-}
-export interface EntityPrediction {
-    text: string;
-    label: string;
-    confidence: number;
-    start: number | null;
-    end: number | null;
-    metadata: JsonObject;
-}
-export interface PredictionResult {
-    text: string;
-    entities: EntityPrediction[];
-    model_name: string;
-    timestamp: string;
-    processing_time: number | null;
-    metadata?: JsonObject | null;
-}
-export interface PIIDeidentifiedEntity extends EntityPrediction {
-    entity_type: string;
-    redacted_text: string | null;
-    canonical_label: string | null;
-    sources: string[];
-    evidence: JsonObject;
-    threshold: number | null;
-    action: string | null;
-    surrogate: string | null;
-    reversible_id?: string;
-}
-export interface PIIDeidentifyResponse {
-    original_text: string;
-    deidentified_text: string;
-    pii_entities: PIIDeidentifiedEntity[];
-    method: string;
-    timestamp: string;
-    num_entities_redacted: number;
-    metadata: JsonObject;
-    audit_report: JsonObject | null;
-    mapping?: Record<string, string>;
-}
-export interface PrivacyGatewayResponse {
-    request_id: string;
-    redacted_prompt: string;
-    external_response: string;
-    reidentified_text: string;
-    entity_counts: Record<string, number>;
-    placeholder_hashes: string[];
-    audit: {
-        record_hash: string;
-        verified: boolean;
-    };
-}
-export type AnalyzeResponse = PredictionResult;
-export type GroundResponse = JsonObject;
-export type PIIExtractResponse = PredictionResult;
-export type PIIExtractStreamResponse = string;
-export type PIIDeidentifyStreamResponse = string;
-export interface HealthResponse {
-    status: string;
-    service: string;
-    version?: string;
-    profile?: string;
-    [key: string]: unknown;
-}
-export interface ProbeResponse {
-    status: string;
-    service: string;
-    [key: string]: unknown;
-}
-export type ReadyzResponse = ProbeResponse;
-export interface LoadedModelStats {
-    models?: number;
-    tokenizers?: number;
-    pipelines?: number;
-    active_requests?: number;
-    keep_alive_seconds_remaining?: number | null;
-    resident?: boolean;
-    [key: string]: unknown;
-}
-export interface LoadedModelsResponse {
-    default_keep_alive_seconds?: number;
-    max_resident_models?: number | null;
-    warm_models?: string[];
-    models?: Record<string, LoadedModelStats>;
-    [key: string]: unknown;
-}
-export interface CapabilityBackend {
-    name: string;
-    extra: string;
-    available: boolean;
-}
-export interface CapabilitySurface {
-    name: "cli" | "graphql" | "grpc" | "mcp" | "python" | "rest";
-    available: boolean;
-}
-export interface CapabilitySchemaVersion {
-    name: string;
-    version: number;
-}
-export interface CapabilityDescriptor {
-    schema: "openmed.capabilities";
-    schema_version: 1;
-    backends: CapabilityBackend[];
-    surfaces: CapabilitySurface[];
-    served_models: string[];
-    schema_versions: CapabilitySchemaVersion[];
-    policy_profiles: string[];
-    digest: string;
-}
-export interface ModelUnloadResponse {
-    unloaded?: boolean;
-    model_name?: string;
-    released?: Record<string, number>;
-    active_requests?: number;
-    [key: string]: unknown;
-}
-export interface SMARTBackendFileResult {
-    index: number;
-    resource_type: string;
-    output_file: string;
-    expected_count?: number | null;
-    lines_processed: number;
-    resources_deidentified: number;
-    blank_lines: number;
-    error_count: number;
-    output_sha256: string;
-    resumed: boolean;
-}
-export interface SMARTBackendIngestionSummary {
-    job_id: string;
-    status: string;
-    files_total: number;
-    files_completed: number;
-    resources_deidentified: number;
-    lines_processed: number;
-    error_count: number;
-    output_sha256: string;
-    max_inflight_downloads_observed: number;
-    started_at: number;
-    finished_at: number;
-    files: SMARTBackendFileResult[];
-}
-export interface SMARTBackendJobStatus {
-    job_id: string;
-    status: string;
-    created_at: number;
-    updated_at: number;
-    summary: SMARTBackendIngestionSummary | null;
-    error: string | null;
-}
-export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled" | "withdrawn";
-export interface KeyedDigest {
-    alg: "hmac-sha256";
-    key_id: string;
-    value: string;
-}
-export type JobDigests = {
-    mode: "keyed";
-    alg: "hmac-sha256";
-    key_id: string;
-    reason: null;
-} | {
-    mode: "omitted";
-    alg: null;
-    key_id: null;
-    reason: "digest_key_unconfigured" | "legacy_digests_removed";
-};
-export interface JobDocumentMetadata {
-    id: string;
-    length: number;
-    text_digest: KeyedDigest | null;
-}
-export interface JobSpan {
-    document_id: string;
-    start: number;
-    end: number;
-    label: string;
-    text_digest: KeyedDigest | null;
-    confidence: number | null;
-}
-export interface JobWebhookMetadata {
-    configured: boolean;
-    url_digest: KeyedDigest | null;
-    max_attempts: number;
-    backoff_seconds: number;
-}
-export interface JobWebhookAttemptReceipt {
-    attempt: number;
-    key_id: string | null;
-    signed_at: number | null;
-    status_code: number | null;
-    error: string | null;
-}
-export interface JobWebhookDelivery {
-    success: boolean;
-    attempts: number;
-    status_code: number | null;
-    error: string | null;
-    delivery_id?: string;
-    signature_version?: string | null;
-    attempt_receipts?: JobWebhookAttemptReceipt[];
-    payload_ref?: string | null;
-}
-export interface JobErrorSummary {
-    code?: string;
-    type: string;
-    message: string;
-}
-export interface JobPayloadRef {
-    ref: string;
-    schema_version: number;
-    state: "retained" | "deleted" | "expired";
-    created_at: string;
-    expires_at: string;
-    digest: string | null;
-    reason: string | null;
-}
-export interface JobPayloads {
-    schema_version: number;
-    mode: "memory" | "encrypted";
-    retention_seconds: number;
-    input: JobPayloadRef | null;
-    terminal_event: JobPayloadRef | null;
-}
-export interface JobResponse {
-    schema_version: number;
-    id: string;
-    status: JobStatus;
-    progress_percent: number;
-    document_count: number;
-    processed_count: number;
-    failed_count: number;
-    label_histogram: Record<string, number>;
-    digests: JobDigests;
-    spans: JobSpan[];
-    documents: JobDocumentMetadata[];
-    error: JobErrorSummary | null;
-    webhook: JobWebhookMetadata | null;
-    webhook_delivery: JobWebhookDelivery | null;
-    payloads?: JobPayloads;
-    created_at: string;
-    updated_at: string;
-    started_at: string | null;
-    completed_at: string | null;
-    expires_at: string;
-    status_url?: string;
-}
-export interface OpenMedValidationDetail {
-    field: string;
-    message: string;
-    type: string;
-}
-export interface OpenMedErrorEnvelope {
-    error: {
-        code: string;
-        message: string;
-        details: unknown;
-    };
-}
-export declare class OpenMedApiError extends Error {
-    readonly status: number;
-    readonly code: string;
-    readonly details: unknown;
-    readonly envelope: OpenMedErrorEnvelope;
-    readonly error: OpenMedErrorEnvelope["error"];
-    constructor(status: number, envelope: OpenMedErrorEnvelope);
-}
-export declare class OpenMedClient {
-    private readonly baseUrl;
-    private readonly fetchImpl;
-    private readonly workflows;
-    constructor(options: OpenMedClientOptions);
-    analyze(request: AnalyzeRequest): Promise<AnalyzeResponse>;
-    ground(request: GroundRequest): Promise<GroundResponse>;
-    workflowPreflight(request: GovernedWorkflowReference, options?: WorkflowReadOptions): Promise<WorkflowSnapshot>;
-    workflowPreview(request: GovernedWorkflowReference, options?: WorkflowReadOptions): Promise<WorkflowSnapshot>;
-    workflowStatus(request: GovernedWorkflowReference, options?: WorkflowReadOptions): Promise<WorkflowSnapshot>;
-    workflowSubmitReceipt(request: GovernedWorkflowReview, options?: WorkflowMutationOptions): Promise<WorkflowSnapshot>;
-    workflowCancel(request: GovernedWorkflowMutation, options?: WorkflowMutationOptions): Promise<WorkflowSnapshot>;
-    pollWorkflow(request: GovernedWorkflowReference, options?: WorkflowPollOptions): Promise<WorkflowSnapshot>;
-    brief(request: BriefRequest): Promise<BriefResponse>;
-    extractPii(request: PIIExtractRequest): Promise<PIIExtractResponse>;
-    extractPiiStream(request: PIIExtractStreamRequest): Promise<PIIExtractStreamResponse>;
-    deidentify(request: PIIDeidentifyRequest): Promise<PIIDeidentifyResponse>;
-    deidentifyStream(request: PIIDeidentifyStreamRequest): Promise<PIIDeidentifyStreamResponse>;
-    privacyGateway(request: PrivacyGatewayRequest): Promise<PrivacyGatewayResponse>;
-    systemOne(request: SystemOneRequest): Promise<{
-        decision_id: string;
-        model: string;
-        answers: Record<string, unknown>;
-    }>;
-    decision(request: FixedOptionDecisionRequest): Promise<FixedOptionDecisionResult>;
-    openaiDecisions(request: OpenAIDecisionsRequest): Promise<OpenAIDecisionsResponse>;
-    health(): Promise<HealthResponse>;
-    livez(): Promise<ProbeResponse>;
-    readyz(): Promise<ReadyzResponse>;
-    loadedModels(): Promise<LoadedModelsResponse>;
-    capabilities(): Promise<CapabilityDescriptor>;
-    journeyResources(query: JourneyResourceQuery): Promise<JourneyResourcePage>;
-    journeyWorkflow(workflow: JourneyWorkflowName, query?: JourneyWorkflowQuery): Promise<JourneyResourcePage>;
-    journey(query?: JourneyWorkflowQuery): Promise<JourneyResourcePage>;
-    cohort(query?: JourneyWorkflowQuery): Promise<JourneyResourcePage>;
-    dataset(query?: JourneyWorkflowQuery): Promise<JourneyResourcePage>;
-    registry(query?: JourneyWorkflowQuery): Promise<JourneyResourcePage>;
-    measure(query?: JourneyWorkflowQuery): Promise<JourneyResourcePage>;
-    trialReview(query?: JourneyWorkflowQuery): Promise<JourneyResourcePage>;
-    unloadModels(request: ModelUnloadRequest): Promise<ModelUnloadResponse>;
-    loadOmop(request: OMOPLoadRequest): Promise<OMOPLoadResponse>;
-    profile(request: ProfileRequest): Promise<ProfileResponse>;
-    resolveCohort(request: CohortResolveRequest): Promise<CohortResolveResponse>;
-    startSmartBackendIngestion(request: SMARTBackendIngestionRequest, options?: StartJobOptions): Promise<SMARTBackendJobStatus>;
-    smartBackendIngestionStatus(jobId: string): Promise<SMARTBackendJobStatus>;
-    smartBackendIngestionSummary(jobId: string): Promise<SMARTBackendIngestionSummary>;
-    createJob(request: DeidentifyJobRequest): Promise<JobResponse>;
-    getJob(jobId: string): Promise<JobResponse>;
-    private get;
-    private post;
-    private postNDJSON;
-    private request;
-    private url;
-}
-export interface BriefRequest {
-    text: string;
-    model?: "mlx" | "extractive" | "maple" | "maple-preview";
-    profile?: "bhc" | "brief_hospital_course" | "clinical_handoff" | "discharge_summary" | "problem_oriented";
-    review_id?: string | null;
-}
-export interface BriefResponse {
-    schema_version: 1;
-    status: "needs_review" | "refused";
-    summary: string;
-    refusal_reason: string | null;
-    summary_digest: string;
-    summary_characters: number;
-    digest: string;
-    stages: string[];
-    citations: Record<string, unknown>[];
-    verdicts: Record<string, unknown>[];
-    metrics: Record<string, unknown>;
-    envelope: Record<string, unknown>;
-    review_packet: Record<string, unknown>;
-    provenance: Record<string, unknown>;
-    profile_digest: string | null;
-    backend_id: string | null;
-}
 
 // journey-workflows.generated.d.ts
 export type JourneyResourceType = "artifact" | "job" | "fact" | "conflict" | "journey" | "cohort" | "dataset" | "registry" | "measure" | "trial_review" | "evidence" | "current_fact" | "journey_event" | "mapping" | "cohort_run" | "dataset_manifest";
@@ -812,8 +72,898 @@ export declare const JOURNEY_WORKFLOW_RESOURCE_TYPES: {
     readonly trial_review: "trial_review";
 };
 
+// rest.generated.d.ts
+import { RestClientBase, type EventStream, type RequestOptions } from "./runtime.js";
+import type { WorkflowMutationOptions, WorkflowReadOptions, WorkflowSnapshot } from "./workflow-client.js";
+export declare const OPENAPI_VERSION = "4.3.0";
+export type AggregationStrategy = "simple" | "first" | "average" | "max";
+export type DeidentificationMethod = "mask" | "remove" | "replace" | "hash" | "shift_dates";
+export type PIILanguage = "am" | "as" | "bn" | "en" | "fr" | "de" | "it" | "es" | "nl" | "hi" | "gu" | "kn" | "ml" | "mr" | "ne" | "or" | "pl" | "pa" | "si" | "ta" | "te" | "ur" | "pt" | "ar" | "fa" | "he" | "ja" | "tr" | "id" | "th" | "ko" | "ro" | "ru" | "sv" | "da" | "no" | "sw" | "zu" | "xh" | "zh" | "uk" | "cs" | "el" | "vi";
+export interface AnalyzeRequest {
+    aggregation_strategy?: AggregationStrategy | null;
+    confidence_threshold?: number | null;
+    group_entities?: boolean;
+    keep_alive?: number | string | null;
+    model_name?: string;
+    sentence_clean?: boolean;
+    sentence_detection?: boolean;
+    sentence_language?: string;
+    text: string;
+    use_fast_tokenizer?: boolean;
+}
+export interface BriefRequest {
+    model?: "mlx" | "extractive" | "maple" | "maple-preview";
+    profile?: "bhc" | "brief_hospital_course" | "clinical_handoff" | "discharge_summary" | "problem_oriented";
+    review_id?: string | null;
+    text: string;
+}
+export interface BriefResponse {
+    backend_id: string | null;
+    citations: Array<Record<string, unknown>>;
+    claim_bindings?: Array<Record<string, unknown>> | null;
+    digest: string;
+    envelope: Record<string, unknown>;
+    generation_contract?: Record<string, unknown> | null;
+    metrics: Record<string, unknown>;
+    profile_digest: string | null;
+    provenance: Record<string, unknown>;
+    refusal_reason: string | null;
+    review_packet: Record<string, unknown>;
+    schema_version: 1;
+    stages: Array<string>;
+    status: "needs_review" | "refused";
+    summary: string;
+    summary_characters: number;
+    summary_digest: string;
+    verdicts: Array<Record<string, unknown>>;
+}
+export interface CohortResolveRequest {
+    completeness_floor?: number | null;
+    concept_ancestors?: Array<ConceptAncestorRequest>;
+    phenotype: Record<string, unknown>;
+    records_jsonl: string;
+    required_fields?: Array<string>;
+}
+export interface ConceptAncestorRequest {
+    ancestor_concept_id: number;
+    descendant_concept_id: number;
+}
+export interface DeidentifyJobDocument {
+    id?: string | null;
+    text: string;
+}
+export interface DeidentifyJobRequest {
+    confidence_threshold?: number;
+    date_shift_days?: number | null;
+    documents: Array<DeidentifyJobDocument>;
+    keep_alive?: number | string | null;
+    keep_mapping?: boolean;
+    keep_year?: boolean;
+    lang?: PIILanguage;
+    method?: DeidentificationMethod;
+    model_name?: string;
+    normalize_accents?: boolean | null;
+    payload_retention_seconds?: number | null;
+    policy?: string | null;
+    shift_dates?: boolean | null;
+    subject_ref_digest?: string | null;
+    use_safety_sweep?: boolean;
+    use_smart_merging?: boolean;
+    webhook?: JobWebhookRequest | null;
+}
+export interface FixedOptionDecisionRequest {
+    calibration_id?: string;
+    compatibility_policy?: "same_major";
+    input_format?: "text" | "json";
+    input_text: string;
+    instructions?: string | null;
+    levels?: Array<string>;
+    max_input_chars?: number;
+    media?: Array<{
+        byte_size: number;
+        data: string;
+        media_type: "image/png" | "image/jpeg" | "video/mp4" | "audio/wav";
+        sha256: string;
+    }>;
+    mode: "fixed_choice" | "boolean_choice" | "ordered_preference" | "scalar_score" | "multi_label" | "question_set";
+    namespace?: string;
+    option_descriptions?: Array<string | null>;
+    options?: Array<string>;
+    purpose?: string;
+    question_id?: string;
+    questions?: Array<{
+        instructions?: string | null;
+        levels?: Array<string>;
+        mode: "fixed_choice" | "boolean_choice" | "ordered_preference" | "scalar_score" | "multi_label";
+        option_descriptions?: Array<string | null>;
+        options?: Array<string>;
+        question_id: string;
+    }>;
+    schema_version?: "1.0.0" | "1.1.0" | "1.2.0";
+    timeout_ms?: number;
+}
+export interface GovernedWorkflowError {
+    error: {
+        code: string;
+        details: Array<unknown> | Record<string, unknown> | null;
+        message: string;
+        request_id?: string;
+    };
+}
+export interface GovernedWorkflowMutation {
+    action_digest: string;
+    expected_state_digest: string;
+    request_id: string;
+    run_id: string;
+    schema_version: "openmed.service.workflow_request.v1";
+    workflow_id: string;
+}
+export interface GovernedWorkflowReference {
+    action_digest: string;
+    expected_state_digest: string | null;
+    request_id: string | null;
+    run_id: string;
+    schema_version: "openmed.service.workflow_request.v1";
+    workflow_id: string;
+}
+export interface GovernedWorkflowReview {
+    action_digest: string;
+    expected_state_digest: string;
+    receipt: {
+        action_digest: string;
+        code: "approved";
+        schema_version: "openmed.agent.approval_receipt.v2";
+        token_digest: string;
+    };
+    request_id: string;
+    run_id: string;
+    schema_version: "openmed.service.workflow_request.v1";
+    workflow_id: string;
+}
+export interface GovernedWorkflowView {
+    action_digest: string;
+    cancellation_requested: boolean;
+    committed_effect_count: number;
+    effects: Array<{
+        commit_evidence_digest?: null;
+        state?: "pending";
+    } | {
+        commit_evidence_digest?: string;
+        state?: "committed";
+    }>;
+    outcome: {
+        outcome_class: "success";
+        reason_code: "completed";
+        schema_version: "openmed.agent.outcome.v1";
+    } | {
+        outcome_class: "abstained";
+        reason_code: "insufficient_evidence" | "low_confidence" | "out_of_scope";
+        schema_version: "openmed.agent.outcome.v1";
+    } | {
+        outcome_class: "review_required";
+        reason_code: "conflicting_evidence" | "human_gate" | "safety_review";
+        schema_version: "openmed.agent.outcome.v1";
+    } | {
+        outcome_class: "policy_denied";
+        reason_code: "consent_required" | "phi_policy" | "purpose_mismatch";
+        schema_version: "openmed.agent.outcome.v1";
+    } | {
+        outcome_class: "failed";
+        reason_code: "invalid_input" | "timeout" | "tool_error";
+        schema_version: "openmed.agent.outcome.v1";
+    } | null;
+    phase: "queued" | "preflight" | "ready" | "running" | "waiting-review" | "completed" | "aborted";
+    preview_digest: string;
+    proposed_effect_count: number;
+    receipt_digest: string | null;
+    run_id: string;
+    schema_version: "openmed.service.workflow_response.v1";
+    state_digest: string;
+    workflow_id: string;
+}
+export interface GroundCandidateResponse {
+    code: string;
+    confidence: number;
+    display: string;
+    match_kind?: string | null;
+    matched_alias?: string | null;
+    score: number;
+    source: string;
+    source_language: string;
+    system: string;
+    system_uri?: string | null;
+    vocab_version?: string | null;
+}
+export interface GroundRequest {
+    entities?: Array<Record<string, unknown>> | null;
+    offline?: boolean;
+    source_language?: string;
+    systems?: Array<string>;
+    text?: string | null;
+    top_k?: number;
+}
+export interface GroundResponse {
+    offline: boolean;
+    results: Array<GroundedSpanResponse>;
+    schema_version: "openmed.grounding.v1";
+    snapshots: Record<string, Record<string, unknown>>;
+    systems: Array<string>;
+}
+export interface GroundedSpanResponse {
+    abstained: boolean;
+    alternatives: Array<GroundCandidateResponse>;
+    assertion?: Record<string, unknown> | null;
+    calibrated_score?: number | null;
+    candidates: Array<GroundCandidateResponse>;
+    canonical_label?: string | null;
+    code?: string | null;
+    codes: Record<string, string>;
+    confidence: number;
+    cui?: string | null;
+    display?: string | null;
+    end: number;
+    metadata: Record<string, unknown>;
+    provenance: Record<string, unknown>;
+    ranked_alternatives: Array<GroundCandidateResponse>;
+    score: number;
+    section?: string | null;
+    section_context?: string | null;
+    snapshot_provenance: Record<string, Record<string, unknown>>;
+    source_language: string;
+    start: number;
+    system?: string | null;
+    system_uri?: string | null;
+    text: string;
+}
+export interface HTTPValidationError {
+    detail?: Array<ValidationError>;
+}
+export interface JobWebhookRequest {
+    backoff_seconds?: number;
+    max_attempts?: number;
+    secret: string;
+    url: string;
+}
+export interface JourneyPageInfoResponse {
+    end_cursor: string | null;
+    has_next_page: boolean;
+    page_size: number;
+    snapshot_digest: string;
+}
+export interface JourneyPolicyResponse {
+    allowed_fields: Array<string>;
+    attributes: Array<string>;
+    code: string | null;
+    consent_state: "active" | "unknown" | "withdrawn";
+    decision_id: string;
+    export_policy: string;
+    namespace: string;
+    policy_version: "1.0.0";
+    purpose: string;
+    request_digest: string;
+    role: string;
+    state: "success" | "denied";
+}
+export type JourneyResourceKind = "artifact" | "job" | "fact" | "conflict" | "journey" | "cohort" | "dataset" | "registry" | "measure" | "trial_review" | "evidence" | "current_fact" | "journey_event" | "mapping" | "cohort_run" | "dataset_manifest";
+export interface JourneyResourcePageResponse {
+    code: string | null;
+    compatibility_policy: "same_major";
+    page_info: JourneyPageInfoResponse;
+    policy: JourneyPolicyResponse;
+    resources: Array<JourneyResourceResponse>;
+    schema_version: "1.0.0";
+    state: "success" | "partial" | "empty" | "unknown" | "conflict" | "unsupported" | "denied" | "failure";
+}
+export interface JourneyResourceResponse {
+    compatibility_policy: "same_major";
+    data: Record<string, unknown>;
+    extensions: Record<string, unknown>;
+    namespace: string;
+    resource_id: string;
+    resource_type: "artifact" | "job" | "fact" | "conflict" | "journey" | "cohort" | "dataset" | "registry" | "measure" | "trial_review" | "evidence" | "current_fact" | "journey_event" | "mapping" | "cohort_run" | "dataset_manifest";
+    revision: number;
+    schema_version: "1.0.0";
+    state: "success" | "partial" | "empty" | "unknown" | "conflict" | "unsupported" | "denied" | "failure";
+    version: number;
+}
+export interface ModelUnloadRequest {
+    all?: boolean;
+    model_name?: string | null;
+}
+export interface OmopLoadRequest {
+    completeness_floor?: number | null;
+    records_jsonl: string;
+    required_fields?: Array<string>;
+    validate_constraints?: boolean;
+    vocabulary_version?: string | null;
+}
+export interface OpenAIDecisionsRequest {
+    input: string;
+    model: string;
+    questions: Array<{
+        instructions?: string | null;
+        name: string;
+        type: "predicate";
+    } | {
+        choices: Array<{
+            description?: string | null;
+            value: string;
+        }>;
+        instructions?: string | null;
+        name: string;
+        type: "choice";
+    } | {
+        instructions?: string | null;
+        levels: Array<{
+            label: string;
+        }>;
+        name: string;
+        type: "score";
+    }>;
+}
+export interface PIIDeidentifyRequest {
+    confidence_threshold?: number;
+    date_shift_days?: number | null;
+    keep_alive?: number | string | null;
+    keep_mapping?: boolean;
+    keep_year?: boolean;
+    lang?: PIILanguage;
+    method?: DeidentificationMethod;
+    model_name?: string;
+    normalize_accents?: boolean | null;
+    policy?: string | null;
+    shift_dates?: boolean | null;
+    text: string;
+    use_safety_sweep?: boolean;
+    use_smart_merging?: boolean;
+}
+export interface PIIDeidentifyStreamRequest {
+    chunk_size?: number;
+    confidence_threshold?: number;
+    date_shift_days?: number | null;
+    keep_alive?: number | string | null;
+    keep_mapping?: boolean;
+    keep_year?: boolean;
+    lang?: PIILanguage;
+    method?: DeidentificationMethod;
+    model_name?: string;
+    normalize_accents?: boolean | null;
+    policy?: string | null;
+    shift_dates?: boolean | null;
+    text: string;
+    use_safety_sweep?: boolean;
+    use_smart_merging?: boolean;
+}
+export interface PIIExtractRequest {
+    confidence_threshold?: number;
+    keep_alive?: number | string | null;
+    lang?: PIILanguage;
+    model_name?: string;
+    normalize_accents?: boolean | null;
+    text: string;
+    use_smart_merging?: boolean;
+}
+export interface PIIExtractStreamRequest {
+    chunk_size?: number;
+    confidence_threshold?: number;
+    include_text?: boolean;
+    keep_alive?: number | string | null;
+    lang?: PIILanguage;
+    max_entity_chars?: number;
+    model_name?: string;
+    normalize_accents?: boolean | null;
+    text: string;
+    tokenizer_context_chars?: number;
+    use_smart_merging?: boolean;
+    window_chars?: number;
+}
+export interface PrivacyGatewayRequest {
+    confidence_threshold?: number;
+    detector_confidence_floor?: number;
+    disallowed_entity_categories?: Array<string>;
+    keep_alive?: number | string | null;
+    lang?: PIILanguage;
+    model_name?: string;
+    normalize_accents?: boolean | null;
+    policy?: string;
+    text: string;
+    use_smart_merging?: boolean;
+}
+export interface ProfileRequest {
+    athena_index?: Record<string, unknown> | null;
+    completeness_floor?: number;
+    records_jsonl: string;
+    required_fields?: Array<string>;
+}
+export interface SMARTBackendIngestionRequest {
+    checkpoint_path?: string | null;
+    client_id: string;
+    confidence_threshold?: number;
+    export_path?: string;
+    fhir_base_url: string;
+    keep_alive?: number | string | null;
+    key_id?: string | null;
+    lang?: PIILanguage;
+    max_inflight_downloads?: number;
+    method?: DeidentificationMethod;
+    model_name?: string;
+    normalize_accents?: boolean | null;
+    output_dir: string;
+    policy?: string | null;
+    poll_interval_seconds?: number;
+    private_key_pem: string;
+    request_timeout_seconds?: number;
+    scope?: string;
+    token_url: string;
+    use_safety_sweep?: boolean;
+    use_smart_merging?: boolean;
+}
+export interface SystemOneRequest {
+    questions: Record<string, Record<string, unknown>>;
+    state: string | Record<string, unknown> | Array<unknown>;
+}
+export interface ValidationError {
+    ctx?: Record<string, unknown>;
+    input?: unknown;
+    loc: Array<string | number>;
+    msg: string;
+    type: string;
+}
+export type AnalyzeResponse = Record<string, unknown>;
+export type CohortResolveResponse = Record<string, unknown>;
+export interface StartSmartBackendIngestionParams {
+    idempotencyKey?: string;
+}
+export type StartSmartBackendIngestionResponse = Record<string, unknown>;
+export type SmartBackendIngestionStatusResponse = Record<string, unknown>;
+export type SmartBackendIngestionSummaryResponse = Record<string, unknown>;
+export type HealthResponse = Record<string, string>;
+export interface CreateJobParams {
+    idempotencyKey?: string;
+}
+export type CreateJobResponse = Record<string, unknown>;
+export type GetJobResponse = Record<string, unknown>;
+export type LivezResponse = Record<string, string>;
+export type LoadedModelsResponse = Record<string, unknown>;
+export type UnloadModelsResponse = Record<string, unknown>;
+export type OMOPLoadResponse = Record<string, unknown>;
+export interface PIIDeidentifyParams {
+    include_receipt?: boolean;
+}
+export interface PIIDeidentifyResponse {
+    receipt?: {
+        count_bands: Record<string, string>;
+        counts: Record<string, number>;
+        decision: string;
+        digests: Record<string, string>;
+        evidence: Array<{
+            digest: string;
+            evidence_schema?: string;
+            evidence_type: string;
+            kind: "digest" | "text_span";
+            location?: {
+                end: number;
+                start: number;
+            };
+            locator?: string;
+            media_type?: string;
+            schema_version: 1;
+        }>;
+        flags: Record<string, boolean>;
+        issued_at: null | string;
+        labels: Record<string, string>;
+        policy: null | {
+            digest: null | string;
+            policy_id: string;
+            version: null | string;
+        };
+        reason_codes: Array<string>;
+        receipt_type: string;
+        schema_version: 1;
+        signature: null | {
+            algorithm: "HMAC-SHA256";
+            key_id: string;
+            value: string;
+        };
+        source_schema: null | string;
+    };
+    [key: string]: unknown;
+}
+export type PIIExtractResponse = Record<string, unknown>;
+export type PrivacyGatewayCompleteResponse = Record<string, unknown>;
+export type ProfileResponse = Record<string, unknown>;
+export type ReadyzResponse = unknown;
+export interface CapabilitiesResponse {
+    backends: Array<{
+        available: boolean;
+        extra: string;
+        name: "coreml" | "gliformer" | "gliner" | "gliner2" | "hf" | "langchain" | "llamaindex" | "mcp" | "medspacy" | "mlx" | "multimodal" | "onnx" | "openvino" | "philter" | "presidio" | "pydeid" | "service" | "spacy" | "triton";
+    }>;
+    capabilities?: Array<{
+        code: string;
+        excluded_uses: Array<"diagnosis" | "treatment_selection" | "triage_without_review" | "autonomous_action" | "emergency_detection">;
+        intended_use_digest: string;
+        obligations: Array<"notice_required" | "acknowledgement_required" | "clinician_mode_required" | "crisis_routing_required">;
+        regulatory_tier: "non_clinical" | "informational" | "assistive_review" | "restricted";
+    }>;
+    digest: string;
+    policy_profiles: Array<string>;
+    schema: "openmed.capabilities";
+    schema_version: 1;
+    schema_versions: Array<{
+        name: string;
+        version: number;
+    }>;
+    served_models: Array<string>;
+    surfaces: Array<{
+        available: boolean;
+        name: "cli" | "graphql" | "grpc" | "mcp" | "python" | "rest";
+    }>;
+}
+export type FixedOptionDecisionBody = FixedOptionDecisionRequest | OpenAIDecisionsRequest;
+export interface FixedOptionDecisionParams {
+    include_receipt?: boolean;
+}
+export interface OpenMedFixedOptionDecisionResult {
+    access: {
+        allowed: boolean;
+        code: string | null;
+        namespace: string;
+        policy_version: string;
+        purpose: string;
+    };
+    advisory: "Decision scores are assistive review evidence, not a diagnosis, treatment recommendation, enrollment decision, or autonomous clinical action.";
+    autonomous_action: false;
+    backend: {
+        backend_id: string;
+        deterministic: boolean;
+        kind: "deterministic" | "encoder" | "cross_encoder" | "specialist";
+        license_id: string;
+        license_sha256?: string;
+        local: true;
+        model_id: string;
+        revision: string;
+        runtime: string;
+    };
+    calibration: {
+        calibration_id: string;
+        in_domain_digest: string;
+        method: string;
+        minimum_confidence: number;
+        minimum_margin: number;
+        multi_label_threshold: number;
+        out_of_domain_digest: string;
+        version: string;
+    };
+    choice: string | null;
+    choices: Array<string>;
+    code: string | null;
+    compatibility_policy: "same_major";
+    confidence: number | null;
+    expected_level?: number | null;
+    extensions: Record<string, unknown>;
+    level_scores?: Array<{
+        index: number;
+        level: string;
+        score: number;
+    }>;
+    margin: number | null;
+    mode: "fixed_choice" | "boolean_choice" | "ordered_preference" | "scalar_score" | "multi_label" | "question_set";
+    option_scores: Array<{
+        index: number;
+        option: string;
+        score: number;
+    }>;
+    questions?: Array<{
+        choice: string | null;
+        choices: Array<string>;
+        code: string | null;
+        confidence: number | null;
+        expected_level: number | null;
+        level_scores: Array<{
+            index: number;
+            level: string;
+            score: number;
+        }>;
+        margin: number | null;
+        mode: "fixed_choice" | "boolean_choice" | "ordered_preference" | "scalar_score" | "multi_label";
+        option_scores: Array<{
+            index: number;
+            option: string;
+            score: number;
+        }>;
+        question_id: string;
+        ranking: Array<string>;
+        review: {
+            reasons: Array<string>;
+            required: true;
+        };
+        scalar_score: number | null;
+        state: "success" | "abstained" | "partial" | "unknown" | "conflict" | "unsupported" | "denied" | "failure";
+        warnings: Array<string>;
+    }>;
+    ranking: Array<string>;
+    receipt?: {
+        count_bands: Record<string, string>;
+        counts: Record<string, number>;
+        decision: string;
+        digests: Record<string, string>;
+        evidence: Array<{
+            digest: string;
+            evidence_schema?: string;
+            evidence_type: string;
+            kind: "digest" | "text_span";
+            location?: {
+                end: number;
+                start: number;
+            };
+            locator?: string;
+            media_type?: string;
+            schema_version: 1;
+        }>;
+        flags: Record<string, boolean>;
+        issued_at: null | string;
+        labels: Record<string, string>;
+        policy: null | {
+            digest: null | string;
+            policy_id: string;
+            version: null | string;
+        };
+        reason_codes: Array<string>;
+        receipt_type: string;
+        schema_version: 1;
+        signature: null | {
+            algorithm: "HMAC-SHA256";
+            key_id: string;
+            value: string;
+        };
+        source_schema: null | string;
+    };
+    review: {
+        reasons: Array<string>;
+        required: true;
+    };
+    scalar_score: number | null;
+    schema_version: "1.0.0" | "1.1.0" | "1.2.0";
+    state: "success" | "abstained" | "partial" | "unknown" | "conflict" | "unsupported" | "denied" | "failure";
+    warnings: Array<string>;
+}
+export interface OpenAICompatibleDecisionsResponse {
+    answers: Array<{
+        code?: string | null;
+        name: string;
+        probability: number | null;
+        state?: "abstained" | "partial" | "unknown" | "conflict" | "unsupported" | "denied" | "failure";
+        type: "predicate";
+    } | {
+        choice: string | null;
+        code?: string | null;
+        confidence: number | null;
+        name: string;
+        probabilities?: Array<{
+            probability: number;
+            value: string;
+        }>;
+        state?: "abstained" | "partial" | "unknown" | "conflict" | "unsupported" | "denied" | "failure";
+        type: "choice";
+    } | {
+        code?: string | null;
+        confidence: number | null;
+        name: string;
+        probabilities?: Array<{
+            label: string;
+            probability: number;
+            value: number;
+        }>;
+        score: number | null;
+        state?: "abstained" | "partial" | "unknown" | "conflict" | "unsupported" | "denied" | "failure";
+        type: "score";
+    }>;
+    model: string;
+    openmed?: {
+        access: {
+            allowed: boolean;
+            code: string | null;
+            namespace: string;
+            policy_version: string;
+            purpose: string;
+        };
+        advisory: "Decision scores are assistive review evidence, not a diagnosis, treatment recommendation, enrollment decision, or autonomous clinical action.";
+        autonomous_action: false;
+        backend: {
+            backend_id: string;
+            deterministic: boolean;
+            kind: "deterministic" | "encoder" | "cross_encoder" | "specialist";
+            license_id: string;
+            license_sha256?: string;
+            local: true;
+            model_id: string;
+            revision: string;
+            runtime: string;
+        };
+        calibration: {
+            calibration_id: string;
+            in_domain_digest: string;
+            method: string;
+            minimum_confidence: number;
+            minimum_margin: number;
+            multi_label_threshold: number;
+            out_of_domain_digest: string;
+            version: string;
+        };
+        code: string | null;
+        compatibility_policy: "same_major";
+        review: {
+            reasons: Array<string>;
+            required: true;
+        };
+        schema_version: "1.0.0" | "1.1.0" | "1.2.0";
+        state: "success" | "abstained" | "partial" | "unknown" | "conflict" | "unsupported" | "denied" | "failure";
+        warnings: Array<string>;
+    };
+    receipt?: {
+        count_bands: Record<string, string>;
+        counts: Record<string, number>;
+        decision: string;
+        digests: Record<string, string>;
+        evidence: Array<{
+            digest: string;
+            evidence_schema?: string;
+            evidence_type: string;
+            kind: "digest" | "text_span";
+            location?: {
+                end: number;
+                start: number;
+            };
+            locator?: string;
+            media_type?: string;
+            schema_version: 1;
+        }>;
+        flags: Record<string, boolean>;
+        issued_at: null | string;
+        labels: Record<string, string>;
+        policy: null | {
+            digest: null | string;
+            policy_id: string;
+            version: null | string;
+        };
+        reason_codes: Array<string>;
+        receipt_type: string;
+        schema_version: 1;
+        signature: null | {
+            algorithm: "HMAC-SHA256";
+            key_id: string;
+            value: string;
+        };
+        source_schema: null | string;
+    };
+}
+export type FixedOptionDecisionResponse = OpenMedFixedOptionDecisionResult | OpenAICompatibleDecisionsResponse;
+export interface ListJourneyResourcesParams {
+    resource_type: JourneyResourceKind;
+    namespace?: string | null;
+    purpose?: string | null;
+    role?: string | null;
+    attributes?: string | null;
+    consent_state?: string | null;
+    export_policy?: string | null;
+    first?: number;
+    after?: string | null;
+    fields?: string | null;
+}
+export interface PrivateSystemOneResponse {
+    answers: Record<string, unknown>;
+    decision_id: string;
+    model: string;
+}
+export declare class OpenMedClient extends RestClientBase {
+    analyze(body: AnalyzeRequest, options?: RequestOptions): Promise<AnalyzeResponse>;
+    brief(body: BriefRequest, options?: RequestOptions): Promise<BriefResponse>;
+    cohortResolve(body: CohortResolveRequest, options?: RequestOptions): Promise<CohortResolveResponse>;
+    startSmartBackendIngestion(body: SMARTBackendIngestionRequest, params?: StartSmartBackendIngestionParams, options?: RequestOptions): Promise<StartSmartBackendIngestionResponse>;
+    smartBackendIngestionStatus(jobId: string, options?: RequestOptions): Promise<SmartBackendIngestionStatusResponse>;
+    smartBackendIngestionSummary(jobId: string, options?: RequestOptions): Promise<SmartBackendIngestionSummaryResponse>;
+    ground(body: GroundRequest, options?: RequestOptions): Promise<GroundResponse>;
+    health(options?: RequestOptions): Promise<HealthResponse>;
+    createJob(body: DeidentifyJobRequest, params?: CreateJobParams, options?: RequestOptions): Promise<CreateJobResponse>;
+    getJob(jobId: string, options?: RequestOptions): Promise<GetJobResponse>;
+    livez(options?: RequestOptions): Promise<LivezResponse>;
+    loadedModels(options?: RequestOptions): Promise<LoadedModelsResponse>;
+    unloadModels(body: ModelUnloadRequest, options?: RequestOptions): Promise<UnloadModelsResponse>;
+    omopLoad(body: OmopLoadRequest, options?: RequestOptions): Promise<OMOPLoadResponse>;
+    piiDeidentify(body: PIIDeidentifyRequest, params?: PIIDeidentifyParams, options?: RequestOptions): Promise<PIIDeidentifyResponse>;
+    piiDeidentifyStream(body: PIIDeidentifyStreamRequest, options?: RequestOptions): Promise<EventStream>;
+    piiExtract(body: PIIExtractRequest, options?: RequestOptions): Promise<PIIExtractResponse>;
+    piiExtractStream(body: PIIExtractStreamRequest, options?: RequestOptions): Promise<EventStream>;
+    privacyGatewayComplete(body: PrivacyGatewayRequest, options?: RequestOptions): Promise<PrivacyGatewayCompleteResponse>;
+    profile(body: ProfileRequest, options?: RequestOptions): Promise<ProfileResponse>;
+    readyz(options?: RequestOptions): Promise<ReadyzResponse>;
+    capabilities(options?: RequestOptions): Promise<CapabilitiesResponse>;
+    fixedOptionDecision(body: FixedOptionDecisionBody, params?: FixedOptionDecisionParams, options?: RequestOptions): Promise<FixedOptionDecisionResponse>;
+    listJourneyResources(params: ListJourneyResourcesParams, options?: RequestOptions): Promise<JourneyResourcePageResponse>;
+    privateSystemOne(body: SystemOneRequest, options?: RequestOptions): Promise<PrivateSystemOneResponse>;
+    workflowCancel(body: GovernedWorkflowMutation, options?: WorkflowMutationOptions): Promise<WorkflowSnapshot>;
+    workflowPreflight(body: GovernedWorkflowReference, options?: WorkflowReadOptions): Promise<WorkflowSnapshot>;
+    workflowPreview(body: GovernedWorkflowReference, options?: WorkflowReadOptions): Promise<WorkflowSnapshot>;
+    workflowReviewReceipts(body: GovernedWorkflowReview, options?: WorkflowMutationOptions): Promise<WorkflowSnapshot>;
+    workflowStatus(body: GovernedWorkflowReference, options?: WorkflowReadOptions): Promise<WorkflowSnapshot>;
+}
+
+// runtime.d.ts
+import { type WorkflowMutationOptions, type WorkflowPollOptions, type WorkflowReadOptions, type WorkflowSnapshot } from "./workflow-client.js";
+import type { GovernedWorkflowMutation, GovernedWorkflowReference, GovernedWorkflowReview } from "./rest.generated.js";
+export type JsonObject = Record<string, unknown>;
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+export declare const DEFAULT_MAX_STREAM_EVENT_BYTES: number;
+export interface OpenMedClientOptions {
+    baseUrl: string;
+    fetch?: FetchLike;
+    maxStreamEventBytes?: number;
+}
+export interface RequestOptions {
+    signal?: AbortSignal;
+}
+export interface RequestSpec {
+    method: string;
+    path: string;
+    pathParams?: Record<string, string>;
+    query?: Record<string, string | number | boolean | null | undefined>;
+    headers?: Record<string, string | null | undefined>;
+    body?: unknown;
+}
+export interface OpenMedValidationDetail {
+    field: string;
+    message: string;
+    type: string;
+}
+export interface OpenMedErrorEnvelope {
+    error: {
+        code: string;
+        message: string;
+        details: unknown;
+    };
+}
+export declare class OpenMedApiError extends Error {
+    readonly status: number;
+    readonly code: string;
+    readonly details: unknown;
+    readonly envelope: OpenMedErrorEnvelope;
+    readonly error: OpenMedErrorEnvelope["error"];
+    constructor(status: number, envelope: OpenMedErrorEnvelope);
+}
+export interface StreamEvent {
+    readonly type: string;
+    readonly [key: string]: unknown;
+}
+export declare class EventStream implements AsyncIterable<StreamEvent> {
+    private readonly response;
+    private readonly label;
+    private readonly maxEventBytes;
+    private consumed;
+    constructor(response: Response, label: string, maxEventBytes: number);
+    cancel(): Promise<void>;
+    [Symbol.asyncIterator](): AsyncIterator<StreamEvent>;
+    private checkBound;
+    private decode;
+}
+export declare class RestClientBase {
+    private readonly baseUrl;
+    private readonly fetchImpl;
+    private readonly maxStreamEventBytes;
+    private readonly workflows;
+    constructor(options: OpenMedClientOptions);
+    pollWorkflow(request: GovernedWorkflowReference, options?: WorkflowPollOptions): Promise<WorkflowSnapshot>;
+    protected call<T>(spec: RequestSpec, options?: RequestOptions): Promise<T>;
+    protected stream(spec: RequestSpec, options?: RequestOptions): Promise<EventStream>;
+    protected workflowRead(path: string, body: GovernedWorkflowReference, options?: WorkflowReadOptions): Promise<WorkflowSnapshot>;
+    protected workflowMutate(path: string, body: GovernedWorkflowMutation | GovernedWorkflowReview, options?: WorkflowMutationOptions): Promise<WorkflowSnapshot>;
+    private send;
+    private url;
+}
+
 // workflow-client.d.ts
-import type { FetchLike, GovernedWorkflowReference, GovernedWorkflowMutation, GovernedWorkflowReview } from "./index.js";
+import type { GovernedWorkflowReference, GovernedWorkflowMutation, GovernedWorkflowReview } from "./rest.generated.js";
+import type { FetchLike } from "./runtime.js";
 export type WorkflowPhase = "queued" | "preflight" | "ready" | "running" | "waiting-review" | "completed" | "aborted";
 export interface WorkflowEffect {
     readonly ordinal: number;

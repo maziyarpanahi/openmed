@@ -10,7 +10,7 @@ import {
   renderApi,
 } from "../scripts/api-baseline.mjs";
 
-const INDEX = "src/index.ts";
+const REST = "src/rest.generated.ts";
 const GENERATED = "src/journey-workflows.generated.ts";
 const baseline = readFileSync(BASELINE_PATH, "utf8");
 const source = (path) => readFileSync(join(PACKAGE_DIR, path), "utf8");
@@ -30,23 +30,25 @@ test("the committed baseline matches the public declarations", () => {
   assert.deepEqual(compareApi(renderApi()), { ok: true, line: null });
 });
 
-test("the baseline records every declaration file, including the Journey types", () => {
+test("the baseline records every declaration file, including the generated client", () => {
   for (const file of [
     "index.d.ts",
     "journey-workflows.generated.d.ts",
+    "rest.generated.d.ts",
+    "runtime.d.ts",
     "workflow-client.d.ts",
   ]) {
     assert.ok(baseline.includes(`\n// ${file}\n`), file);
   }
   assert.match(baseline, /export type JourneyWorkflowName = /);
-  assert.match(baseline, /export declare class OpenMedClient \{/);
-  assert.match(baseline, /export interface AnalyzeRequest \{\n {4}text: string;/);
+  assert.match(baseline, /export declare class OpenMedClient extends RestClientBase \{/);
+  assert.match(baseline, /export interface AnalyzeRequest \{[^}]*\n {4}text: string;/);
 });
 
 test("changing a request field type fails the check", () => {
   const rendered = renderApi({
     overrides: {
-      [INDEX]: inInterface(source(INDEX), "AnalyzeRequest", "  text: string;", "  text: number;"),
+      [REST]: inInterface(source(REST), "AnalyzeRequest", "  text: string;", "  text: number;"),
     },
   });
 
@@ -58,20 +60,20 @@ test("changing a request field type fails the check", () => {
 
 test("changing a response field type or removing a field fails the check", () => {
   const changed = inInterface(
-    source(INDEX),
-    "PIIDeidentifyResponse",
-    "  num_entities_redacted: number;",
-    "  num_entities_redacted: string;",
+    source(REST),
+    "BriefResponse",
+    "  summary_characters: number;",
+    "  summary_characters: string;",
   );
   const removed = inInterface(
-    source(INDEX),
-    "PIIDeidentifyResponse",
-    "\n  mapping?: Record<string, string>;",
+    source(REST),
+    "BriefResponse",
+    "\n  claim_bindings?: Array<Record<string, unknown>> | null;",
     "",
   );
 
   for (const text of [changed, removed]) {
-    assert.equal(compareApi(renderApi({ overrides: { [INDEX]: text } })).ok, false);
+    assert.equal(compareApi(renderApi({ overrides: { [REST]: text } })).ok, false);
   }
 });
 
@@ -91,10 +93,10 @@ test("a generated Journey type change fails the check", () => {
 });
 
 test("comment-only edits keep the baseline stable", () => {
-  const commented = source(INDEX).replace(
+  const commented = source(REST).replace(
     "export interface AnalyzeRequest {",
     "/** Synthetic doc comment that must not change the API baseline. */\nexport interface AnalyzeRequest {",
   );
 
-  assert.equal(renderApi({ overrides: { [INDEX]: commented } }), baseline);
+  assert.equal(renderApi({ overrides: { [REST]: commented } }), baseline);
 });

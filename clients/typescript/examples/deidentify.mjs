@@ -21,7 +21,7 @@ export async function run({
 } = {}) {
   const client = new OpenMedClient({ baseUrl, fetch });
   try {
-    const result = await client.deidentify({ text, method: "mask" });
+    const result = await client.piiDeidentify({ text, method: "mask" });
     return {
       ok: true,
       deidentifiedText: result.deidentified_text,
