@@ -148,8 +148,9 @@ declares.
 ## Diagnostics are not evidence
 
 `diagnostics=` accepts an optional `AuditSink` such as
-`openmed.compliance.audit_chain.HashChainAuditLog`. It receives one value-free
-outcome event per call, on a best-effort basis. A diagnostics failure never
+`openmed.compliance.audit_chain.CoreAuditSink`, which records each
+`openmed.service.required_audit.outcome` event in a core audit chain. It
+receives one value-free outcome event per call, on a best-effort basis. A diagnostics failure never
 changes an outcome. A diagnostics record never upgrades evidence, and
 reconciliation never reads diagnostics. A diagnostics sink cannot be installed
 as the required store.

@@ -31,8 +31,8 @@
       ]
     },
     "replacement": "openmed.core.audit_chain.AuditChain",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#audit-chain",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#audit-chain",
     "since": "4.3",
     "remove_in": "5.0"
   },

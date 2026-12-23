@@ -634,7 +634,7 @@ class KeyCompromiseHoldRegistry:
         commitments: Accepted update commitment store.
         lineage: Checkpoint lineage store.
         audit_sink: Optional append-only audit sink, for example
-            :class:`openmed.compliance.audit_chain.HashChainAuditLog`.
+            :class:`openmed.compliance.audit_chain.CoreAuditSink`.
         state: Previously persisted :meth:`to_dict` output.
 
     Raises:

@@ -137,6 +137,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   marker as `receipt_not_recorded`, never as valid, and
   `not_recorded_receipt` and `is_not_recorded_receipt` build and recognize it
   (#5164).
+- `openmed migrate audit-chain LEGACY --output NEW` re-anchors a verified 4.x
+  compliance chain payload or version 1 Part 11 export on the unified audit
+  chain: it refuses a broken legacy chain with the failing sequence number,
+  writes a new chain whose first `audit_chain.anchor` event records the legacy
+  format, entry count, head hash and file digest, and never modifies the
+  legacy file. `openmed audit verify-chain NEW --legacy LEGACY` checks the
+  anchor, and `verify-chain` verifies version 1 Part 11 exports read-only
+  (#5163).
 
 ### Changed
 
@@ -161,6 +169,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `choices` before a single `data: [DONE]` on streams, with an
   `x-openmed-receipt-id` header. Receipts are signed with the service receipt
   key settings or `create_app(receipt_signing_keyring=...)` (#5094).
+- `openmed.core.audit_chain.AuditChain` records value-free audit events next to
+  de-identification reports, so one `verify_chain()` call or
+  `openmed audit verify-chain` checks both. `AuditChain.append_event` and
+  `openmed.compliance.CoreAuditSink` check each payload against a per-event
+  allowlist and refuse free text before hashing. A chain holding events is
+  written as version 3 without rehashing existing entries; verification
+  results and the CLI name the failing sequence number, and `verify-chain`
+  verifies a 4.x compliance chain payload read-only (#5093).
+- Part 11 audit trails and GDPR DSAR exports record value-free events on the
+  core audit chain, so they verify with de-identification reports in one
+  `openmed audit verify-chain` call. `Part11AuditEmitter` takes an `AuditChain`
+  or `CoreAuditSink`, writes export version 2, requires whitespace-free actor,
+  action and reason labels, and refuses a 4.x version 1 export with a message
+  naming the `openmed migrate audit-chain` rule. `DsarPackage.audit_record`
+  and `ErasurePlan.audit_record` are core `AuditEventEntry` values (#5105).
+- The privacy gateway and the authorized re-identifier record value-free
+  `privacy_gateway.*` and `reidentification.*` events on the core audit chain
+  instead of their own hash chains. `PrivacyGatewayAuditTrail` and
+  `ReidentificationAuditTrail` take an optional `AuditChain`, `records` returns
+  `AuditEventEntry` values, and the gateway receipt's `digests.audit_record`
+  is the `sha256:` entry hash checked by `openmed audit verify-chain` (#5106).
+
+### Removed
+
+- `openmed.compliance.HashChainAuditLog`, deprecated in 4.3, is removed. Use
+  `CoreAuditSink(AuditChain())`; its `append` now returns the core
+  `AuditEventEntry` and it no longer exposes `GENESIS_HASH` (#5093).
+- `PrivacyGatewayAuditTrail.verify_records` and
+  `openmed.interop.retrieval.ReidentificationAuditRecord` are removed. Verify a
+  stored chain with `openmed.core.audit_chain.verify_chain` or
+  `openmed audit verify-chain` (#5106).
 
 ## [4.3.0] - 2026-12-22
 

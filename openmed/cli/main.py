@@ -1389,7 +1389,19 @@ def _add_audit_command(subparsers: argparse._SubParsersAction) -> None:
     chain_parser.add_argument(
         "chain",
         type=Path,
-        help="Path to a tamper-evident audit-chain JSON file.",
+        help=(
+            "Path to a tamper-evident audit-chain JSON file. A 4.x compliance "
+            "chain payload or version 1 Part 11 export is verified read-only."
+        ),
+    )
+    chain_parser.add_argument(
+        "--legacy",
+        type=Path,
+        default=None,
+        help=(
+            "Pre-5.0 chain file that this chain re-anchors (see `openmed "
+            "migrate audit-chain`); check the anchor against it."
+        ),
     )
     chain_parser.add_argument(
         "--report",
@@ -3976,8 +3988,11 @@ def _audit_report_verification(
     return payload, human
 
 
-def _audit_chain_verification(chain: Any) -> tuple[dict[str, Any], str]:
-    result = chain.verify()
+def _audit_chain_verification(
+    chain: Any, result: Any = None
+) -> tuple[dict[str, Any], str]:
+    if result is None:
+        result = chain.verify()
     payload = {
         "verified": result.valid,
         "entries_checked": result.checked_entries,
@@ -3987,22 +4002,101 @@ def _audit_chain_verification(chain: Any) -> tuple[dict[str, Any], str]:
         f"Audit chain verification: {_pass_fail(result.valid)}",
         f"Entries checked: {result.checked_entries}",
     ]
+    if chain is not None:
+        payload["format_version"] = chain.version
+        payload["event_entries"] = len(chain.event_entries)
+        lines.append(f"Event entries: {payload['event_entries']}")
     if not result.valid:
+        payload["code"] = result.code
+        payload["sequence"] = result.sequence
         lines.append(f"Reason: {result.reason}")
+        if result.sequence is not None:
+            lines.append(f"Failed at sequence: {result.sequence}")
+    return payload, "\n".join(lines)
+
+
+def _read_only_legacy_format(document: Any) -> str | None:
+    from ..core.audit_chain import CHAIN_FORMAT
+    from ..core.audit_chain_legacy import detect_legacy_chain_format
+
+    legacy_format = detect_legacy_chain_format(document)
+    return None if legacy_format == CHAIN_FORMAT else legacy_format
+
+
+def _legacy_anchor_verification(
+    chain: Any, legacy_path: Path
+) -> tuple[dict[str, Any], str]:
+    from ..core.audit_chain_legacy import verify_legacy_anchor
+
+    try:
+        data = legacy_path.read_bytes()
+    except OSError:
+        raise CliError(
+            "Failed to read the legacy audit chain.",
+            code="load_failed",
+            exit_code=EXIT_ERROR,
+        ) from None
+    result = verify_legacy_anchor(chain, data)
+    first = chain.entry_at(chain.base_sequence) if chain.entries else None
+    anchor = getattr(first, "payload", None) or {}
+    payload: dict[str, Any] = {
+        "verified": result.valid,
+        "format": anchor.get("legacy_format"),
+        "reason": result.reason,
+    }
+    line = f"Legacy anchor: {_pass_fail(result.valid)}"
+    if payload["format"]:
+        line += f" ({payload['format']})"
+    lines = [line]
+    if not result.valid:
+        payload["code"] = result.code
+        payload["sequence"] = result.sequence
+        lines.append(f"Legacy anchor reason: {result.reason}")
     return payload, "\n".join(lines)
 
 
 def _handle_audit_chain_verify(args: argparse.Namespace) -> int:
     from ..core.audit_chain import AuditChain
+    from ..core.audit_chain_legacy import verify_legacy_chain
 
     try:
-        chain = AuditChain.load(args.chain)
-    except (json.JSONDecodeError, OSError, TypeError, ValueError) as exc:
+        document = json.loads(args.chain.read_text(encoding="utf-8"))
+        legacy_format = _read_only_legacy_format(document)
+        legacy = legacy_format is not None
+        chain = None if legacy else AuditChain.from_dict(document)
+    except (
+        json.JSONDecodeError,
+        OSError,
+        TypeError,
+        ValueError,
+        AttributeError,
+    ) as exc:
         raise CliError(
             f"Failed to load audit chain: {exc}",
             code="load_failed",
             exit_code=EXIT_ERROR,
         )
+
+    if legacy:
+        if args.report is not None or args.legacy is not None:
+            raise CliError(
+                "A 4.x chain holds no audit reports or anchors; omit --report "
+                "and --legacy.",
+                code="invalid_input",
+                exit_code=EXIT_USAGE,
+            )
+        chain_payload, chain_human = _audit_chain_verification(
+            None, verify_legacy_chain(document)
+        )
+        chain_payload["format"] = legacy_format
+        chain_payload["read_only"] = True
+        chain_human += f"\nFormat: {legacy_format} (read-only, 4.x)"
+        emit(
+            args,
+            {"verified": chain_payload["verified"], "chain": chain_payload},
+            human=chain_human,
+        )
+        return 0 if chain_payload["verified"] else 1
 
     chain_payload, chain_human = _audit_chain_verification(chain)
     payload: dict[str, Any] = {
@@ -4010,6 +4104,11 @@ def _handle_audit_chain_verify(args: argparse.Namespace) -> int:
         "chain": chain_payload,
     }
     human_parts = [chain_human]
+    if args.legacy is not None:
+        anchor_payload, anchor_human = _legacy_anchor_verification(chain, args.legacy)
+        payload["legacy_anchor"] = anchor_payload
+        payload["verified"] = bool(payload["verified"] and anchor_payload["verified"])
+        human_parts.append(anchor_human)
     if args.report is None:
         emit(args, payload, human="\n".join(human_parts))
         return 0 if payload["verified"] else 1
@@ -4028,9 +4127,7 @@ def _handle_audit_chain_verify(args: argparse.Namespace) -> int:
     payload.update(
         {
             "verified": bool(
-                chain_payload["verified"]
-                and report_payload["verified"]
-                and membership_ok
+                payload["verified"] and report_payload["verified"] and membership_ok
             ),
             "report": report_payload,
             "report_membership": membership_ok,
