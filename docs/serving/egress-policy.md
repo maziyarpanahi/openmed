@@ -229,6 +229,19 @@ provider of that route serves the call. A context that leaves out its data
 class counts as `raw_text`. The same table and context always give the same
 decision.
 
+### Task allow-lists
+
+Callers name a model, not a purpose, so every route also declares the tasks
+it allows. Tasks come from a closed vocabulary: `chat`, `summarize`,
+`extract`, `classify`, `deidentify` and `code_lookup`. A route without a
+`tasks` list, or with a task outside the vocabulary, fails to load. A request
+names its task in the `x-openmed-task` header; without the header the
+surface's default applies (`chat` for `proxy`, `gateway` and `mcp`,
+`classify` for `decisions`). `request_task(surface, headers)` returns that
+value. A task outside the vocabulary, or one that no route serving the
+surface and model alias lists, is denied with `task_not_allowed`, and the task
+string is never echoed.
+
 ### Route-table files
 
 Operators keep route tables in TOML (or JSON) files. The format is the
@@ -366,10 +379,11 @@ decision with one of these reason codes:
 | --- | --- |
 | `route_matched` | Allowed: a route applies and its first provider serves the call. |
 | `no_route` | Denied: the table is empty or no route serves the surface, task and model alias. |
+| `task_not_allowed` | Denied: the task is outside the vocabulary, or no route serving the surface and alias lists it. |
 | `data_class_not_allowed` | Denied: a route serves the call, but none accepts its data class. |
 | `raw_text_not_permitted` | Denied: the matrix forbids raw text for the route's provider. |
 | `tripwire_not_passed` | Denied: redacted text for a remote provider without a passing tripwire. |
-| `invalid_context` | Denied: the surface, data class, task or model alias is malformed. |
+| `invalid_context` | Denied: the surface, data class or model alias is malformed. |
 
 `RouteDecision.to_safe_dict()` holds the outcome, reason code, route id,
 provider id, egress class and the table digest. It never holds the model

@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exits 1 with the reason code and JSON pointer, and `openmed router explain`,
   which prints the decision the router returns for one synthetic call. Both
   support `--json` (#5175).
+- Enforce task allow-lists on model routes: tasks come from a closed
+  vocabulary (`chat`, `summarize`, `extract`, `classify`, `deidentify`,
+  `code_lookup`) in the route-table schema, every route must declare them,
+  `request_task` reads the `x-openmed-task` header or the surface default,
+  and an unknown or unlisted task is denied with `task_not_allowed` without
+  being echoed (#5136).
 
 ## [4.3.0] - 2026-12-22
 

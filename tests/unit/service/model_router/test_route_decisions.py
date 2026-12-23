@@ -120,7 +120,6 @@ def test_there_is_no_implicit_default_route() -> None:
 
     for context in (
         _context(surface="gateway"),
-        _context(task="classify"),
         _context(model="another-model"),
     ):
         decision = table.resolve(context)
@@ -253,9 +252,6 @@ def test_a_later_route_that_accepts_the_data_class_wins() -> None:
         {"surface": ["proxy"]},
         {"data_class": "phi"},
         {"data_class": 3},
-        {"task": "Summarize"},
-        {"task": None},
-        {"task": "x" * 64},
         {"model": ""},
         {"model": "two words"},
         {"model": 7},
