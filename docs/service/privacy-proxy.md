@@ -48,6 +48,10 @@ Run that application with:
 uvicorn my_proxy:app --host 127.0.0.1 --port 8081
 ```
 
+Without writing code, describe the proxy in a
+[configuration file](#configuration-file) and start it with
+[`openmed proxy serve`](#command-line).
+
 The module-level `openmed.service.privacy_proxy.app` is import-safe, but has no
 transport configured and therefore rejects completion requests with a
 PHI-free `503` response. It never creates a network client. Inject an
@@ -161,7 +165,7 @@ enabled = false
 | Table | Keys | Notes |
 | --- | --- | --- |
 | `listen` | `host` (`127.0.0.1`), `port` (`8787`), `trusted_hosts` | Omitting `host` binds loopback. `trusted_hosts` replaces `OPENMED_PRIVACY_PROXY_TRUSTED_HOSTS`; `*` is refused. |
-| `api` | `shapes` (`["openai_chat_completions"]`) | `anthropic_messages` names the Messages API routes where the build serves them. |
+| `api` | `shapes` (`["openai_chat_completions"]`) | `anthropic_messages` names the Messages API routes where the build serves them. Routes of shapes left out are removed; a listed shape this build does not serve is refused. |
 | `redaction` | `model`, `confidence_floor` (`0.0`) | The confidence floor is passed to the detector. |
 | `policy` | `name` (`strict`), `min_confidence` (`0.85`), `disallowed_entity_categories` (`[]`) | A span under `min_confidence` or in a disallowed category blocks the request before any transport call. |
 | `limits` | `max_request_bytes`, `max_messages`, `max_text_chars`, `max_stream_seconds` | Same bounds and defaults as the `OPENMED_PRIVACY_PROXY_*` settings above. |
@@ -221,6 +225,58 @@ path or file content.
 | `auth_credentials_required`, `auth_credentials_empty` | Enabled auth names no credential file, or the files hold no credential. |
 | `credential_file_invalid`, `secret_file_*` | A credential file is not valid JSON or breaks the secret-file rules. |
 | `environment_setting_invalid` | An `OPENMED_*` setting used as the fallback for an omitted key is invalid. |
+| `non_loopback_bind_requires_auth` | `listen.host` is not loopback-only and authentication is off (reported by `openmed proxy`). |
+| `api_shape_unavailable` | A shape in `api.shapes` is not served by this build (reported by `openmed proxy`). |
+| `app_configuration_invalid` | The app refused the resolved settings (reported by `openmed proxy`). |
+
+## Command line
+
+`openmed proxy` runs the proxy from a configuration file. Both commands need
+the `service` extra (`pip install "openmed[service]"`); without it they exit 2
+with `service_extra_missing`.
+
+```bash
+openmed proxy check --config proxy.toml --json
+openmed proxy serve --config proxy.toml
+```
+
+`openmed proxy check` validates the file, reads the credential files and
+builds the app without opening a socket. It prints the value-free effective
+configuration: the listener and whether it is loopback-only, the enabled API
+shapes and served routes, credential counts, path digests, and whether an
+upstream transport is configured. It exits 0 when the proxy can start and 1
+with the findings when it cannot. With `--json` the findings sit in
+`data.findings` and the envelope carries `"outcome": "check_failed"`.
+
+`openmed proxy serve` runs the same checks, then serves the app with Uvicorn
+on `listen.host` and `listen.port` (`127.0.0.1:8787` by default). A refused
+file exits 2 before anything binds. The listener has these safeguards:
+
+- A host that is not loopback-only (`0.0.0.0`, `::`, a routable address or
+  any name other than `localhost`) is refused with
+  `non_loopback_bind_requires_auth` unless authentication is enabled, in the
+  `[auth]` table or through `OPENMED_SERVICE_AUTH_ENABLED` when the file has
+  no `[auth]` table.
+- Access logs use the structured, value-free formatter of the REST launcher,
+  and the `server` header is off.
+- Connection bounds come from `OPENMED_SERVICE_LIMIT_CONCURRENCY`,
+  `OPENMED_SERVICE_TIMEOUT_KEEP_ALIVE` and
+  `OPENMED_SERVICE_TIMEOUT_GRACEFUL_SHUTDOWN`, as for the REST service.
+
+The configuration file does not configure an upstream transport yet, so
+completion requests from `openmed proxy serve` fail closed with
+`503 privacy_proxy_not_configured` and no network call. `GET /health` reports
+`"transport_configured": false`. Use `create_app(transport=...)` with
+`config.create_app_kwargs()` to serve with a local transport today.
+
+Keys that validate but that this build does not act on produce warnings,
+not failures. `check` lists them under `warnings`, and `serve` writes them to
+standard error as `privacy proxy warning <pointer>: <code>`:
+
+| Warning | Meaning |
+| --- | --- |
+| `route_table_not_enforced` | `routes.table` is set, but this build does not route through the model router yet. |
+| `conversation_vault_unavailable` | `conversation_vault.enabled` is true, but this build keeps placeholders request-scoped. |
 
 ## Error codes
 

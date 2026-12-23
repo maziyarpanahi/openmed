@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OPENMED_PRIVACY_PROXY_*` settings through the same validators, accepts
   secrets only as file references, and reports every problem as a JSON
   pointer with a fixed code that never echoes the value (#5128).
+- Run the privacy proxy without writing code: `openmed proxy check --config`
+  validates the file, builds the app without a socket and prints the
+  value-free effective configuration (exit 1 with findings when refused), and
+  `openmed proxy serve --config` serves it with Uvicorn on `127.0.0.1:8787`
+  by default. A non-loopback listener is refused before binding unless
+  authentication is enabled (#5129).
 
 ## [4.3.0] - 2026-12-22
 
