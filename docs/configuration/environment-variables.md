@@ -344,11 +344,12 @@ Service-adjacent integrations: egress policy, the privacy proxy, the sidecar, we
 
 Library runtime switches outside OpenMedConfig: caches, model loading and verification, telemetry and guards.
 
-14 settings.
+15 settings.
 
 | Variable | Description | Type | Default | Bounds | Secret | Module |
 | --- | --- | --- | --- | --- | --- | --- |
 | `OPENMED_CACHE_DIR` | Root cache directory for grounding vocabularies, terminology snapshots and public evaluation datasets; not an OpenMedConfig override. Default: unset uses ~/.cache/openmed. | string (path) | unset | - | no | `openmed.clinical.grounding.vocab` |
+| `OPENMED_DICOM_UID_SALT` | Project secret of at least 16 bytes that keys DICOM replacement UIDs when the policy sets no uid&#95;salt, so every run that shares it maps a UID the same way; unset draws a random salt per run. | string | secret, no default | - | yes | `openmed.multimodal.dicom` |
 | `OPENMED_EVAL_CACHE_DIR` | Evaluation report cache directory. Default: unset uses the XDG cache directory, then ~/.cache/openmed/eval. | string (path) | unset | - | no | `openmed.eval.cache` |
 | `OPENMED_INDIC_NER_MODEL` | Model path or repository for Indic NER when no model is passed. | string | unset | - | no | `openmed.core.pii_i18n` |
 | `OPENMED_INJECTION_GUARD_MODE` | Default prompt-injection guard mode: strict rejects flagged text, allow quarantines it. | string | `strict` | one of `allow`, `strict` | no | `openmed.agent.security.injection_guard` |

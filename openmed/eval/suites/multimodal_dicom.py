@@ -353,6 +353,7 @@ def run_multimodal_dicom(
                     case,
                     model_name=resolved_pii_model,
                     date_shift_days=date_shift_days,
+                    uid_salt=_synthetic_uid_salt(seed),
                 )
                 result = processed.result
                 deidentified = processed.dataset
@@ -645,11 +646,21 @@ def _validate_synthetic_corpus(
             artifacts.add(artifact)
 
 
+def _synthetic_uid_salt(seed: int) -> str:
+    """Return the UID salt for the generated phantoms of one corpus seed.
+
+    The phantoms and their UIDs are synthetic, so a seed-derived salt keeps the
+    final artifacts reproducible. Real data must supply a project secret.
+    """
+    return hashlib.sha256(f"openmed-eval-dicom-phantom-uid:{seed}".encode()).hexdigest()
+
+
 def _process_dicom_case(
     case: SyntheticDicomCase,
     *,
     model_name: str,
     date_shift_days: int,
+    uid_salt: str,
 ) -> _ProcessedDicomCase:
     """Run both de-identification stages with failure-safe artifact cleanup."""
     from openmed.multimodal import (
@@ -678,6 +689,7 @@ def _process_dicom_case(
             policy=DicomHeaderDeidPolicy(
                 output_path=final_out,
                 date_shift_days=date_shift_days,
+                uid_salt=uid_salt,
             ),
         )
         dataset = pydicom.dcmread(final_out)
