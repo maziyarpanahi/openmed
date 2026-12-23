@@ -428,6 +428,12 @@ Errors and log records contain codes, counts, and timings only; error bodies
 from the server are never read into results. Inputs are text or JSON text;
 image and video inputs are not sent.
 
+**Routing.** A decision server can also be declared as a model-router
+provider, so every call is checked against a route table before the backend
+is contacted and its egress class is derived from the backend's scope. A
+refused call returns `failure` with the code `decision_route_denied`. See
+[Decision-server providers](../serving/model-router-operations.md#decision-server-providers).
+
 **Recipe: one model behind its own server.** The integration test
 `tests/integration/test_decision_server_recipe.py` sends a synthetic
 three-question request to a running server. It is marked `integration` and
