@@ -32,12 +32,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   action and reason labels, and refuses a 4.x version 1 export with a message
   naming the `openmed migrate audit-chain` rule. `DsarPackage.audit_record`
   and `ErasurePlan.audit_record` are core `AuditEventEntry` values (#5105).
+- The privacy gateway and the authorized re-identifier record value-free
+  `privacy_gateway.*` and `reidentification.*` events on the core audit chain
+  instead of their own hash chains. `PrivacyGatewayAuditTrail` and
+  `ReidentificationAuditTrail` take an optional `AuditChain`, `records` returns
+  `AuditEventEntry` values, and the gateway response's `audit.record_hash` is
+  the `sha256:` entry hash checked by `openmed audit verify-chain` (#5106).
 
 ### Removed
 
 - `openmed.compliance.HashChainAuditLog`, deprecated in 4.3, is removed. Use
   `CoreAuditSink(AuditChain())`; its `append` now returns the core
   `AuditEventEntry` and it no longer exposes `GENESIS_HASH` (#5093).
+- `PrivacyGatewayAuditTrail.verify_records` and
+  `openmed.interop.retrieval.ReidentificationAuditRecord` are removed. Verify a
+  stored chain with `openmed.core.audit_chain.verify_chain` or
+  `openmed audit verify-chain` (#5106).
 
 ## [4.3.0] - 2026-12-22
 

@@ -111,7 +111,10 @@ chain file.
 `part11.audit` events to the same chain when you pass it to
 `Part11AuditEmitter`, and [DSAR exports](../compliance/gdpr-dsar-export.md)
 append `dsar.export` and `dsar.erasure_preview` events through
-`CoreAuditSink`.
+`CoreAuditSink`. `PrivacyGatewayAuditTrail(chain)` appends one
+`privacy_gateway.*` event per [privacy-gateway](../rest-service.md) request,
+and `ReidentificationAuditTrail(chain)` appends one `reidentification.*`
+event per authorized re-identification attempt.
 
 Every payload field is checked against the allowlist registered for its event
 type before anything is hashed. Values must be one of these kinds:

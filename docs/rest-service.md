@@ -470,7 +470,7 @@ FastAPI app is given an explicit `app.state.privacy_gateway_transport` callable.
 The request body never accepts an arbitrary URL. The gateway redacts locally,
 forwards only the redacted prompt, keeps the placeholder map in process memory
 for that request, runs an independent outbound tripwire scan, and records only
-PHI-free audit metadata.
+PHI-free audit events on the core audit chain.
 
 Optional dynamic request batching:
 
@@ -1332,11 +1332,22 @@ Successful response shape:
   },
   "placeholder_hashes": ["..."],
   "audit": {
-    "record_hash": "...",
+    "record_hash": "sha256:...",
     "verified": true
   }
 }
 ```
+
+Every request outcome is appended as one value-free `privacy_gateway.forwarded`,
+`privacy_gateway.blocked`, `privacy_gateway.rejected` or
+`privacy_gateway.transport_error` event to the core
+[tamper-evident audit chain](security/tamper-evident-audit-log.md) held by
+`app.state.privacy_gateway_audit_trail`. `audit.record_hash` is the entry hash
+of the request's event, so it can be checked with `openmed audit verify-chain`
+after the chain is written with `trail.chain.write(path)`. The event records
+counts, policy thresholds and categories, `sha256:` placeholder and endpoint
+digests, codes and the transport type; a request id or policy name that is not
+a whitespace-free label is recorded by digest only.
 
 ### `POST /omop/load`
 
