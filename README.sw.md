@@ -119,6 +119,10 @@ miingiliano ya ndani inayoweza kuitwa, tumia [seva ya MCP](docs/mcp-clients.md),
 Taratibu tayari za zana mbalimbali zipo kwenye
 [orodha ya ujuzi ya hazina](skills/README.md).
 
+<!-- MCP registry ownership markers; keep both. -->
+<!-- mcp-name: io.github.maziyarpanahi/openmed-mcp -->
+<!-- mcp-name: io.github.maziyarpanahi/openmed-med-codes -->
+
 ---
 
 ## Kwa nini OpenMed?

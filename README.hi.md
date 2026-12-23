@@ -117,6 +117,10 @@ python examples/v30_clinical_brief.py
 [कमांड-लाइन इंटरफ़ेस](docs/agent-usage.md#command-line-interface) का उपयोग करें।
 तैयार क्रॉस-टूल प्रक्रियाएँ [रिपॉज़िटरी स्किल्स सूची](skills/README.md) में हैं।
 
+<!-- MCP registry ownership markers; keep both. -->
+<!-- mcp-name: io.github.maziyarpanahi/openmed-mcp -->
+<!-- mcp-name: io.github.maziyarpanahi/openmed-med-codes -->
+
 ---
 
 ## OpenMed क्यों?
