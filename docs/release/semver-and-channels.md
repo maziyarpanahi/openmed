@@ -286,3 +286,11 @@ through `deprecated_parameter`, `deprecated_attribute` or `deprecated_module`
 with a due `remove_in` and the same release's removals ledger
 (`docs/migration/X.0-removals.json`) listed that surface as `deprecated`. A
 ledger entry without the released runtime warning does not count.
+
+`python scripts/release/check_scheduled_removals.py --version X.Y.Z` checks the
+other direction: from 5.0.0 on it fails while an API that the removals ledger
+scheduled still ships, while a ledger entry is not yet `removed`, or while a
+deprecation marker names a removal release at or below the candidate version.
+The SDK release-candidate and release-gates workflows run it, and release
+readiness requires its clean report from 5.0.0 on. Below 5.0.0 it writes a
+not-enforced report and passes.

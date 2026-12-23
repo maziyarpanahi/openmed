@@ -453,6 +453,17 @@ jobs:
             "$API_BASE_REF" "$GITHUB_SHA" \
             --json "$RUNNER_TEMP/release-readiness/api-compat-report.json"
 
+      - name: Check scheduled removals
+        if: steps.check-candidate.outputs.exists == 'true' && steps.gates.outcome == 'success'
+        id: scheduled_removals
+        continue-on-error: true
+        # Enforced from 5.0.0 on; earlier versions get a not-enforced report.
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-readiness"
+          python scripts/release/check_scheduled_removals.py \
+            --version "${RELEASE_VERSION#v}" \
+            --json "$RUNNER_TEMP/release-readiness/scheduled-removals.json"
+
       - name: Run end-to-end golden suite
         if: steps.check-candidate.outputs.exists == 'true' && steps.gates.outcome == 'success'
         id: e2e_golden
@@ -472,6 +483,7 @@ jobs:
           steps.check-candidate.outputs.exists == 'true' &&
           steps.gates.outcome == 'success' &&
           steps.api_compat.outcome == 'success' &&
+          steps.scheduled_removals.outcome == 'success' &&
           steps.e2e_golden.outcome == 'success'
         id: readiness
         continue-on-error: true
@@ -481,6 +493,7 @@ jobs:
             --migration-guide "$MIGRATION_GUIDE" \
             --api-compat-report "$RUNNER_TEMP/release-readiness/api-compat-report.json" \
             --e2e-report "$RUNNER_TEMP/release-readiness/e2e-golden-report.json" \
+            --scheduled-removals-report "$RUNNER_TEMP/release-readiness/scheduled-removals.json" \
             --version "${RELEASE_VERSION#v}" \
             --output release-readiness-report.json \
             --json
