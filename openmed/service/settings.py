@@ -344,10 +344,11 @@ class ServiceSettings:
     Build one with :meth:`load`. Read a section as an attribute
     (``settings.runtime``, ``settings.auth``) and a field on it
     (``settings.runtime.batch_max_size``), or read by variable name with
-    :meth:`value`. :meth:`is_set` tells an explicit value from a default.
+    :meth:`value`. :meth:`is_set` tells an explicit value from a default, and
+    :meth:`has_value` also tells a blank value from a configured one.
     """
 
-    __slots__ = ("_values", "_sources", "_profile")
+    __slots__ = ("_values", "_sources", "_profile", "_blank")
 
     def __init__(
         self,
@@ -355,13 +356,20 @@ class ServiceSettings:
         sources: Mapping[str, str],
         *,
         profile: Optional[str] = None,
+        blank: Iterable[str] = (),
     ) -> None:
         names = {item.name for item in setting_fields()}
-        if set(values) != names or not set(sources) <= names:
+        blank_names = frozenset(blank)
+        if (
+            set(values) != names
+            or not set(sources) <= names
+            or not blank_names <= set(sources)
+        ):
             raise ValueError("service settings must cover every declared setting")
         object.__setattr__(self, "_values", MappingProxyType(dict(values)))
         object.__setattr__(self, "_sources", MappingProxyType(dict(sources)))
         object.__setattr__(self, "_profile", profile)
+        object.__setattr__(self, "_blank", blank_names)
 
     @classmethod
     def load(
@@ -440,10 +448,19 @@ class ServiceSettings:
                 values[name] = parsed
                 sources[name] = SOURCE_SECRET_FILE
 
-        issues.extend(_cross_field_issues(values, sources))
+        blank = {
+            name
+            for name, text in raw.items()
+            if name in sources and sources[name] != SOURCE_SECRET_FILE
+            if not text.strip()
+        }
+        configured = {
+            name: source for name, source in sources.items() if name not in blank
+        }
+        issues.extend(_cross_field_issues(values, configured))
         if issues:
             raise ServiceSettingsError(_deduplicate(issues))
-        return cls(values, sources, profile=snapshot.get(PROFILE_ENV_VAR))
+        return cls(values, sources, profile=snapshot.get(PROFILE_ENV_VAR), blank=blank)
 
     @classmethod
     def defaults(cls) -> "ServiceSettings":
@@ -508,6 +525,16 @@ class ServiceSettings:
         setting_field(name)
         return name in self._sources
 
+    def has_value(self, name: str) -> bool:
+        """Return whether ``name`` was configured with a non-blank value.
+
+        4.x treated a blank value as unset wherever a default is derived from
+        another setting or from the profile; use this check there.
+        """
+
+        setting_field(name)
+        return name in self._sources and name not in self._blank
+
     def source(self, name: str) -> str:
         """Return where the value of ``name`` came from.
 
@@ -568,6 +595,7 @@ class ServiceSettings:
             dict(self._values) == dict(other._values)
             and dict(self._sources) == dict(other._sources)
             and self._profile == other._profile
+            and self._blank == other._blank
         )
 
     def __hash__(self) -> int:
@@ -669,7 +697,10 @@ def check_service_settings(environ: Mapping[str, str]) -> list[SettingIssue]:
         if issue is not None:
             issues.append(issue)
         values[item.name] = value
-        if item.name in snapshot and not (item.declaration.secret and value is None):
+        # Cross-field rules see only non-blank values, as in ``load``.
+        if _is_set(snapshot.get(item.name)) and not (
+            item.declaration.secret and value is None
+        ):
             sources[item.name] = SOURCE_ENVIRONMENT
     for name in _credential_names():
         companion = secret_file_setting(name)
@@ -686,6 +717,8 @@ def check_service_settings(environ: Mapping[str, str]) -> list[SettingIssue]:
 
 # -- cross-field rules ----------------------------------------------------------
 
+#: A rule receives every parsed value and the sources of the settings that were
+#: configured with a non-blank value; a blank value counts as unset here.
 CrossFieldRule = Callable[
     [Mapping[str, Any], Mapping[str, str]], Iterator[SettingIssue]
 ]

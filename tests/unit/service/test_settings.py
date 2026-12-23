@@ -193,6 +193,17 @@ def test_blank_values_use_defaults_but_count_as_set():
     assert settings.is_set("OPENMED_SERVICE_AUTH_JWT_MAX_LIFETIME_SECONDS")
     assert settings.auth.api_keys is None
     assert not settings.is_set(API_KEYS)
+    # ``has_value`` treats blank as unset, for defaults derived elsewhere.
+    assert not settings.has_value(BATCH_MAX_SIZE)
+    assert not settings.has_value("OPENMED_SERVICE_AUTH_JWT_MAX_LIFETIME_SECONDS")
+
+
+def test_has_value_reports_configured_values_only():
+    settings = ServiceSettings.load({BATCH_MAX_SIZE: "8"})
+
+    assert settings.has_value(BATCH_MAX_SIZE)
+    assert not settings.has_value("OPENMED_SERVICE_BATCH_MAX_WAIT_MS")
+    assert settings != ServiceSettings.load({BATCH_MAX_SIZE: " "})
 
 
 def test_parse_setting_value_shares_the_loader_parser():
@@ -282,6 +293,16 @@ def test_low_watermark_must_stay_below_the_effective_high_watermark():
     ServiceSettings.load(
         {low: "5", high: "10", "OPENMED_SERVICE_BATCH_MAX_QUEUE_SIZE": "4"}
     )
+    # A blank high watermark falls back to the queue size, as in 4.x.
+    blank_high = {low: "20", high: " ", "OPENMED_SERVICE_BATCH_MAX_QUEUE_SIZE": "10"}
+    assert _issues(blank_high) == [
+        SettingIssue(low, CONFLICTING_SETTINGS, related=high)
+    ]
+    assert check_service_settings(blank_high) == [
+        SettingIssue(low, CONFLICTING_SETTINGS, related=high)
+    ]
+    # A blank low watermark is unset and takes half the high watermark.
+    ServiceSettings.load({low: "", "OPENMED_SERVICE_BATCH_MAX_QUEUE_SIZE": "4"})
 
 
 def test_shadow_sampling_requires_a_shadow_model():
