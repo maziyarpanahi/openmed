@@ -38,8 +38,9 @@ MED_CODES_INSTRUCTIONS = (
     "OpenMed med-codes looks up, validates and navigates medical code systems "
     "from vocabulary releases the operator loaded, plus small bundled CC0 "
     "crosswalks. Send codes and short terms of a few words only. Never send "
-    "patient text, clinical notes, names, dates of birth or identifiers. "
-    "Results describe codes, not patients, and are not clinical advice."
+    "patient text, clinical notes, names, dates of birth or identifiers; "
+    "inputs that look like them are refused. Results describe codes, not "
+    "patients, and are not clinical advice."
 )
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8082
@@ -86,12 +87,35 @@ def create_med_codes_server(
     """
 
     base = _load_fastmcp()
-    from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
+    from mcp.types import (
+        CallToolRequest,
+        CallToolResult,
+        ServerResult,
+        TextContent,
+        Tool,
+        ToolAnnotations,
+    )
 
     selected = vocabularies if vocabularies is not None else MedCodesVocabularies()
     install_mcp_log_filter()
 
     class _MedCodesFastMCP(base):  # type: ignore[misc, valid-type]
+        def _setup_handlers(self) -> None:
+            super()._setup_handlers()
+            # The SDK's call handler logs unlisted tool names, and a client
+            # chooses that name, so med-codes dispatches calls itself.
+            self._mcp_server.request_handlers[CallToolRequest] = (
+                self._handle_call_tool_request
+            )
+
+        async def _handle_call_tool_request(
+            self, request: CallToolRequest
+        ) -> ServerResult:
+            result = await self.call_tool(
+                request.params.name, request.params.arguments or {}
+            )
+            return ServerResult(result)
+
         async def list_tools(self) -> list[Tool]:
             return [
                 Tool(

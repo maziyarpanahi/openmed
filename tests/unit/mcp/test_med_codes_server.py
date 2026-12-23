@@ -655,3 +655,214 @@ def test_package_exports_resolve_lazily() -> None:
     with pytest.raises(AttributeError):
         med_codes.openmed_deidentify  # noqa: B018
     assert "openmed.mcp.med_codes" in sys.modules
+
+
+# --- PHI input refusals ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("term", "categories"),
+    [
+        ("diabetes 123-45-6789", ["ssn"]),
+        ("fever jane.doe@example.com", ["email"]),
+        ("call 555-123-4567", ["phone_number"]),
+        ("seen 01/02/1960", ["date"]),
+        ("rash https://example.com/a", ["url"]),
+    ],
+)
+def test_terms_with_structured_identifiers_are_refused(
+    vocabularies, term, categories
+) -> None:
+    payload, is_error = _call(vocabularies, "search_terms", term=term)
+
+    assert is_error is True
+    assert payload["error"]["code"] == "phi_input_refused"
+    assert payload["error"]["details"] == {
+        "argument": "term",
+        "reason": "structured_identifier",
+        "categories": categories,
+    }
+    assert term not in json.dumps(payload)
+
+
+@pytest.mark.parametrize(
+    ("term", "reason"),
+    [
+        ("fever\nheadache", "multi_line"),
+        ("pain\tknee", "multi_line"),
+        ("MRN 4821937", "long_number"),
+        ("chart 20240102", "long_number"),
+    ],
+)
+def test_free_text_and_long_numbers_are_refused(vocabularies, term, reason) -> None:
+    payload, is_error = _call(vocabularies, "search_terms", term=term)
+
+    assert is_error is True
+    assert payload["error"]["code"] == "phi_input_refused"
+    assert payload["error"]["details"]["reason"] == reason
+
+
+@pytest.fixture
+def no_lookup(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    import openmed.core.safety_sweep as safety_sweep_module
+
+    called: list[str] = []
+
+    def record(label: str):
+        def _record(*args: Any, **kwargs: Any):
+            called.append(label)
+            raise AssertionError(label)
+
+        return _record
+
+    monkeypatch.setattr(MedCodesVocabularies, "search", record("search"))
+    monkeypatch.setattr(safety_sweep_module, "safety_sweep", record("sweep"))
+    return called
+
+
+@pytest.mark.parametrize(
+    ("term", "limit"),
+    [
+        ("diabetes " * 14, None),
+        ("a b c d e f g h i j k l m", "words"),
+    ],
+)
+def test_over_length_terms_are_refused_before_any_lookup(
+    vocabularies, no_lookup, term, limit
+) -> None:
+    payload, is_error = _call(vocabularies, "search_terms", term=term)
+
+    assert is_error is True
+    assert payload["error"]["code"] == "input_too_long"
+    if limit is not None:
+        assert payload["error"]["details"]["limit"] == limit
+    assert no_lookup == []
+
+
+def test_check_term_caps_characters_for_direct_callers(no_lookup) -> None:
+    from openmed.mcp.med_codes.errors import MedCodesToolError
+    from openmed.mcp.med_codes.guard import MAX_TERM_CHARS, check_term
+
+    with pytest.raises(MedCodesToolError) as raised:
+        check_term("x" * (MAX_TERM_CHARS + 1))
+
+    assert raised.value.code == "input_too_long"
+    assert raised.value.details == {"argument": "term", "limit": "characters"}
+    assert no_lookup == []
+
+
+@pytest.mark.parametrize(
+    "term",
+    [
+        "type 2 diabetes",
+        "vitamin B12 deficiency",
+        "COVID-19",
+        "1,25-dihydroxyvitamin D",
+        "stage 3 chronic kidney disease",
+        "发热",
+        "बुखार",
+        "Type 2 diabetes mellitus with other specified complications",
+    ],
+)
+def test_clinical_terms_pass_the_input_checks(vocabularies, term) -> None:
+    payload, is_error = _call(vocabularies, "search_terms", term=term)
+
+    assert is_error is False
+    assert "results" in payload
+
+
+@pytest.mark.parametrize(
+    ("system", "code"),
+    [
+        ("icd10cm", "E11.9 jane"),
+        ("icd10cm", "123456789"),
+        ("icd10cm", "E1"),
+        ("hpo", "0001945"),
+        ("rxnorm", "123456789"),
+        ("loinc", "jane"),
+        ("mesh", "D12"),
+        ("cvx", "1234"),
+    ],
+)
+def test_codes_must_match_their_system_format(vocabularies, system, code) -> None:
+    payload, is_error = _call(vocabularies, "lookup_code", system=system, code=code)
+
+    assert is_error is True
+    assert payload["error"]["code"] == "invalid_code_format"
+    assert code not in json.dumps(payload)
+
+
+@pytest.mark.parametrize(
+    ("system", "code"),
+    [
+        ("hpo", "HP:0001945"),
+        ("loinc", "2345-7"),
+        ("loinc", "LP14635-4"),
+        ("rxnorm", "860975"),
+        ("mesh", "D003920"),
+        ("cvx", "208"),
+    ],
+)
+def test_well_formed_codes_reach_the_vocabulary_check(
+    vocabularies, system, code
+) -> None:
+    payload, is_error = _call(vocabularies, "lookup_code", system=system, code=code)
+
+    assert is_error is True
+    assert payload["error"]["code"] == "vocabulary_unavailable"
+
+
+def test_crosswalk_codes_are_format_checked(vocabularies) -> None:
+    payload, is_error = _call(
+        vocabularies, "crosswalk_code", source_system="chpo", code="HP:0001945"
+    )
+
+    assert is_error is True
+    assert payload["error"]["code"] == "invalid_code_format"
+
+
+def test_refusals_and_logs_never_contain_the_input(vocabularies, caplog) -> None:
+    pytest.importorskip("mcp")
+    import logging
+
+    from mcp.shared.memory import create_connected_server_and_client_session
+
+    from openmed.service.security import MCPLogFilter
+
+    server = _server(vocabularies)
+    calls = [
+        ("search_terms", {"term": f"{SENTINEL} jane.doe@example.com"}),
+        ("search_terms", {"term": f"{SENTINEL}\nline two"}),
+        ("search_terms", {"term": f"{SENTINEL} " * 12}),
+        ("lookup_code", {"system": "icd10cm", "code": SENTINEL}),
+        (SENTINEL, {"term": SENTINEL}),
+    ]
+
+    async def scenario() -> list[Any]:
+        async with create_connected_server_and_client_session(
+            server._mcp_server
+        ) as session:
+            await session.initialize()
+            return [await session.call_tool(name, args) for name, args in calls]
+
+    with caplog.at_level(logging.DEBUG):
+        results = asyncio.run(scenario())
+
+    codes = [result.structuredContent["error"]["code"] for result in results]
+    assert codes == [
+        "phi_input_refused",
+        "phi_input_refused",
+        "input_too_long",
+        "invalid_code_format",
+        "unknown_tool",
+    ]
+    for result in results:
+        assert result.isError is True
+        assert SENTINEL not in result.model_dump_json()
+    assert SENTINEL not in caplog.text
+    assert "tool=search_terms code=phi_input_refused" in caplog.text
+    assert "tool=unregistered code=unknown_tool" in caplog.text
+    for name in ("openmed.mcp", "mcp"):
+        assert any(
+            isinstance(item, MCPLogFilter) for item in logging.getLogger(name).filters
+        )

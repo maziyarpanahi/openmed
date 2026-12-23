@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It loads code systems only from operator-supplied release files (ICD-10-CM,
   HPO, LOINC, RxNorm, MeSH, CVX) plus the bundled CC0 crosswalks, refuses
   SNOMED CT, CPT and UMLS, and serves stdio or Streamable HTTP (#5148).
+- `openmed-med-codes` refuses patient-like input before any lookup: codes
+  must match their system's format (`invalid_code_format`), terms are capped
+  at 120 characters and 12 words (`input_too_long`), and multi-line terms,
+  long numbers and anything the deterministic safety sweep flags as an SSN,
+  email, phone number, date, record number, card number, IP address or URL
+  are refused with `phi_input_refused`. Refusals and log lines carry codes and
+  argument names only (#5149).
 
 ### Changed
 
