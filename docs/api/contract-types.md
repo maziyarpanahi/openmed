@@ -149,6 +149,20 @@ compiler plugin, and the generated code needs none.
 | `array` | `List<T>` |
 | property not in `required` | `T? = null`, omitted when `null` |
 
+Span evidence is typed ahead of `span.schema.json`: the Android kit declares
+`OpenMedContractSpan.evidence` as `List<EvidenceRef>`, the Kotlin form of the
+`EvidenceRef` contract (`evidence_ref.schema.json`) in
+`com.openmed.openmedkit.evidence`. The generator emits it whether the schema
+still declares the 4.x free-form mapping or the 5.0 array. A stored 4.x span
+whose `evidence` is a mapping still decodes: its evidence reads as an empty
+list and the trailing `evidenceDecodingNote` constructor property is
+`EvidenceDecodingNote.LEGACY_MAPPING`. The note is never encoded. Once the
+span schema declares version 2, the generated decoder also accepts version 1
+records with the 4.x mapping and upgrades them. An invalid reference fails the
+record with its reason code, for example
+`OpenMedContractSpan.evidence: digest: digest_invalid`. See
+[Span evidence](../migration/4.3-to-5.0.md#span-evidence).
+
 Decoding fails closed with `OpenMedContractException`, an
 `IllegalArgumentException` whose message holds the record, the schema key and
 a reason code, never a value:
@@ -174,9 +188,12 @@ val json: JsonObject = span.toJson()
 ```
 
 `ContractTypesTest` decodes and re-encodes every record in
-`tests/fixtures/contracts/core_contract_examples.json` and every span of the
-Swift-Kotlin parity fixture `fixtures/parity/expected_spans.json` (turned into
-an `OpenMedContractSpan` record) and requires equivalent JSON back.
+`tests/fixtures/contracts/core_contract_examples.json` (the 4.x span examples
+come back with an empty evidence list) and every span of the Swift-Kotlin
+parity fixture `fixtures/parity/expected_spans.json` (turned into an
+`OpenMedContractSpan` record with a text locator) and requires equivalent JSON
+back. `EvidenceRefParityTest` replays the shared
+`tests/fixtures/parity/evidence_ref_v1.json` vectors.
 
 ## Regenerating and drift checks
 

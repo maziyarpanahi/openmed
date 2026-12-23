@@ -8,7 +8,8 @@ public final class com/openmed/openmedkit/BackendOnnxTokenClassifier : com/openm
 }
 
 public final class com/openmed/openmedkit/DeidentifiedSpanAction {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/policy/PolicyAction;IIFLjava/lang/String;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/policy/PolicyAction;IIFLjava/lang/String;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/policy/PolicyAction;IIFLjava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Lcom/openmed/openmedkit/policy/PolicyAction;
@@ -16,13 +17,15 @@ public final class com/openmed/openmedkit/DeidentifiedSpanAction {
 	public final fun component5 ()I
 	public final fun component6 ()F
 	public final fun component7 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/policy/PolicyAction;IIFLjava/lang/String;)Lcom/openmed/openmedkit/DeidentifiedSpanAction;
-	public static synthetic fun copy$default (Lcom/openmed/openmedkit/DeidentifiedSpanAction;Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/policy/PolicyAction;IIFLjava/lang/String;ILjava/lang/Object;)Lcom/openmed/openmedkit/DeidentifiedSpanAction;
+	public final fun component8 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/policy/PolicyAction;IIFLjava/lang/String;Ljava/util/List;)Lcom/openmed/openmedkit/DeidentifiedSpanAction;
+	public static synthetic fun copy$default (Lcom/openmed/openmedkit/DeidentifiedSpanAction;Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/policy/PolicyAction;IIFLjava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/openmed/openmedkit/DeidentifiedSpanAction;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAction ()Lcom/openmed/openmedkit/policy/PolicyAction;
 	public final fun getCanonicalLabel ()Ljava/lang/String;
 	public final fun getConfidence ()F
 	public final fun getEnd ()I
+	public final fun getEvidence ()Ljava/util/List;
 	public final fun getLabel ()Ljava/lang/String;
 	public final fun getReplacement ()Ljava/lang/String;
 	public final fun getStart ()I
@@ -495,8 +498,8 @@ public final class com/openmed/openmedkit/OpenMedSessionFactory$Companion {
 public final class com/openmed/openmedkit/OpenMedSpan {
 	public static final field Companion Lcom/openmed/openmedkit/OpenMedSpan$Companion;
 	public static final field SCHEMA_VERSION I
-	public fun <init> (IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;FI)V
-	public synthetic fun <init> (IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;FIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;FILjava/util/List;)V
+	public synthetic fun <init> (IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;FILjava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
 	public final fun component2 ()I
 	public final fun component3 ()Ljava/lang/String;
@@ -504,11 +507,13 @@ public final class com/openmed/openmedkit/OpenMedSpan {
 	public final fun component5 ()Ljava/lang/String;
 	public final fun component6 ()F
 	public final fun component7 ()I
-	public final fun copy (IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;FI)Lcom/openmed/openmedkit/OpenMedSpan;
-	public static synthetic fun copy$default (Lcom/openmed/openmedkit/OpenMedSpan;IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;FIILjava/lang/Object;)Lcom/openmed/openmedkit/OpenMedSpan;
+	public final fun component8 ()Ljava/util/List;
+	public final fun copy (IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;FILjava/util/List;)Lcom/openmed/openmedkit/OpenMedSpan;
+	public static synthetic fun copy$default (Lcom/openmed/openmedkit/OpenMedSpan;IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;FILjava/util/List;ILjava/lang/Object;)Lcom/openmed/openmedkit/OpenMedSpan;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCanonicalLabel ()Ljava/lang/String;
 	public final fun getEnd ()I
+	public final fun getEvidence ()Ljava/util/List;
 	public final fun getRawLabel ()Ljava/lang/String;
 	public final fun getSchemaVersion ()I
 	public final fun getScore ()F
@@ -2447,15 +2452,17 @@ public final class com/openmed/openmedkit/contract/OpenMedContractRelation$Compa
 
 public final class com/openmed/openmedkit/contract/OpenMedContractSpan {
 	public static final field Companion Lcom/openmed/openmedkit/contract/OpenMedContractSpan$Companion;
-	public fun <init> (Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/contract/OpenMedContractCanonicalLabel;Lcom/openmed/openmedkit/contract/OpenMedContractPolicyLabel;Ljava/util/List;Ljava/lang/Double;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lcom/openmed/openmedkit/contract/OpenMedContractSpanAction;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;)V
+	public fun <init> (Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/contract/OpenMedContractCanonicalLabel;Lcom/openmed/openmedkit/contract/OpenMedContractPolicyLabel;Ljava/util/List;Ljava/lang/Double;Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/contract/OpenMedContractSpanAction;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lcom/openmed/openmedkit/evidence/EvidenceDecodingNote;)V
+	public synthetic fun <init> (Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/contract/OpenMedContractCanonicalLabel;Lcom/openmed/openmedkit/contract/OpenMedContractPolicyLabel;Ljava/util/List;Ljava/lang/Double;Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/contract/OpenMedContractSpanAction;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lcom/openmed/openmedkit/evidence/EvidenceDecodingNote;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component10 ()Ljava/lang/String;
-	public final fun component11 ()Lkotlinx/serialization/json/JsonObject;
+	public final fun component11 ()Ljava/util/List;
 	public final fun component12 ()Lcom/openmed/openmedkit/contract/OpenMedContractSpanAction;
 	public final fun component13 ()Ljava/lang/String;
 	public final fun component14 ()Ljava/lang/String;
 	public final fun component15 ()Ljava/lang/String;
 	public final fun component16 ()Lkotlinx/serialization/json/JsonObject;
+	public final fun component17 ()Lcom/openmed/openmedkit/evidence/EvidenceDecodingNote;
 	public final fun component2 ()I
 	public final fun component3 ()I
 	public final fun component4 ()Ljava/lang/String;
@@ -2464,8 +2471,8 @@ public final class com/openmed/openmedkit/contract/OpenMedContractSpan {
 	public final fun component7 ()Lcom/openmed/openmedkit/contract/OpenMedContractPolicyLabel;
 	public final fun component8 ()Ljava/util/List;
 	public final fun component9 ()Ljava/lang/Double;
-	public final fun copy (Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/contract/OpenMedContractCanonicalLabel;Lcom/openmed/openmedkit/contract/OpenMedContractPolicyLabel;Ljava/util/List;Ljava/lang/Double;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lcom/openmed/openmedkit/contract/OpenMedContractSpanAction;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;)Lcom/openmed/openmedkit/contract/OpenMedContractSpan;
-	public static synthetic fun copy$default (Lcom/openmed/openmedkit/contract/OpenMedContractSpan;Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/contract/OpenMedContractCanonicalLabel;Lcom/openmed/openmedkit/contract/OpenMedContractPolicyLabel;Ljava/util/List;Ljava/lang/Double;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lcom/openmed/openmedkit/contract/OpenMedContractSpanAction;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;ILjava/lang/Object;)Lcom/openmed/openmedkit/contract/OpenMedContractSpan;
+	public final fun copy (Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/contract/OpenMedContractCanonicalLabel;Lcom/openmed/openmedkit/contract/OpenMedContractPolicyLabel;Ljava/util/List;Ljava/lang/Double;Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/contract/OpenMedContractSpanAction;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lcom/openmed/openmedkit/evidence/EvidenceDecodingNote;)Lcom/openmed/openmedkit/contract/OpenMedContractSpan;
+	public static synthetic fun copy$default (Lcom/openmed/openmedkit/contract/OpenMedContractSpan;Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/contract/OpenMedContractCanonicalLabel;Lcom/openmed/openmedkit/contract/OpenMedContractPolicyLabel;Ljava/util/List;Ljava/lang/Double;Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/contract/OpenMedContractSpanAction;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lcom/openmed/openmedkit/evidence/EvidenceDecodingNote;ILjava/lang/Object;)Lcom/openmed/openmedkit/contract/OpenMedContractSpan;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAction ()Lcom/openmed/openmedkit/contract/OpenMedContractSpanAction;
 	public final fun getCanonicalLabel ()Lcom/openmed/openmedkit/contract/OpenMedContractCanonicalLabel;
@@ -2473,7 +2480,8 @@ public final class com/openmed/openmedkit/contract/OpenMedContractSpan {
 	public final fun getDocId ()Ljava/lang/String;
 	public final fun getEnd ()I
 	public final fun getEntityType ()Ljava/lang/String;
-	public final fun getEvidence ()Lkotlinx/serialization/json/JsonObject;
+	public final fun getEvidence ()Ljava/util/List;
+	public final fun getEvidenceDecodingNote ()Lcom/openmed/openmedkit/evidence/EvidenceDecodingNote;
 	public final fun getMetadata ()Lkotlinx/serialization/json/JsonObject;
 	public final fun getPolicyLabel ()Lcom/openmed/openmedkit/contract/OpenMedContractPolicyLabel;
 	public final fun getRegulatoryTags ()Ljava/util/List;
@@ -2941,8 +2949,8 @@ public final class com/openmed/openmedkit/deid/HashKeyPolicy : java/lang/Enum {
 }
 
 public final class com/openmed/openmedkit/deid/OpenMedSpan {
-	public fun <init> (IILjava/lang/String;Ljava/lang/Double;Ljava/lang/String;Lcom/openmed/openmedkit/deid/DeidentifyMethod;Ljava/lang/String;)V
-	public synthetic fun <init> (IILjava/lang/String;Ljava/lang/Double;Ljava/lang/String;Lcom/openmed/openmedkit/deid/DeidentifyMethod;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (IILjava/lang/String;Ljava/lang/Double;Ljava/lang/String;Lcom/openmed/openmedkit/deid/DeidentifyMethod;Ljava/lang/String;Ljava/util/List;)V
+	public synthetic fun <init> (IILjava/lang/String;Ljava/lang/Double;Ljava/lang/String;Lcom/openmed/openmedkit/deid/DeidentifyMethod;Ljava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
 	public final fun component2 ()I
 	public final fun component3 ()Ljava/lang/String;
@@ -2950,12 +2958,14 @@ public final class com/openmed/openmedkit/deid/OpenMedSpan {
 	public final fun component5 ()Ljava/lang/String;
 	public final fun component6 ()Lcom/openmed/openmedkit/deid/DeidentifyMethod;
 	public final fun component7 ()Ljava/lang/String;
-	public final fun copy (IILjava/lang/String;Ljava/lang/Double;Ljava/lang/String;Lcom/openmed/openmedkit/deid/DeidentifyMethod;Ljava/lang/String;)Lcom/openmed/openmedkit/deid/OpenMedSpan;
-	public static synthetic fun copy$default (Lcom/openmed/openmedkit/deid/OpenMedSpan;IILjava/lang/String;Ljava/lang/Double;Ljava/lang/String;Lcom/openmed/openmedkit/deid/DeidentifyMethod;Ljava/lang/String;ILjava/lang/Object;)Lcom/openmed/openmedkit/deid/OpenMedSpan;
+	public final fun component8 ()Ljava/util/List;
+	public final fun copy (IILjava/lang/String;Ljava/lang/Double;Ljava/lang/String;Lcom/openmed/openmedkit/deid/DeidentifyMethod;Ljava/lang/String;Ljava/util/List;)Lcom/openmed/openmedkit/deid/OpenMedSpan;
+	public static synthetic fun copy$default (Lcom/openmed/openmedkit/deid/OpenMedSpan;IILjava/lang/String;Ljava/lang/Double;Ljava/lang/String;Lcom/openmed/openmedkit/deid/DeidentifyMethod;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/openmed/openmedkit/deid/OpenMedSpan;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAction ()Lcom/openmed/openmedkit/deid/DeidentifyMethod;
 	public final fun getCanonicalLabel ()Ljava/lang/String;
 	public final fun getEnd ()I
+	public final fun getEvidence ()Ljava/util/List;
 	public final fun getReplacement ()Ljava/lang/String;
 	public final fun getScore ()Ljava/lang/Double;
 	public final fun getStart ()I
@@ -3165,6 +3175,134 @@ public abstract interface class com/openmed/openmedkit/download/ModelTransferCon
 
 public final class com/openmed/openmedkit/download/ModelTransferControl$Companion {
 	public final fun getNONE ()Lcom/openmed/openmedkit/download/ModelTransferControl;
+}
+
+public final class com/openmed/openmedkit/evidence/EvidenceDecodingNote : java/lang/Enum {
+	public static final field LEGACY_MAPPING Lcom/openmed/openmedkit/evidence/EvidenceDecodingNote;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWireName ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/evidence/EvidenceDecodingNote;
+	public static fun values ()[Lcom/openmed/openmedkit/evidence/EvidenceDecodingNote;
+}
+
+public final class com/openmed/openmedkit/evidence/EvidenceRef {
+	public static final field Companion Lcom/openmed/openmedkit/evidence/EvidenceRef$Companion;
+	public static final field MAX_OFFSET J
+	public static final field SCHEMA_VERSION I
+	public static final field TEXT_EVIDENCE_TYPE Ljava/lang/String;
+	public synthetic fun <init> (Lcom/openmed/openmedkit/evidence/EvidenceRefKind;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/evidence/EvidenceRefLocation;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun canonicalJson ()Ljava/lang/String;
+	public static final fun create (Lcom/openmed/openmedkit/evidence/EvidenceRefKind;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/evidence/EvidenceRefLocation;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+	public static final fun decodeContractEvidence (Lkotlinx/serialization/json/JsonElement;Ljava/lang/String;Ljava/lang/String;)Lcom/openmed/openmedkit/evidence/EvidenceRef$ContractEvidence;
+	public static final fun digest (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+	public fun equals (Ljava/lang/Object;)Z
+	public static final fun fromJson (Ljava/lang/String;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+	public static final fun fromJson (Lkotlinx/serialization/json/JsonElement;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+	public final fun getDigest ()Ljava/lang/String;
+	public final fun getEvidenceSchema ()Ljava/lang/String;
+	public final fun getEvidenceType ()Ljava/lang/String;
+	public final fun getKind ()Lcom/openmed/openmedkit/evidence/EvidenceRefKind;
+	public final fun getLocation ()Lcom/openmed/openmedkit/evidence/EvidenceRefLocation;
+	public final fun getLocator ()Ljava/lang/String;
+	public final fun getMediaType ()Ljava/lang/String;
+	public final fun getRefDigest ()Ljava/lang/String;
+	public final fun getSchemaVersion ()I
+	public fun hashCode ()I
+	public static final fun hmacTextHash (Ljava/lang/String;[B)Ljava/lang/String;
+	public static final fun textSpan (Ljava/lang/String;JJLjava/lang/String;Ljava/lang/String;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+	public static final fun textSpanCovering (Ljava/lang/String;JJ[BLjava/lang/String;Ljava/lang/String;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+	public final fun toJson ()Lkotlinx/serialization/json/JsonObject;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/evidence/EvidenceRef$Companion {
+	public final fun create (Lcom/openmed/openmedkit/evidence/EvidenceRefKind;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/evidence/EvidenceRefLocation;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+	public static synthetic fun create$default (Lcom/openmed/openmedkit/evidence/EvidenceRef$Companion;Lcom/openmed/openmedkit/evidence/EvidenceRefKind;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/evidence/EvidenceRefLocation;ILjava/lang/Object;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+	public final fun decodeContractEvidence (Lkotlinx/serialization/json/JsonElement;Ljava/lang/String;Ljava/lang/String;)Lcom/openmed/openmedkit/evidence/EvidenceRef$ContractEvidence;
+	public final fun digest (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+	public static synthetic fun digest$default (Lcom/openmed/openmedkit/evidence/EvidenceRef$Companion;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+	public final fun fromJson (Ljava/lang/String;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+	public final fun fromJson (Lkotlinx/serialization/json/JsonElement;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+	public final fun hmacTextHash (Ljava/lang/String;[B)Ljava/lang/String;
+	public final fun textSpan (Ljava/lang/String;JJLjava/lang/String;Ljava/lang/String;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+	public static synthetic fun textSpan$default (Lcom/openmed/openmedkit/evidence/EvidenceRef$Companion;Ljava/lang/String;JJLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+	public final fun textSpanCovering (Ljava/lang/String;JJ[BLjava/lang/String;Ljava/lang/String;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+	public static synthetic fun textSpanCovering$default (Lcom/openmed/openmedkit/evidence/EvidenceRef$Companion;Ljava/lang/String;JJ[BLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openmed/openmedkit/evidence/EvidenceRef;
+}
+
+public final class com/openmed/openmedkit/evidence/EvidenceRef$ContractEvidence {
+	public final fun getNote ()Lcom/openmed/openmedkit/evidence/EvidenceDecodingNote;
+	public final fun getRefs ()Ljava/util/List;
+}
+
+public final class com/openmed/openmedkit/evidence/EvidenceRefException : java/lang/IllegalArgumentException, com/openmed/openmedkit/OpenMedCodedError {
+	public fun <init> (Lcom/openmed/openmedkit/evidence/EvidenceRefReason;Lcom/openmed/openmedkit/evidence/EvidenceRefField;)V
+	public synthetic fun <init> (Lcom/openmed/openmedkit/evidence/EvidenceRefReason;Lcom/openmed/openmedkit/evidence/EvidenceRefField;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getErrorCode ()Lcom/openmed/openmedkit/OpenMedErrorCode;
+	public final fun getField ()Lcom/openmed/openmedkit/evidence/EvidenceRefField;
+	public final fun getReason ()Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
+}
+
+public final class com/openmed/openmedkit/evidence/EvidenceRefField : java/lang/Enum {
+	public static final field DIGEST Lcom/openmed/openmedkit/evidence/EvidenceRefField;
+	public static final field EVIDENCE_SCHEMA Lcom/openmed/openmedkit/evidence/EvidenceRefField;
+	public static final field EVIDENCE_TYPE Lcom/openmed/openmedkit/evidence/EvidenceRefField;
+	public static final field KIND Lcom/openmed/openmedkit/evidence/EvidenceRefField;
+	public static final field LOCATION Lcom/openmed/openmedkit/evidence/EvidenceRefField;
+	public static final field LOCATOR Lcom/openmed/openmedkit/evidence/EvidenceRefField;
+	public static final field MEDIA_TYPE Lcom/openmed/openmedkit/evidence/EvidenceRefField;
+	public static final field SCHEMA_VERSION Lcom/openmed/openmedkit/evidence/EvidenceRefField;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWireName ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/evidence/EvidenceRefField;
+	public static fun values ()[Lcom/openmed/openmedkit/evidence/EvidenceRefField;
+}
+
+public final class com/openmed/openmedkit/evidence/EvidenceRefKind : java/lang/Enum {
+	public static final field Companion Lcom/openmed/openmedkit/evidence/EvidenceRefKind$Companion;
+	public static final field DIGEST Lcom/openmed/openmedkit/evidence/EvidenceRefKind;
+	public static final field TEXT_SPAN Lcom/openmed/openmedkit/evidence/EvidenceRefKind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWireName ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/evidence/EvidenceRefKind;
+	public static fun values ()[Lcom/openmed/openmedkit/evidence/EvidenceRefKind;
+}
+
+public final class com/openmed/openmedkit/evidence/EvidenceRefKind$Companion {
+	public final fun fromWireName (Ljava/lang/String;)Lcom/openmed/openmedkit/evidence/EvidenceRefKind;
+}
+
+public final class com/openmed/openmedkit/evidence/EvidenceRefLocation {
+	public fun <init> (JJ)V
+	public final fun component1 ()J
+	public final fun component2 ()J
+	public final fun copy (JJ)Lcom/openmed/openmedkit/evidence/EvidenceRefLocation;
+	public static synthetic fun copy$default (Lcom/openmed/openmedkit/evidence/EvidenceRefLocation;JJILjava/lang/Object;)Lcom/openmed/openmedkit/evidence/EvidenceRefLocation;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEnd ()J
+	public final fun getStart ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/evidence/EvidenceRefReason : java/lang/Enum {
+	public static final field DIGEST_INVALID Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
+	public static final field FIELD_MISSING Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
+	public static final field FIELD_NULL Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
+	public static final field FIELD_UNKNOWN Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
+	public static final field KIND_UNSUPPORTED Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
+	public static final field LOCATION_INVALID Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
+	public static final field LOCATION_NOT_ALLOWED Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
+	public static final field LOCATOR_INVALID Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
+	public static final field MEDIA_INVALID Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
+	public static final field RECORD_INVALID Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
+	public static final field SCHEMA_INVALID Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
+	public static final field SCHEMA_VERSION_UNSUPPORTED Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
+	public static final field TOKEN_INVALID Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
+	public final fun getCode ()Ljava/lang/String;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
+	public static fun values ()[Lcom/openmed/openmedkit/evidence/EvidenceRefReason;
 }
 
 public final class com/openmed/openmedkit/export/DocumentRedactionArtifact {

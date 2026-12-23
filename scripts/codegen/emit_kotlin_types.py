@@ -7,7 +7,10 @@ Every record becomes a ``data class`` prefixed ``OpenMedContract`` in the
 ``com.openmed.openmedkit.contract`` package with ``fromJson`` and ``toJson``
 built on kotlinx ``JsonObject``, in the manual-parsing style of
 ``ModelCatalog.kt``. The build applies no serialization compiler plugin, so the
-generated code needs none.
+generated code needs none. Span evidence is ``List<EvidenceRef>`` (the
+hand-written ``com.openmed.openmedkit.evidence.EvidenceRef``): a 4.x free-form
+evidence mapping decodes as an empty list and sets the record's
+``evidenceDecodingNote``.
 
 Decoding is exact: a missing required key fails even when its value may be
 ``null``, an explicit ``null`` is encoded back as ``null``, an undeclared key,
@@ -57,6 +60,12 @@ OUTPUT = (
     / "ContractTypes.kt"
 )
 TYPE_PREFIX = "OpenMedContract"
+EVIDENCE_PACKAGE = "com.openmed.openmedkit.evidence"
+EVIDENCE_REF = "EvidenceRef"
+EVIDENCE_NOTE = "EvidenceDecodingNote"
+EVIDENCE_NOTE_PROPERTY = "evidenceDecodingNote"
+#: The Android kit types span evidence as ``EvidenceRef`` lists (#6008).
+TYPED_EVIDENCE = True
 INDENT = "    "
 
 #: Kotlin hard keywords, escaped with backticks when used as names.
@@ -193,6 +202,21 @@ _IMPORTS = (
 )
 
 
+def _imports(model: ContractModel) -> tuple[str, ...]:
+    typed = any(
+        field.type.kind == "evidence_refs"
+        for record in model.records
+        for field in record.fields
+    )
+    if not typed:
+        return _IMPORTS
+    return (
+        f"import {EVIDENCE_PACKAGE}.{EVIDENCE_NOTE}",
+        f"import {EVIDENCE_PACKAGE}.{EVIDENCE_REF}",
+        *_IMPORTS,
+    )
+
+
 def render(model: ContractModel) -> str:
     """Return the full text of the generated Kotlin source file.
 
@@ -217,7 +241,7 @@ def render(model: ContractModel) -> str:
             ]
         ),
         f"package {PACKAGE}",
-        "\n".join(_IMPORTS),
+        "\n".join(_imports(model)),
         _SUPPORT.rstrip("\n"),
     ]
     for named in model.enums:
@@ -328,6 +352,8 @@ def _kotlin_base(ref: TypeRef, record: Record, field: Field) -> str:
         return type_name(ref.record)
     if ref.kind == "json_object":
         return "JsonObject"
+    if ref.kind == "evidence_refs":
+        return f"List<{EVIDENCE_REF}>"
     if ref.kind == "array":
         assert ref.items is not None
         return f"List<{_kotlin_type(ref.items, record, field)}>"
@@ -353,6 +379,11 @@ def _literal(value: int | str | bool) -> str:
 
 
 def _doc(field: Field) -> str | None:
+    if field.type.kind == "evidence_refs":
+        return (
+            "`EvidenceRef` locators. A 4.x free-form evidence mapping decodes as "
+            f"an empty list and sets [{EVIDENCE_NOTE_PROPERTY}]."
+        )
     parts = [
         f"{keyword} {json.dumps(value, ensure_ascii=False)}"
         for keyword, value in field.type.constraints
@@ -412,6 +443,8 @@ def _encode(ref: TypeRef, value: str, depth: int) -> str:
         return f"{value}.toJson()"
     if ref.kind == "json_object":
         return value
+    if ref.kind == "evidence_refs":
+        return f"JsonArray({value}.map {{ ref -> ref.toJson() }})"
     if ref.kind == "array":
         assert ref.items is not None
         item = f"item{depth}" if depth else "item"
@@ -447,6 +480,11 @@ def _record_block(record: Record) -> str:
     constants = [
         (field, kotlin) for field, kotlin in properties if field.type.const is not None
     ]
+    evidence = next(
+        (field for field in record.fields if field.type.kind == "evidence_refs"),
+        None,
+    )
+    legacy = evidence.type.legacy_schema_versions if evidence is not None else ()
 
     lines = [
         "/**",
@@ -466,6 +504,12 @@ def _record_block(record: Record) -> str:
             lines.append(
                 f"{i1}val {_identifier(kotlin)}: {_field_type(field, record)}{default},"
             )
+        if evidence is not None:
+            lines.append(
+                f"{i1}/** Set when [{camel_case(evidence.name)}] was decoded from a "
+                "4.x free-form mapping; never encoded. */"
+            )
+            lines.append(f"{i1}val {EVIDENCE_NOTE_PROPERTY}: {EVIDENCE_NOTE}? = null,")
         lines.append(") {")
     else:
         raise ContractSchemaError("record_without_parameters", location)
@@ -520,6 +564,7 @@ def _record_block(record: Record) -> str:
         ]
     )
     ctx_base = record
+    deferred: list[str] = []
     for field, _kotlin in constants:
         ref = field.type
         assert ref.const is not None
@@ -531,13 +576,38 @@ def _record_block(record: Record) -> str:
             0,
             (ctx_base, field),
         )
+        if legacy and field.name == "schema_version":
+            # Checked after evidence: a legacy version is valid only with the
+            # 4.x mapping, and the record is upgraded to the current version.
+            versions = ", ".join(str(version) for version in legacy)
+            literal = _literal(ref.const)
+            lines.append(f"{i3}val decodedSchemaVersion = {expression}")
+            deferred = [
+                f"{i3}if (decodedSchemaVersion != {literal} &&",
+                f"{i4}!(evidence.note != null && decodedSchemaVersion in "
+                f"setOf({versions}))",
+                f"{i3}) {{",
+                f'{i4}throw contractFailure(TYPE, {key}, "constant_mismatch")',
+                f"{i3}}}",
+            ]
+            continue
         lines.append(f"{i3}if ({expression} != {_literal(ref.const)}) {{")
         lines.append(f'{i4}throw contractFailure(TYPE, {key}, "constant_mismatch")')
         lines.append(f"{i3}}}")
+    if evidence is not None:
+        key = json.dumps(evidence.name)
+        lines.append(
+            f"{i3}val evidence = {EVIDENCE_REF}.decodeContractEvidence("
+            f"contractRequire(json, TYPE, {key}), TYPE, {key})"
+        )
+    lines.extend(deferred)
     lines.append(f"{i3}return {name}(")
     for field, kotlin in parameters:
         key = json.dumps(field.name)
         ctx = (ctx_base, field)
+        if field.type.kind == "evidence_refs":
+            lines.append(f"{i4}{_identifier(kotlin)} = evidence.refs,")
+            continue
         if field.required:
             element = f"contractRequire(json, TYPE, {key})"
             if field.type.nullable:
@@ -552,6 +622,8 @@ def _record_block(record: Record) -> str:
             expression = f"json[{key}]?.let {{ if (it is JsonNull) null else {inner} }}"
         expression = expression.replace("\n", f"\n{i4}{INDENT}")
         lines.append(f"{i4}{_identifier(kotlin)} = {expression},")
+    if evidence is not None:
+        lines.append(f"{i4}{EVIDENCE_NOTE_PROPERTY} = evidence.note,")
     lines.append(f"{i3})")
     lines.append(f"{i2}}}")
     lines.extend(
@@ -577,6 +649,7 @@ def _non_null(ref: TypeRef) -> TypeRef:
         items=ref.items,
         string_prefix=ref.string_prefix,
         constraints=ref.constraints,
+        legacy_schema_versions=ref.legacy_schema_versions,
     )
 
 
@@ -600,6 +673,7 @@ def main(argv: list[str] | None = None) -> int:
         default_output=OUTPUT,
         render=render,
         argv=argv,
+        typed_evidence=TYPED_EVIDENCE,
     )
 
 

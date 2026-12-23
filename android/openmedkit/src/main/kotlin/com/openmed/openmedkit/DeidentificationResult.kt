@@ -1,5 +1,6 @@
 package com.openmed.openmedkit
 
+import com.openmed.openmedkit.evidence.EvidenceRef
 import com.openmed.openmedkit.policy.PolicyAction
 import com.openmed.openmedkit.policy.PolicyDetection
 import com.openmed.openmedkit.policy.PolicyEngine
@@ -8,6 +9,10 @@ import com.openmed.openmedkit.segmentation.IcuTextSegmenter
 
 /**
  * A single action applied to a detected span during policy de-identification.
+ *
+ * [evidence] holds value-free [EvidenceRef] locators: [DeidentifyEngine] attaches
+ * one `text_span` locator for `[start, end)` whose digest is a per-process keyed
+ * hash of the covered text. The text itself is never stored.
  */
 data class DeidentifiedSpanAction(
     val label: String,
@@ -17,6 +22,7 @@ data class DeidentifiedSpanAction(
     val end: Int,
     val confidence: Float,
     val replacement: String?,
+    val evidence: List<EvidenceRef> = emptyList(),
 )
 
 /**
@@ -68,6 +74,7 @@ class DeidentifyEngine(
                 end = span.end,
                 confidence = (span.confidencePpm ?: 0) / KitParity.CONFIDENCE_SCALE.toFloat(),
                 replacement = span.replacement,
+                evidence = listOfNotNull(EvidenceRef.processTextLocator(text, span.start, span.end)),
             )
         }
         return PolicyDeidentificationResult(
