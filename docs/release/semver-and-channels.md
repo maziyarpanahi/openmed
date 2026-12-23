@@ -280,3 +280,9 @@ For an X.0.0 SDK candidate, run `python scripts/release/deprecation_gate.py
 The gate compares the Python API with the latest stable X-1 tag and searches
 all stable X-1 releases for a deprecation whose removal date has arrived.
 It prints each breaking symbol missing that evidence and fails the candidate.
+A `@deprecated(remove_in=...)` decorator announces a removed symbol. A removed
+parameter, class attribute alias or module is announced when the release warned
+through `deprecated_parameter`, `deprecated_attribute` or `deprecated_module`
+with a due `remove_in` and the same release's removals ledger
+(`docs/migration/X.0-removals.json`) listed that surface as `deprecated`. A
+ledger entry without the released runtime warning does not count.

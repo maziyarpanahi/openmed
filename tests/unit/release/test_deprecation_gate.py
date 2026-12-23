@@ -120,3 +120,197 @@ def test_inline_response_properties_and_removed_operation_scope(repo):
     assert run_gate(repo, "5.0.0", "HEAD") == [
         "REST operation POST /stay response 200 application/json unused"
     ]
+
+
+LEDGER = "docs/migration/5.0-removals.json"
+
+
+def release(repo, files, tag=None, ledger=None):
+    """Write or delete synthetic sources and the removals ledger, then commit."""
+    for name, source in files.items():
+        path = repo / name
+        if source is None:
+            git(repo, "rm", "-q", name)
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source)
+        git(repo, "add", name)
+    if ledger is not None:
+        path = repo / LEDGER
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(ledger))
+        git(repo, "add", LEDGER)
+    git(repo, "commit", "--allow-empty", "-qm", "synthetic release")
+    if tag:
+        git(repo, "tag", tag)
+
+
+def entry(filename, symbol, status="deprecated"):
+    return {"id": "synthetic", "status": status, "symbols": {filename: [symbol]}}
+
+
+PARAMETER = (
+    '@deprecated_parameter("old", since="4.3", remove_in="{remove_in}")\n'
+    "def setup(new=None, old=None, keep=None): pass\n"
+)
+REEXPORT = 'from .api import setup\n__all__ = ["setup"]\n'
+
+
+@pytest.mark.parametrize(
+    ("remove_in", "ledger", "expected"),
+    [
+        ("5.0", [entry("openmed/api.py", "setup.old")], []),
+        ("4.9", [entry("openmed/api.py", "setup.old")], []),
+        ("6.0", [entry("openmed/api.py", "setup.old")], ["late"]),
+        ("5.0", [], ["missing ledger entry"]),
+        ("5.0", [entry("openmed/api.py", "setup.old", "planned")], ["planned"]),
+        ("5.0", [entry("openmed/api.py", "setup.new")], ["other parameter"]),
+    ],
+    ids=["due", "early", "late", "no-ledger", "planned", "wrong-parameter"],
+)
+def test_helper_deprecated_parameter_can_be_removed(repo, remove_in, ledger, expected):
+    release(
+        repo,
+        {
+            "openmed/__init__.py": REEXPORT,
+            "openmed/api.py": PARAMETER.format(remove_in=remove_in),
+        },
+        "v4.3.0",
+        ledger,
+    )
+    release(repo, {"openmed/api.py": "def setup(new=None, keep=None): pass\n"})
+    violations = run_gate(repo, "5.0.0", "HEAD")
+    assert violations == (
+        [] if not expected else ["openmed.api.setup", "openmed.setup"]
+    )
+
+
+def test_ledger_entry_alone_is_not_an_announcement(repo):
+    ledger = [
+        entry("openmed/api.py", "setup.old"),
+        entry("openmed/api.py", "Model.old"),
+        entry("openmed/legacy.py", "__module__"),
+    ]
+    release(
+        repo,
+        {
+            "openmed/__init__.py": "",
+            "openmed/api.py": (
+                "def setup(new=None, old=None): pass\n"
+                "class Model:\n    old = None\n    new = None\n"
+            ),
+            "openmed/legacy.py": 'from .api import setup\n__all__ = ["setup"]\n',
+        },
+        "v4.3.0",
+        ledger,
+    )
+    release(
+        repo,
+        {
+            "openmed/api.py": (
+                "def setup(new=None): pass\nclass Model:\n    new = None\n"
+            ),
+            "openmed/legacy.py": None,
+        },
+    )
+    assert run_gate(repo, "5.0.0", "HEAD") == [
+        "openmed.api.Model.old",
+        "openmed.api.setup",
+        "openmed.legacy.setup",
+    ]
+
+
+def test_parameter_helper_does_not_cover_other_narrowing(repo):
+    release(
+        repo,
+        {
+            "openmed/__init__.py": "",
+            "openmed/api.py": PARAMETER.format(remove_in="5.0"),
+        },
+        "v4.3.0",
+        [entry("openmed/api.py", "setup.old")],
+    )
+    release(repo, {"openmed/api.py": "def setup(new=None): pass\n"})
+    assert run_gate(repo, "5.0.0", "HEAD") == ["openmed.api.setup"]
+
+
+def test_constructor_parameter_helper_covers_the_class(repo):
+    source = (
+        "class Client:\n"
+        '    @deprecated_parameter("token", since="4.3", remove_in="5.0")\n'
+        "    def __init__(self, url=None, token=None): pass\n"
+    )
+    release(
+        repo,
+        {"openmed/__init__.py": "", "openmed/api.py": source},
+        "v4.3.0",
+        [entry("openmed/api.py", "Client.__init__.token")],
+    )
+    release(
+        repo,
+        {"openmed/api.py": "class Client:\n    def __init__(self, url=None): pass\n"},
+    )
+    assert run_gate(repo, "5.0.0", "HEAD") == []
+
+
+@pytest.mark.parametrize("listed", [True, False], ids=["ledger", "no-ledger"])
+def test_helper_deprecated_attribute_can_be_removed(repo, listed):
+    source = (
+        "class Model:\n"
+        "    new = None\n"
+        '    old = deprecated_attribute("new", since="4.3", remove_in="5.0")\n'
+    )
+    release(
+        repo,
+        {"openmed/__init__.py": "", "openmed/api.py": source},
+        "v4.3.0",
+        [entry("openmed/api.py", "Model.old")] if listed else [],
+    )
+    release(repo, {"openmed/api.py": "class Model:\n    new = None\n"})
+    expected = [] if listed else ["openmed.api.Model.old"]
+    assert run_gate(repo, "5.0.0", "HEAD") == expected
+
+
+@pytest.mark.parametrize(
+    ("marker", "listed", "expected"),
+    [
+        (True, True, []),
+        (False, True, ["openmed.legacy.Gateway", "openmed.legacy.Gateway.run"]),
+        (True, False, ["openmed.legacy.Gateway", "openmed.legacy.Gateway.run"]),
+    ],
+    ids=["announced", "no-marker", "no-ledger"],
+)
+def test_helper_deprecated_module_can_be_removed(repo, marker, listed, expected):
+    legacy = 'from .current import Gateway\n__all__ = ["Gateway"]\n'
+    if marker:
+        legacy += (
+            "deprecated_module(__name__, since='4.3', remove_in='5.0', "
+            "replacement='openmed.current', warn_on_import=True)\n"
+        )
+    release(
+        repo,
+        {
+            "openmed/__init__.py": "",
+            "openmed/current.py": "class Gateway:\n    def run(self): pass\n",
+            "openmed/legacy.py": legacy,
+        },
+        "v4.3.0",
+        [entry("openmed/legacy.py", "__module__")] if listed else [],
+    )
+    release(repo, {"openmed/legacy.py": None})
+    assert run_gate(repo, "5.0.0", "HEAD") == expected
+
+
+def test_helper_announcement_needs_a_release_of_the_previous_major(repo):
+    release(
+        repo,
+        {"openmed/__init__.py": "", "openmed/api.py": "def setup(old=None): pass\n"},
+        "v4.3.0",
+    )
+    release(
+        repo,
+        {"openmed/api.py": PARAMETER.format(remove_in="5.0")},
+        ledger=[entry("openmed/api.py", "setup.old")],
+    )
+    release(repo, {"openmed/api.py": "def setup(new=None, keep=None): pass\n"})
+    assert run_gate(repo, "5.0.0", "HEAD") == ["openmed.api.setup"]

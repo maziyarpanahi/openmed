@@ -1,4 +1,18 @@
-"""Require a released deprecation before a breaking major SDK change."""
+"""Require a released deprecation before a breaking major SDK change.
+
+A removed or narrowed Python symbol is announced when a stable release of the
+previous major either decorated it with ``@deprecated(remove_in=...)`` or warned
+through one of the ``openmed.utils.deprecation`` helpers:
+
+* ``deprecated_parameter`` for a removed parameter,
+* ``deprecated_attribute`` for a removed class attribute alias,
+* ``deprecated_module`` for every name of a removed module.
+
+A helper marker counts only when the same release also listed that surface as
+``deprecated`` in its removals ledger (``docs/migration/<major>.0-removals.json``)
+and the marker's ``remove_in`` has arrived. A ledger entry without a released
+runtime warning never counts.
+"""
 
 from __future__ import annotations
 
@@ -11,8 +25,12 @@ from pathlib import Path
 
 if __package__:
     from . import api_surface_diff as api
+    from . import check_removals_ledger as ledger_check
 else:
     import api_surface_diff as api
+    import check_removals_ledger as ledger_check
+
+_REMOVED_PARAMETER = re.compile(r"parameter '([A-Za-z_][A-Za-z0-9_]*)' was removed")
 
 
 def _version(value):
@@ -39,31 +57,151 @@ def previous_tags(repo: Path, major: int) -> list[str]:
     return sorted(stable, key=lambda tag: _version(tag[1:]), reverse=True)
 
 
+class _Release:
+    """Surface, helper markers and ledger of one stable tag, read lazily."""
+
+    def __init__(self, repo: Path, tag: str, major: int) -> None:
+        self.repo = repo
+        self.tag = tag
+        self.major = major
+        self.version = _version(tag[1:])
+        sources = api._sources_from_ref(repo.resolve(), tag, "openmed")
+        self.surface = api.extract_surface_from_sources(sources, "openmed")
+        self.sources = {path.as_posix(): source for path, source in sources.items()}
+        self.paths = {api._module_name(path): path.as_posix() for path in sources}
+        self._markers: dict[str, dict[str, ledger_check.PythonMarker]] = {}
+        self._ledger: frozenset[tuple[str, str]] | None = None
+
+    def markers(self, path: str) -> dict[str, ledger_check.PythonMarker]:
+        if path not in self._markers:
+            try:
+                found = ledger_check.python_deprecation_markers(self.sources[path])
+            except SyntaxError:
+                found = {}
+            self._markers[path] = found
+        return self._markers[path]
+
+    def ledger(self) -> frozenset[tuple[str, str]]:
+        """Return ``(file, symbol)`` pairs the tag's ledger lists as deprecated."""
+        if self._ledger is None:
+            listed: set[tuple[str, str]] = set()
+            try:
+                raw = subprocess.check_output(
+                    [
+                        "git",
+                        "-C",
+                        str(self.repo),
+                        "show",
+                        f"{self.tag}:docs/migration/{self.major}.0-removals.json",
+                    ],
+                    stderr=subprocess.DEVNULL,
+                )
+                rows = json.loads(raw)
+            except (subprocess.CalledProcessError, ValueError):
+                rows = []
+            for row in rows if isinstance(rows, list) else ():
+                if not isinstance(row, dict) or row.get("status") != "deprecated":
+                    continue
+                symbols = row.get("symbols")
+                if not isinstance(symbols, dict):
+                    continue
+                for filename, names in symbols.items():
+                    if isinstance(names, list):
+                        listed.update(
+                            (filename, name) for name in names if isinstance(name, str)
+                        )
+            self._ledger = frozenset(listed)
+        return self._ledger
+
+    def announced(self, module: str, symbol: str, helper: str, target: tuple) -> bool:
+        """Report whether this release warned about ``symbol`` through ``helper``."""
+        path = self.paths.get(module)
+        if path is None or (path, symbol) not in self.ledger():
+            return False
+        marker = self.markers(path).get(symbol)
+        if marker is None or marker.helper != helper or not marker.remove_in:
+            return False
+        try:
+            return _version(marker.remove_in) <= target and (
+                not marker.since or _version(marker.since) <= self.version
+            )
+        except ValueError:
+            return False
+
+    def definition(self, symbol: api.Symbol) -> tuple[str, str]:
+        """Return the module and qualified name that define ``symbol``."""
+        seen = {symbol.name}
+        while symbol.source_target in self.surface and symbol.source_target not in seen:
+            seen.add(symbol.source_target)
+            symbol = self.surface[symbol.source_target]
+        if symbol.source_target is None:
+            return symbol.module, symbol.qualname
+        parts = symbol.source_target.split(".")
+        for index in range(len(parts) - 1, 0, -1):
+            module = ".".join(parts[:index])
+            if module in self.paths:
+                return module, ".".join(parts[index:])
+        return symbol.module, symbol.qualname
+
+
+def _helper_announced(release: _Release, change: api.Change, target: tuple) -> bool:
+    symbol = release.surface.get(change.symbol)
+    if symbol is None:
+        return False
+    if release.announced(symbol.module, "__module__", "deprecated_module", target):
+        return True
+    module, qualname = release.definition(symbol)
+    if change.change in {"removed", "renamed"}:
+        return "." in qualname and release.announced(
+            module, qualname, "deprecated_attribute", target
+        )
+    if change.change != "signature-narrowed" or not change.details:
+        return False
+    owners = (
+        (qualname, f"{qualname}.__init__") if symbol.kind == "class" else (qualname,)
+    )
+    for reason in change.details:
+        removed = _REMOVED_PARAMETER.fullmatch(reason)
+        if removed is None or not any(
+            release.announced(
+                module, f"{owner}.{removed[1]}", "deprecated_parameter", target
+            )
+            for owner in owners
+        ):
+            return False
+    return True
+
+
+def _decorator_announced(release: _Release, name: str, target: tuple) -> bool:
+    symbol = release.surface.get(name)
+    if not symbol or not symbol.deprecated or not symbol.remove_in:
+        return False
+    try:
+        due = _version(symbol.remove_in) <= target
+        announced = not symbol.since or _version(symbol.since) <= release.version
+    except ValueError:
+        return False
+    return due and announced
+
+
 def python_violations(
     repo: Path, candidate: str, target: tuple, tags: list[str]
 ) -> list[str]:
     """Compare Python symbols with the latest tag and search released warnings."""
-    baseline = api.extract_surface(repo, tags[0], "openmed")
+    baseline = _Release(repo, tags[0], target[0])
     after = api.extract_surface(repo, candidate, "openmed")
-    pending = {change.symbol for change in api.diff_surfaces(baseline, after).breaking}
+    pending: dict[str, list[api.Change]] = {}
+    for change in api.diff_surfaces(baseline.surface, after).breaking:
+        pending.setdefault(change.symbol, []).append(change)
     for tag in tags:
         if not pending:
             break
-        surface = (
-            baseline if tag == tags[0] else api.extract_surface(repo, tag, "openmed")
-        )
-        for name in tuple(pending):
-            symbol = surface.get(name)
-            if symbol and symbol.deprecated and symbol.remove_in:
-                try:
-                    due = _version(symbol.remove_in) <= target
-                    announced = not symbol.since or _version(symbol.since) <= _version(
-                        tag[1:]
-                    )
-                except ValueError:
-                    continue
-                if due and announced:
-                    pending.remove(name)
+        release = baseline if tag == tags[0] else _Release(repo, tag, target[0])
+        for name, changes in tuple(pending.items()):
+            if _decorator_announced(release, name, target) or all(
+                _helper_announced(release, change, target) for change in changes
+            ):
+                del pending[name]
     return sorted(pending)
 
 

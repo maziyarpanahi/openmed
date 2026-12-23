@@ -7,6 +7,7 @@ import ast
 import json
 import re
 import unicodedata
+from dataclasses import dataclass
 from pathlib import Path
 
 LEDGER = Path("docs/migration/5.0-removals.json")
@@ -15,57 +16,128 @@ REMOVAL_RELEASE = "5.0"
 # so only its fields and migration anchor are checked here; the release gate
 # owns proving that nothing it lists still ships.
 STATUSES = frozenset({"planned", "deprecated", "removed"})
+DEPRECATION_HELPERS = frozenset(
+    {"deprecated", "deprecated_parameter", "deprecated_attribute", "deprecated_module"}
+)
 
 
-def _python_markers(path: Path) -> set[str]:
-    markers: set[str] = set()
+@dataclass(frozen=True)
+class PythonMarker:
+    """One static deprecation marker found in a Python source file.
+
+    Attributes:
+        helper: Name of the ``openmed.utils.deprecation`` helper that warns.
+        since: Literal ``since`` version, when the call spells one.
+        remove_in: Literal ``remove_in`` version, when the call spells one.
+    """
+
+    helper: str
+    since: str | None
+    remove_in: str | None
+
+
+def _helper_call(node: ast.AST | None) -> str | None:
+    if not isinstance(node, ast.Call):
+        return None
+    name = ast.unparse(node.func).rsplit(".", 1)[-1]
+    return name if name in DEPRECATION_HELPERS else None
+
+
+def _marker(helper: str, call: ast.Call) -> PythonMarker:
+    versions = {
+        keyword.arg: keyword.value.value
+        for keyword in call.keywords
+        if keyword.arg in {"since", "remove_in"}
+        and isinstance(keyword.value, ast.Constant)
+        and isinstance(keyword.value.value, str)
+    }
+    return PythonMarker(helper, versions.get("since"), versions.get("remove_in"))
+
+
+def _first_string(call: ast.Call) -> str | None:
+    if (
+        call.args
+        and isinstance(call.args[0], ast.Constant)
+        and isinstance(call.args[0].value, str)
+    ):
+        return call.args[0].value
+    return None
+
+
+def python_deprecation_markers(source: str | bytes) -> dict[str, PythonMarker]:
+    """Map the ledger symbols of one Python source to their deprecation markers.
+
+    Symbols use the ledger spelling: ``Class.method`` for ``@deprecated``,
+    ``function.parameter`` for ``@deprecated_parameter``, ``Class.attribute``
+    for a ``deprecated_attribute`` alias and ``__module__`` for a module that
+    calls ``deprecated_module(__name__, ...)``. The source is parsed, never
+    imported.
+
+    Args:
+        source: Python source text or bytes.
+
+    Returns:
+        Ledger symbol to marker, for every statically recognizable marker.
+
+    Raises:
+        SyntaxError: If ``source`` is not valid Python.
+    """
+    markers: dict[str, PythonMarker] = {}
 
     def visit(node: ast.AST, parents: tuple[str, ...]) -> None:
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             parents = (*parents, node.name)
             for decorator in node.decorator_list:
-                if not isinstance(decorator, ast.Call):
-                    continue
-                name = ast.unparse(decorator.func).rsplit(".", 1)[-1]
-                if name not in {"deprecated", "deprecated_parameter"} or not any(
-                    keyword.arg == "remove_in"
-                    and isinstance(keyword.value, ast.Constant)
-                    and keyword.value.value == "5.0"
-                    for keyword in decorator.keywords
-                ):
-                    continue
-                symbol = parents
-                if name == "deprecated_parameter":
-                    if (
-                        not decorator.args
-                        or not isinstance(decorator.args[0], ast.Constant)
-                        or not isinstance(decorator.args[0].value, str)
-                    ):
+                helper = _helper_call(decorator)
+                if helper == "deprecated":
+                    markers.setdefault(".".join(parents), _marker(helper, decorator))
+                elif helper == "deprecated_parameter":
+                    parameter = _first_string(decorator)
+                    if parameter is not None:
+                        markers.setdefault(
+                            ".".join((*parents, parameter)),
+                            _marker(helper, decorator),
+                        )
+            if isinstance(node, ast.ClassDef):
+                for statement in node.body:
+                    if not isinstance(statement, (ast.Assign, ast.AnnAssign)):
                         continue
-                    symbol = (*parents, decorator.args[0].value)
-                markers.add(".".join(symbol))
+                    if _helper_call(statement.value) != "deprecated_attribute":
+                        continue
+                    targets = (
+                        statement.targets
+                        if isinstance(statement, ast.Assign)
+                        else [statement.target]
+                    )
+                    for target in targets:
+                        if isinstance(target, ast.Name):
+                            markers.setdefault(
+                                ".".join((*parents, target.id)),
+                                _marker("deprecated_attribute", statement.value),
+                            )
         for child in ast.iter_child_nodes(node):
             visit(child, parents)
 
-    module = ast.parse(path.read_bytes())
+    module = ast.parse(source)
     for statement in module.body:
         call = getattr(statement, "value", None)
         if (
-            isinstance(call, ast.Call)
-            and ast.unparse(call.func).rsplit(".", 1)[-1] == "deprecated_module"
+            _helper_call(call) == "deprecated_module"
             and call.args
             and isinstance(call.args[0], ast.Name)
             and call.args[0].id == "__name__"
-            and any(
-                k.arg == "remove_in"
-                and isinstance(k.value, ast.Constant)
-                and k.value.value == "5.0"
-                for k in call.keywords
-            )
         ):
-            markers.add("__module__")
+            markers.setdefault("__module__", _marker("deprecated_module", call))
     visit(module, ())
     return markers
+
+
+def _python_markers(path: Path) -> set[str]:
+    return {
+        symbol
+        for symbol, marker in python_deprecation_markers(path.read_bytes()).items()
+        if marker.remove_in == REMOVAL_RELEASE
+    }
 
 
 def _has_marker(path: Path, symbol: str, source: str) -> bool:
