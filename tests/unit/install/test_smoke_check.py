@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -1039,3 +1040,276 @@ def test_environment_control_plants_a_stand_in_and_must_report_its_reason(
                 [False] * 4 + [True] * 2
             ) * 2
             assert str(tmp_path) not in json.dumps(payload)
+
+
+def _pii_runner(
+    *,
+    guard_records: bool = True,
+    heavy: str = "[]",
+    redact_code: int = 0,
+    redacted: str | None = "Patient [FIRST_NAME] [LAST_NAME] lives at [ADDRESS].\n"
+    "Email [EMAIL] or phone [PHONE].\n",
+    source: str = '"bundled"',
+    attempt_during_redact: bool = False,
+    calls: list | None = None,
+):
+    """Simulate an installed ``openmed[pii]`` venv without running anything."""
+
+    def runner(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        env = kwargs["env"]
+        log = Path(env[smoke_check.NETWORK_LOG_ENV])
+        if calls is not None:
+            calls.append({"command": command, **kwargs})
+        script = command[-1]
+        if script == smoke_check._GUARD_CONTROL:
+            if guard_records:
+                log.write_text("attempt\n", encoding="ascii")
+                return _completed(command, returncode=1)
+            return _completed(command, returncode=0)
+        if script == smoke_check._HEAVY_RUNTIME_QUERY:
+            return _completed(command, stdout=heavy)
+        if command[1:2] == ["redact"]:
+            if attempt_during_redact:
+                with log.open("a", encoding="ascii") as handle:
+                    handle.write("attempt\n")
+            if redacted is not None:
+                (kwargs["cwd"] / command[3]).write_text(redacted, encoding="utf-8")
+            return _completed(command, returncode=redact_code)
+        if script == smoke_check._MODEL_SOURCE_QUERY:
+            assert kwargs["input"] == smoke_check._PII_NOTE
+            return _completed(command, stdout=source)
+        raise AssertionError("unexpected command")
+
+    return runner
+
+
+def test_pii_probe_passes_and_reports_only_codes_and_counts(tmp_path):
+    calls: list[dict[str, Any]] = []
+    python = _fake_install_bin(tmp_path)
+
+    report = smoke_check.run_pii_probe(python, runner=_pii_runner(calls=calls))
+
+    assert report.status == "passed"
+    assert [check.name for check in report.checks] == list(smoke_check.PII_CHECKS)
+    serialized = report.to_json()
+    for identifier in smoke_check._PII_IDENTIFIERS:
+        assert identifier not in serialized
+    assert str(tmp_path) not in serialized
+    for call in calls:
+        assert call["env"]["OPENMED_OFFLINE"] == "1"
+        assert call["env"]["HF_HUB_OFFLINE"] == "1"
+        assert smoke_check.NETWORK_LOG_ENV in call["env"]
+        assert call["env"]["PATH"] == str(python.parent)
+    redact = [call for call in calls if call["command"][1:2] == ["redact"]]
+    assert len(redact) == 1
+    assert "--model" not in redact[0]["command"]
+
+
+@pytest.mark.parametrize(
+    ("runner_kwargs", "check", "reason"),
+    [
+        ({"guard_records": False}, "network_guard", "guard_inactive"),
+        ({"heavy": '["torch"]'}, "torch_absent", "heavy_runtime_present"),
+        ({"heavy": "not json"}, "torch_absent", "invalid_result"),
+        ({"redact_code": 1}, "pii_redact", "command_failed"),
+        ({"redacted": None}, "pii_redact", "output_missing"),
+        (
+            {"redacted": "Patient Avery [LAST_NAME].\nEmail [EMAIL].\n"},
+            "identifiers_removed",
+            "identifiers_remaining",
+        ),
+        (
+            {"redacted": "Patient [NAME] [EMAIL] [PHONE]"},
+            "identifiers_removed",
+            "line_count_changed",
+        ),
+        ({"source": '"hub"'}, "bundled_model_source", "model_source_mismatch"),
+        ({"attempt_during_redact": True}, "no_network", "network_attempted"),
+    ],
+)
+def test_pii_probe_fails_closed_at_the_first_broken_check(
+    tmp_path, runner_kwargs, check, reason
+):
+    python = _fake_install_bin(tmp_path)
+
+    report = smoke_check.run_pii_probe(python, runner=_pii_runner(**runner_kwargs))
+
+    assert report.status == "failed"
+    assert report.checks[-1].to_dict() == {
+        "name": check,
+        "status": "failed",
+        "reason": reason,
+    }
+    assert all(item.status == "passed" for item in report.checks[:-1])
+    assert "Avery" not in report.to_json()
+
+
+def test_pii_probe_requires_the_installed_entry_point(tmp_path):
+    python = _fake_install_bin(tmp_path)
+    (python.parent / ("openmed.exe" if os.name == "nt" else "openmed")).unlink()
+
+    report = smoke_check.run_pii_probe(python, runner=_pii_runner())
+
+    assert report.checks[-1].to_dict() == {
+        "name": "pii_redact",
+        "status": "failed",
+        "reason": "entry_point_missing",
+    }
+
+
+def _child_base_env() -> dict[str, str]:
+    # Windows needs SYSTEMROOT to initialise sockets in a child interpreter.
+    return {
+        name: os.environ[name] for name in ("PATH", "SYSTEMROOT") if name in os.environ
+    }
+
+
+def test_network_guard_refuses_and_records_every_connection(tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    assert smoke_check.plant_network_guard(site, tmp_path)
+    assert not smoke_check.plant_network_guard(site, tmp_path)
+    log = tmp_path / "network.log"
+    probe = (
+        "import socket\n"
+        "results = []\n"
+        "for call in (\n"
+        "    lambda: socket.create_connection(('192.0.2.1', 9), timeout=1),\n"
+        "    lambda: socket.getaddrinfo('example.invalid', 443),\n"
+        "    lambda: socket.socket().connect(('192.0.2.1', 9)),\n"
+        "):\n"
+        "    try:\n"
+        "        call()\n"
+        "    except OSError as exc:\n"
+        "        results.append(str(exc))\n"
+        "print(results)\n"
+    )
+    env = {
+        **_child_base_env(),
+        "PYTHONPATH": str(site),
+        smoke_check.NETWORK_LOG_ENV: str(log),
+    }
+
+    guarded = subprocess.run(
+        [sys.executable, "-c", probe],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert guarded.returncode == 0, guarded.stderr
+    assert guarded.stdout.strip() == str(["network_forbidden"] * 3)
+    assert log.read_text(encoding="ascii").splitlines() == ["attempt"] * 3
+    assert smoke_check._network_attempts(log) == 3
+    assert smoke_check._network_attempts(tmp_path / "absent.log") == 0
+
+
+def test_network_guard_is_inert_without_its_log_variable(tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    assert smoke_check.plant_network_guard(site, tmp_path)
+
+    inert = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import socket, sitecustomize; print(socket.create_connection.__module__)",
+        ],
+        env={**_child_base_env(), "PYTHONPATH": str(site)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert inert.returncode == 0, inert.stderr
+    assert inert.stdout.strip() == "socket"
+
+
+def test_network_guard_stays_inside_the_disposable_root(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+
+    assert not smoke_check.plant_network_guard(outside, tmp_path / "root")
+    assert not (outside / "sitecustomize.py").exists()
+
+
+def test_synthetic_companion_wheel_uses_the_tiny_fixture(tmp_path):
+    import zipfile
+
+    wheel = smoke_check.build_synthetic_companion(tmp_path / "companion")
+
+    with zipfile.ZipFile(wheel) as archive:
+        names = set(archive.namelist())
+        manifest = json.loads(archive.read("openmed_pii_model_en/manifest.json"))
+    assert {
+        f"openmed_pii_model_en/model/{name}" for name in smoke_check.PII_COMPANION_FILES
+    } <= names
+    assert manifest["model"]["repo_id"] == smoke_check.PII_SYNTHETIC_REPO_ID
+    assert [entry["path"] for entry in manifest["files"]] == list(
+        smoke_check.PII_COMPANION_FILES
+    )
+
+
+def test_pii_artifact_check_rejects_missing_wheel_or_uv(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="expected one openmed wheel"):
+        smoke_check.run_pii_artifact_check(tmp_path, python_executable="python3")
+    (tmp_path / "openmed-0.0.0-py3-none-any.whl").write_bytes(b"synthetic")
+    monkeypatch.setattr(smoke_check.shutil, "which", lambda name: None)
+    with pytest.raises(ValueError, match="uv required"):
+        smoke_check.run_pii_artifact_check(tmp_path, python_executable="python3")
+
+
+def test_pii_artifact_install_failure_is_value_free(tmp_path, monkeypatch, capsys):
+    (tmp_path / "openmed-0.0.0-py3-none-any.whl").write_bytes(b"synthetic")
+    commands: list[list[str]] = []
+    monkeypatch.setattr(smoke_check.shutil, "which", lambda name: "/usr/bin/uv")
+
+    def failing_run(command, **kwargs):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 1, "installer said x", "err")
+
+    monkeypatch.setattr(smoke_check.subprocess, "run", failing_run)
+
+    payload = smoke_check.run_pii_artifact_check(
+        tmp_path, python_executable="3.12", constraints=tmp_path / "c.txt"
+    )
+
+    row = payload["checks"][0]
+    assert payload["status"] == "failed"
+    assert row["reason"] == "installation_failed"
+    assert row["profile"] == "pii"
+    assert row["digest"].startswith("sha256:")
+    assert commands[0][1:3] == ["venv", "--python"]
+    assert "installer said" not in capsys.readouterr().out
+    assert str(tmp_path) not in json.dumps(payload)
+
+
+def test_main_routes_the_pii_profile_and_writes_the_report(tmp_path, monkeypatch):
+    seen: dict[str, Any] = {}
+
+    def fake_pii(directory, **kwargs):
+        seen.update(kwargs, directory=directory)
+        return {"schema_version": 1, "status": "passed", "checks": []}
+
+    monkeypatch.setattr(smoke_check, "run_pii_artifact_check", fake_pii)
+    report = tmp_path / "pii.json"
+
+    code = smoke_check.main(
+        [
+            "--artifacts",
+            str(tmp_path),
+            "--profile",
+            "pii",
+            "--pii-python",
+            "3.12",
+            "--report",
+            str(report),
+        ]
+    )
+
+    assert code == 0
+    assert seen["python_executable"] == "3.12"
+    assert json.loads(report.read_text())["status"] == "passed"

@@ -138,3 +138,43 @@ package version and synthetic-surface hashes. Installer output, request and
 response bodies, traceback contents and local paths are not relayed to
 reports. A successful lane has twelve passing rows: core, adapter and
 federated installs plus three controls for each of the wheel and the sdist.
+
+## Offline `openmed[pii]` redaction profile
+
+`--profile pii` checks the smallest de-identification install end to end:
+
+```bash
+uv build --wheel --out-dir /path/to/artifacts
+uv export --frozen --no-hashes --no-emit-project --extra pii --output-file /path/to/pii-constraints.txt
+python scripts/install/smoke_check.py --artifacts /path/to/artifacts --profile pii \
+  --pii-python 3.12 --constraints /path/to/pii-constraints.txt --report /path/to/sdk-pii.json
+```
+
+The profile builds a synthetic `openmed-pii-model-en` companion wheel. It uses
+`packaging/pii-model-en/build_wheel.py` with the tiny synthetic ONNX classifier
+in `tests/fixtures/onnx/tiny_pii`, so no weights are downloaded. It creates a
+fresh virtual environment and installs the OpenMed wheel with `[pii]` plus the
+companion. As in the artifact mode above, only this installation step uses
+`uv` and may download dependencies. The profile then writes a socket guard as
+`sitecustomize.py` into the environment's `site-packages`. While
+`OPENMED_SMOKE_NETWORK_LOG` is set, the guard refuses every `connect`,
+`connect_ex`, `create_connection` and `getaddrinfo` call and appends one fixed
+line to that log. The checks run in order with the offline flags set, and they
+stop at the first failure:
+
+| Check | What it proves |
+| --- | --- |
+| `network_guard` | A control connection to the unroutable TEST-NET-1 address is refused and recorded, so the guard is active. |
+| `torch_absent` | `torch` and `transformers` do not resolve in the environment. |
+| `pii_redact` | The installed `openmed redact` entry point redacts a synthetic two-line note with the default model and exits 0. |
+| `identifiers_removed` | None of the six synthetic identifiers remains, and the line count is unchanged. |
+| `bundled_model_source` | The default `openmed.deidentify()` reports `model_source == "bundled"`, so the companion files were used. |
+| `no_network` | The guard recorded no connection attempt. Any attempt fails the profile. |
+
+The guard patches Python's `socket` module. It does not catch native code that
+opens sockets without Python. The report holds fixed check names, reason codes,
+counts and the wheel's SHA-256 digest. It never holds note text, installer
+output or paths. ONNX Runtime publishes no wheels for the newest supported
+interpreter, so CI runs this profile with `--pii-python 3.12` on Linux and
+macOS.
+

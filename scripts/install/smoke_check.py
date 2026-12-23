@@ -101,6 +101,73 @@ ENVIRONMENT_CONTROLS = {
         "training_framework_present",
     ),
 }
+# The pii profile installs the built wheel with ``[pii]`` plus a synthetic
+# companion model wheel built from tests/fixtures/onnx/tiny_pii, then redacts a
+# synthetic note through the installed ``openmed redact`` entry point while a
+# sitecustomize guard refuses and records every outbound socket call.
+PII_PROFILE = "pii"
+PII_EXTRAS = "[pii]"
+ARTIFACT_PROFILES = ("default", PII_PROFILE)
+PII_CHECKS = (
+    "network_guard",
+    "torch_absent",
+    "pii_redact",
+    "identifiers_removed",
+    "bundled_model_source",
+    "no_network",
+)
+PII_HEAVY_RUNTIMES = ("torch", "transformers")
+PII_TIMEOUT_SECONDS = 300
+NETWORK_LOG_ENV = "OPENMED_SMOKE_NETWORK_LOG"
+PII_COMPANION_FILES = ("config.json", "model_int8.onnx", "tokenizer.json")
+PII_SYNTHETIC_REPO_ID = "OpenMed/synthetic-tiny-pii-onnx"
+_PII_NOTE = (
+    "Patient Avery Quill lives at 12 Lantern Way in Northbridge.\n"
+    "Email avery.quill@example.org or phone 555-0100.\n"
+)
+_PII_IDENTIFIERS = (
+    "Avery",
+    "Quill",
+    "Lantern",
+    "Northbridge",
+    "avery.quill@example.org",
+    "555-0100",
+)
+# TEST-NET-1 (RFC 5737) is never routed, so the guard control cannot reach a
+# real host even if the guard were missing.
+_GUARD_CONTROL = (
+    "import socket\nsocket.create_connection(('192.0.2.1', 9), timeout=1)\n"
+)
+_NETWORK_GUARD = '''"""OpenMed install smoke check: refuse and record outbound sockets."""
+
+import os
+import socket
+
+_LOG = os.environ.get("OPENMED_SMOKE_NETWORK_LOG")
+
+
+def _refuse(*args, **kwargs):
+    with open(_LOG, "a", encoding="ascii") as handle:
+        handle.write("attempt\\n")
+    raise OSError("network_forbidden")
+
+
+if _LOG:
+    socket.socket.connect = _refuse
+    socket.socket.connect_ex = _refuse
+    socket.create_connection = _refuse
+    socket.getaddrinfo = _refuse
+'''
+_HEAVY_RUNTIME_QUERY = (
+    "import importlib.util, json; "
+    "print(json.dumps([n for n in %r if importlib.util.find_spec(n)]))"
+    % (PII_HEAVY_RUNTIMES,)
+)
+_MODEL_SOURCE_QUERY = (
+    "import json, sys, openmed; "
+    "r = openmed.deidentify(sys.stdin.read(), method='mask'); "
+    "print(json.dumps(((r.metadata or {}).get('model_source') or {}).get('source')))"
+)
 # Child failure reasons the parent relays; every check may report the generic
 # code, and only the listed checks may report their specific codes.
 _GENERIC_FAILURE_REASONS = ("contract_failed",)
@@ -1547,6 +1614,332 @@ def run_artifact_checks(
     )
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_PII_MODEL_SOURCE = REPO_ROOT / "tests" / "fixtures" / "onnx" / "tiny_pii"
+
+
+def plant_network_guard(site_dir: Path, root: Path) -> bool:
+    """Write the socket guard as ``sitecustomize`` into a disposable environment.
+
+    The guard is inert unless ``OPENMED_SMOKE_NETWORK_LOG`` is set. When it is,
+    every ``connect``, ``connect_ex``, ``create_connection`` and
+    ``getaddrinfo`` call appends one fixed line to that file and raises. The
+    site directory must lie inside ``root`` and must not already define a
+    ``sitecustomize`` module.
+    """
+    try:
+        site = Path(site_dir).resolve()
+        if not site.is_dir() or not site.is_relative_to(Path(root).resolve()):
+            return False
+        target = site / "sitecustomize.py"
+        if target.exists():
+            return False
+        target.write_text(_NETWORK_GUARD, encoding="utf-8")
+    except OSError:
+        return False
+    return True
+
+
+def _network_attempts(log: Path) -> int:
+    """Return recorded connection attempts, or -1 when the log is unreadable."""
+    try:
+        return len(log.read_text(encoding="ascii").splitlines())
+    except FileNotFoundError:
+        return 0
+    except (OSError, UnicodeDecodeError):
+        return -1
+
+
+def _run_with_input(
+    command: Sequence[str],
+    *,
+    cwd: Path,
+    environment: Mapping[str, str],
+    runner: CommandRunner,
+    stdin_text: str,
+    timeout: float,
+) -> subprocess.CompletedProcess[str] | None:
+    try:
+        return runner(
+            list(command),
+            capture_output=True,
+            check=False,
+            cwd=cwd,
+            env=dict(environment),
+            input=stdin_text,
+            text=True,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def run_pii_probe(
+    python_path: Path, *, runner: CommandRunner = subprocess.run
+) -> SmokeReport:
+    """Redact a synthetic note offline in an installed ``openmed[pii]`` venv.
+
+    The environment must already hold the network guard from
+    :func:`plant_network_guard` and the companion model wheel. Checks stop at
+    the first failure. Only fixed check names, reason codes and counts are
+    reported, never child output, note text or paths.
+    """
+    checks: list[CheckResult] = []
+
+    def stop(name: str, reason: str) -> SmokeReport:
+        checks.append(_failed(name, reason))
+        return SmokeReport(status="failed", checks=tuple(checks))
+
+    with tempfile.TemporaryDirectory(prefix="openmed-pii-smoke-") as raw_home:
+        home = Path(raw_home)
+        environment = _clean_environment(home)
+        workdir = home / "work"
+        workdir.mkdir()
+        log = home / "network.log"
+        environment[NETWORK_LOG_ENV] = str(log)
+        environment["PATH"] = str(Path(python_path).parent)
+        python = str(python_path)
+
+        control = _run_captured(
+            [python, "-I", "-c", _GUARD_CONTROL],
+            cwd=workdir,
+            environment=environment,
+            runner=runner,
+        )
+        if control is None or control.returncode == 0 or _network_attempts(log) < 1:
+            return stop("network_guard", "guard_inactive")
+        log.unlink()
+        checks.append(_passed("network_guard"))
+
+        heavy = _run_captured(
+            [python, "-I", "-c", _HEAVY_RUNTIME_QUERY],
+            cwd=workdir,
+            environment=environment,
+            runner=runner,
+        )
+        try:
+            present = json.loads(heavy.stdout) if heavy is not None else None
+        except (TypeError, json.JSONDecodeError):
+            present = None
+        if heavy is None or heavy.returncode != 0 or not isinstance(present, list):
+            return stop("torch_absent", "invalid_result")
+        if present:
+            return stop("torch_absent", "heavy_runtime_present")
+        checks.append(_passed("torch_absent"))
+
+        entry_point = _entry_point_path(Path(python_path))
+        if entry_point is None:
+            return stop("pii_redact", "entry_point_missing")
+        source = workdir / "note.txt"
+        target = workdir / "note.redacted.txt"
+        source.write_text(_PII_NOTE, encoding="utf-8")
+        redact = _run_captured(
+            [str(entry_point), "redact", source.name, target.name],
+            cwd=workdir,
+            environment=environment,
+            runner=runner,
+            timeout=PII_TIMEOUT_SECONDS,
+        )
+        if redact is None or redact.returncode != 0:
+            return stop("pii_redact", "command_failed")
+        if not target.is_file():
+            return stop("pii_redact", "output_missing")
+        checks.append(_passed("pii_redact", exit_code=0))
+
+        try:
+            redacted = target.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return stop("identifiers_removed", "output_unreadable")
+        remaining = sum(1 for value in _PII_IDENTIFIERS if value in redacted)
+        if remaining:
+            return stop("identifiers_removed", "identifiers_remaining")
+        if redacted.count("\n") != _PII_NOTE.count("\n"):
+            return stop("identifiers_removed", "line_count_changed")
+        checks.append(
+            _passed(
+                "identifiers_removed",
+                identifiers_checked=len(_PII_IDENTIFIERS),
+                identifiers_remaining=0,
+            )
+        )
+
+        probe = _run_with_input(
+            [python, "-I", "-c", _MODEL_SOURCE_QUERY],
+            cwd=workdir,
+            environment=environment,
+            runner=runner,
+            stdin_text=_PII_NOTE,
+            timeout=PII_TIMEOUT_SECONDS,
+        )
+        try:
+            model_source = json.loads(probe.stdout) if probe is not None else None
+        except (TypeError, json.JSONDecodeError):
+            model_source = None
+        if probe is None or probe.returncode != 0:
+            return stop("bundled_model_source", "command_failed")
+        if model_source != "bundled":
+            return stop("bundled_model_source", "model_source_mismatch")
+        checks.append(_passed("bundled_model_source", source="bundled"))
+
+        attempts = _network_attempts(log)
+        if attempts < 0:
+            return stop("no_network", "network_log_unreadable")
+        if attempts:
+            return stop("no_network", "network_attempted")
+        checks.append(_passed("no_network", attempts=0))
+    return SmokeReport(status="passed", checks=tuple(checks))
+
+
+def build_synthetic_companion(
+    out_dir: Path,
+    *,
+    source_root: Path = REPO_ROOT,
+    model_source: Path = DEFAULT_PII_MODEL_SOURCE,
+) -> Path:
+    """Build an ``openmed-pii-model-en`` wheel around the tiny synthetic model.
+
+    The committed companion manifest is re-pinned to the synthetic fixture
+    files, so the build exercises the real builder, package module, license
+    files and digest checks without downloading weights.
+    """
+    import hashlib
+    import importlib.util
+
+    script = source_root / "packaging" / "pii-model-en" / "build_wheel.py"
+    spec = importlib.util.spec_from_file_location(
+        "openmed_pii_companion_builder", script
+    )
+    if spec is None or spec.loader is None:
+        raise ValueError("companion builder unavailable")
+    builder = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = builder
+    spec.loader.exec_module(builder)
+
+    manifest = json.loads((script.parent / "manifest.json").read_text("utf-8"))
+    manifest["model"]["repo_id"] = PII_SYNTHETIC_REPO_ID
+    manifest["model"]["revision"] = "0" * 40
+    manifest["files"] = []
+    for name in PII_COMPANION_FILES:
+        data = (model_source / name).read_bytes()
+        manifest["files"].append(
+            {
+                "path": name,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": len(data),
+            }
+        )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = out_dir / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    loaded = builder.load_manifest(manifest_path)
+    wheel, _ = builder.build_wheel(
+        loaded, builder.local_sources(loaded, model_source), out_dir / "dist"
+    )
+    return wheel
+
+
+def _venv_purelib(python: Path, root: Path) -> Path | None:
+    try:
+        result = subprocess.run(
+            [str(python), "-I", "-c", _PURELIB_QUERY],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=COMMAND_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    purelib = Path((result.stdout or "").strip()).resolve()
+    return purelib if purelib.is_relative_to(root.resolve()) else None
+
+
+def run_pii_artifact_check(
+    directory: Path,
+    *,
+    python_executable: str,
+    constraints: Path | None = None,
+    source_root: Path = REPO_ROOT,
+    model_source: Path = DEFAULT_PII_MODEL_SOURCE,
+) -> dict[str, Any]:
+    """Install the wheel with ``[pii]`` in a fresh venv and redact offline.
+
+    Like :func:`run_artifact_checks`, only installation uses ``uv`` and may
+    download dependencies. The redaction itself runs with the offline flags
+    set and the socket guard active, and fails on any connection attempt.
+    """
+    wheels = sorted(directory.glob("openmed-*.whl"))
+    if len(wheels) != 1:
+        raise ValueError("expected one openmed wheel")
+    uv = shutil.which("uv")
+    if uv is None:
+        raise ValueError("uv required")
+    artifact = wheels[0].resolve()
+    row: dict[str, Any] = dict(
+        artifact="wheel",
+        digest=_artifact_digest(artifact),
+        profile=PII_PROFILE,
+        status="failed",
+    )
+    with tempfile.TemporaryDirectory(prefix="openmed-pii-artifact-") as temporary:
+        root = Path(temporary)
+        env = root / "venv"
+        python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        try:
+            companion = build_synthetic_companion(
+                root / "companion", source_root=source_root, model_source=model_source
+            )
+        except Exception:
+            companion = None
+        install = [
+            uv,
+            "pip",
+            "install",
+            "--python",
+            str(python),
+            str(artifact) + PII_EXTRAS,
+            str(companion),
+        ]
+        if constraints is not None:
+            install.extend(["--constraint", str(constraints.resolve())])
+        prepared = companion is not None
+        if not prepared:
+            row["reason"] = "companion_build_failed"
+        for command in (
+            [uv, "venv", "--python", python_executable, str(env)],
+            install,
+        ):
+            if not prepared:
+                break
+            try:
+                result = subprocess.run(
+                    command,
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    timeout=PII_TIMEOUT_SECONDS,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                result = None
+            if result is None or result.returncode != 0:
+                prepared = False
+                row["reason"] = "installation_failed"
+        if prepared:
+            purelib = _venv_purelib(python, root)
+            if purelib is None or not plant_network_guard(purelib, root):
+                row["reason"] = "control_setup_failed"
+            else:
+                report = run_pii_probe(python)
+                row["status"] = report.status
+                row["checks"] = report.to_dict()["checks"]
+    # Controlled progress only; never print installer output or paths.
+    print(json.dumps(row, sort_keys=True), flush=True)
+    return dict(schema_version=1, status=row["status"], checks=[row])
+
+
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -1566,6 +1959,20 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         type=Path,
         help="Frozen constraints for artifact dependency installation.",
     )
+    parser.add_argument(
+        "--profile",
+        choices=ARTIFACT_PROFILES,
+        default="default",
+        help=(
+            "Artifact profile: 'default' checks core, adapter and federated "
+            "installs of the wheel and sdist; 'pii' installs the wheel with "
+            "[pii] plus a synthetic companion model and redacts offline."
+        ),
+    )
+    parser.add_argument(
+        "--pii-python",
+        help="Interpreter for the pii profile venv (defaults to --python).",
+    )
     parser.add_argument("--report", type=Path, help="Write the value-free JSON report.")
     parser.add_argument(
         "--_brief-probe", choices=PROBE_PROFILES, help=argparse.SUPPRESS
@@ -1583,11 +1990,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args._brief_probe:
             report = _run_brief_probe(args._brief_probe, args.source_root)
         elif args.artifacts:
-            payload = run_artifact_checks(
-                args.artifacts,
-                python_executable=args.python_executable,
-                constraints=args.constraints,
-            )
+            if args.profile == PII_PROFILE:
+                payload = run_pii_artifact_check(
+                    args.artifacts,
+                    python_executable=args.pii_python or args.python_executable,
+                    constraints=args.constraints,
+                )
+            else:
+                payload = run_artifact_checks(
+                    args.artifacts,
+                    python_executable=args.python_executable,
+                    constraints=args.constraints,
+                )
             if args.report:
                 args.report.write_text(
                     json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8"
