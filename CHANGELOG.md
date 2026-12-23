@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Derive the DICOM date-shift key from PatientID and a caller-supplied secret
+  with `derive_patient_key`, and accept an integer `seed`, in
+  `DicomHeaderDeidPolicy` (#6004).
+
+### Changed
+
+- **Breaking:** Refuse to retain modified DICOM dates without a patient key,
+  fixed offset or seed. Each file previously got its own random shift, which
+  silently scrambled the intervals between files of one patient. See the
+  [migration guide](docs/migration/4.x-to-5.0.md) (#6004).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
