@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Compare a challenger decision backend with the one in use on labelled cases
+  or recorded result pairs. `openmed.eval.decision_promotion` returns
+  `PROMOTE`, `HOLD` or `REJECT` with a deterministic, value-free comparison
+  record, and never promotes on accuracy alone (#5038).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

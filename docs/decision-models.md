@@ -102,7 +102,9 @@ These rules apply to every backend and every path on this page.
   `decide()` explicitly. See
   [Qualify a backend offline](api/fixed-option-decisions.md).
   A qualified report means only that the backend met the floors you chose on
-  the files you supplied. It is not clinical validation.
+  the files you supplied. It is not clinical validation. To replace a backend
+  already in use, see
+  [Compare a challenger](api/fixed-option-decisions.md#compare-a-challenger-with-the-backend-in-use).
 - **No autonomous clinical action.** Decisions can flag, rank and route work
   for review. They do not diagnose, order, enroll, contact a patient or approve
   PHI egress, and they add to the deterministic de-identification sweeps rather
