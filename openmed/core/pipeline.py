@@ -250,6 +250,11 @@ class Pipeline:
     work. The latency-scaling regression tests in
     ``tests/unit/core/test_pipeline_latency.py`` guard against a regression that
     reintroduces super-linear behaviour.
+
+    Every de-identification result the pipeline emits carries a value-free
+    policy receipt (see :mod:`openmed.core.deidentification_receipt`). Pass
+    ``receipt_key`` (and optionally ``receipt_key_id``) to sign it and add
+    keyed content digests; without a key the receipt is attached unsigned.
     """
 
     stage_names = STAGE_NAMES
@@ -295,8 +300,11 @@ class Pipeline:
         hmac_secret: str | bytes | None = DEFAULT_HASH_SECRET,
         telemetry: PipelineTelemetry | None = None,
         telemetry_enabled: bool | None = None,
+        receipt_key: str | bytes | None = None,
+        receipt_key_id: str = "default",
     ) -> None:
         from . import pii
+        from .deidentification_receipt import resolve_receipt_key
         from .policy import load_policy
 
         resolved_policy = load_policy(policy) if policy is not None else None
@@ -373,6 +381,9 @@ class Pipeline:
             else None
         )
         self.hmac_secret = _resolve_hmac_secret(hmac_secret)
+        self.receipt_key, self.receipt_key_id = resolve_receipt_key(
+            receipt_key, receipt_key_id
+        )
         if telemetry is not None and telemetry_enabled is not None:
             raise ValueError("Pass either telemetry or telemetry_enabled, not both")
         if telemetry is not None and not isinstance(telemetry, PipelineTelemetry):
@@ -984,6 +995,9 @@ class Pipeline:
                 ),
                 audit=audit,
                 config=self.config,
+                policy_profile=self.policy,
+                receipt_key=self.receipt_key,
+                receipt_key_id=self.receipt_key_id,
             )
             _record_telemetry_spans(stage_telemetry, final_spans)
             if stage_telemetry.active:
@@ -1687,6 +1701,9 @@ class Pipeline:
         policy: str = "hipaa_safe_harbor",
         audit: bool = False,
         config: Any = None,
+        policy_profile: Any = None,
+        receipt_key: Optional[str | bytes] = None,
+        receipt_key_id: str = "default",
     ) -> Any:
         from . import pii
 
@@ -1715,6 +1732,9 @@ class Pipeline:
             policy=policy,
             audit=audit,
             config=config,
+            policy_profile=policy_profile,
+            receipt_key=receipt_key,
+            receipt_key_id=receipt_key_id,
         )
 
     def _entities_to_spans(

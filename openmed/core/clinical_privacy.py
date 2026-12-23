@@ -289,6 +289,16 @@ class _ClinicalPipeline(Pipeline):
                     entity.redacted_text or ""
                 ).startswith("["):
                     self.review_reasons.add("date_shift_unresolved")
+        if method == "hash":
+            from .deidentification_receipt import refresh_deidentification_receipt
+
+            # The pseudonyms above replaced the masked output, so the receipt
+            # must describe the hashed text and actions instead.
+            result.receipt = refresh_deidentification_receipt(
+                result,
+                key=kwargs.get("receipt_key"),
+                key_id=kwargs.get("receipt_key_id") or "default",
+            )
         return result
 
 

@@ -15,6 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed ledger entry does not link to a section of it. The removals ledger
   accepts a `removed` status for entries that 5.0 deleted (#5099).
 
+### Changed
+
+- `openmed.core.pii.DeidentificationResult` carries a value-free policy receipt
+  in `receipt`, and `to_dict()` returns it under `receipt`, for every
+  de-identification method, `Pipeline.run` and batch runs. The receipt records
+  the policy id, version and digest, the method, language, model and detectors,
+  and span counts by canonical label; `deidentify()` and `Pipeline` accept
+  `receipt_key` and `receipt_key_id` to sign it and add keyed content digests,
+  and it stays attached with a null signature otherwise (#5107).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
