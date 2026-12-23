@@ -123,6 +123,13 @@ After `docs/api/openapi.json` changes, regenerate the client with
 the repository root, which needs only the Python standard library), then
 refresh the API baseline. Never edit `src/rest.generated.ts` by hand.
 
+Drift is caught twice, both offline. The `typescript-rest-client` CI job runs
+`npm run generate:check` on every pull request before it builds, and
+`tests/unit/service/test_typescript_client_parity.py` renders the client in
+memory and diffs it against the committed file. Either fails, naming
+`clients/typescript/src/rest.generated.ts`, when the file was edited by hand or
+when `docs/api/openapi.json` changed without a regeneration.
+
 ### Public API baseline
 
 `api/rest-client.api.d.ts` records the package's public surface: the

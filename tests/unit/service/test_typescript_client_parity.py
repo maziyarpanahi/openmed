@@ -1,13 +1,23 @@
-"""Parity checks for the generated TypeScript REST client SDK."""
+"""Drift and packaging checks for the generated TypeScript REST client.
+
+The client in ``clients/typescript/src/rest.generated.ts`` is rendered from
+``docs/api/openapi.json`` by ``scripts/generate_rest_clients.py``. Its parity
+with the service is the committed file being exactly what the generator
+renders, so these tests render the client in memory and diff it against the
+committed file instead of matching names with regular expressions.
+"""
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 from pathlib import Path
-from typing import Any
 
+import pytest
 import yaml
+
+from scripts import generate_rest_clients as generator
 
 ROOT = Path(__file__).resolve().parents[3]
 OPENAPI_PATH = ROOT / "docs/api/openapi.json"
@@ -17,77 +27,111 @@ SDK_RUNTIME_PATH = SDK_ROOT / "src/runtime.ts"
 SDK_README_PATH = SDK_ROOT / "README.md"
 SDK_TSCONFIG_PATH = SDK_ROOT / "tsconfig.json"
 SDK_PACKAGE_PATH = SDK_ROOT / "package.json"
-
-CLIENT_METHOD_BY_PATH = {
-    "/v1/workflows/preflight": "workflowPreflight",
-    "/v1/workflows/preview": "workflowPreview",
-    "/v1/workflows/status": "workflowStatus",
-    "/v1/workflows/review-receipts": "workflowReviewReceipts",
-    "/v1/workflows/cancel": "workflowCancel",
-    "/brief": "brief",
-    "/analyze": "analyze",
-    "/cohort/resolve": "cohortResolve",
-    "/v1/decisions": "fixedOptionDecision",
-    "/v1/systemone": "privateSystemOne",
-    "/fhir/smart-backend/ingestions": "startSmartBackendIngestion",
-    "/fhir/smart-backend/ingestions/{job_id}": "smartBackendIngestionStatus",
-    "/fhir/smart-backend/ingestions/{job_id}/summary": ("smartBackendIngestionSummary"),
-    "/ground": "ground",
-    "/health": "health",
-    "/jobs": "createJob",
-    "/jobs/{job_id}": "getJob",
-    "/livez": "livez",
-    "/models/loaded": "loadedModels",
-    "/v1/capabilities": "capabilities",
-    "/models/unload": "unloadModels",
-    "/omop/load": "omopLoad",
-    "/pii/deidentify": "piiDeidentify",
-    "/pii/deidentify/stream": "piiDeidentifyStream",
-    "/pii/extract": "piiExtract",
-    "/pii/extract/stream": "piiExtractStream",
-    "/privacy-gateway/complete": "privacyGatewayComplete",
-    "/profile": "profile",
-    "/readyz": "readyz",
-    "/v1/journey/resources": "listJourneyResources",
-}
+GENERATED_RELPATH = "clients/typescript/src/rest.generated.ts"
 
 
-def test_typescript_client_covers_openapi_paths_and_request_fields() -> None:
-    spec = json.loads(OPENAPI_PATH.read_text(encoding="utf-8"))
-    source = SDK_SOURCE_PATH.read_text(encoding="utf-8")
-
-    assert set(spec["paths"]) == set(CLIENT_METHOD_BY_PATH)
-
-    for path, method_name in CLIENT_METHOD_BY_PATH.items():
-        assert re.search(rf"^\s{{2}}async {method_name}\(", source, re.MULTILINE), (
-            f"{path} is missing OpenMedClient.{method_name}()."
-        )
-        assert f'"{path}"' in source, f"{path} is not called by the SDK."
-
-        operation = _first_operation(spec["paths"][path])
-        for request_schema in _request_schemas(operation):
-            assert request_schema.get("properties"), f"{path} has no fields."
-            for field_name in sorted(request_schema["properties"]):
-                assert re.search(rf"\b{re.escape(field_name)}\??:", source), (
-                    f"{field_name!r} from {path} is missing from TypeScript types."
-                )
+def _document() -> dict:
+    return json.loads(OPENAPI_PATH.read_text(encoding="utf-8"))
 
 
-def test_typescript_decision_shapes_share_one_generated_method() -> None:
-    source = SDK_SOURCE_PATH.read_text(encoding="utf-8")
+def _drift_report(rendered: str, committed: str) -> str:
+    """Return a short unified diff naming the generated file, or ``""``."""
+    if rendered == committed:
+        return ""
+    diff = difflib.unified_diff(
+        committed.splitlines(keepends=True),
+        rendered.splitlines(keepends=True),
+        fromfile=f"{GENERATED_RELPATH} (committed)",
+        tofile=f"{GENERATED_RELPATH} (rendered from docs/api/openapi.json)",
+        n=1,
+    )
+    lines = list(diff)
+    shown = "".join(lines[:40])
+    more = f"... {len(lines) - 40} more diff lines\n" if len(lines) > 40 else ""
+    return (
+        f"{GENERATED_RELPATH} is stale; run "
+        "`python scripts/generate_rest_clients.py`.\n" + shown + more
+    )
+
+
+@pytest.fixture
+def scratch_client(tmp_path, monkeypatch) -> Path:
+    """Point the generator at a scratch copy of the committed client."""
+    output = tmp_path / GENERATED_RELPATH
+    output.parent.mkdir(parents=True)
+    output.write_text(SDK_SOURCE_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setattr(generator, "ROOT", tmp_path)
+    monkeypatch.setitem(
+        generator.TARGETS, "typescript", (output, generator.render_typescript)
+    )
+    return output
+
+
+def test_committed_typescript_client_matches_the_rendered_client() -> None:
+    rendered = generator.render_typescript(_document())
+    committed = SDK_SOURCE_PATH.read_text(encoding="utf-8")
+
+    report = _drift_report(rendered, committed)
+
+    assert not report, report
+
+
+def test_hand_edited_client_fails_the_diff_with_the_file_name(
+    scratch_client, capsys
+) -> None:
+    committed = scratch_client.read_text(encoding="utf-8")
+    edited = committed.replace("async piiDeidentify(", "async piiDeidentifyNow(", 1)
+    assert edited != committed
+    scratch_client.write_text(edited, encoding="utf-8")
+
+    report = _drift_report(generator.render_typescript(_document()), edited)
+    assert report.startswith(f"{GENERATED_RELPATH} is stale")
+    assert "piiDeidentifyNow" in report
+
+    assert generator.main(["--check", "--target", "typescript"]) == 1
+    assert GENERATED_RELPATH in capsys.readouterr().err
+
+
+def test_openapi_change_without_regeneration_fails_the_diff(
+    scratch_client, tmp_path, capsys
+) -> None:
+    document = _document()
+    document["paths"]["/livez"]["get"]["operationId"] = "synthetic_probe_livez_get"
+    changed = tmp_path / "openapi.json"
+    changed.write_text(json.dumps(document), encoding="utf-8")
+
+    report = _drift_report(
+        generator.render_typescript(document),
+        scratch_client.read_text(encoding="utf-8"),
+    )
+    assert report.startswith(f"{GENERATED_RELPATH} is stale")
+    assert "syntheticProbe" in report
 
     assert (
-        "export type FixedOptionDecisionBody =\n"
-        "  | FixedOptionDecisionRequest\n"
-        "  | OpenAIDecisionsRequest;\n"
-    ) in source
-    assert re.search(
-        r"async fixedOptionDecision\(\s*body: FixedOptionDecisionBody,\s*"
-        r"params\?: FixedOptionDecisionParams,\s*options\?: RequestOptions,\s*\): "
-        r"Promise<FixedOptionDecisionResponse> \{\s*return this\.call<"
-        r"FixedOptionDecisionResponse>\(\s*\{\s*method: \"POST\",\s*"
-        r"path: \"/v1/decisions\"",
-        source,
+        generator.main(["--check", "--target", "typescript", "--openapi", str(changed)])
+        == 1
+    )
+    error = capsys.readouterr().err
+    assert GENERATED_RELPATH in error
+    assert "synthetic_probe" not in error
+
+
+def test_regenerating_after_an_openapi_change_clears_the_drift(
+    scratch_client, tmp_path
+) -> None:
+    document = _document()
+    document["paths"]["/livez"]["get"]["operationId"] = "synthetic_probe_livez_get"
+    changed = tmp_path / "openapi.json"
+    changed.write_text(json.dumps(document), encoding="utf-8")
+
+    assert generator.main(["--target", "typescript", "--openapi", str(changed)]) == 0
+    assert (
+        generator.main(["--check", "--target", "typescript", "--openapi", str(changed)])
+        == 0
+    )
+    assert not _drift_report(
+        generator.render_typescript(document),
+        scratch_client.read_text(encoding="utf-8"),
     )
 
 
@@ -138,11 +182,13 @@ def test_typescript_client_api_baseline_is_committed_and_gated_in_ci() -> None:
         "workflow-client.d.ts",
     ):
         assert f"\n// {declaration_file}\n" in baseline, declaration_file
-    for method_name in set(CLIENT_METHOD_BY_PATH.values()):
+    for operation in generator.collect_operations(_document()):
+        method_name = generator.camel_case(operation.base_name)
         assert re.search(rf"^ {{4}}{method_name}\(", baseline, re.MULTILINE), (
             method_name
         )
     for script in (
+        "generate:check",
         "typecheck",
         "build",
         "test:workflow",
@@ -152,6 +198,27 @@ def test_typescript_client_api_baseline_is_committed_and_gated_in_ci() -> None:
     ):
         assert f"npm --prefix clients/typescript run {script}" in commands, script
     assert "npm ci --prefix clients/typescript" in commands
+
+
+def test_typescript_drift_check_runs_in_ci_before_the_build() -> None:
+    package = json.loads(SDK_PACKAGE_PATH.read_text(encoding="utf-8"))
+    ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text("utf-8"))
+    job = ci["jobs"]["typescript-rest-client"]
+    runs = [step.get("run", "") for step in job["steps"]]
+    check = next(i for i, run in enumerate(runs) if "run generate:check" in run)
+    build = next(i for i, run in enumerate(runs) if "run build" in run)
+
+    assert package["scripts"]["generate"] == (
+        "python3 ../../scripts/generate_rest_clients.py --target typescript"
+    )
+    assert package["scripts"]["generate:check"] == (
+        "python3 ../../scripts/generate_rest_clients.py --target typescript --check"
+    )
+    assert check < build
+    # The job must run for every pull request, so a change to the client or to
+    # docs/api/openapi.json can never skip it.
+    assert "if" not in job
+    assert "paths" not in ci[True]["pull_request"]
 
 
 def test_typescript_pii_languages_match_core_and_openapi() -> None:
@@ -201,32 +268,3 @@ def test_typescript_client_error_mapping_is_implemented_and_documented() -> None
     assert "error.code" in readme
     assert "error.message" in readme
     assert "error.details" in readme
-
-
-def _first_operation(path_item: dict[str, Any]) -> dict[str, Any]:
-    for method_name in ("get", "post", "put", "patch", "delete"):
-        operation = path_item.get(method_name)
-        if operation is not None:
-            return operation
-    raise AssertionError(f"No HTTP operation found in path item: {path_item}")
-
-
-def _request_schemas(operation: dict[str, Any]) -> list[dict[str, Any]]:
-    request_body = operation.get("requestBody")
-    if request_body is None:
-        return []
-
-    content = request_body["content"]["application/json"]
-    schema = content["schema"]
-    # A negotiated body lists one variant per accepted shape.
-    return [_resolve(variant) for variant in schema.get("oneOf", [schema])]
-
-
-def _resolve(schema: dict[str, Any]) -> dict[str, Any]:
-    ref = schema.get("$ref")
-    if not ref:
-        return schema
-
-    schema_name = ref.removeprefix("#/components/schemas/")
-    spec = json.loads(OPENAPI_PATH.read_text(encoding="utf-8"))
-    return spec["components"]["schemas"][schema_name]
