@@ -891,6 +891,13 @@ def render_conformance_matrix(
         "> Synthetic, offline regression coverage for authorization boundaries. "
         "This is not a certification claim.",
         "",
+        "These cases cover the PHI-capable `openmed-mcp` server, which runs over "
+        "stdio or listens on a loopback address behind an authenticated proxy. The "
+        "PHI-free `openmed-med-codes` server has no authorization layer: it "
+        "lists only `phi_free`, read-only, closed-world tools and refuses "
+        "patient-like input. Its boundary and tests are described in the "
+        "[threat model](mcp-threat-model.md#med-codes-boundary).",
+        "",
         "| Case | Protocol behavior | Boundary | Declared outcome |",
         "| --- | --- | --- | --- |",
     ]

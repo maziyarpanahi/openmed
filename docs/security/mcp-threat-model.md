@@ -1,8 +1,9 @@
 # MCP clinical gateway threat model and deployment guide
 
-This document describes the security boundary for the OpenMed MCP gateway. It
-is a design and deployment aid, not a substitute for a local risk assessment,
-an identity-provider review, or clinical governance.
+This document describes the security boundaries of OpenMed's two MCP servers:
+the PHI-capable `openmed-mcp` gateway and the PHI-free `openmed-med-codes`
+server. It is a design and deployment aid, not a substitute for a local risk
+assessment, an identity-provider review, or clinical governance.
 
 ## Security objectives
 
@@ -27,6 +28,8 @@ by an approved audit workflow.
 | Remote MCP client to gateway | The network and client are untrusted | Token substitution, wrong audience, missing scope, replay, credential leakage | HTTPS, protected-resource metadata, RFC 8707 binding, per-tool scopes, safe errors |
 | Gateway to an upstream service | The upstream is a separate trust domain | Bearer-token passthrough, PHI or tool-payload leakage | Allowlisted headers, separate upstream credentials, no inbound token forwarding |
 | Authorization server to gateway | Metadata and tokens are independently operated | Downgrade, issuer mix-up, weak OAuth client | HTTPS metadata, issuer/resource equality, S256 PKCE, exact redirect URI checks |
+| Network to the PHI-capable gateway | Anything beyond loopback is untrusted | Direct exposure of PHI-capable tools | Non-loopback binds refused at startup; stdio-only container and manifest |
+| Hosted agent to the med-codes server | The client and network may be untrusted; the server holds no PHI | Patient text sent as a term or code, PHI-capable code loaded into the server, restricted vocabularies exposed | `phi_free`-only registry, input refusals, import isolation, restricted-system refusal |
 
 Prompt-injection detection is a defense-in-depth signal. It does not grant
 access, override a scope decision, or make a state-changing tool safe by
@@ -85,6 +88,55 @@ claim for the configured MCP resource; a token for another resource is
 rejected. Scope checks are exact, with only explicitly configured namespace
 wildcards supported.
 
+## PHI-free med-codes boundary {#med-codes-boundary}
+
+OpenMed splits its MCP surface along one boundary: patient text goes only to
+`openmed-mcp`, which stays local, and code lookups go to `openmed-med-codes`,
+which may serve hosted agents. The two servers are separate console scripts
+with separate tool registries, and nothing on the med-codes side can reach the
+PHI-capable side.
+
+The med-codes side of the boundary holds because:
+
+- **Only PHI-free tools.** The med-codes registry accepts a tool only if it is
+  declared `phi_free`, read-only, non-destructive and closed-world; anything
+  else fails registration. Listed tools carry that data class in their
+  metadata.
+- **Patient-like input is refused.** Codes must match their system's format.
+  Terms are capped at 120 characters and 12 words, must be one line, may not
+  hold a number of six or more digits, and are refused when the deterministic
+  safety sweep finds a structured identifier. Refusals carry codes, argument
+  names and identifier categories, never the input, and the server logs no
+  tool arguments or client-chosen tool names.
+- **Import isolation.** Importing or running med-codes never loads
+  `openmed.mcp.server`, `openmed.mcp.tool_registry`, `openmed.core.pii`,
+  `openmed.clinical`, `openmed.service.privacy_gateway`, `openmed.agent`, or a
+  model runtime.
+- **No restricted vocabularies.** Code systems come only from release files the
+  operator supplies and the bundled CC0 crosswalks. SNOMED CT, CPT and UMLS are
+  refused through the same restricted-system table clinical grounding uses.
+- **`openmed-mcp` stays local.** It refuses non-loopback binds, its container
+  speaks stdio only, and its registry manifest declares stdio only.
+
+These tests hold the boundary:
+
+| Test | What it proves |
+| --- | --- |
+| `tests/unit/mcp/test_med_codes_server.py` | Only `phi_free` tools are listed; malformed codes, over-long terms, multi-line terms and identifiers are refused before any lookup; refusals and logs never contain the input; restricted systems are refused |
+| `tests/unit/mcp/test_med_codes_isolation.py` | A clean interpreter that imports or serves med-codes loads no PHI-capable module; a static scan catches lazy imports; a `phi_capable` spec cannot register |
+| `tests/unit/mcp/test_mcp_local_bind.py` | `openmed-mcp` refuses every non-loopback host from the CLI, the environment and Python |
+| `tests/unit/mcp/test_mcp_container.py` | The MCP image and Compose services expose no port and run stdio |
+| `tests/unit/mcp/test_mcp_manifests.py` | The `openmed-mcp` manifest declares stdio only; the med-codes manifest lists only `phi_free` tools |
+| `tests/unit/mcp/test_mcp_docs.py` | No documented snippet binds `openmed-mcp` beyond loopback, and examples use synthetic values |
+
+Residual risks: the deterministic sweep finds structured identifiers, not
+person names, so a client can still paste a name into a term; the caps keep
+such input short, nothing echoes or logs it, and agents must be told to send
+codes and short terms only. Med-codes has no authorization layer of its own.
+When it serves other hosts, put an authenticating gateway in front of it if
+the vocabulary licenses or your policy require one, and check that each loaded
+release may be served that way.
+
 ## PHI and credential boundaries
 
 - Keep PHI on the local side of the gateway unless a separately reviewed
@@ -118,6 +170,10 @@ not as proof that authorization was bypassed.
 ## Deployment checklist
 
 - [ ] Stdio is used for local/offline workflows unless remote access is needed.
+- [ ] Hosted agents connect only to `openmed-med-codes`; `openmed-mcp` runs
+      over stdio or on a loopback address behind an authenticated proxy.
+- [ ] Every vocabulary release loaded into a networked med-codes server is
+      licensed for that use.
 - [ ] Every non-local resource and authorization URL uses HTTPS.
 - [ ] Protected-resource metadata and authorization-server metadata agree on
       the resource and issuer.
