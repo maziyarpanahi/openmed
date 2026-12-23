@@ -1,0 +1,150 @@
+"""The data-class matrix: which data may reach which egress class.
+
+A model call carries one :class:`DataClass` and its provider has one
+:class:`~openmed.service.model_router.providers.EgressClass`. The matrix is
+fixed:
+
+* ``value_free`` data may reach every egress class.
+* ``redacted_text`` may reach ``local_only`` and ``loopback`` providers, and
+  ``private_network`` or ``public_internet`` providers only when the outbound
+  tripwire passed on it.
+* ``raw_text`` reaches an in-process ``local_only`` provider, or a
+  ``loopback`` provider when the route sets ``allow_raw_text = true``. It never
+  reaches ``private_network`` or ``public_internet``.
+
+No route can override the remote rule: a table whose route would let raw text
+reach a ``private_network`` or ``public_internet`` provider, even as a
+fallback, fails validation.
+
+:func:`data_class_denial` answers the per-call question with a stable reason
+code, and :func:`route_policy_violation` answers the load-time question for a
+route and its providers.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from enum import Enum
+from typing import Final, Optional
+
+from openmed.service.model_router.providers import EgressClass
+
+
+class DataClass(str, Enum):
+    """What a request carries, from least to most sensitive.
+
+    * ``value_free``: codes, counts, digests and other value-free fields.
+    * ``redacted_text``: text that went through local redaction.
+    * ``raw_text``: text that may hold identifiers.
+    """
+
+    VALUE_FREE = "value_free"
+    REDACTED_TEXT = "redacted_text"
+    RAW_TEXT = "raw_text"
+
+
+DATA_CLASS_DENIAL_CODES: Final = frozenset(
+    {"raw_text_not_permitted", "tripwire_not_passed"}
+)
+"""Reason codes :func:`data_class_denial` returns."""
+
+ROUTE_POLICY_VIOLATION_CODES: Final = frozenset(
+    {
+        "allow_raw_text_required",
+        "raw_text_flag_mismatch",
+        "raw_text_to_remote_provider",
+    }
+)
+"""Reason codes :func:`route_policy_violation` returns."""
+
+REMOTE_EGRESS_CLASSES: Final = frozenset(
+    {EgressClass.PRIVATE_NETWORK, EgressClass.PUBLIC_INTERNET}
+)
+"""Egress classes that never receive raw text and need a passing tripwire."""
+
+
+def data_class_denial(
+    data_class: DataClass,
+    egress_class: EgressClass,
+    *,
+    allow_raw_text: bool = False,
+    tripwire_passed: bool = False,
+) -> Optional[str]:
+    """Return why ``data_class`` may not reach ``egress_class``, if it may not.
+
+    Args:
+        data_class: Data class of the content the provider would receive.
+        egress_class: Egress class of the provider.
+        allow_raw_text: Whether the route opted in to raw text for a
+            ``loopback`` provider. It never widens ``private_network`` or
+            ``public_internet``.
+        tripwire_passed: Whether the outbound tripwire ran on the redacted
+            content and found nothing. Only the literal ``True`` counts.
+
+    Returns:
+        ``None`` when the matrix allows the call, ``raw_text_not_permitted``
+        for raw text outside ``local_only`` and opted-in ``loopback``, or
+        ``tripwire_not_passed`` for redacted text to a remote provider whose
+        tripwire did not pass.
+    """
+
+    data_class = DataClass(data_class)
+    egress_class = EgressClass(egress_class)
+    if data_class is DataClass.VALUE_FREE:
+        return None
+    if data_class is DataClass.RAW_TEXT:
+        if egress_class is EgressClass.LOCAL_ONLY:
+            return None
+        if egress_class is EgressClass.LOOPBACK and allow_raw_text is True:
+            return None
+        return "raw_text_not_permitted"
+    if egress_class in REMOTE_EGRESS_CLASSES and tripwire_passed is not True:
+        return "tripwire_not_passed"
+    return None
+
+
+def route_policy_violation(
+    data_class: DataClass,
+    allow_raw_text: bool,
+    provider_egress_classes: Iterable[EgressClass],
+) -> Optional[str]:
+    """Return why a route breaks the matrix at load, if it does.
+
+    Every provider of a route, fallbacks included, must be able to receive the
+    most sensitive data class the route accepts.
+
+    Args:
+        data_class: The route's ``data_class``.
+        allow_raw_text: The route's ``allow_raw_text`` flag.
+        provider_egress_classes: Egress classes of the route's providers.
+
+    Returns:
+        ``None`` for a valid route; ``raw_text_flag_mismatch`` when
+        ``allow_raw_text`` is set on a route that does not accept raw text;
+        ``raw_text_to_remote_provider`` when a raw-text route lists a
+        ``private_network`` or ``public_internet`` provider; or
+        ``allow_raw_text_required`` when a raw-text route lists a
+        ``loopback`` provider without ``allow_raw_text``.
+    """
+
+    data_class = DataClass(data_class)
+    egress_classes = [EgressClass(value) for value in provider_egress_classes]
+    if allow_raw_text and data_class is not DataClass.RAW_TEXT:
+        return "raw_text_flag_mismatch"
+    if data_class is not DataClass.RAW_TEXT:
+        return None
+    if any(egress in REMOTE_EGRESS_CLASSES for egress in egress_classes):
+        return "raw_text_to_remote_provider"
+    if not allow_raw_text and EgressClass.LOOPBACK in egress_classes:
+        return "allow_raw_text_required"
+    return None
+
+
+__all__ = [
+    "DATA_CLASS_DENIAL_CODES",
+    "REMOTE_EGRESS_CLASSES",
+    "ROUTE_POLICY_VIOLATION_CODES",
+    "DataClass",
+    "data_class_denial",
+    "route_policy_violation",
+]
