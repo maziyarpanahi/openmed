@@ -1,4 +1,4 @@
-"""Offline ``openmed migrate`` commands for stored OpenMed records.
+"""Offline ``openmed migrate`` commands for stored records and source code.
 
 * ``check`` reads one JSON record, identifies its schema id and version,
   resolves a chain through the record migration registry, runs it in memory
@@ -6,9 +6,12 @@
 * ``records --dry-run`` does the same for every ``.json`` and ``.jsonl``
   record under a directory and prints aggregate counts per schema id, version
   and outcome (see :mod:`openmed.cli.migrate_records`).
+* ``code`` rewrites the Python aliases removed in OpenMed 5.0 and prints a
+  unified diff, or replaces the files with ``--write`` (see
+  :mod:`openmed.cli.migrate_code`).
 
-Nothing is written: the input file is opened read-only and the migrated record
-is discarded. Output contains schema ids, versions, counts, digests and JSON
+The record commands write nothing: the input file is opened read-only and the
+migrated record is discarded. Output contains schema ids, versions, counts, digests and JSON
 Pointer field paths only; record values and file paths never appear.
 
 Exit codes follow ``docs/output-formatting.md``: ``0`` when the record is
@@ -51,7 +54,7 @@ def add_migrate_command(subparsers: argparse._SubParsersAction) -> None:
 
     parser = subparsers.add_parser(
         "migrate",
-        help="Dry-run stored-record migrations without writing any file.",
+        help="Dry-run stored-record migrations and rewrite removed Python aliases.",
     )
     commands = parser.add_subparsers(dest="migrate_command")
 
@@ -83,6 +86,15 @@ def add_migrate_command(subparsers: argparse._SubParsersAction) -> None:
     add_records_arguments(records)
     records.set_defaults(handler=_handle_records)
 
+    from .migrate_code import add_code_arguments
+
+    code = commands.add_parser(
+        "code",
+        help="Rewrite Python aliases removed in 5.0; prints a diff unless --write.",
+    )
+    add_code_arguments(code)
+    code.set_defaults(handler=_handle_code)
+
 
 def _registry() -> MigratorRegistry:
     from openmed.core.record_migrations import default_registry
@@ -94,6 +106,12 @@ def _handle_records(args: argparse.Namespace) -> int:
     from .migrate_records import handle_records
 
     return handle_records(args)
+
+
+def _handle_code(args: argparse.Namespace) -> int:
+    from .migrate_code import handle_code
+
+    return handle_code(args)
 
 
 def _handle_check(args: argparse.Namespace) -> int:
