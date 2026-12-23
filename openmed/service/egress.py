@@ -3,8 +3,9 @@
 Every OpenMed adapter that can open an outbound connection asks this module
 for an :class:`EgressDecision` before it serializes a request body or opens a
 transport: webhook callbacks, KServe remote inference, SMART backend services
-and FHIR Bulk Data, the OpenHIM mediator, the privacy gateway, the OTLP trace
-exporter, and MCP OAuth metadata discovery (see :data:`ADAPTER_COVERAGE`).
+and FHIR Bulk Data, the OpenHIM mediator, the privacy gateway and privacy-proxy
+upstreams, the OTLP trace exporter, and MCP OAuth metadata discovery (see
+:data:`ADAPTER_COVERAGE`).
 A decision is scoped to one adapter, purpose, data class, credential class,
 destination, deadline, and byte budget. Absence of a decision is denial.
 
@@ -2016,6 +2017,14 @@ ADAPTER_COVERAGE: tuple[AdapterCoverage, ...] = (
         EgressAdapter.PRIVACY_GATEWAY,
         frozenset({EgressPurpose.PRIVACY_GATEWAY}),
         "every forwarded prompt, before body serialization",
+        "pinned httpx transport",
+    ),
+    AdapterCoverage(
+        "openmed.service.privacy_proxy.upstreams",
+        EgressAdapter.PRIVACY_GATEWAY,
+        frozenset({EgressPurpose.PRIVACY_GATEWAY}),
+        "every privacy-proxy upstream call, before the credential is read "
+        "or the body is serialized",
         "pinned httpx transport",
     ),
     AdapterCoverage(
