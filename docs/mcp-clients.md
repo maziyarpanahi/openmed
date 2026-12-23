@@ -456,6 +456,6 @@ unless an authenticated network boundary is already in place.
 ## Python authorization configuration
 
 Pass an existing `MCPAuthorizationConfig` as
-`create_mcp_server(authorization_config=config)`. The `auth_config` alias
-emits a deprecation warning in 4.3 and is scheduled for removal in 5.0.
-Supplying both configuration names raises a configuration error.
+`create_mcp_server(authorization_config=config)`. OpenMed 5.0 removed the
+4.3 `auth_config` alias, so passing it raises `TypeError`; see
+[MCP authorization alias](migration/4.3-to-5.0.md#mcp-auth-config-alias).

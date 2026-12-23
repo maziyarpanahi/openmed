@@ -5,7 +5,8 @@
     "openmed.StreamingDeidentifier": "5.0 removes the shift_dates boolean alias from StreamingDeidentifier, deprecated since 4.3 with removal in 5.0; use method=\"shift_dates\". See docs/migration/4.3-to-5.0.md#date-shift-boolean-alias.",
     "openmed.adeidentify": "5.0 removes the shift_dates boolean alias from adeidentify, deprecated since 4.3 with removal in 5.0; use method=\"shift_dates\". See docs/migration/4.3-to-5.0.md#date-shift-boolean-alias.",
     "openmed.deidentify": "5.0 removes the shift_dates boolean alias from deidentify, deprecated since 4.3 with removal in 5.0; use method=\"shift_dates\". See docs/migration/4.3-to-5.0.md#date-shift-boolean-alias.",
-    "openmed.interop.PrivacyGatewayConfig": "5.0 removes the shift_dates boolean alias from PrivacyGatewayConfig, deprecated since 4.3 with removal in 5.0; use method=\"shift_dates\". See docs/migration/4.3-to-5.0.md#date-shift-boolean-alias."
+    "openmed.interop.PrivacyGatewayConfig": "5.0 removes the shift_dates boolean alias from PrivacyGatewayConfig, deprecated since 4.3 with removal in 5.0; use method=\"shift_dates\". See docs/migration/4.3-to-5.0.md#date-shift-boolean-alias.",
+    "openmed.mcp.create_mcp_server": "5.0 removes the auth_config alias of create_mcp_server, deprecated since 4.3 with removal in 5.0; pass authorization_config. See docs/migration/4.3-to-5.0.md#mcp-auth-config-alias."
   },
   "experimental_reclassifications": {}
 }

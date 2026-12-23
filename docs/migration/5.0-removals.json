@@ -142,8 +142,8 @@
     "since": "4.3",
     "remove_in": "5.0",
     "replacement": "create_mcp_server(authorization_config=config)",
-    "status": "deprecated",
-    "migration_anchor": "docs/mcp-clients.md#python-authorization-configuration"
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#mcp-auth-config-alias"
   },
   {
     "id": "fhir-bulk-module",
