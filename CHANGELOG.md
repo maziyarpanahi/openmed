@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-22
+
+OpenMed 4.3 is the long-term-support line for regulated deployments that pin
+4.x. Every capability now carries a reviewed intended-use declaration and
+regulatory tier, and validation evidence packs bind each capability to its
+evidence lanes, can be signed with Ed25519 and verify offline. Restricted
+capabilities need an explicit clinician scope in Python, Swift and Android,
+review content waits for an acknowledged notice, and hosts can show offline
+crisis guidance. The release also adds shadow-mode comparison, a
+corrective-action ledger, coordinated subject withdrawal, composed and
+free-text quasi-identifier risk scoring, EU evidence tooling and credentialed
+evaluation lanes that run on user-supplied corpora and report aggregates only.
+
+Every change planned for 5.0 now ships a deprecation, tracked in the
+[removals ledger](docs/migration/5.0-removals.json). See the
+[upgrade guide](docs/migration/4.2-to-4.3.md) for changes affecting existing
+clients. The 4.3 line receives security and recall-backstop fixes through
+February 2028 under the [backport policy](docs/release/lts-backport-policy.md).
+
+This release ships the G1a certification tooling but certifies no recall on
+credentialed data, and no independent review of the assurance documents has
+been recorded yet.
+
 ### Added
 
 - Define versioned intended-use declarations: four regulatory tiers, their
@@ -218,6 +241,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The PHI-capable MCP server warns when Streamable HTTP or SSE starts on a
   non-loopback listener. OpenMed 5.0 will refuse that bind. For remote access,
   place the loopback listener behind an authenticated reverse proxy (#5269).
+
+### Fixed
+
+- Keep `request_limits_from_env`, `request_body_read_limits_from_env`,
+  `service_log_config_from_env` and `service_tracing_from_env` importable from
+  `openmed.service.app`, as the 4.2-to-4.3 migration guide documents. The
+  settings-registry change had dropped these 4.2 import paths. They warn on
+  call and leave in 5.0 with their home modules.
+- The release API-surface diff now counts members a public class inherits
+  from a base class in the same module. Moving `HashChainAuditLog`'s methods
+  onto a private base is no longer reported as a removal.
+- The SDK readiness check accepts a first intended-use declaration
+  (`capability` with its registered `regulatory_tier`) on an unchanged model
+  row. Changing a classification a row already carries still fails the check.
 
 ### Security
 

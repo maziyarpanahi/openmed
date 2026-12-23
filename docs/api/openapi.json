@@ -3828,7 +3828,7 @@
   "info": {
     "description": "Hardened REST API for OpenMed text analysis and PII workflows.",
     "title": "OpenMed REST API",
-    "version": "4.2.0"
+    "version": "4.3.0"
   },
   "openapi": "3.1.0",
   "paths": {
