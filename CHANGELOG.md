@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add `openmed.service.model_router` provider declarations: each `ProviderSpec` names an API shape, endpoint, credential-file reference and a required egress class (`local_only`, `loopback`, `private_network`, `public_internet`) that is checked against the endpoint without DNS, `ProviderRegistry` denies undeclared providers with `provider_not_declared`, and each provider projects onto a value-free capability entry and the egress-policy request (#5134).
+- Add `openmed.service.model_router.routes`: a `RouteTable` maps a surface,
+  task and model alias to an ordered provider list with a data-class
+  requirement, and `RouteTable.resolve` returns a deterministic `RouteDecision`
+  (allow or deny, reason code, route id, provider id, egress class, table
+  digest). Resolution denies by default with `no_route`, `invalid_context` or
+  `data_class_not_allowed`, never raises, and `RouteDecision.to_safe_dict()`
+  carries no request text (#5135).
 
 ## [4.3.0] - 2026-12-22
 
