@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `openmed.redact`, which redacts PII and secrets in one call and returns
+  one merged, value-free span set with label, offsets and source detector.
+  A secret finding wins over an overlapping credential-labelled PII span,
+  otherwise the longer span wins, and `pii=False` loads no model (#5154).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
