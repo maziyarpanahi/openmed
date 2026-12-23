@@ -597,6 +597,21 @@
     },
     {
       "classification": "operational",
+      "function": "_SdkErrorShapeMiddleware.__call__.send_shaped",
+      "module": "openmed.service.privacy_proxy.app"
+    },
+    {
+      "classification": "operational",
+      "function": "MessagesUpstream.__call__",
+      "module": "openmed.service.privacy_proxy.messages_upstream"
+    },
+    {
+      "classification": "operational",
+      "function": "MessagesUpstream._send",
+      "module": "openmed.service.privacy_proxy.messages_upstream"
+    },
+    {
+      "classification": "operational",
       "function": "ResponseHeadersMiddleware.__call__.send_with_headers",
       "module": "openmed.service.response_headers"
     },

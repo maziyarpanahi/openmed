@@ -59,6 +59,24 @@ asynchronous iterable of either. Placeholder tokens split across chunks are
 buffered until they can be restored; the replacement map itself is never sent
 as an event.
 
+## Tool calls
+
+The proxy keeps OpenAI tool-call metadata as a protocol boundary rather than
+free text. Function `name` values under `tools`, `tool_calls` and legacy
+`function_call`, plus call `id` and `tool_call_id`, are forwarded byte for
+byte so calls remain linked to their results. Values inside
+`function.arguments` are not: the field must contain a JSON string. The proxy
+parses it, redacts every string leaf, and writes the result back as compact,
+deterministically ordered JSON. Missing, non-string, malformed or
+NaN-bearing arguments are rejected before the transport with HTTP 400 and
+reason `tool_arguments_invalid`; the response does not echo the argument
+value.
+
+For non-streaming responses, tool-call arguments are restored structurally
+rather than with raw text substitution, so quotes, backslashes and other JSON
+escapes remain valid. An invalid transport response fails closed with HTTP
+502 and the same reason.
+
 ## Model routing
 
 Every completion request is resolved to a model-router decision before any
@@ -673,10 +691,11 @@ Authentication reuses the REST service settings and is off unless
 (`OPENMED_SERVICE_AUTH_API_KEYS`) and JWT bearer tokens
 (`OPENMED_SERVICE_AUTH_JWKS` or `OPENMED_SERVICE_AUTH_JWKS_FILE`) work as
 described in [REST authentication](../serving/authentication.md). The
-completion, Responses and embeddings routes require the `pii:write` scope, the same scope
-as `POST /privacy-gateway/complete`. They require credentials even when
-`OPENMED_SERVICE_AUTH_DENY_BY_DEFAULT=false`. To use other scopes, pass an
-`auth_config` whose `route_scopes` already lists the routes.
+chat-completions, Responses, embeddings, Decisions and Messages routes require
+the `pii:write` scope, the same scope as `POST /privacy-gateway/complete`.
+They require credentials even when `OPENMED_SERVICE_AUTH_DENY_BY_DEFAULT=false`.
+To use other scopes, pass an `auth_config` whose `route_scopes` already lists
+those routes.
 
 ```bash
 OPENMED_SERVICE_AUTH_ENABLED=true \
@@ -697,24 +716,86 @@ read them without sending a request. They hold no raw credentials.
 
 ## Error codes
 
-Proxy errors share one envelope:
-`{"error": {"code": ..., "message": ..., "details": {"reason": ...}}}`. The
-message is fixed, and no error carries message text, placeholders or the
-replacement map.
+Each route answers errors in the shape its client SDK parses, so an SDK
+raises its typed error with the refusal reason instead of a parse failure.
+The status code is the same on every route, the message is fixed, and no
+error carries request text, placeholders or the replacement map.
+
+The chat-completions, Responses, embeddings and Decisions routes use the
+OpenAI error shape. It keeps the 4.x
+OpenMed fields `code`, `message` and `details`, so existing clients that read
+`error.details.reason` keep working:
+
+```json
+{
+  "error": {
+    "message": "Privacy proxy request failed",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": "privacy_proxy_invalid_request",
+    "openmed_reason": "stream_invalid",
+    "details": {"reason": "stream_invalid"}
+  }
+}
+```
+
+The Messages routes use the Messages error shape, with the OpenMed code and
+reason under namespaced keys:
+
+```json
+{
+  "type": "error",
+  "error": {
+    "type": "invalid_request_error",
+    "message": "Privacy proxy request failed",
+    "openmed_code": "privacy_proxy_invalid_request",
+    "openmed_reason": "max_tokens_invalid"
+  }
+}
+```
+
+Read `openmed_reason` for the stable reason code. The error `type` follows
+the status code:
+
+| Status | OpenAI `type` (OpenAI-shaped routes) | Messages `type` (`/v1/messages`) |
+| --- | --- | --- |
+| 400, 408, 415 | `invalid_request_error` | `invalid_request_error` |
+| 401 | `authentication_error` | `authentication_error` |
+| 403 | `permission_error` | `permission_error` |
+| 413 | `invalid_request_error` | `request_too_large` |
+| 429 | `rate_limit_error` | `rate_limit_error` |
+| 502, 503 | `server_error` | `api_error` |
+| 504 | `server_error` | `timeout_error` |
+
+Host, authentication and body-size rejections happen before routing, in the
+shared service envelope. On the chat-completions, Responses, embeddings,
+Decisions and Messages routes (with and without `/v1`) the proxy re-renders
+them in the route's shape, keeping their status and headers such as
+`WWW-Authenticate` and `Retry-After`. Their `openmed_reason` is the shared
+error code, for example `authentication_required` or
+`request_size_exceeded`. `GET /health` and unknown paths are not changed.
+
+Errors raised after a stream has started use the same shapes. A chat stream
+ends with a `data:` event holding the OpenAI-shaped error. The Messages route
+does not stream yet; `messages_stream_error_event` in
+`openmed.service.privacy_proxy.messages` builds the `event: error` frame,
+with the Messages-shaped error as its data, that a Messages stream ends with.
 
 | Status | Code | Reasons |
 | --- | --- | --- |
 | 400 | `bad_request` | Untrusted `Host` header (shared service envelope) |
 | 401 / 403 / 429 | `authentication_required`, `invalid_credentials`, `forbidden`, `auth_rate_limited` | Shared service auth envelope |
 | 413 | `request_size_exceeded` | Body over the byte limit (shared operational-limit envelope) |
-| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid`; also the reasons in [Responses API](#responses-api), [Embeddings](#embeddings) and [Decisions](#decisions) |
+| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid`, `tool_arguments_invalid`; also the reasons in [Responses API](#responses-api), [Embeddings](#embeddings), [Decisions](#decisions) and [Messages-shaped requests](#messages-shaped-requests) |
 | 413 | `privacy_proxy_limit_exceeded` | `message_count_exceeded`, `text_length_exceeded` |
 | 400 | `privacy_proxy_redaction_failed` | `redaction_failed`, `outbound_tripwire_detected`, `placeholder_collision` and policy reasons |
-| 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response`; for upstreams `upstream_redirect_refused`, `upstream_unauthorized`, `upstream_rate_limited`, `upstream_client_error`, `upstream_server_error`, `upstream_unexpected_status`, `upstream_unreachable`, `upstream_invalid_response`, `upstream_response_too_large`, `upstream_request_invalid`, `upstream_api_unsupported` |
-| 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk` and restoration reasons; for [Decisions](#decisions) `unexpected_placeholder`, `decisions_response_invalid` |
+| 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response`; for [remote upstreams](#remote-upstreams) `upstream_redirect_refused`, `upstream_unauthorized`, `upstream_rate_limited`, `upstream_client_error`, `upstream_server_error`, `upstream_unexpected_status`, `upstream_unreachable`, `upstream_invalid_response`, `upstream_response_too_large`, `upstream_request_invalid`, `upstream_api_unsupported`, and the reasons listed under [Messages API upstream](#messages-api-upstream) |
+| 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk`, `tool_arguments_invalid` and restoration reasons; for [Decisions](#decisions) `unexpected_placeholder`, `decisions_response_invalid` |
 | 502 | `privacy_proxy_error` | `privacy_proxy_error` (unexpected failure) |
-| 503 | `privacy_proxy_not_configured` | `missing_transport`, `receipt_key_unavailable` and the model-router reasons listed under [Model routing](#model-routing); for upstreams `egress_denied`, `upstream_credential_unavailable` |
-| 504 | `privacy_proxy_timeout` | `upstream_timeout` (upstreams) |
+| 503 | `privacy_proxy_not_configured` | `missing_transport`, `receipt_key_unavailable`, `upstream_credential_unavailable` and the model-router reasons listed under [Model routing](#model-routing); `egress_denied` for [remote upstreams](#remote-upstreams) |
+| 503 | `privacy_proxy_upstream_denied` | `egress_denied` from the [Messages API upstream](#messages-api-upstream) |
+| 504 | `privacy_proxy_timeout` | `upstream_timeout` from [remote upstreams](#remote-upstreams) |
+| 504 | `privacy_proxy_upstream_timeout` | `upstream_timeout` from the [Messages API upstream](#messages-api-upstream) |
 | Stream event | `privacy_proxy_timeout` | `stream_duration_exceeded` |
 
 These checks cover inbound requests only. With a route table, the model router
@@ -722,6 +803,183 @@ decides which provider receives the redacted payload; without one, the
 transport you inject decides. Use an upstream from
 [Remote upstreams](#remote-upstreams) to put remote calls under the egress
 policy.
+
+## Messages-shaped requests
+
+Clients built on the Anthropic Messages API shape can point their base URL at
+the proxy and use `POST /v1/messages` (or `POST /messages` when the base URL
+already ends in `/v1`). The same content-type rules apply.
+
+```json
+{
+  "model": "local-fixture",
+  "max_tokens": 256,
+  "system": "The patient is Avery Example.",
+  "messages": [
+    {"role": "user", "content": [{"type": "text", "text": "Call 555-0100."}]}
+  ]
+}
+```
+
+The proxy requires `model`, a positive integer `max_tokens`, and a non-empty
+`messages` list with `user` and `assistant` roles. `content` and `system` may
+be a string or a list of `text` blocks. The `system` text and every text block
+go through the same detector, outbound tripwire and placeholder map as the
+chat route. Extra text-block fields such as `citations` are not forwarded
+verbatim: their string leaves are redacted, except under `model`, `role` and
+`type` keys. `model`, `role`, `type`, `stop_sequences` and numeric fields are
+forwarded unchanged. Other string fields, such as `metadata`, are redacted the
+same way as on the chat route. Transport metadata carries `"api": "messages"`.
+
+Messages requests go through the [model router](#model-routing) like the
+other routes: with a route table, only a provider declared with the
+`messages` API shape (or an in-process `local_only` transport) may serve
+them, and any other provider is refused with `api_shape_unsupported` before
+anything is sent.
+
+### Tool calls and tool results
+
+Message `content` lists may also carry the tool traffic of an agent loop.
+Tool results are where fetched records usually enter a conversation, so both
+block types are redacted before the transport is called:
+
+- `tool_use` blocks keep `type`, `id` and `name` byte for byte. Every string
+  leaf of `input` is redacted, whatever its key, including keys named
+  `type` or `role`. Numbers, booleans, `null` and object keys are unchanged.
+- `tool_result` blocks keep `type`, `tool_use_id` and `is_error` byte for
+  byte, so the link to the matching `tool_use` survives redaction. String
+  `content` and the `text` of each text block in a `content` list are
+  redacted. A `tool_result` without `content` is forwarded as is.
+- Other fields on a tool block follow the shared rule: string leaves are
+  redacted, except under `model`, `role` and `type` keys.
+
+```json
+[
+  {"role": "assistant", "content": [
+    {"type": "tool_use", "id": "toolu_01", "name": "lookup_chart",
+     "input": {"patient": "Avery Example"}}
+  ]},
+  {"role": "user", "content": [
+    {"type": "tool_result", "tool_use_id": "toolu_01",
+     "content": "Avery Example, record MRN-0042."}
+  ]}
+]
+```
+
+An image, document or any other non-text block inside a `tool_result` is
+refused with `content_block_unsupported`, the same reason as a top-level
+media block, before the extractor or transport runs. Tool blocks are not
+accepted in `system`. A `tool_use` without a non-empty `id` and `name` or an
+object `input` returns `tool_use_invalid`; a `tool_result` without a
+non-empty `tool_use_id`, with a non-boolean `is_error`, or with `content`
+that is neither a string nor a list returns `tool_result_invalid`. The
+text-length limit counts every string the proxy sends to the detector,
+including tool-input text under `type` keys.
+
+Invalid requests return HTTP 400 with a stable `reason` such as
+`max_tokens_invalid`, `messages_required` or `message_role_invalid`, and no
+request text. Until their redaction rules exist, the route fails closed on
+other non-text content blocks (`content_block_unsupported`), on
+`"stream": true` (`stream_unsupported`) and on top-level `tools` or
+`tool_choice` (`tools_unsupported`), so a tool schema is never rewritten by
+the detector. The message-count and text-length limits apply here too.
+Inbound `x-api-key` and `Authorization` headers are never passed to the
+transport.
+
+A transport may return a Messages-shaped mapping, which is restored and
+returned as-is, or plain text, which is wrapped in a minimal `message`
+response with one text block.
+
+## Messages API upstream
+
+`MessagesUpstream` in `openmed.service.privacy_proxy.messages_upstream` is a
+transport that sends the redacted Messages request to a Messages API
+endpoint. It is opt-in: the proxy never builds one on its own, and it has no
+default endpoint.
+
+```python
+from openmed.service.privacy_proxy import create_app
+from openmed.service.privacy_proxy.messages_upstream import MessagesUpstream
+
+upstream = MessagesUpstream(
+    "https://llm.example.org",
+    credential_file="/run/secrets/messages_api_key",
+    anthropic_version="2023-06-01",
+)
+app = create_app(transport=upstream)
+```
+
+The base URL is the one Messages API clients use, without `/v1`; requests go
+to `<base_url>/v1/messages`. Each call runs in this order:
+
+1. The service egress policy decides the call first, with purpose
+   `privacy_gateway`, data class `deidentified_text` and credential class
+   `header`. A denial returns HTTP 503 with code
+   `privacy_proxy_upstream_denied` and reason `egress_denied`. No request is
+   built, the key file is not read and no connection is opened.
+2. The API key is read from the mounted secret file on every call, so a
+   rotated key needs no restart, and sent as `x-api-key`. The
+   `anthropic-version` header is the one pinned on the upstream. The client's
+   own key, version and other headers are never forwarded.
+3. The redacted body is serialized unchanged and checked against the rule's
+   byte budget.
+4. The request goes through the egress client, which connects only to checked
+   addresses, ignores proxy environment settings and never follows redirects.
+
+The egress policy needs a rule for the endpoint that allows credentials, for
+example:
+
+```json
+[{"purposes": ["privacy_gateway"], "destination": "https://llm.example.org",
+  "allow_credentials": true}]
+```
+
+See [Service egress policy](../serving/egress-policy.md) for modes and rule
+fields. Pin the version your requests are written for: newer API versions
+can reject fields older ones accepted (for example, `2026-10-21` rejects
+`temperature`, `top_p` and `top_k`).
+
+A streamed response is read as named server-sent events (`message_start`,
+`content_block_start`, `content_block_delta`, `content_block_stop`,
+`message_delta`, `message_stop`, `ping`). Each event is handed on as soon as
+it is complete, as its decoded object, so the proxy's restorer sees events in
+upstream order. An upstream `error` event ends the stream with
+`upstream_stream_error`; its text is not forwarded. The Messages route itself
+does not accept `"stream": true` yet.
+
+Upstream failures return HTTP 502 with code `privacy_proxy_transport_failed`
+and one of these reasons: `upstream_redirect_refused`,
+`upstream_unauthorized` (401 or 403), `upstream_rate_limited` (429),
+`upstream_client_error`, `upstream_server_error` (5xx, including 529),
+`upstream_unreachable`, `upstream_invalid_response`,
+`upstream_response_too_large`, `upstream_stream_error`,
+`upstream_request_invalid`, `upstream_api_unsupported` (a chat-completions
+request sent to this upstream) or `upstream_failed`. Missing or unsafe key
+files return 503 `privacy_proxy_not_configured` with
+`upstream_credential_unavailable`; timeouts return 504
+`privacy_proxy_upstream_timeout`. Upstream error bodies are never read or
+forwarded, since they can echo request text. Errors and logs carry reason
+codes and a SHA-256 digest of the base URL only; the HTTP client's own
+request logs are suppressed during upstream calls.
+
+## Verifying what leaves the proxy
+
+`tests/unit/service/privacy_proxy/test_egress_sentinels.py` plants a
+synthetic sentinel corpus (names, a record number, a phone number, an email
+address, a date and a secret) in every request location of both API shapes:
+system prompts, user text, multi-part text, tool-call arguments and
+`tool_use` inputs, tool results, earlier turns, request metadata, inbound
+headers and streaming requests. It captures everything the upstream receives,
+through an injected transport and through `httpx.MockTransport` behind the
+Messages API upstream (URL, headers and body), and fails if any sentinel
+appears, compared case-folded and with whitespace collapsed or removed. JSON
+held in strings, such as tool-call arguments, is decoded and searched too.
+Failures name the location path and sentinel id, never the value. The suite
+runs offline and refuses real socket connections.
+
+Tool-call and tool-use identifiers (`id`, `tool_call_id`, `tool_use_id`) and
+function and tool names are forwarded byte for byte so that calls and results
+stay linked. Do not put identifiers in them.
 
 This is a privacy boundary, not a compliance certification or a clinical
 decision system. Use synthetic fixtures in development and validate residual

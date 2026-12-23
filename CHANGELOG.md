@@ -196,6 +196,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `openmed.service.decision_screening` helper, and the chat, Responses,
   embeddings and Decisions receipts now come from one
   `openmed.service.privacy_proxy.receipts` module. (#5193)
+- `openmed.service.privacy_proxy` redacts tool traffic in Messages API
+  requests: every string leaf of a `tool_use` input and the string or text
+  block content of a `tool_result` are replaced before the transport is
+  called, while `id`, `name`, `tool_use_id` and `is_error` are kept byte for
+  byte. An image or other non-text block inside a tool result is refused with
+  `content_block_unsupported` (#5122).
+- `openmed.service.privacy_proxy.messages_upstream.MessagesUpstream` sends
+  redacted Messages requests to a Messages API endpoint. Every call needs an
+  egress-policy decision before the API key is read or the body is
+  serialized; the key comes from a mounted secret file, the
+  `anthropic-version` header is pinned in configuration, redirects are
+  refused, and streamed responses are passed on event by event. Errors carry
+  reason codes only (#5127).
 
 ### Changed
 
@@ -241,6 +254,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ReidentificationAuditTrail` take an optional `AuditChain`, `records` returns
   `AuditEventEntry` values, and the gateway receipt's `digests.audit_record`
   is the `sha256:` entry hash checked by `openmed audit verify-chain` (#5106).
+- `openmed.service.privacy_proxy` answers errors in the shape each client
+  SDK parses: the OpenAI error shape (`type`, `param`, `code`) on the
+  chat-completions routes and the Messages shape
+  (`{"type": "error", "error": {...}}`) on `/v1/messages`, including host,
+  authentication and body-size rejections and errors inside streams. Both
+  carry the OpenMed reason under `openmed_reason` and keep their status
+  codes; the chat shape keeps the 4.x `code`, `message` and `details` fields
+  (#5131).
 
 ### Removed
 
@@ -251,6 +272,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `openmed.interop.retrieval.ReidentificationAuditRecord` are removed. Verify a
   stored chain with `openmed.core.audit_chain.verify_chain` or
   `openmed audit verify-chain` (#5106).
+
+### Fixed
+
+- Preserve OpenAI tool-call names and IDs while redacting JSON-encoded
+  `function.arguments` string leaves and restoring non-streaming response
+  arguments without breaking JSON. Invalid arguments fail closed with
+  `tool_arguments_invalid` (#5121).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

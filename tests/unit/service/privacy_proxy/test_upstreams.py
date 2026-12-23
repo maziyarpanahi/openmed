@@ -461,8 +461,11 @@ def test_redirect_responses_are_refused_and_not_followed(
 
     assert response.status_code == 502
     assert response.json()["error"] == {
-        "code": "privacy_proxy_transport_failed",
         "message": "Privacy proxy request failed",
+        "type": "server_error",
+        "param": None,
+        "code": "privacy_proxy_transport_failed",
+        "openmed_reason": "upstream_redirect_refused",
         "details": {"reason": "upstream_redirect_refused"},
     }
     assert len(recorder.requests) == 1
@@ -871,8 +874,11 @@ def test_credential_that_disappears_returns_503_without_a_request(
 
     assert response.status_code == 503
     assert response.json()["error"] == {
-        "code": "privacy_proxy_not_configured",
         "message": "Privacy proxy request failed",
+        "type": "server_error",
+        "param": None,
+        "code": "privacy_proxy_not_configured",
+        "openmed_reason": "upstream_credential_unavailable",
         "details": {"reason": "upstream_credential_unavailable"},
     }
     assert recorder.requests == []
