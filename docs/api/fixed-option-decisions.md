@@ -351,6 +351,11 @@ Send text or structured JSON in `state` and up to 32 named `questions`. The serv
 
 Malformed bodies, images, video and audio are refused. A detector failure, abstention, malformed redaction, or residual safety-sweep finding refuses the entire request (422); no question is dispatched. The audit logger `openmed.service.systemone.audit` writes a keyed request digest, keyed question IDs, modes, answer states and entity counts. Its digest key is process-local and rotates on restart. No text or re-identification mapping is retained by this route. De-identification can miss identifiers: qualify the local detector for the language and input distribution before clinical use. System One outputs remain assistive and need human review.
 
+The privacy proxy applies the same screening rules, from
+`openmed.service.decision_screening`, to OpenAI-compatible Decisions calls it
+sends to a remote provider; see
+[Decisions](../service/privacy-proxy.md#decisions).
+
 ## Local decision servers
 
 Many decision models need a CUDA serving stack, a custom head, or a pinned
