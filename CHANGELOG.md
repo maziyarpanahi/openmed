@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Reject PCM WAV headers that declare more than 32 bits per sample with
+  `wav_pcm_bit_depth_invalid`, instead of accepting them in metadata preflight
+  and failing later in sample conversion (#6021).
+
+## [4.3.0] - 2026-12-22
+
+OpenMed 4.3 is the long-term-support line for regulated deployments that pin
+4.x. Every capability now carries a reviewed intended-use declaration and
+regulatory tier, and validation evidence packs bind each capability to its
+evidence lanes, can be signed with Ed25519 and verify offline. Restricted
+capabilities need an explicit clinician scope in Python, Swift and Android,
+review content waits for an acknowledged notice, and hosts can show offline
+crisis guidance. The release also adds shadow-mode comparison, a
+corrective-action ledger, coordinated subject withdrawal, composed and
+free-text quasi-identifier risk scoring, EU evidence tooling and credentialed
+evaluation lanes that run on user-supplied corpora and report aggregates only.
+
+Every change planned for 5.0 now ships a deprecation, tracked in the
+[removals ledger](docs/migration/5.0-removals.json). See the
+[upgrade guide](docs/migration/4.2-to-4.3.md) for changes affecting existing
+clients. The 4.3 line receives security and recall-backstop fixes through
+February 2028 under the [backport policy](docs/release/lts-backport-policy.md).
+
+This release ships the G1a certification tooling but certifies no recall on
+credentialed data, and no independent review of the assurance documents has
+been recorded yet.
+
 ### Added
 
 - Define versioned intended-use declarations: four regulatory tiers, their
@@ -108,6 +137,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   include rare clinical attributes (#5284) and attach the measurements to
   expert-review evidence (#5246).
 - Gate releases on aggregate fixture preservation rates (#5251).
+- Add an anchor-based reconstruction attack that recovers per-patient date
+  shifts from declared public dates and checks surrogates for kept check
+  digits and prefixes, with an opt-in `reconstruction_attack` release-gate
+  ceiling (#5251).
 - Document the 4.3 LTS backport policy (#5256) and security support window
   (#5201), cover `release/v4.3` in the release workflows (#5200) and check
   backports before local cherry-picks (#5257).
@@ -118,6 +151,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#5302).
 - Add `openmed config service-check` to report incompatible service settings
   before the 5.0 migration (#5265).
+- Opt in to policy receipts on `POST /pii/deidentify` and `POST /v1/decisions`
+  with `Prefer: return=receipt` or `include_receipt=true`. Receipts are signed
+  when `OPENMED_SERVICE_RECEIPT_SIGNING_*` or
+  `create_app(receipt_signing_keyring=...)` provides a key, and they verify
+  with `verify_policy_receipt` (#5263).
+- Pass typed evidence references with `OpenMedSpan(evidence=[EvidenceRef, ...])`
+  and read them back with `OpenMedSpan.evidence_refs`. The call keeps working
+  when 5.0 types the field as a list (#5261).
 - Cover unknown fields in Android model catalog rows (#5300).
 - Add stable-coded deprecation warnings for explicitly supplied parameters,
   instance attribute aliases, legacy module exports and settings or response
@@ -190,8 +231,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   MLX-named store APIs (#5266), the free-form span `evidence` object (#5261),
   direct `HashChainAuditLog` construction (#5262) and six service environment
   helpers (#5265) are scheduled for removal or replacement in 5.0.
-- Successful de-identification and decision responses announce the
-  receipt-free response shape with `Deprecation` and `Link` headers (#5263).
+- The first span built with free-form evidence keys outside OpenMed's own
+  detectors emits one `DeprecationWarning` per process. Reading stored spans
+  does not warn (#5261).
+- Successful de-identification and decision responses that do not opt in to
+  a receipt announce the receipt-free response shape with `Deprecation` and
+  `Link` headers (#5263).
 - The de-identification `shift_dates` boolean alias warns and is scheduled
   for removal in 5.0. Use `method="shift_dates"` (#5267).
 - Import FHIR Bulk helpers from `openmed.interop.fhir.bulk`. The legacy
@@ -205,9 +250,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Reject PCM WAV headers that declare more than 32 bits per sample with
-  `wav_pcm_bit_depth_invalid`, instead of accepting them in metadata preflight
-  and failing later in sample conversion (#6021).
+- Keep `request_limits_from_env`, `request_body_read_limits_from_env`,
+  `service_log_config_from_env` and `service_tracing_from_env` importable from
+  `openmed.service.app`, as the 4.2-to-4.3 migration guide documents. The
+  settings-registry change had dropped these 4.2 import paths. They warn on
+  call and leave in 5.0 with their home modules.
+- The release API-surface diff now counts members a public class inherits
+  from a base class in the same module. Moving `HashChainAuditLog`'s methods
+  onto a private base is no longer reported as a removal.
+- The SDK readiness check accepts a first intended-use declaration
+  (`capability` with its registered `regulatory_tier`) on an unchanged model
+  row. Changing a classification a row already carries still fails the check.
 
 ### Security
 

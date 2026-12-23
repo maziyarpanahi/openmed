@@ -147,10 +147,10 @@ gates.
 For an SDK candidate that retains model targets, use the explicit SDK stream:
 
 ```bash
-python -m openmed.eval.release_readiness --sdk-baseline v4.1.0 \
-  --migration-guide docs/migration/4.1-to-4.2.md \
+python -m openmed.eval.release_readiness --sdk-baseline v4.2.0 \
+  --migration-guide docs/migration/4.2-to-4.3.md \
   --api-compat-report api-surface-diff.json \
-  --e2e-report e2e-golden-report.json --version 4.2.0 \
+  --e2e-report e2e-golden-report.json --version 4.3.0 \
   --output release-readiness-report.json --json
 ```
 

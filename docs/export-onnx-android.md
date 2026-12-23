@@ -74,11 +74,11 @@ dependencyResolutionManagement {
 }
 ```
 
-Add the OpenMed `v4.2.0` release to the app module:
+Add the OpenMed `v4.3.0` release to the app module:
 
 ```kotlin
 dependencies {
-    implementation("com.github.maziyarpanahi:openmed:v4.2.0")
+    implementation("com.github.maziyarpanahi:openmed:v4.3.0")
 }
 ```
 
