@@ -9,7 +9,7 @@ from dataclasses import FrozenInstanceError, replace
 
 import pytest
 
-from openmed.compliance.audit_chain import HashChainAuditLog
+from openmed.compliance.audit_chain import CoreAuditSink
 from openmed.training.federated_key_compromise import (
     FEDERATED_KEY_COMPROMISE_SCHEMA_VERSION,
     AcceptedUpdateCommitment,
@@ -174,7 +174,7 @@ def ports():
 
 @pytest.fixture
 def audit():
-    return HashChainAuditLog()
+    return CoreAuditSink()
 
 
 def _registry(ports, audit=None, state=None, incident_verifier=None):
@@ -445,7 +445,7 @@ def test_lift_is_not_applied_when_audit_sink_fails(ports):
     class BrokenSink:
         def __init__(self) -> None:
             self.fail = False
-            self.log = HashChainAuditLog()
+            self.log = CoreAuditSink()
 
         def append(self, event_type, payload):
             if self.fail:
@@ -466,7 +466,7 @@ def test_hold_is_kept_and_audit_retried_when_sink_fails_on_record(ports):
     class FlakySink:
         def __init__(self) -> None:
             self.fail = True
-            self.log = HashChainAuditLog()
+            self.log = CoreAuditSink()
 
         def append(self, event_type, payload):
             if self.fail:
@@ -671,7 +671,7 @@ def test_unsigned_or_forged_incident_is_refused_and_holds_nothing(ports, audit):
         registry.apply_incident(forged)
     assert caught.value.code is KeyCompromiseErrorCode.SIGNATURE_INVALID
     assert registry.held_checkpoints() == ()
-    assert audit.records == []
+    assert audit.records == ()
 
 
 def test_verifier_exceptions_and_truthy_values_do_not_admit(ports):

@@ -7,9 +7,9 @@ import json
 import pytest
 
 from openmed.compliance import (
+    CoreAuditSink,
     DsarPackage,
     ErasurePlan,
-    HashChainAuditLog,
     SubjectIdentifier,
     assemble_dsar_package,
     plan_erasure,
@@ -119,7 +119,7 @@ def test_subject_ref_is_deterministic_and_not_raw_phi():
 
 def test_export_is_logged_to_the_audit_sink():
     vault = _subject_vault()
-    log = HashChainAuditLog()
+    log = CoreAuditSink()
 
     package = assemble_dsar_package(_subject_ids(), vault, audit_sink=log)
 
@@ -132,7 +132,7 @@ def test_export_is_logged_to_the_audit_sink():
 
 def test_audit_payload_carries_no_raw_phi():
     vault = _subject_vault()
-    log = HashChainAuditLog()
+    log = CoreAuditSink()
 
     assemble_dsar_package(_subject_ids(), vault, audit_sink=log)
 
@@ -189,7 +189,7 @@ def test_erasure_plan_lists_erasable_records_without_deleting():
 
 def test_erasure_preview_is_audit_logged_non_destructively():
     vault = _subject_vault()
-    log = HashChainAuditLog()
+    log = CoreAuditSink()
     package = assemble_dsar_package(_subject_ids(), vault)
 
     plan_erasure(package, vault, audit_sink=log)

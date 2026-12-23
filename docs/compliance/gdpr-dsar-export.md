@@ -30,7 +30,7 @@ package and the audit log carry no raw PHI.
 
 ```python
 from openmed.compliance import (
-    HashChainAuditLog,
+    CoreAuditSink,
     SubjectIdentifier,
     assemble_dsar_package,
     render_dsar_summary,
@@ -38,7 +38,7 @@ from openmed.compliance import (
 from openmed.core.surrogate_vault import SurrogateVault
 
 vault = SurrogateVault.from_file("vault.json", hmac_secret=SECRET)
-audit = HashChainAuditLog()
+audit = CoreAuditSink()
 
 identifiers = [
     SubjectIdentifier("John Smith", "first_name"),
@@ -68,9 +68,10 @@ assert audit.verify()
 
 ## Audit logging
 
-Export generation is recorded through an injected `AuditSink`. The default
-`HashChainAuditLog` is an append-only ledger where each record commits to its
-predecessor's hash, so tampering is detectable via `verify()`. The recorded
+Export generation is recorded through an injected `AuditSink`.
+`CoreAuditSink` records each export as a value-free event in a core
+`AuditChain`, where each entry commits to its predecessor's hash, so tampering
+is detectable via `verify()`. The recorded
 payload holds the subject reference, counts, categories, and content hashes
 only, never raw PHI.
 
