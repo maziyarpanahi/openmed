@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tables against it, and every refusal names the offending field by JSON
   pointer (for example `missing_field` at `/providers/1/egress_class`) without
   its value (#5142).
+- Add `openmed router check <file>`, which validates a route table offline
+  and prints its providers (with endpoint digests, never URLs) and routes, or
+  exits 1 with the reason code and JSON pointer, and `openmed router explain`,
+  which prints the decision the router returns for one synthetic call. Both
+  support `--json` (#5175).
 
 ## [4.3.0] - 2026-12-22
 
