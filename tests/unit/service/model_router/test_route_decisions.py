@@ -15,7 +15,6 @@ from openmed.service.model_router import (
     ROUTE_TABLE_REASON_CODES,
     DataClass,
     EgressClass,
-    ModelProviderError,
     ModelRoute,
     ModelRouteError,
     ProviderRegistry,
@@ -121,7 +120,6 @@ def test_there_is_no_implicit_default_route() -> None:
 
     for context in (
         _context(surface="gateway"),
-        _context(task="classify"),
         _context(model="another-model"),
     ):
         decision = table.resolve(context)
@@ -158,7 +156,7 @@ def test_first_matching_rule_wins() -> None:
     assert decision.provider_id == "loopback-chat"
     assert decision.egress_class is EgressClass.LOOPBACK
 
-    other = table.resolve(_context(model="other-model"))
+    other = table.resolve(_context(model="other-model", tripwire_passed=True))
     assert other.route_id == "wildcard"
     assert other.provider_id == "hosted-chat"
     assert other.egress_class is EgressClass.PUBLIC_INTERNET
@@ -237,7 +235,7 @@ def test_a_later_route_that_accepts_the_data_class_wins() -> None:
     )
 
     raw = table.resolve(_context(data_class="raw_text"))
-    redacted = table.resolve(_context(data_class="redacted_text"))
+    redacted = table.resolve(_context(data_class="redacted_text", tripwire_passed=True))
 
     assert (raw.route_id, raw.provider_id) == ("raw-local", "local-summarizer")
     assert (redacted.route_id, redacted.provider_id) == (
@@ -254,9 +252,6 @@ def test_a_later_route_that_accepts_the_data_class_wins() -> None:
         {"surface": ["proxy"]},
         {"data_class": "phi"},
         {"data_class": 3},
-        {"task": "Summarize"},
-        {"task": None},
-        {"task": "x" * 64},
         {"model": ""},
         {"model": "two words"},
         {"model": 7},
@@ -313,7 +308,7 @@ def test_allowed_decision_with_sentinel_alias_carries_no_alias() -> None:
     alias = "SENTINEL-alias-0042"
     table = _table(_route(models=["*"], providers=["hosted-chat"]))
 
-    decision = table.resolve(_context(model=alias))
+    decision = table.resolve(_context(model=alias, tripwire_passed=True))
 
     assert decision.allowed
     assert alias not in _rendered(decision)
@@ -324,6 +319,8 @@ def test_allowed_decision_with_sentinel_alias_carries_no_alias() -> None:
         "route_id",
         "provider_id",
         "egress_class",
+        "fallback_reason",
+        "fallback_from",
         "table_digest",
     }
 
@@ -351,6 +348,7 @@ def test_table_safe_dict_shows_no_url_or_credential_path() -> None:
             "models": ["summarizer"],
             "providers": ["hosted-chat", "local-summarizer"],
             "data_class": "redacted_text",
+            "allow_raw_text": False,
         }
     ]
 
@@ -361,7 +359,10 @@ def test_route_naming_an_undeclared_provider_is_refused_at_load() -> None:
 
     assert excinfo.value.reason_code == "provider_not_declared"
     assert "missing-provider" not in str(excinfo.value)
-    assert excinfo.value.details == {"reason_code": "provider_not_declared"}
+    assert excinfo.value.details == {
+        "reason_code": "provider_not_declared",
+        "pointer": "/routes/0/providers/0",
+    }
 
 
 @pytest.mark.parametrize(
@@ -397,10 +398,13 @@ def test_invalid_routes_are_refused_with_a_reason_code(
     route: dict[str, Any], reason: str
 ) -> None:
     with pytest.raises(ModelRouteError) as excinfo:
-        _table(route)
+        ModelRoute.from_mapping(route)
 
     assert excinfo.value.reason_code == reason
     assert reason in ROUTE_TABLE_REASON_CODES
+    with pytest.raises(ModelRouteError) as table_error:
+        _table(route)
+    assert table_error.value.pointer.startswith("/routes/0")
 
 
 def test_table_level_errors() -> None:
@@ -408,14 +412,23 @@ def test_table_level_errors() -> None:
         _table(_route(), _route())
     assert excinfo.value.reason_code == "duplicate_route"
 
-    for mapping in (
-        {"providers": [], "routes": [], "default": "hosted-chat"},
-        {"routes": {"a": 1}},
-        [],
+    assert excinfo.value.pointer == "/routes/1/route_id"
+
+    for mapping, reason, pointer in (
+        (
+            {"providers": [], "routes": [], "default": "hosted-chat"},
+            "unknown_field",
+            "/default",
+        ),
+        ({"routes": {"a": 1}}, "invalid_type", "/routes"),
+        ([], "invalid_type", ""),
     ):
         with pytest.raises(ModelRouteError) as excinfo:
             RouteTable.from_mapping(mapping)  # type: ignore[arg-type]
-        assert excinfo.value.reason_code == "invalid_route_table"
+        assert (excinfo.value.reason_code, excinfo.value.pointer) == (
+            reason,
+            pointer,
+        )
 
     with pytest.raises(ModelRouteError) as excinfo:
         RouteTable(registry={})  # type: ignore[arg-type]
@@ -425,9 +438,11 @@ def test_table_level_errors() -> None:
         RouteTable(ProviderRegistry([]), routes=[_route()])  # type: ignore[list-item]
     assert excinfo.value.reason_code == "invalid_route"
 
-    with pytest.raises(ModelProviderError) as provider_error:
+    with pytest.raises(ModelRouteError) as provider_error:
         _table(_route(), providers=[{**REMOTE, "egress_class": "loopback"}])
     assert provider_error.value.reason_code == "egress_class_mismatch"
+    assert provider_error.value.pointer == "/providers/0/egress_class"
+    assert "llm.example.com" not in str(provider_error.value)
 
 
 def test_route_errors_are_value_free_configuration_errors() -> None:

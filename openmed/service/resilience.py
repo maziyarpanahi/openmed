@@ -102,6 +102,15 @@ class _CircuitBreaker:
             if self.failures >= self.config.failure_threshold:
                 self._open()
 
+    def available(self) -> bool:
+        """Return whether a call would pass, without reserving a probe."""
+        with self._lock:
+            if self.state == CIRCUIT_OPEN:
+                return self._open_remaining(self.clock()) <= 0
+            if self.state == CIRCUIT_HALF_OPEN:
+                return not self.half_open_probe_active
+            return True
+
     def record_aborted(self, probe_token: object | None) -> None:
         """Release only this call's probe, without inferring backend health."""
         with self._lock:
@@ -189,6 +198,27 @@ class ResilienceManager:
         if not self.config.enabled:
             return
         self._breaker_for(key).before_call()
+
+    def is_available(self, key: str) -> bool:
+        """Return whether a call for *key* would pass its circuit right now.
+
+        Unlike :meth:`check_available`, this never reserves the half-open
+        recovery probe and never creates a breaker, so callers such as the
+        model router can compare several keys before choosing one. An open
+        circuit whose recovery timeout has elapsed counts as available; a
+        half-open circuit with a probe in flight does not.
+
+        Args:
+            key: Breaker key, for example a model or provider id.
+
+        Returns:
+            ``True`` when the circuit is closed, recovered or disabled.
+        """
+        if not self.config.enabled:
+            return True
+        with self._lock:
+            breaker = self._breakers.get(key)
+        return True if breaker is None else breaker.available()
 
     def record_success(self, key: str) -> None:
         """Record a successful operation for a previously checked key."""

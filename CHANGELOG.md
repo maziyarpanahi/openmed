@@ -17,8 +17,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   digest). Resolution denies by default with `no_route`, `invalid_context` or
   `data_class_not_allowed`, never raises, and `RouteDecision.to_safe_dict()`
   carries no request text (#5135).
+- Add the model-router data-class matrix in
+  `openmed.service.model_router.policy`: raw text reaches only in-process
+  `local_only` providers, or `loopback` providers on routes that set
+  `allow_raw_text`; `private_network` and `public_internet` providers receive
+  redacted text only with a passing tripwire (`RouteContext.tripwire_passed`).
+  Route decisions deny with `raw_text_not_permitted` or `tripwire_not_passed`,
+  and a table that would send raw text to a remote provider fails to load with
+  `raw_text_to_remote_provider` (#5137).
+- Define the model route-table file format as the registered JSON Schema
+  `model_route_table.schema.json`, listed in `SCHEMA_NAMES`, the schema
+  contract registry and both fingerprint snapshots. `RouteTable.from_file`,
+  `RouteTable.from_toml` and `RouteTable.from_mapping` validate TOML or JSON
+  tables against it, and every refusal names the offending field by JSON
+  pointer (for example `missing_field` at `/providers/1/egress_class`) without
+  its value (#5142).
+- Add `openmed router check <file>`, which validates a route table offline
+  and prints its providers (with endpoint digests, never URLs) and routes, or
+  exits 1 with the reason code and JSON pointer, and `openmed router explain`,
+  which prints the decision the router returns for one synthetic call. Both
+  support `--json` (#5175).
+- Enforce task allow-lists on model routes: tasks come from a closed
+  vocabulary (`chat`, `summarize`, `extract`, `classify`, `deidentify`,
+  `code_lookup`) in the route-table schema, every route must declare them,
+  `request_task` reads the `x-openmed-task` header or the surface default,
+  and an unknown or unlisted task is denied with `task_not_allowed` without
+  being echoed (#5136).
+- Never fail over to a provider with a broader egress class: when a route's
+  primary provider has an open circuit in the service circuit breaker, the
+  router picks the next available provider whose egress class is no broader
+  and that passes the data-class matrix (`fallback_selected`, with the
+  fallback reason and source on the decision), or denies with
+  `no_eligible_fallback` (#5138).
+- Deny every non-local model route in offline and local-only mode: when
+  `OPENMED_OFFLINE` or `config.local_only` is on, only `local_only` and
+  `loopback` providers are eligible, everything else is denied with
+  `offline_mode` ahead of any allow rule, and `openmed router explain` shows
+  the mode and gains `--offline` to preview it (#5145).
 - Add shadow challengers to `openmed.service.model_router`: a route may name a
-  `challenger` provider with a `sample_fraction` (default 0), the table refuses
+  `challenger` provider with a `sample_fraction` (default 0) in the route-table
+  schema, the table refuses
   a challenger whose egress class is broader than the route's first provider,
   and `ShadowRunner` calls the challenger after the champion answers on sampled
   `redacted_text` or `value_free` calls (deterministic by request-id digest),
