@@ -107,6 +107,12 @@ chain.write("audit-chain.json")
 `append_event_to_chain_file(path, event_type, payload)` does the same for a
 chain file.
 
+[Part 11 audit trails](../compliance/21-cfr-part-11-audit-trail.md) append
+`part11.audit` events to the same chain when you pass it to
+`Part11AuditEmitter`, and [DSAR exports](../compliance/gdpr-dsar-export.md)
+append `dsar.export` and `dsar.erasure_preview` events through
+`CoreAuditSink`.
+
 Every payload field is checked against the allowlist registered for its event
 type before anything is hashed. Values must be one of these kinds:
 
