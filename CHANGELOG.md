@@ -29,6 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   binds the host port to `127.0.0.1` with a read-only root filesystem, and
   the multi-arch container workflow builds and smoke-tests the image without
   pushing it (#5173).
+- Keep privacy-proxy placeholders stable across the turns of a chat: with
+  `[conversation_vault]` enabled, requests that send
+  `x-openmed-conversation-id` get one placeholder per identifier for the life
+  of the conversation, and placeholders from earlier turns are restored while
+  other conversations' stay rejected. Values stay sealed with the
+  `EncryptedMappingVault` scheme, conversations expire after an idle TTL or on
+  `DELETE /v1/openmed/conversations/{id}`, and the optional file store needs
+  an operator key and holds no plaintext (#5125).
 
 ## [4.3.0] - 2026-12-22
 

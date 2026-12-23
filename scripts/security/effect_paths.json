@@ -989,6 +989,11 @@
       "module": "openmed.training.federated.identity",
       "function": "FederatedIdentityAuthority.rotate",
       "classification": "operational"
+    },
+    {
+      "module": "openmed.service.privacy_proxy.app",
+      "function": "create_app.delete_conversation",
+      "classification": "operational"
     }
   ],
   "schema_version": 1
