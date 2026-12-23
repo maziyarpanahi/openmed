@@ -24,7 +24,7 @@ CANONICAL_SPAN_FIELDS: tuple[tuple[str, str], ...] = (
     ("regulatory_tags", "[String!]!"),
     ("score", "Float"),
     ("detector", "String"),
-    ("evidence", "JSON!"),
+    ("evidence", "[EvidenceRef!]!"),
     ("action", "String"),
     ("replacement", "String"),
     ("reversible_id", "String"),

@@ -32,6 +32,8 @@ message PIIEntity {
   optional string redacted_text = 7;
   optional string canonical_label = 8;
   repeated string sources = 9;
+  // Audit evidence of the entity (raw label, language, model id). Span
+  // locators travel as OpenMedSpan.evidence.
   google.protobuf.Struct evidence = 10;
   optional double threshold = 11;
   optional string action = 12;
@@ -40,9 +42,34 @@ message PIIEntity {
   google.protobuf.Struct metadata = 15;
 }
 
+// One value-free span evidence locator (platform contract item E1), mirroring
+// openmed/core/schemas/json/evidence_ref.schema.json. It carries offsets and
+// digests, never text.
+message EvidenceRef {
+  int32 schema_version = 1;
+  // "digest" references a whole artifact; "text_span" a [start, end) range.
+  string kind = 2;
+  string evidence_type = 3;
+  // sha256 or keyed hmac-sha256 digest of the referenced content.
+  string digest = 4;
+  optional string media_type = 5;
+  optional string evidence_schema = 6;
+  // Opaque id of the artifact in a local store; never a path or URL.
+  optional string locator = 7;
+  // Set only for kind "text_span".
+  EvidenceLocation location = 8;
+}
+
+// Unicode scalar offsets of a text_span EvidenceRef; end is greater than start.
+message EvidenceLocation {
+  int64 start = 1;
+  int64 end = 2;
+}
+
 // Generated from openmed/core/schemas/json/span.schema.json by
 // scripts/codegen/span_proto.py; edit the schema, not this block.
 message OpenMedSpan {
+  reserved 12;
   int32 schema_version = 1;
   string doc_id = 2;
   int64 start = 3;
@@ -54,12 +81,12 @@ message OpenMedSpan {
   repeated string regulatory_tags = 9;
   optional double score = 10;
   optional string detector = 11;
-  google.protobuf.Struct evidence = 12;
   string action = 13;
   optional string replacement = 14;
   optional string reversible_id = 15;
   optional string section = 16;
   google.protobuf.Struct metadata = 17;
+  repeated EvidenceRef evidence = 18;
 }
 
 message AnalyzeRequest {

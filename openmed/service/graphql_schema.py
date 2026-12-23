@@ -18,6 +18,8 @@ from strawberry.types import Info
 from openmed.core.capabilities import capability_descriptor
 from openmed.core.labels import CANONICAL_LABELS, policy_label_for
 from openmed.core.policy import PolicyProfile, load_policy
+from openmed.core.schemas.evidence_ref import EvidenceRef
+from openmed.core.schemas.span import parse_span_evidence
 from openmed.risk import risk_report
 
 from .admission import (
@@ -454,6 +456,8 @@ def _span_field_value(kind: str, value: Any) -> Any:
 
 def _span_item_value(kind: str, value: Any) -> Any:
     """Convert one non-null list item to its generated GraphQL type."""
+    if kind == "EvidenceRef":
+        return EvidenceRefType.from_ref(value)
     if kind == "JSON":
         return _json_mapping(value)
     if kind == "Int":
@@ -465,19 +469,65 @@ def _span_item_value(kind: str, value: Any) -> Any:
     return str(value)
 
 
-def _span_evidence_wire(value: Any) -> Any:
-    """Return span evidence in the ``JSON`` shape of the span type.
+def _span_evidence(value: Any, *, from_entity: bool) -> tuple[EvidenceRef, ...]:
+    """Return the typed locators of a span's ``evidence``.
 
-    A schema version 2 span holds a list of ``EvidenceRef`` objects. Until the
-    type gains a typed ``EvidenceRef`` field (#5103), the list travels as the
-    4.x transitional object ``{"refs": [...]}``; empty evidence stays ``{}``.
+    An entity mapping keeps its audit evidence (raw label, language, model id)
+    under ``evidence`` as a mapping; that is not a locator list, so a span
+    view built from an entity carries no locators. Canonical spans must hold a
+    list of ``EvidenceRef``; anything else fails closed.
     """
-    if isinstance(value, (list, tuple)):
-        refs = [
-            ref.to_dict() if hasattr(ref, "to_dict") else dict(ref) for ref in value
-        ]
-        return {"refs": refs} if refs else {}
-    return value
+    if from_entity and (value is None or isinstance(value, Mapping)):
+        return ()
+    return parse_span_evidence(value)
+
+
+@strawberry.type(name="EvidenceLocation")
+class EvidenceLocationType:
+    """Unicode scalar offsets of a ``text_span`` locator; ``end`` > ``start``."""
+
+    start: int
+    end: int
+
+
+@strawberry.type(name="EvidenceRef")
+class EvidenceRefType:
+    """One value-free span evidence locator (platform contract item E1).
+
+    Locators carry offsets and digests, never text. ``kind`` is ``digest``
+    (a whole artifact) or ``text_span`` (a ``[start, end)`` range, with
+    ``location`` set).
+    """
+
+    schema_version: int
+    kind: str
+    evidence_type: str
+    digest: str
+    media_type: Optional[str]
+    evidence_schema: Optional[str]
+    locator: Optional[str]
+    location: Optional[EvidenceLocationType]
+
+    @classmethod
+    def from_ref(cls, ref: EvidenceRef) -> EvidenceRefType:
+        """Build the GraphQL view of one ``EvidenceRef``."""
+        location = ref.location
+        return cls(
+            schema_version=ref.schema_version,
+            kind=ref.kind,
+            evidence_type=ref.evidence_type,
+            digest=ref.digest,
+            media_type=ref.media_type,
+            evidence_schema=ref.evidence_schema,
+            locator=ref.locator,
+            location=(
+                None
+                if location is None
+                else EvidenceLocationType(
+                    start=int(location["start"]), end=int(location["end"])
+                )
+            ),
+        )
 
 
 @strawberry.type(name="OpenMedSpan")
@@ -498,7 +548,7 @@ class OpenMedSpanType:
     regulatory_tags: list[str]
     score: Optional[float]
     detector: Optional[str]
-    evidence: JSON
+    evidence: list[EvidenceRefType]
     action: Optional[str]
     replacement: Optional[str]
     reversible_id: Optional[str]
@@ -507,8 +557,17 @@ class OpenMedSpanType:
     # END generated canonical span annotations
 
     @classmethod
-    def from_mapping(cls, item: Mapping[str, Any]) -> OpenMedSpanType:
-        """Build a canonical span view from a span or entity mapping."""
+    def from_mapping(
+        cls, item: Mapping[str, Any], *, from_entity: bool = False
+    ) -> OpenMedSpanType:
+        """Build a canonical span view from a span or entity mapping.
+
+        Args:
+            item: A canonical span mapping, or an entity mapping when the
+                result has no canonical spans.
+            from_entity: ``item`` is an entity mapping, whose ``evidence`` is
+                an audit record rather than span locators.
+        """
         values: dict[str, Any] = {}
         for name, kind in CANONICAL_SPAN_FIELDS:
             fallback = _SPAN_FIELD_FALLBACKS.get(name)
@@ -516,7 +575,7 @@ class OpenMedSpanType:
             if fallback is not None:
                 raw = item.get(name, item.get(fallback))
             if name == "evidence":
-                raw = _span_evidence_wire(raw)
+                raw = _span_evidence(raw, from_entity=from_entity)
             values[name] = _span_field_value(kind, raw)
         label = (
             item.get("label")
@@ -692,6 +751,18 @@ class Capabilities:
         )
 
 
+def _span_views(
+    result: Mapping[str, Any], entity_items: Sequence[Mapping[str, Any]]
+) -> list[OpenMedSpanType]:
+    """Return span views from canonical spans, else from the entities."""
+    span_items = _mapping_items(result.get("spans"))
+    if span_items:
+        return [OpenMedSpanType.from_mapping(item) for item in span_items]
+    return [
+        OpenMedSpanType.from_mapping(item, from_entity=True) for item in entity_items
+    ]
+
+
 @strawberry.type
 class AnalyzePayload:
     """Typed result returned by the ``analyze`` query."""
@@ -708,11 +779,10 @@ class AnalyzePayload:
     def from_mapping(cls, result: Mapping[str, Any]) -> AnalyzePayload:
         """Build a typed analysis response from the service payload."""
         entity_items = _mapping_items(result.get("entities"))
-        span_items = _mapping_items(result.get("spans")) or entity_items
         return cls(
             text=str(result.get("text") or ""),
             entities=[Entity.from_mapping(item) for item in entity_items],
-            spans=[OpenMedSpanType.from_mapping(item) for item in span_items],
+            spans=_span_views(result, entity_items),
             model_name=str(result.get("model_name") or ""),
             timestamp=str(result.get("timestamp") or ""),
             processing_time=_optional_float(result.get("processing_time")),
@@ -745,13 +815,12 @@ class DeidentifyPayload:
     ) -> DeidentifyPayload:
         """Build a typed de-identification response from the service payload."""
         entity_items = _mapping_items(result.get("pii_entities"))
-        span_items = _mapping_items(result.get("spans")) or entity_items
         mapping = result.get("mapping")
         return cls(
             original_text=str(result.get("original_text") or ""),
             deidentified_text=str(result.get("deidentified_text") or ""),
             entities=[Entity.from_mapping(item) for item in entity_items],
-            spans=[OpenMedSpanType.from_mapping(item) for item in span_items],
+            spans=_span_views(result, entity_items),
             method=str(result.get("method") or ""),
             timestamp=str(result.get("timestamp") or ""),
             num_entities_redacted=int(result.get("num_entities_redacted") or 0),

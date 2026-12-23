@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Interop adapter spans (search pipeline components and LangGraph nodes) carry
   their own EvidenceRef text locator and keep detector `sources` and
   `threshold` under `metadata["detection"]` (#5102).
+- gRPC and GraphQL carry span evidence as typed `EvidenceRef` locators: the
+  protobuf `OpenMedSpan` gains `repeated EvidenceRef evidence = 18` and
+  reserves the old `Struct` field 12, and the GraphQL span field becomes
+  `evidence: [EvidenceRef!]!`. The API compatibility baselines accept both
+  breaks (#5103).
 
 ## [4.3.0] - 2026-12-22
 
