@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   called, while `id`, `name`, `tool_use_id` and `is_error` are kept byte for
   byte. An image or other non-text block inside a tool result is refused with
   `content_block_unsupported` (#5122).
+- `openmed.service.privacy_proxy.messages_upstream.MessagesUpstream` sends
+  redacted Messages requests to a Messages API endpoint. Every call needs an
+  egress-policy decision before the API key is read or the body is
+  serialized; the key comes from a mounted secret file, the
+  `anthropic-version` header is pinned in configuration, redirects are
+  refused, and streamed responses are passed on event by event. Errors carry
+  reason codes only (#5127).
 
 ### Changed
 
