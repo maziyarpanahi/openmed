@@ -42,6 +42,7 @@ from openmed.core.settings_registry import (
     settings_sections,
 )
 from openmed.service.secret_files import CREDENTIAL_SETTINGS
+from openmed.service.settings import setting_fields as service_setting_fields
 from tests.fixtures.settings_env_scan import (
     PACKAGE_ROOT,
     REPO_ROOT,
@@ -159,10 +160,14 @@ def test_instance_with_every_default_validates_against_the_schema() -> None:
 def test_every_service_read_is_declared_exactly_once(service_scan) -> None:
     read = service_scan.names(SERVICE_PREFIX)
     declared = declared_setting_names(SECTION_SERVICE)
+    # The settings loader reads every declaration it owns from the environment.
+    loaded = {item.name for item in service_setting_fields()}
 
     undeclared = {name: service_scan.locations(name) for name in read - declared}
     assert undeclared == {}
-    assert declared - read == set(), "declared service settings that are never read"
+    assert declared - read - loaded == set(), (
+        "declared service settings that are never read"
+    )
     assert all(name.startswith(SERVICE_PREFIX) for name in declared)
     counts: dict[str, int] = {}
     for section in settings_sections():

@@ -7,32 +7,19 @@ import contextvars
 import functools
 import ipaddress
 import logging
-import math
-import os
 import re
 import threading
 from dataclasses import dataclass, field
 from typing import Any, AsyncGenerator, Callable, Dict, Optional, Tuple
 
-from openmed.core.config import PROFILE_ENV_VAR, OpenMedConfig
+from openmed.core.config import OpenMedConfig
 from openmed.core.errors import LegacyRootedError
 from openmed.core.models import ModelLoader
 from openmed.core.offline import is_local_only
 from openmed.mlx.lm import PagedKVCacheConfig
-from openmed.utils.validation import validate_batch_size, validate_model_name
+from openmed.utils.validation import validate_model_name
 
 from .admission import (
-    ADMISSION_MAX_CONCURRENCY_ENV_VAR,
-    ADMISSION_MAX_QUEUE_ENV_VAR,
-    ADMISSION_NAMESPACE_CLAIM_ENV_VAR,
-    ADMISSION_NAMESPACE_MAX_CONCURRENCY_ENV_VAR,
-    ADMISSION_NAMESPACE_MAX_QUEUE_ENV_VAR,
-    ADMISSION_PRINCIPAL_MAX_CONCURRENCY_ENV_VAR,
-    ADMISSION_PRINCIPAL_MAX_QUEUE_ENV_VAR,
-    ADMISSION_QUEUE_TIMEOUT_ENV_VAR,
-    ADMISSION_RETRY_AFTER_ENV_VAR,
-    DEFAULT_ADMISSION_QUEUE_TIMEOUT_SECONDS,
-    DEFAULT_ADMISSION_RETRY_AFTER_SECONDS,
     AdmissionConfig,
     AdmissionController,
 )
@@ -46,14 +33,18 @@ from .drain import (
 )
 from .keep_alive import parse_keep_alive
 from .resilience import ResilienceManager, ServiceResilienceConfig
+from .settings import (
+    CONFLICTING_SETTINGS,
+    ServiceSettings,
+    ServiceSettingsError,
+    SettingIssue,
+    parse_byte_size,
+    parse_setting_value,
+)
 from .warm_pool import (
     DEFAULT_MEMORY_ADMISSION_WAIT_SECONDS,
     DEFAULT_MODEL_FOOTPRINT_BYTES,
     WarmPool,
-    parse_default_model_footprint_bytes,
-    parse_max_resident_models,
-    parse_memory_admission_wait_seconds,
-    parse_model_memory_budget_bytes,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -143,40 +134,6 @@ DEFAULT_SERVICE_RETRY_BACKOFF_JITTER_SECONDS = 0.01
 DEFAULT_SERVICE_BREAKER_FAILURE_THRESHOLD = 3
 DEFAULT_SERVICE_BREAKER_RECOVERY_TIMEOUT_SECONDS = 30.0
 
-_BATCHING_ENABLED_VALUES = {"1", "true", "yes", "on", "enabled"}
-_BATCHING_DISABLED_VALUES = {"0", "false", "no", "off", "disabled"}
-_MEMORY_BUDGET_PATTERN = re.compile(
-    r"^\s*(?P<value>\d+(?:\.\d+)?)\s*(?P<unit>[a-zA-Z]+)?\s*$"
-)
-_MEMORY_MULTIPLIERS = {
-    None: 1,
-    "b": 1,
-    "byte": 1,
-    "bytes": 1,
-    "k": 1_000,
-    "kb": 1_000,
-    "m": 1_000_000,
-    "mb": 1_000_000,
-    "g": 1_000_000_000,
-    "gb": 1_000_000_000,
-    "ki": 1024,
-    "kib": 1024,
-    "mi": 1024**2,
-    "mib": 1024**2,
-    "gi": 1024**3,
-    "gib": 1024**3,
-}
-_ADMISSION_CLAIM_PATTERN = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
-_THROTTLE_KEY_ALIASES = {
-    "global": "global",
-    "process": "global",
-    "xff": "x-forwarded-for",
-    "x-forwarded-for": "x-forwarded-for",
-    "peer": "peer",
-    "client": "peer",
-    "remote": "peer",
-}
-
 
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
@@ -249,68 +206,13 @@ class ServiceThrottleConfig:
         return self.rate_limit_enabled or self.concurrency_enabled
 
 
-def _parse_non_negative_float(
-    raw_value: Optional[str],
-    *,
-    env_var: str,
-    default: float,
-) -> float:
-    if raw_value is None or not raw_value.strip():
-        return default
-
-    try:
-        parsed = float(raw_value)
-    except ValueError as exc:
-        raise ValueError(f"{env_var} must be a non-negative number") from exc
-    if parsed < 0:
-        raise ValueError(f"{env_var} must be greater than or equal to 0")
-    return parsed
+def _setting(name: str, raw_value: Optional[str]) -> Any:
+    # One parser for every service setting: the settings loader's.
+    return parse_setting_value(name, raw_value)
 
 
-def _parse_non_negative_int(
-    raw_value: Optional[str],
-    *,
-    env_var: str,
-    default: int,
-) -> int:
-    if raw_value is None or not raw_value.strip():
-        return default
-
-    try:
-        parsed = int(raw_value)
-    except ValueError as exc:
-        raise ValueError(f"{env_var} must be a non-negative integer") from exc
-    if parsed < 0:
-        raise ValueError(f"{env_var} must be greater than or equal to 0")
-    return parsed
-
-
-def _parse_positive_int(
-    raw_value: Optional[str],
-    *,
-    env_var: str,
-    default: int,
-) -> int:
-    parsed = _parse_optional_positive_int(raw_value, env_var=env_var, default=None)
-    return default if parsed is None else parsed
-
-
-def _parse_optional_positive_int(
-    raw_value: Optional[str],
-    *,
-    env_var: str,
-    default: int | None,
-) -> int | None:
-    if raw_value is None or not raw_value.strip():
-        return default
-
-    try:
-        parsed = int(raw_value)
-    except ValueError as exc:
-        raise ValueError(f"{env_var} must be a positive integer") from exc
-    if parsed <= 0:
-        raise ValueError(f"{env_var} must be greater than 0")
-    return parsed
+def _loaded(settings: Optional[ServiceSettings]) -> ServiceSettings:
+    return ServiceSettings.load() if settings is None else settings
 
 
 def parse_memory_budget_bytes(raw_value: Optional[str], *, env_var: str) -> int:
@@ -318,130 +220,55 @@ def parse_memory_budget_bytes(raw_value: Optional[str], *, env_var: str) -> int:
 
     Bare numbers are bytes. Decimal units (MB/GB) and binary units (MiB/GiB)
     are accepted to keep deployment configuration explicit.
+
+    Args:
+        raw_value: Raw size text; unset or blank means 0.
+        env_var: Setting name reported when the value is invalid.
+
+    Returns:
+        The size in bytes.
+
+    Raises:
+        ValueError: If the value is not a size. The message names ``env_var``
+            and never repeats the value.
     """
     if raw_value is None or not raw_value.strip():
         return 0
-
-    match = _MEMORY_BUDGET_PATTERN.match(raw_value)
-    if match is None:
-        raise ValueError(f"{env_var} must be a byte count or size like '512MiB'")
-
-    value = float(match.group("value"))
-    unit = match.group("unit")
-    normalized_unit = unit.lower() if unit is not None else None
     try:
-        multiplier = _MEMORY_MULTIPLIERS[normalized_unit]
-    except KeyError as exc:
-        raise ValueError(f"{env_var} has unsupported size unit {unit!r}") from exc
-
-    parsed = int(value * multiplier)
-    if parsed < 0:
-        raise ValueError(f"{env_var} must be greater than or equal to 0")
-    return parsed
+        return parse_byte_size(raw_value)
+    except ValueError:
+        pass
+    raise ValueError(f"{env_var} must be a byte count or size like '512MiB'")
 
 
 def parse_service_batching_enabled(raw_value: Optional[str]) -> bool:
     """Parse the dynamic-batching feature flag."""
-    if raw_value is None:
-        return False
-
-    normalized = raw_value.strip().lower()
-    if not normalized:
-        return False
-    if normalized in _BATCHING_ENABLED_VALUES:
-        return True
-    if normalized in _BATCHING_DISABLED_VALUES:
-        return False
-    raise ValueError(
-        f"{SERVICE_BATCHING_ENABLED_ENV_VAR} must be a boolean value like "
-        "'true' or 'false'"
-    )
+    return _setting(SERVICE_BATCHING_ENABLED_ENV_VAR, raw_value)
 
 
 def parse_service_coalescing_enabled(raw_value: Optional[str]) -> bool:
     """Parse the request-coalescing feature flag."""
-    if raw_value is None:
-        return False
-
-    normalized = raw_value.strip().lower()
-    if not normalized:
-        return False
-    if normalized in _BATCHING_ENABLED_VALUES:
-        return True
-    if normalized in _BATCHING_DISABLED_VALUES:
-        return False
-    raise ValueError(
-        f"{SERVICE_COALESCING_ENABLED_ENV_VAR} must be a boolean value like "
-        "'true' or 'false'"
-    )
+    return _setting(SERVICE_COALESCING_ENABLED_ENV_VAR, raw_value)
 
 
 def parse_service_resilience_enabled(raw_value: Optional[str]) -> bool:
     """Parse the resilience feature flag."""
-    if raw_value is None:
-        return True
-
-    normalized = raw_value.strip().lower()
-    if not normalized:
-        return True
-    if normalized in _BATCHING_ENABLED_VALUES:
-        return True
-    if normalized in _BATCHING_DISABLED_VALUES:
-        return False
-    raise ValueError(
-        f"{SERVICE_RESILIENCE_ENABLED_ENV_VAR} must be a boolean value like "
-        "'true' or 'false'"
-    )
+    return _setting(SERVICE_RESILIENCE_ENABLED_ENV_VAR, raw_value)
 
 
 def parse_service_batch_max_size(raw_value: Optional[str]) -> int:
     """Parse the configured dynamic-batching maximum size."""
-    if raw_value is None or not raw_value.strip():
-        return DEFAULT_SERVICE_BATCH_MAX_SIZE
-
-    try:
-        parsed = int(raw_value)
-    except ValueError as exc:
-        raise ValueError(
-            f"{SERVICE_BATCH_MAX_SIZE_ENV_VAR} must be a positive integer"
-        ) from exc
-    return validate_batch_size(parsed)
+    return _setting(SERVICE_BATCH_MAX_SIZE_ENV_VAR, raw_value)
 
 
 def parse_service_batch_max_wait_ms(raw_value: Optional[str]) -> float:
     """Parse the configured dynamic-batching wait window in milliseconds."""
-    if raw_value is None or not raw_value.strip():
-        return DEFAULT_SERVICE_BATCH_MAX_WAIT_MS
-
-    try:
-        parsed = float(raw_value)
-    except ValueError as exc:
-        raise ValueError(
-            f"{SERVICE_BATCH_MAX_WAIT_MS_ENV_VAR} must be a non-negative number"
-        ) from exc
-    if parsed < 0:
-        raise ValueError(
-            f"{SERVICE_BATCH_MAX_WAIT_MS_ENV_VAR} must be greater than or equal to 0"
-        )
-    return parsed
+    return _setting(SERVICE_BATCH_MAX_WAIT_MS_ENV_VAR, raw_value)
 
 
 def parse_service_batch_max_queue_size(raw_value: Optional[str]) -> int:
     """Parse the configured per-priority dynamic-batching queue capacity."""
-    if raw_value is None or not raw_value.strip():
-        return DEFAULT_SERVICE_BATCH_MAX_QUEUE_SIZE
-
-    try:
-        parsed = int(raw_value)
-    except ValueError as exc:
-        raise ValueError(
-            f"{SERVICE_BATCH_MAX_QUEUE_SIZE_ENV_VAR} must be a positive integer"
-        ) from exc
-    if parsed <= 0:
-        raise ValueError(
-            f"{SERVICE_BATCH_MAX_QUEUE_SIZE_ENV_VAR} must be greater than 0"
-        )
-    return parsed
+    return _setting(SERVICE_BATCH_MAX_QUEUE_SIZE_ENV_VAR, raw_value)
 
 
 def parse_service_batch_high_watermark(
@@ -452,18 +279,7 @@ def parse_service_batch_high_watermark(
     """Parse the aggregate outstanding-request high watermark."""
     if raw_value is None or not raw_value.strip():
         return int(default)
-
-    try:
-        parsed = int(raw_value)
-    except ValueError as exc:
-        raise ValueError(
-            f"{SERVICE_BATCH_HIGH_WATERMARK_ENV_VAR} must be a positive integer"
-        ) from exc
-    if parsed <= 0:
-        raise ValueError(
-            f"{SERVICE_BATCH_HIGH_WATERMARK_ENV_VAR} must be greater than 0"
-        )
-    return parsed
+    return _setting(SERVICE_BATCH_HIGH_WATERMARK_ENV_VAR, raw_value)
 
 
 def parse_service_batch_low_watermark(
@@ -471,44 +287,31 @@ def parse_service_batch_low_watermark(
     *,
     high_watermark: int,
 ) -> int:
-    """Parse the depth below which hysteretic shedding stops."""
+    """Parse the depth below which hysteretic shedding stops.
+
+    Raises:
+        ServiceSettingsError: If the value is invalid or not below
+            ``high_watermark``.
+    """
     if raw_value is None or not raw_value.strip():
         return max(0, int(high_watermark) // 2)
-
-    try:
-        parsed = int(raw_value)
-    except ValueError as exc:
-        raise ValueError(
-            f"{SERVICE_BATCH_LOW_WATERMARK_ENV_VAR} must be a non-negative integer"
-        ) from exc
-    if parsed < 0:
-        raise ValueError(
-            f"{SERVICE_BATCH_LOW_WATERMARK_ENV_VAR} must be greater than or equal to 0"
-        )
+    parsed = _setting(SERVICE_BATCH_LOW_WATERMARK_ENV_VAR, raw_value)
     if parsed >= high_watermark:
-        raise ValueError(
-            f"{SERVICE_BATCH_LOW_WATERMARK_ENV_VAR} must be less than "
-            f"{SERVICE_BATCH_HIGH_WATERMARK_ENV_VAR}"
+        raise ServiceSettingsError(
+            [
+                SettingIssue(
+                    SERVICE_BATCH_LOW_WATERMARK_ENV_VAR,
+                    CONFLICTING_SETTINGS,
+                    related=SERVICE_BATCH_HIGH_WATERMARK_ENV_VAR,
+                )
+            ]
         )
     return parsed
 
 
 def parse_service_batch_max_queue_wait_ms(raw_value: Optional[str]) -> float:
     """Parse the maximum time a request may wait before batch dispatch."""
-    if raw_value is None or not raw_value.strip():
-        return DEFAULT_SERVICE_BATCH_MAX_QUEUE_WAIT_MS
-
-    try:
-        parsed = float(raw_value)
-    except ValueError as exc:
-        raise ValueError(
-            f"{SERVICE_BATCH_MAX_QUEUE_WAIT_MS_ENV_VAR} must be a non-negative number"
-        ) from exc
-    if parsed < 0:
-        raise ValueError(
-            f"{SERVICE_BATCH_MAX_QUEUE_WAIT_MS_ENV_VAR} must be greater than or equal to 0"
-        )
-    return parsed
+    return _setting(SERVICE_BATCH_MAX_QUEUE_WAIT_MS_ENV_VAR, raw_value)
 
 
 def parse_shadow_sample_rate(raw_value: Optional[str]) -> float:
@@ -521,40 +324,15 @@ def parse_shadow_sample_rate(raw_value: Optional[str]) -> float:
         A finite fraction from 0 to 1. Unset or blank disables sampling.
 
     Raises:
-        ValueError: If the value is not a number from 0 to 1. The message names
-            the variable and never repeats the value.
+        ServiceSettingsError: If the value is not a number from 0 to 1. The
+            message names the variable and never repeats the value.
     """
-    if raw_value is None or not raw_value.strip():
-        return 0.0
-    try:
-        parsed = float(raw_value)
-    except ValueError:
-        parsed = math.nan
-    if not math.isfinite(parsed) or not 0 <= parsed <= 1:
-        raise ValueError(
-            f"{SERVICE_SHADOW_SAMPLE_RATE_ENV_VAR} must be a number from 0 to 1"
-        )
-    return parsed
+    return _setting(SERVICE_SHADOW_SAMPLE_RATE_ENV_VAR, raw_value)
 
 
 def parse_shutdown_drain_seconds(raw_value: Optional[str]) -> float:
     """Parse the configured graceful-shutdown drain window in seconds."""
-    if raw_value is None or not raw_value.strip():
-        return DEFAULT_SERVICE_SHUTDOWN_DRAIN_SECONDS
-
-    try:
-        parsed = float(raw_value)
-    except ValueError as exc:
-        raise ValueError(
-            f"{SERVICE_SHUTDOWN_DRAIN_ENV_VAR} must be a non-negative number"
-        ) from exc
-    if parsed < 0:
-        raise ValueError(
-            f"{SERVICE_SHUTDOWN_DRAIN_ENV_VAR} must be greater than or equal to 0"
-        )
-    if not math.isfinite(parsed):
-        raise ValueError(f"{SERVICE_SHUTDOWN_DRAIN_ENV_VAR} must be a finite number")
-    return parsed
+    return _setting(SERVICE_SHUTDOWN_DRAIN_ENV_VAR, raw_value)
 
 
 def parse_shutdown_release_seconds(raw_value: Optional[str]) -> float:
@@ -566,14 +344,7 @@ def parse_shutdown_release_seconds(raw_value: Optional[str]) -> float:
     Returns:
         Finite, non-negative seconds; defaults to 5.
     """
-    parsed = _parse_non_negative_float(
-        raw_value,
-        env_var=SERVICE_SHUTDOWN_RELEASE_ENV_VAR,
-        default=DEFAULT_SERVICE_SHUTDOWN_RELEASE_SECONDS,
-    )
-    if not math.isfinite(parsed):
-        raise ValueError(f"{SERVICE_SHUTDOWN_RELEASE_ENV_VAR} must be a finite number")
-    return parsed
+    return _setting(SERVICE_SHUTDOWN_RELEASE_ENV_VAR, raw_value)
 
 
 def parse_stream_write_idle_seconds(raw_value: Optional[str]) -> float:
@@ -586,23 +357,10 @@ def parse_stream_write_idle_seconds(raw_value: Optional[str]) -> float:
         A positive, finite number of seconds. Blank values use the default.
 
     Raises:
-        ValueError: If the value is not a positive, finite number. The bound
-            cannot be disabled.
+        ServiceSettingsError: If the value is not a positive, finite number.
+            The bound cannot be disabled.
     """
-    if raw_value is None or not raw_value.strip():
-        return DEFAULT_SERVICE_STREAM_WRITE_IDLE_SECONDS
-
-    try:
-        parsed = float(raw_value)
-    except ValueError as exc:
-        raise ValueError(
-            f"{SERVICE_STREAM_WRITE_IDLE_ENV_VAR} must be a positive number"
-        ) from exc
-    if not math.isfinite(parsed) or parsed <= 0:
-        raise ValueError(
-            f"{SERVICE_STREAM_WRITE_IDLE_ENV_VAR} must be a positive, finite number"
-        )
-    return parsed
+    return _setting(SERVICE_STREAM_WRITE_IDLE_ENV_VAR, raw_value)
 
 
 def parse_stream_max_events(raw_value: Optional[str]) -> int:
@@ -616,387 +374,247 @@ def parse_stream_max_events(raw_value: Optional[str]) -> int:
         values use the default.
 
     Raises:
-        ValueError: If the value is not an integer inside that range. The cap
-            cannot be disabled.
+        ServiceSettingsError: If the value is not an integer inside that
+            range. The cap cannot be disabled.
     """
-    if raw_value is None or not raw_value.strip():
-        return DEFAULT_SERVICE_STREAM_MAX_EVENTS
-
-    try:
-        parsed = int(raw_value)
-    except ValueError as exc:
-        raise ValueError(
-            f"{SERVICE_STREAM_MAX_EVENTS_ENV_VAR} must be a positive integer"
-        ) from exc
-    if not 1 <= parsed <= MAX_SERVICE_STREAM_MAX_EVENTS:
-        raise ValueError(
-            f"{SERVICE_STREAM_MAX_EVENTS_ENV_VAR} must be between 1 and "
-            f"{MAX_SERVICE_STREAM_MAX_EVENTS}"
-        )
-    return parsed
+    return _setting(SERVICE_STREAM_MAX_EVENTS_ENV_VAR, raw_value)
 
 
 def parse_service_rate_limit_rps(raw_value: Optional[str]) -> float:
     """Parse the configured token-bucket refill rate in requests per second."""
-    return _parse_non_negative_float(
-        raw_value,
-        env_var=SERVICE_RATE_LIMIT_RPS_ENV_VAR,
-        default=0.0,
-    )
+    return _setting(SERVICE_RATE_LIMIT_RPS_ENV_VAR, raw_value)
 
 
 def parse_service_rate_limit_burst(raw_value: Optional[str]) -> int:
     """Parse the configured token-bucket burst capacity."""
-    return _parse_non_negative_int(
-        raw_value,
-        env_var=SERVICE_RATE_LIMIT_BURST_ENV_VAR,
-        default=0,
-    )
+    return _setting(SERVICE_RATE_LIMIT_BURST_ENV_VAR, raw_value)
 
 
 def parse_service_max_concurrency(raw_value: Optional[str]) -> int:
     """Parse the configured maximum number of in-flight model requests."""
-    return _parse_non_negative_int(
-        raw_value,
-        env_var=SERVICE_MAX_CONCURRENCY_ENV_VAR,
-        default=0,
-    )
+    return _setting(SERVICE_MAX_CONCURRENCY_ENV_VAR, raw_value)
 
 
 def parse_service_concurrency_wait_seconds(raw_value: Optional[str]) -> float:
     """Parse the bounded wait before rejecting saturated requests."""
-    return _parse_non_negative_float(
-        raw_value,
-        env_var=SERVICE_CONCURRENCY_WAIT_ENV_VAR,
-        default=DEFAULT_SERVICE_CONCURRENCY_WAIT_SECONDS,
-    )
+    return _setting(SERVICE_CONCURRENCY_WAIT_ENV_VAR, raw_value)
 
 
 def parse_service_retry_max_attempts(raw_value: Optional[str]) -> int:
     """Parse the configured retry attempt cap."""
-    if raw_value is None or not raw_value.strip():
-        return DEFAULT_SERVICE_RETRY_MAX_ATTEMPTS
-
-    try:
-        parsed = int(raw_value)
-    except ValueError as exc:
-        raise ValueError(
-            f"{SERVICE_RETRY_MAX_ATTEMPTS_ENV_VAR} must be a positive integer"
-        ) from exc
-    if parsed < 1:
-        raise ValueError(
-            f"{SERVICE_RETRY_MAX_ATTEMPTS_ENV_VAR} must be greater than or equal to 1"
-        )
-    return parsed
+    return _setting(SERVICE_RETRY_MAX_ATTEMPTS_ENV_VAR, raw_value)
 
 
 def parse_service_retry_backoff_multiplier(raw_value: Optional[str]) -> float:
     """Parse the exponential backoff multiplier."""
-    if raw_value is None or not raw_value.strip():
-        return DEFAULT_SERVICE_RETRY_BACKOFF_MULTIPLIER
-
-    try:
-        parsed = float(raw_value)
-    except ValueError as exc:
-        raise ValueError(
-            f"{SERVICE_RETRY_BACKOFF_MULTIPLIER_ENV_VAR} must be a number"
-        ) from exc
-    if parsed < 1:
-        raise ValueError(
-            f"{SERVICE_RETRY_BACKOFF_MULTIPLIER_ENV_VAR} must be greater than "
-            "or equal to 1"
-        )
-    return parsed
+    return _setting(SERVICE_RETRY_BACKOFF_MULTIPLIER_ENV_VAR, raw_value)
 
 
 def parse_service_breaker_failure_threshold(raw_value: Optional[str]) -> int:
     """Parse the circuit-breaker consecutive failure threshold."""
-    if raw_value is None or not raw_value.strip():
-        return DEFAULT_SERVICE_BREAKER_FAILURE_THRESHOLD
-
-    try:
-        parsed = int(raw_value)
-    except ValueError as exc:
-        raise ValueError(
-            f"{SERVICE_BREAKER_FAILURE_THRESHOLD_ENV_VAR} must be a positive integer"
-        ) from exc
-    if parsed < 1:
-        raise ValueError(
-            f"{SERVICE_BREAKER_FAILURE_THRESHOLD_ENV_VAR} must be greater than "
-            "or equal to 1"
-        )
-    return parsed
+    return _setting(SERVICE_BREAKER_FAILURE_THRESHOLD_ENV_VAR, raw_value)
 
 
 def parse_service_throttle_key(raw_value: Optional[str]) -> str:
-    """Parse how throttle buckets are keyed."""
-    if raw_value is None or not raw_value.strip():
-        return "global"
-
-    normalized = raw_value.strip().lower()
-    try:
-        return _THROTTLE_KEY_ALIASES[normalized]
-    except KeyError as exc:
-        raise ValueError(
-            f"{SERVICE_THROTTLE_KEY_ENV_VAR} must be one of: global, "
-            "x-forwarded-for, or peer"
-        ) from exc
+    """Parse how throttle buckets are keyed: global, x-forwarded-for or peer."""
+    return _setting(SERVICE_THROTTLE_KEY_ENV_VAR, raw_value)
 
 
 def parse_service_trusted_proxies(raw_value: Optional[str]) -> tuple[IPNetwork, ...]:
     """Parse trusted reverse-proxy addresses and CIDR networks."""
-    if raw_value is None or not raw_value.strip():
-        return ()
-    # Imported lazily: mtls imports auth, which imports this module indirectly.
-    from .mtls import parse_trusted_proxies
-
-    return parse_trusted_proxies(raw_value, env_var=SERVICE_TRUSTED_PROXIES_ENV_VAR)
+    return _networks(_setting(SERVICE_TRUSTED_PROXIES_ENV_VAR, raw_value))
 
 
 def parse_service_trusted_proxy_hops(raw_value: Optional[str]) -> int:
     """Parse the maximum number of trusted proxy hops to skip."""
-    return _parse_positive_int(
-        raw_value,
-        env_var=SERVICE_TRUSTED_PROXY_HOPS_ENV_VAR,
-        default=DEFAULT_SERVICE_TRUSTED_PROXY_HOPS,
-    )
+    return _setting(SERVICE_TRUSTED_PROXY_HOPS_ENV_VAR, raw_value)
 
 
 def parse_service_throttle_max_tracked_keys(raw_value: Optional[str]) -> int:
     """Parse the per-limiter bound on tracked client identities."""
-    return _parse_positive_int(
-        raw_value,
-        env_var=SERVICE_THROTTLE_MAX_TRACKED_KEYS_ENV_VAR,
-        default=DEFAULT_SERVICE_THROTTLE_MAX_TRACKED_KEYS,
-    )
+    return _setting(SERVICE_THROTTLE_MAX_TRACKED_KEYS_ENV_VAR, raw_value)
 
 
-def parse_service_trusted_proxy_config() -> TrustedProxyConfig:
-    """Read trusted reverse-proxy settings from the current process environment.
+def parse_service_trusted_proxy_config(
+    settings: Optional[ServiceSettings] = None,
+) -> TrustedProxyConfig:
+    """Build the trusted reverse-proxy settings.
 
     The request throttle and the authentication-failure limiter both use this
     configuration, so a client resolves to the same identity in each.
+
+    Args:
+        settings: Validated service settings; loaded with
+            :meth:`ServiceSettings.load` when omitted.
 
     Returns:
         Trusted proxy networks and the hop bound; empty networks by default.
 
     Raises:
-        ValueError: If a network or the hop count is invalid.
+        ServiceSettingsError: If the settings cannot be loaded.
     """
+    runtime = _loaded(settings).runtime
     return TrustedProxyConfig(
-        networks=parse_service_trusted_proxies(
-            os.getenv(SERVICE_TRUSTED_PROXIES_ENV_VAR)
-        ),
-        hops=parse_service_trusted_proxy_hops(
-            os.getenv(SERVICE_TRUSTED_PROXY_HOPS_ENV_VAR)
-        ),
+        networks=_networks(runtime.trusted_proxies),
+        hops=runtime.trusted_proxy_hops,
     )
 
 
-def parse_service_throttle_config() -> ServiceThrottleConfig:
-    """Read throttling settings from the current process environment."""
+def parse_service_throttle_config(
+    settings: Optional[ServiceSettings] = None,
+) -> ServiceThrottleConfig:
+    """Build the throttling settings from validated service settings.
+
+    Args:
+        settings: Validated service settings; loaded with
+            :meth:`ServiceSettings.load` when omitted.
+    """
+    settings = _loaded(settings)
+    runtime = settings.runtime
     return ServiceThrottleConfig(
-        rate_limit_rps=parse_service_rate_limit_rps(
-            os.getenv(SERVICE_RATE_LIMIT_RPS_ENV_VAR)
-        ),
-        rate_limit_burst=parse_service_rate_limit_burst(
-            os.getenv(SERVICE_RATE_LIMIT_BURST_ENV_VAR)
-        ),
-        max_concurrency=parse_service_max_concurrency(
-            os.getenv(SERVICE_MAX_CONCURRENCY_ENV_VAR)
-        ),
-        concurrency_wait_seconds=parse_service_concurrency_wait_seconds(
-            os.getenv(SERVICE_CONCURRENCY_WAIT_ENV_VAR)
-        ),
-        key_by=parse_service_throttle_key(os.getenv(SERVICE_THROTTLE_KEY_ENV_VAR)),
-        proxies=parse_service_trusted_proxy_config(),
-        max_tracked_keys=parse_service_throttle_max_tracked_keys(
-            os.getenv(SERVICE_THROTTLE_MAX_TRACKED_KEYS_ENV_VAR)
-        ),
+        rate_limit_rps=runtime.rate_limit_rps,
+        rate_limit_burst=runtime.rate_limit_burst,
+        max_concurrency=runtime.rate_limit_max_concurrency,
+        concurrency_wait_seconds=runtime.concurrency_wait_seconds,
+        key_by=runtime.throttle_key,
+        proxies=parse_service_trusted_proxy_config(settings),
+        max_tracked_keys=runtime.throttle_max_tracked_keys,
     )
 
 
-def parse_service_batching_config() -> ServiceBatchingConfig:
-    """Read dynamic-batching settings from the current process environment."""
-    max_queue_size = parse_service_batch_max_queue_size(
-        os.getenv(SERVICE_BATCH_MAX_QUEUE_SIZE_ENV_VAR)
+def parse_service_batching_config(
+    settings: Optional[ServiceSettings] = None,
+) -> ServiceBatchingConfig:
+    """Build the dynamic-batching settings from validated service settings.
+
+    The high watermark defaults to the queue size and the low watermark to
+    half of the high watermark.
+
+    Args:
+        settings: Validated service settings; loaded with
+            :meth:`ServiceSettings.load` when omitted.
+    """
+    settings = _loaded(settings)
+    runtime = settings.runtime
+    high_watermark = (
+        runtime.batch_high_watermark
+        if settings.has_value(SERVICE_BATCH_HIGH_WATERMARK_ENV_VAR)
+        else runtime.batch_max_queue_size
     )
-    high_watermark = parse_service_batch_high_watermark(
-        os.getenv(SERVICE_BATCH_HIGH_WATERMARK_ENV_VAR),
-        default=max_queue_size,
+    low_watermark = (
+        runtime.batch_low_watermark
+        if settings.has_value(SERVICE_BATCH_LOW_WATERMARK_ENV_VAR)
+        else max(0, high_watermark // 2)
     )
     return ServiceBatchingConfig(
-        enabled=parse_service_batching_enabled(
-            os.getenv(SERVICE_BATCHING_ENABLED_ENV_VAR)
-        ),
-        max_batch_size=parse_service_batch_max_size(
-            os.getenv(SERVICE_BATCH_MAX_SIZE_ENV_VAR)
-        ),
-        max_wait_ms=parse_service_batch_max_wait_ms(
-            os.getenv(SERVICE_BATCH_MAX_WAIT_MS_ENV_VAR)
-        ),
-        max_queue_size=max_queue_size,
+        enabled=runtime.batching_enabled,
+        max_batch_size=runtime.batch_max_size,
+        max_wait_ms=runtime.batch_max_wait_ms,
+        max_queue_size=runtime.batch_max_queue_size,
         high_watermark=high_watermark,
-        low_watermark=parse_service_batch_low_watermark(
-            os.getenv(SERVICE_BATCH_LOW_WATERMARK_ENV_VAR),
-            high_watermark=high_watermark,
-        ),
-        max_queue_wait_ms=parse_service_batch_max_queue_wait_ms(
-            os.getenv(SERVICE_BATCH_MAX_QUEUE_WAIT_MS_ENV_VAR)
-        ),
+        low_watermark=low_watermark,
+        max_queue_wait_ms=runtime.batch_max_queue_wait_ms,
     )
 
 
-def parse_service_coalescing_config() -> ServiceCoalescingConfig:
-    """Read request-coalescing settings from the current process environment."""
-    return ServiceCoalescingConfig(
-        enabled=parse_service_coalescing_enabled(
-            os.getenv(SERVICE_COALESCING_ENABLED_ENV_VAR)
-        )
+def parse_service_coalescing_config(
+    settings: Optional[ServiceSettings] = None,
+) -> ServiceCoalescingConfig:
+    """Build the request-coalescing settings from validated service settings.
+
+    Args:
+        settings: Validated service settings; loaded with
+            :meth:`ServiceSettings.load` when omitted.
+    """
+    return ServiceCoalescingConfig(enabled=_loaded(settings).runtime.coalescing_enabled)
+
+
+def parse_service_admission_config(
+    settings: Optional[ServiceSettings] = None,
+) -> AdmissionConfig:
+    """Build the fair request-admission ceilings from validated settings.
+
+    Args:
+        settings: Validated service settings; loaded with
+            :meth:`ServiceSettings.load` when omitted.
+    """
+    admission = _loaded(settings).admission
+    return AdmissionConfig(
+        max_concurrency=admission.max_concurrency,
+        max_queue=admission.max_queue,
+        principal_max_concurrency=admission.principal_max_concurrency,
+        principal_max_queue=admission.principal_max_queue,
+        namespace_max_concurrency=admission.namespace_max_concurrency,
+        namespace_max_queue=admission.namespace_max_queue,
+        namespace_claim=admission.namespace_claim or None,
+        queue_timeout_seconds=admission.queue_timeout_seconds,
+        retry_after_seconds=admission.retry_after_seconds,
     )
 
 
-def parse_service_admission_config() -> AdmissionConfig:
-    """Read fair request-admission ceilings from the current environment."""
-    ceilings = {
-        name: _parse_non_negative_int(
-            os.getenv(env_var),
-            env_var=env_var,
-            default=0,
-        )
-        for name, env_var in (
-            ("max_concurrency", ADMISSION_MAX_CONCURRENCY_ENV_VAR),
-            ("max_queue", ADMISSION_MAX_QUEUE_ENV_VAR),
-            ("principal_max_concurrency", ADMISSION_PRINCIPAL_MAX_CONCURRENCY_ENV_VAR),
-            ("principal_max_queue", ADMISSION_PRINCIPAL_MAX_QUEUE_ENV_VAR),
-            ("namespace_max_concurrency", ADMISSION_NAMESPACE_MAX_CONCURRENCY_ENV_VAR),
-            ("namespace_max_queue", ADMISSION_NAMESPACE_MAX_QUEUE_ENV_VAR),
-        )
-    }
-    waits = {}
-    for name, env_var, default in (
-        (
-            "queue_timeout_seconds",
-            ADMISSION_QUEUE_TIMEOUT_ENV_VAR,
-            DEFAULT_ADMISSION_QUEUE_TIMEOUT_SECONDS,
-        ),
-        (
-            "retry_after_seconds",
-            ADMISSION_RETRY_AFTER_ENV_VAR,
-            DEFAULT_ADMISSION_RETRY_AFTER_SECONDS,
-        ),
-    ):
-        value = _parse_non_negative_float(
-            os.getenv(env_var), env_var=env_var, default=default
-        )
-        if not 0 < value < float("inf"):
-            raise ValueError(f"{env_var} must be a positive finite number")
-        waits[name] = value
-    claim = (os.getenv(ADMISSION_NAMESPACE_CLAIM_ENV_VAR) or "").strip() or None
-    if claim is not None and _ADMISSION_CLAIM_PATTERN.fullmatch(claim) is None:
-        raise ValueError(
-            f"{ADMISSION_NAMESPACE_CLAIM_ENV_VAR} must be a claim name of at most "
-            "64 letters, digits, '_', '-', '.' or ':'"
-        )
-    return AdmissionConfig(**ceilings, namespace_claim=claim, **waits)
+def parse_service_mlx_paged_kv_cache_config(
+    settings: Optional[ServiceSettings] = None,
+) -> PagedKVCacheConfig | None:
+    """Build the optional MLX-LM paged KV-cache settings.
 
+    Args:
+        settings: Validated service settings; loaded with
+            :meth:`ServiceSettings.load` when omitted.
 
-def parse_service_mlx_paged_kv_cache_config() -> PagedKVCacheConfig | None:
-    """Read optional MLX-LM paged KV-cache settings from the environment."""
-    budget_bytes = parse_memory_budget_bytes(
-        os.getenv(SERVICE_MLX_PAGED_KV_CACHE_BUDGET_ENV_VAR),
-        env_var=SERVICE_MLX_PAGED_KV_CACHE_BUDGET_ENV_VAR,
-    )
-    if budget_bytes <= 0:
+    Returns:
+        The cache settings, or ``None`` when the cache budget is zero.
+    """
+    runtime = _loaded(settings).runtime
+    if runtime.mlx_paged_kv_cache_budget <= 0:
         return None
-
-    page_size_tokens = _parse_optional_positive_int(
-        os.getenv(SERVICE_MLX_PAGED_KV_CACHE_PAGE_TOKENS_ENV_VAR),
-        env_var=SERVICE_MLX_PAGED_KV_CACHE_PAGE_TOKENS_ENV_VAR,
-        default=DEFAULT_MLX_PAGED_KV_CACHE_PAGE_TOKENS,
-    )
-    chunk_size_tokens = _parse_optional_positive_int(
-        os.getenv(SERVICE_MLX_PAGED_KV_CACHE_CHUNK_TOKENS_ENV_VAR),
-        env_var=SERVICE_MLX_PAGED_KV_CACHE_CHUNK_TOKENS_ENV_VAR,
-        default=DEFAULT_MLX_PAGED_KV_CACHE_CHUNK_TOKENS,
-    )
-    window_size_tokens = _parse_optional_positive_int(
-        os.getenv(SERVICE_MLX_PAGED_KV_CACHE_WINDOW_TOKENS_ENV_VAR),
-        env_var=SERVICE_MLX_PAGED_KV_CACHE_WINDOW_TOKENS_ENV_VAR,
-        default=None,
-    )
-    bytes_per_token = _parse_optional_positive_int(
-        os.getenv(SERVICE_MLX_PAGED_KV_CACHE_BYTES_PER_TOKEN_ENV_VAR),
-        env_var=SERVICE_MLX_PAGED_KV_CACHE_BYTES_PER_TOKEN_ENV_VAR,
-        default=DEFAULT_MLX_PAGED_KV_CACHE_BYTES_PER_TOKEN,
-    )
     return PagedKVCacheConfig(
-        memory_budget_bytes=budget_bytes,
-        page_size_tokens=page_size_tokens or DEFAULT_MLX_PAGED_KV_CACHE_PAGE_TOKENS,
-        chunk_size_tokens=chunk_size_tokens or DEFAULT_MLX_PAGED_KV_CACHE_CHUNK_TOKENS,
-        window_size_tokens=window_size_tokens,
-        bytes_per_token=bytes_per_token or DEFAULT_MLX_PAGED_KV_CACHE_BYTES_PER_TOKEN,
+        memory_budget_bytes=runtime.mlx_paged_kv_cache_budget,
+        page_size_tokens=runtime.mlx_paged_kv_cache_page_tokens,
+        chunk_size_tokens=runtime.mlx_paged_kv_cache_chunk_tokens,
+        window_size_tokens=runtime.mlx_paged_kv_cache_window_tokens,
+        bytes_per_token=runtime.mlx_paged_kv_cache_bytes_per_token,
     )
 
 
-def parse_service_resilience_config() -> ServiceResilienceConfig:
-    """Read retry and circuit-breaker settings from the environment."""
+def parse_service_resilience_config(
+    settings: Optional[ServiceSettings] = None,
+) -> ServiceResilienceConfig:
+    """Build the retry and circuit-breaker settings.
+
+    Args:
+        settings: Validated service settings; loaded with
+            :meth:`ServiceSettings.load` when omitted.
+    """
+    runtime = _loaded(settings).runtime
     return ServiceResilienceConfig(
-        enabled=parse_service_resilience_enabled(
-            os.getenv(SERVICE_RESILIENCE_ENABLED_ENV_VAR)
-        ),
-        max_attempts=parse_service_retry_max_attempts(
-            os.getenv(SERVICE_RETRY_MAX_ATTEMPTS_ENV_VAR)
-        ),
-        backoff_initial_seconds=_parse_non_negative_float(
-            os.getenv(SERVICE_RETRY_BACKOFF_INITIAL_ENV_VAR),
-            env_var=SERVICE_RETRY_BACKOFF_INITIAL_ENV_VAR,
-            default=DEFAULT_SERVICE_RETRY_BACKOFF_INITIAL_SECONDS,
-        ),
-        backoff_multiplier=parse_service_retry_backoff_multiplier(
-            os.getenv(SERVICE_RETRY_BACKOFF_MULTIPLIER_ENV_VAR)
-        ),
-        backoff_max_seconds=_parse_non_negative_float(
-            os.getenv(SERVICE_RETRY_BACKOFF_MAX_ENV_VAR),
-            env_var=SERVICE_RETRY_BACKOFF_MAX_ENV_VAR,
-            default=DEFAULT_SERVICE_RETRY_BACKOFF_MAX_SECONDS,
-        ),
-        backoff_jitter_seconds=_parse_non_negative_float(
-            os.getenv(SERVICE_RETRY_BACKOFF_JITTER_ENV_VAR),
-            env_var=SERVICE_RETRY_BACKOFF_JITTER_ENV_VAR,
-            default=DEFAULT_SERVICE_RETRY_BACKOFF_JITTER_SECONDS,
-        ),
-        failure_threshold=parse_service_breaker_failure_threshold(
-            os.getenv(SERVICE_BREAKER_FAILURE_THRESHOLD_ENV_VAR)
-        ),
-        recovery_timeout_seconds=_parse_non_negative_float(
-            os.getenv(SERVICE_BREAKER_RECOVERY_TIMEOUT_ENV_VAR),
-            env_var=SERVICE_BREAKER_RECOVERY_TIMEOUT_ENV_VAR,
-            default=DEFAULT_SERVICE_BREAKER_RECOVERY_TIMEOUT_SECONDS,
-        ),
+        enabled=runtime.resilience_enabled,
+        max_attempts=runtime.retry_max_attempts,
+        backoff_initial_seconds=runtime.retry_backoff_initial_seconds,
+        backoff_multiplier=runtime.retry_backoff_multiplier,
+        backoff_max_seconds=runtime.retry_backoff_max_seconds,
+        backoff_jitter_seconds=runtime.retry_backoff_jitter_seconds,
+        failure_threshold=runtime.circuit_breaker_failure_threshold,
+        recovery_timeout_seconds=runtime.circuit_breaker_recovery_timeout_seconds,
     )
 
 
 def parse_preload_models(raw_value: Optional[str]) -> Tuple[str, ...]:
     """Parse and validate the preload-model environment variable."""
-    if raw_value is None:
-        return ()
+    return _preload_models(_setting(SERVICE_PRELOAD_ENV_VAR, raw_value))
 
-    models = []
-    seen = set()
-    for item in raw_value.split(","):
-        model_name = item.strip()
-        if not model_name:
-            continue
 
+def _preload_models(names: Tuple[str, ...]) -> Tuple[str, ...]:
+    models: list[str] = []
+    for model_name in names:
         validated = validate_model_name(model_name)
-        if validated in seen:
-            continue
-
-        models.append(validated)
-        seen.add(validated)
-
+        if validated not in models:
+            models.append(validated)
     return tuple(models)
+
+
+def _networks(entries: Tuple[str, ...]) -> tuple[IPNetwork, ...]:
+    # The settings loader already checked that every entry is a network.
+    return tuple(ipaddress.ip_network(entry, strict=False) for entry in entries)
 
 
 class ModelNotServedError(ValueError, LegacyRootedError):
@@ -1116,74 +734,54 @@ class ServiceRuntime:
                 raise ValueError("Shadow model exceeds the configured warm-pool budget")
 
     @classmethod
-    def from_env(cls, *, metrics: Optional[Any] = None) -> "ServiceRuntime":
-        """Create a runtime using the current process environment."""
-        profile = os.getenv(PROFILE_ENV_VAR, "prod")
-        config = OpenMedConfig.from_profile(profile)
-        preload_models = parse_preload_models(os.getenv(SERVICE_PRELOAD_ENV_VAR))
-        max_resident_models = parse_max_resident_models(
-            os.getenv(SERVICE_MAX_RESIDENT_ENV_VAR)
-        )
-        memory_budget_bytes = parse_model_memory_budget_bytes(
-            os.getenv(SERVICE_MODEL_MEMORY_BUDGET_ENV_VAR)
-        )
-        default_model_footprint_bytes = parse_default_model_footprint_bytes(
-            os.getenv(SERVICE_DEFAULT_MODEL_FOOTPRINT_ENV_VAR)
-        )
-        admission_wait_seconds = parse_memory_admission_wait_seconds(
-            os.getenv(SERVICE_MODEL_ADMISSION_WAIT_ENV_VAR)
-        )
-        keep_alive = parse_keep_alive(os.getenv(SERVICE_KEEP_ALIVE_ENV_VAR))
-        batching = parse_service_batching_config()
-        coalescing = parse_service_coalescing_config()
-        throttle = parse_service_throttle_config()
-        admission = parse_service_admission_config()
-        paged_kv_cache = parse_service_mlx_paged_kv_cache_config()
-        resilience_config = parse_service_resilience_config()
+    def from_settings(
+        cls, settings: ServiceSettings, *, metrics: Optional[Any] = None
+    ) -> "ServiceRuntime":
+        """Create a runtime from validated service settings.
+
+        Args:
+            settings: Settings returned by :meth:`ServiceSettings.load`.
+            metrics: Optional metrics registry the runtime reports to.
+
+        Returns:
+            The runtime; models load lazily or on :meth:`preload`.
+        """
+        profile = settings.profile if settings.profile is not None else "prod"
+        runtime = settings.runtime
         return cls(
             profile=profile,
-            config=config,
-            preload_models=preload_models,
-            shadow_model=(os.getenv(SERVICE_SHADOW_MODEL_ENV_VAR) or "").strip()
-            or None,
-            shadow_sample_rate=parse_shadow_sample_rate(
-                os.getenv(SERVICE_SHADOW_SAMPLE_RATE_ENV_VAR)
-            ),
-            served_models=(
-                tuple(
-                    item.strip()
-                    for item in os.environ[SERVICE_SERVED_MODELS_ENV_VAR].split(",")
-                    if item.strip()
-                )
-                if SERVICE_SERVED_MODELS_ENV_VAR in os.environ
-                else None
-            ),
-            max_resident_models=max_resident_models,
-            model_memory_budget_bytes=memory_budget_bytes,
-            default_model_footprint_bytes=default_model_footprint_bytes,
-            model_admission_wait_seconds=admission_wait_seconds,
-            default_keep_alive_seconds=keep_alive,
-            shutdown_drain_seconds=parse_shutdown_drain_seconds(
-                os.getenv(SERVICE_SHUTDOWN_DRAIN_ENV_VAR)
-            ),
-            stream_write_idle_seconds=parse_stream_write_idle_seconds(
-                os.getenv(SERVICE_STREAM_WRITE_IDLE_ENV_VAR)
-            ),
-            stream_max_events=parse_stream_max_events(
-                os.getenv(SERVICE_STREAM_MAX_EVENTS_ENV_VAR)
-            ),
-            shutdown_release_seconds=parse_shutdown_release_seconds(
-                os.getenv(SERVICE_SHUTDOWN_RELEASE_ENV_VAR)
-            ),
-            batching=batching,
-            coalescing=coalescing,
-            throttle=throttle,
-            admission=admission,
-            paged_kv_cache=paged_kv_cache,
-            resilience_config=resilience_config,
+            config=OpenMedConfig.from_profile(profile),
+            preload_models=_preload_models(runtime.preload_models),
+            shadow_model=runtime.shadow_model or None,
+            shadow_sample_rate=runtime.shadow_sample_rate,
+            served_models=runtime.served_models,
+            max_resident_models=runtime.max_resident_models,
+            model_memory_budget_bytes=runtime.model_memory_budget_bytes,
+            default_model_footprint_bytes=runtime.default_model_footprint_bytes,
+            model_admission_wait_seconds=runtime.model_admission_wait_seconds,
+            default_keep_alive_seconds=runtime.keep_alive,
+            shutdown_drain_seconds=runtime.shutdown_drain_seconds,
+            stream_write_idle_seconds=runtime.stream_write_idle_seconds,
+            stream_max_events=runtime.stream_max_events,
+            shutdown_release_seconds=runtime.shutdown_release_seconds,
+            batching=parse_service_batching_config(settings),
+            coalescing=parse_service_coalescing_config(settings),
+            throttle=parse_service_throttle_config(settings),
+            admission=parse_service_admission_config(settings),
+            paged_kv_cache=parse_service_mlx_paged_kv_cache_config(settings),
+            resilience_config=parse_service_resilience_config(settings),
             _loader_factory=ModelLoader,
             metrics=metrics,
         )
+
+    @classmethod
+    def from_env(cls, *, metrics: Optional[Any] = None) -> "ServiceRuntime":
+        """Create a runtime from :meth:`ServiceSettings.load`.
+
+        Raises:
+            ServiceSettingsError: If any service setting is invalid.
+        """
+        return cls.from_settings(ServiceSettings.load(), metrics=metrics)
 
     def get_model_loader(self) -> ModelLoader:
         """Return the wrapped model loader, creating it on first use."""
