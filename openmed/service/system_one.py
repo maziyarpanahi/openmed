@@ -7,12 +7,12 @@ import hmac
 import json
 import logging
 import uuid
-from dataclasses import replace
 from typing import Any, Callable
 
 from openmed.core.errors import LegacyRootedError
+from openmed.service.decision_screening import screen_decision_request
 from openmed.service.privacy_gateway import safety_sweep_tripwire
-from openmed.structured.decision import DecisionInputFormat, DecisionMode, decide
+from openmed.structured.decision import DecisionMode, decide
 from openmed.structured.decision_interop import (
     from_system_one_request,
     to_system_one_response,
@@ -114,44 +114,12 @@ def protect_and_decide(
             count += n
         return cache[text]
 
-    safe_questions = []
     try:
-        state = clean(original.input_text)
-        for i, q in enumerate(questions):
-            options = q.options
-            descriptions = q.option_descriptions
-            instruction = clean(q.instructions) if q.instructions else None
-            if q.mode is DecisionMode.FIXED_CHOICE:
-                # Option IDs are model-visible in System One. Give every option a
-                # local ordinal and a screened description to retain its meaning.
-                descriptions = tuple(
-                    clean(name) + ((": " + clean(desc)) if desc else "")
-                    for name, desc in zip(
-                        options, descriptions or (None,) * len(options), strict=True
-                    )
-                )
-                options = tuple(f"option_{j}" for j in range(len(options)))
-            elif descriptions:
-                descriptions = tuple(
-                    clean(desc) if desc else None for desc in descriptions
-                )
-            levels = tuple(clean(level) for level in q.levels)
-            safe_questions.append(
-                replace(
-                    q,
-                    question_id=f"q{i}",
-                    options=options,
-                    option_descriptions=descriptions,
-                    instructions=instruction,
-                    levels=levels,
-                )
-            )
-        safe = replace(
-            original,
-            questions=tuple(safe_questions),
-            input_text=state,
-            input_format=DecisionInputFormat.TEXT,
-        )
+        # The shared screening rules: questions become q{i}, fixed-choice
+        # options become option_{j} ordinals carrying a screened description.
+        screened = screen_decision_request(original, lambda text, _path: clean(text))
+        safe = screened.request
+        safe_questions = screened.screened_questions
     except Exception:
         _AUDIT.info(
             "systemone %s",

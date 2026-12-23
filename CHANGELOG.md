@@ -181,6 +181,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failures with value-free reason codes and an endpoint digest only. The
   shared `EgressCheckedUpstream` base carries the same guarantees for other
   provider shapes. (#5126)
+- The privacy proxy serves OpenAI-compatible Decisions calls at
+  `POST /v1/decisions` and `/decisions`. The input, instructions, choice
+  values and descriptions and level labels are redacted and tripwire-checked
+  before anything is sent, questions and choices travel as `q{i}` and
+  `option_{j}` ordinals, and only a route-table provider with the
+  `openai_decisions` API shape (task `classify`) may serve the request,
+  usually through the new `DecisionsUpstream`. Answers are validated against
+  the screened request (an answer holding a placeholder is refused with
+  `unexpected_placeholder`), each choice is recomputed from the returned
+  probabilities, and the caller's names come back with a decision advisory
+  and a signed receipt marked `remote_unqualified`, `review_required` and not
+  an `autonomous_action`. The System One screening rules moved to the shared
+  `openmed.service.decision_screening` helper, and the chat, Responses,
+  embeddings and Decisions receipts now come from one
+  `openmed.service.privacy_proxy.receipts` module. (#5193)
 
 ### Changed
 

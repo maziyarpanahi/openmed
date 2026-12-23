@@ -399,9 +399,144 @@ clinical content does. Build an index and query it through the same proxy
 policy and redaction model, and do not mix its vectors with vectors of
 unredacted text.
 
+## Decisions
+
+`POST /v1/decisions` and `POST /decisions` accept the OpenAI-compatible
+Decisions body: `model`, a text `input` and `questions` of type `predicate`,
+`choice` or `score`, the shape described in
+[System One and OpenAI-compatible Decisions bodies](../api/fixed-option-decisions.md#system-one-and-openai-compatible-decisions-bodies).
+The proxy
+screens the request locally and sends only the screened body to a remote
+decision provider.
+
+The route stays off until a [route table](#model-routing) allows it. Each
+request resolves with task `classify`, and only a provider declared with the
+`openai_decisions` API shape may serve it. Without a route table, or when
+the route resolves to a chat provider, the request is refused with
+`503 privacy_proxy_not_configured` and reason `api_shape_unsupported` before
+anything is sent. Bind the provider to a `DecisionsUpstream`, which posts
+the screened body to `<base_url>/decisions` under the
+[remote upstream](#remote-upstreams) egress and credential checks:
+
+```python
+from openmed.service.model_router import RouteTable
+from openmed.service.privacy_proxy import create_app
+from openmed.service.privacy_proxy.upstreams import DecisionsUpstream
+
+table = RouteTable.from_mapping(
+    {
+        "providers": [
+            {
+                "provider_id": "hosted-decider",
+                "api_shape": "openai_decisions",
+                "egress_class": "public_internet",
+                "endpoint": "https://decisions.example.org/v1/decisions",
+            }
+        ],
+        "routes": [
+            {
+                "route_id": "hosted-decisions",
+                "surface": "proxy",
+                "tasks": ["classify"],
+                "models": ["triage-decider"],
+                "providers": ["hosted-decider"],
+                "data_class": "redacted_text",
+            }
+        ],
+    }
+)
+upstream = DecisionsUpstream(
+    "https://decisions.example.org/v1",
+    credential_file="/run/secrets/decisions_api_key",
+)
+app = create_app(route_table=table, upstreams={"hosted-decider": upstream})
+```
+
+Every model-visible text is screened with the same rules as the REST
+[System One route](../api/fixed-option-decisions.md#de-identifying-system-one-requests),
+shared in `openmed.service.decision_screening`:
+
+- the input, each question's instructions, each choice description and each
+  score level label is redacted with the proxy policy and checked by the
+  outbound tripwire;
+- questions are renamed `q0`, `q1`, ... so caller question names never leave;
+- the choices of a `choice` question are renamed `option_0`, `option_1`, ...
+  and each screened choice value travels in its description, as
+  `"<value>"` or `"<value>: <description>"`.
+
+If any text fails redaction or the tripwire, the whole request is refused and
+nothing is sent. The number of questions counts against
+`OPENMED_PRIVACY_PROXY_MAX_MESSAGES`, and the request text against
+`OPENMED_PRIVACY_PROXY_MAX_TEXT_CHARS`.
+
+The provider's answer is validated against the screened request:
+
+- an answer that holds an OpenMed placeholder, or a fragment of one, is
+  refused with `502 privacy_proxy_response_rejected` and reason
+  `unexpected_placeholder`;
+- an answer that names an unknown question, choice or level, misses a
+  question, or returns a probability outside [0, 1], is refused with the
+  same code and reason `decisions_response_invalid`.
+
+Each `choice` is recomputed as the option with the highest returned
+probability, whatever the provider's own `choice` field says; a tie keeps
+the declared option order. A `score` with level probabilities becomes their
+expected level index. Answers then come back under the caller's question
+names, choice values and level labels:
+
+```json
+{
+  "model": "triage-decider",
+  "answers": [
+    {"type": "predicate", "name": "needs_callback", "probability": 0.73},
+    {
+      "type": "choice",
+      "name": "route_to",
+      "choice": "cardiology",
+      "probabilities": [
+        {"value": "cardiology", "probability": 0.8},
+        {"value": "no_action", "probability": 0.2}
+      ]
+    },
+    {
+      "type": "score",
+      "name": "urgency",
+      "score": 0.75,
+      "probabilities": [
+        {"label": "low", "value": 0, "probability": 0.25},
+        {"label": "high", "value": 1, "probability": 0.75}
+      ]
+    }
+  ],
+  "openmed": {
+    "advisory": "...",
+    "autonomous_action": false,
+    "remote_unqualified": true,
+    "review_required": true
+  },
+  "openmed_receipt": {"receipt_type": "privacy_proxy.decisions", "...": "..."}
+}
+```
+
+A remote answer is a review signal only. The proxy never turns it into an
+OpenMed `DecisionResult` or guarded suggestion, does not calibrate it as a
+local decision and triggers no action. The `openmed` member carries the
+decision advisory, and the [receipt](#responses-and-embeddings-receipts)
+sets the flags `remote_unqualified: true`, `review_required: true` and
+`autonomous_action: false`, with `questions` and `entities` counts.
+
+These requests are refused with HTTP 400 `privacy_proxy_invalid_request`
+before the extractor or the transport runs:
+
+| Reason | Request |
+| --- | --- |
+| `decisions_request_invalid` | A body that is not a valid Decisions request: a missing or empty `model`, `input` or `questions`, an unknown field, a duplicate name or choice, or a bound broken after screening |
+| `decisions_request_unsupported` | A message-array or multimodal `input`, or a question type other than `predicate`, `choice` or `score` |
+
 ## Responses and embeddings receipts
 
-The Responses and embeddings routes return a value-free
+The Responses, embeddings and [Decisions](#decisions) routes return a
+value-free
 [`PolicyReceipt`](../api/policy-receipts.md) as the top-level
 `openmed_receipt` member, and its digest in the `x-openmed-receipt-id`
 header. The receipt records:
@@ -410,8 +545,11 @@ header. The receipt records:
 - the redaction policy (`policy_id` `privacy_proxy.<policy name>` and a
   digest of its settings) and a digest of the redaction model name;
 - counts: `text_units` sent through the redactor, `placeholders_sent` to the
-  transport, `placeholders_restored` in the response (Responses only), and
-  `inputs` and `vectors` for embeddings;
+  transport, `placeholders_restored` in the response (Responses only),
+  `inputs` and `vectors` for embeddings, and `questions` and `entities` for
+  Decisions;
+- for Decisions, the flags `remote_unqualified`, `review_required` and
+  `autonomous_action`;
 - a digest of the request id, the transport type, and for an upstream its
   `endpoint_hash`.
 
@@ -424,8 +562,8 @@ the same `route.*` section.
 Both receipt builders live in one module, `openmed.service.privacy_proxy.receipts`:
 `proxy_policy_receipt()` builds the chat-completion receipt, whose header
 repeats `labels.receipt_id`, and `privacy_proxy_receipt()` builds the receipt
-of the API-shaped routes, whose header carries the receipt digest. Each signs
-when given an active `SigningKey`.
+of the API-shaped routes (Responses, embeddings and Decisions), whose header
+carries the receipt digest. Each signs when given an active `SigningKey`.
 
 ## Remote upstreams
 
@@ -492,7 +630,10 @@ by `upstream.audit_metadata()`.
 
 `EgressCheckedUpstream` holds these guarantees for every provider shape. A
 provider subclass sets `api_paths`, implements `credential_headers()` and may
-override `stream_item()` for its stream events.
+override `stream_item()` for its stream events. `DecisionsUpstream` serves
+the [Decisions](#decisions) route only: it posts to `<base_url>/decisions`,
+refuses streaming, and refuses every other API with
+`upstream_api_unsupported`.
 
 ## Inbound protections
 
@@ -566,11 +707,11 @@ replacement map.
 | 400 | `bad_request` | Untrusted `Host` header (shared service envelope) |
 | 401 / 403 / 429 | `authentication_required`, `invalid_credentials`, `forbidden`, `auth_rate_limited` | Shared service auth envelope |
 | 413 | `request_size_exceeded` | Body over the byte limit (shared operational-limit envelope) |
-| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid`; also the reasons in [Responses API](#responses-api) and [Embeddings](#embeddings) |
+| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid`; also the reasons in [Responses API](#responses-api), [Embeddings](#embeddings) and [Decisions](#decisions) |
 | 413 | `privacy_proxy_limit_exceeded` | `message_count_exceeded`, `text_length_exceeded` |
 | 400 | `privacy_proxy_redaction_failed` | `redaction_failed`, `outbound_tripwire_detected`, `placeholder_collision` and policy reasons |
 | 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response`; for upstreams `upstream_redirect_refused`, `upstream_unauthorized`, `upstream_rate_limited`, `upstream_client_error`, `upstream_server_error`, `upstream_unexpected_status`, `upstream_unreachable`, `upstream_invalid_response`, `upstream_response_too_large`, `upstream_request_invalid`, `upstream_api_unsupported` |
-| 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk` and restoration reasons |
+| 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk` and restoration reasons; for [Decisions](#decisions) `unexpected_placeholder`, `decisions_response_invalid` |
 | 502 | `privacy_proxy_error` | `privacy_proxy_error` (unexpected failure) |
 | 503 | `privacy_proxy_not_configured` | `missing_transport`, `receipt_key_unavailable` and the model-router reasons listed under [Model routing](#model-routing); for upstreams `egress_denied`, `upstream_credential_unavailable` |
 | 504 | `privacy_proxy_timeout` | `upstream_timeout` (upstreams) |

@@ -7,8 +7,10 @@ never included in transport metadata, responses, or logs.  A second route
 without the ``/v1`` prefix is provided for clients whose base URL already
 contains the version path.  ``POST /v1/responses`` accepts the OpenAI
 Responses shape through :mod:`openmed.service.privacy_proxy.responses_api`,
-and ``POST /v1/embeddings`` redacts embedding inputs through
-:mod:`openmed.service.privacy_proxy.embeddings_api`.
+``POST /v1/embeddings`` redacts embedding inputs through
+:mod:`openmed.service.privacy_proxy.embeddings_api`, and ``POST /v1/decisions``
+screens OpenAI-compatible Decisions requests through
+:mod:`openmed.service.privacy_proxy.decisions`.
 
 The factory applies the shared service inbound controls before a request body
 is parsed: a loopback-only trusted-host allowlist, opt-in API-key or JWT
@@ -32,7 +34,14 @@ import inspect
 import json
 import re
 import time
-from collections.abc import AsyncIterable, AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import (
+    AsyncIterable,
+    AsyncIterator,
+    Callable,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Optional, cast
 
@@ -45,6 +54,7 @@ from openmed.guard.operational_limits import OperationalLimits
 from ..auth import ServiceAuth, ServiceAuthConfig
 from ..model_router.bindings import ModelRouteDenied, RoutedTransport
 from ..model_router.evidence import RouteEvidence
+from ..model_router.providers import ApiShape
 from ..model_router.routes import RouteSurface, RouteTable, request_task
 from ..privacy_gateway import (
     DEFAULT_PRIVACY_GATEWAY_MIN_CONFIDENCE,
@@ -104,6 +114,7 @@ CHAT_COMPLETIONS_COMPATIBILITY_PATH = "/chat/completions"
 CHAT_COMPLETIONS_API = "chat.completions"
 RESPONSES_API = "responses"
 EMBEDDINGS_API = "embeddings"
+DECISIONS_API = "decisions"
 _REQUEST_ID_HEADER = "x-request-id"
 _PLACEHOLDER_PREFIX = "<<OPENMED_PHI_"
 _PLACEHOLDER_PATTERN = re.compile(r"<<OPENMED_PHI_[A-Z0-9_]+_[0-9A-F]{8}_[0-9]{6,}>>")
@@ -434,6 +445,7 @@ class PrivacyProxy:
         *,
         transport: Optional[ChatTransport] = None,
         task: Any = PROXY_TASK,
+        api_shapes: Iterable[ApiShape] = CHAT_COMPLETIONS_API_SHAPES,
     ) -> RoutedTransport:
         """Resolve one prepared request to a route decision and its transport.
 
@@ -450,6 +462,11 @@ class PrivacyProxy:
                 when no route table is configured.
             task: Task the request names, usually ``request_task("proxy",
                 headers)``; ``chat`` by default.
+            api_shapes: API shapes the route may call; an allowed provider
+                that speaks another shape is refused with
+                ``api_shape_unsupported``. ``openai_chat`` and
+                ``openmed_local`` by default; the Decisions route passes
+                ``openai_decisions``.
 
         Returns:
             The ``allow`` decision and the transport that serves it.
@@ -472,7 +489,7 @@ class PrivacyProxy:
         try:
             return binding.select(
                 proxy_route_context(prepared.model, task=task, tripwire_passed=True),
-                api_shapes=CHAT_COMPLETIONS_API_SHAPES,
+                api_shapes=api_shapes,
                 request_id=prepared.request_id,
             )
         except ModelRouteDenied as exc:
@@ -770,8 +787,8 @@ def create_app(
     response chunks.  Omitting it leaves the app healthy but makes completion
     requests fail closed without attempting any network call.  A transport
     that accepts a ``metadata`` keyword finds the API shape of the request in
-    ``metadata["api"]``: ``chat.completions``, ``responses`` or
-    ``embeddings``.
+    ``metadata["api"]``: ``chat.completions``, ``responses``, ``embeddings``
+    or ``decisions``.
 
     Every completion request is resolved to a model-router decision on the
     ``proxy`` surface before any transport is called.  With ``route_table``,
@@ -957,6 +974,11 @@ def create_app(
     )
 
     # Deferred: the route modules below build on this module's helpers.
+    from .decisions import (
+        DECISIONS_COMPATIBILITY_PATH,
+        DECISIONS_PATH,
+        decisions_endpoint,
+    )
     from .embeddings_api import (
         EMBEDDINGS_COMPATIBILITY_PATH,
         EMBEDDINGS_PATH,
@@ -992,6 +1014,19 @@ def create_app(
         embeddings_endpoint,
         methods=["POST"],
         name="embeddings_compatibility",
+        include_in_schema=False,
+    )
+    fastapi_app.add_api_route(
+        DECISIONS_PATH,
+        decisions_endpoint,
+        methods=["POST"],
+        name="decisions_v1",
+    )
+    fastapi_app.add_api_route(
+        DECISIONS_COMPATIBILITY_PATH,
+        decisions_endpoint,
+        methods=["POST"],
+        name="decisions_compatibility",
         include_in_schema=False,
     )
     return fastapi_app
@@ -1606,6 +1641,7 @@ __all__ = [
     "CHAT_COMPLETIONS_API",
     "CHAT_COMPLETIONS_COMPATIBILITY_PATH",
     "CHAT_COMPLETIONS_PATH",
+    "DECISIONS_API",
     "DEFAULT_MODEL",
     "DEFAULT_REDACTION_MODEL",
     "PROXY_RECEIPT_ID_HEADER",

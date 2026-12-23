@@ -30,7 +30,9 @@ the only provider reference recorded is a SHA-256 digest of the base URL.
 :class:`EgressCheckedUpstream` holds the shared guarantees, and a provider
 shape subclasses it with the API paths it serves, how its credential is sent
 and how its stream events map onto the proxy's stream restorer.
-:class:`OpenAICompatibleUpstream` is the OpenAI-shaped provider.
+:class:`OpenAICompatibleUpstream` is the OpenAI-shaped provider, and
+:class:`DecisionsUpstream` is the provider of OpenAI-compatible Decisions
+calls.
 """
 
 from __future__ import annotations
@@ -70,6 +72,7 @@ from ..secret_files import (
 )
 from .app import (
     CHAT_COMPLETIONS_API,
+    DECISIONS_API,
     EMBEDDINGS_API,
     RESPONSES_API,
     PrivacyProxyTransportError,
@@ -742,6 +745,56 @@ class OpenAICompatibleUpstream(EgressCheckedUpstream):
         return decoded
 
 
+class DecisionsUpstream(EgressCheckedUpstream):
+    """Upstream for providers that speak the OpenAI-compatible Decisions API.
+
+    The privacy proxy's Decisions route
+    (:mod:`openmed.service.privacy_proxy.decisions`) posts its screened body,
+    with questions named ``q{i}`` and choices named ``option_{j}``, unchanged
+    to ``<base_url>/decisions``. The credential is sent as
+    ``Authorization: Bearer <credential>``. Decisions calls are never
+    streamed, and every other proxy API is refused with
+    ``upstream_api_unsupported`` before the egress policy is asked.
+
+    Bind it to a route-table provider declared with the ``openai_decisions``
+    API shape, for example ``create_app(route_table=table,
+    upstreams={"hosted-decider": DecisionsUpstream(...)})``.
+
+    Example:
+        >>> upstream = DecisionsUpstream(  # doctest: +SKIP
+        ...     "https://decisions.example.org/v1",
+        ...     credential_file="/run/secrets/decisions_api_key",
+        ... )
+    """
+
+    api_paths: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {DECISIONS_API: "/decisions"}
+    )
+    upstream_type: ClassVar[str] = "openai_decisions"
+
+    def credential_headers(self, credential: str) -> dict[str, str]:
+        """Return the bearer ``Authorization`` header for ``credential``."""
+        return {"Authorization": f"Bearer {credential}"}
+
+    async def stream(
+        self,
+        payload: Mapping[str, Any],
+        *,
+        metadata: Optional[Mapping[str, Any]] = None,
+        **_: Any,
+    ) -> AsyncIterator[Any]:
+        """Refuse a streaming call: Decisions answers are one JSON object.
+
+        Raises:
+            PrivacyProxyUpstreamError: Always, with ``upstream_api_unsupported``,
+                before any egress decision or connection.
+        """
+        del payload, metadata
+        raise self._failure(
+            PrivacyProxyUpstreamError(reason_code="upstream_api_unsupported")
+        )
+
+
 def _validated_base_url(base_url: Any) -> str:
     message = "base_url must be an absolute http or https URL"
     if not isinstance(base_url, str):
@@ -821,6 +874,7 @@ def _sse_field(line: str) -> tuple[str, str]:
 
 __all__ = [
     "CHAT_COMPLETIONS_API",
+    "DECISIONS_API",
     "DEFAULT_MAX_UPSTREAM_EVENT_BYTES",
     "DEFAULT_MAX_UPSTREAM_RESPONSE_BYTES",
     "DEFAULT_UPSTREAM_CONNECT_TIMEOUT_SECONDS",
@@ -829,6 +883,7 @@ __all__ = [
     "RESPONSES_API",
     "UPSTREAM_CREDENTIAL_SETTING",
     "UPSTREAM_REASON_CODES",
+    "DecisionsUpstream",
     "EgressCheckedUpstream",
     "OpenAICompatibleUpstream",
     "PrivacyProxyUpstreamCredentialError",
