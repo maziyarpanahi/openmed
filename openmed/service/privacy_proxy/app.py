@@ -630,6 +630,7 @@ def create_app(
     from .messages import (
         MESSAGES_COMPATIBILITY_PATH,
         MESSAGES_PATH,
+        messages_stream_body,
         prepare_messages_request,
         restore_messages_response,
     )
@@ -653,6 +654,16 @@ def create_app(
                 ),
             )
             result = await active_proxy.call(prepared, transport=active_transport)
+            if prepared.stream:
+                return StreamingResponse(
+                    messages_stream_body(active_proxy, result, prepared),
+                    media_type="text/event-stream",
+                    headers={
+                        "cache-control": "no-cache",
+                        "x-privacy-proxy": "local",
+                        "x-request-id": prepared.request_id,
+                    },
+                )
             return JSONResponse(
                 restore_messages_response(active_proxy, result, prepared),
                 headers={
