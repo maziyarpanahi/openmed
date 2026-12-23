@@ -67,8 +67,10 @@ resolve is listed in `legacy_ids`, and a registry refuses a name or id that is
 already taken. `check()` builds or reads each schema locally and reports
 `load_failed`, `schema_id_mismatch` or `declared_version_mismatch` by contract
 name only. Today the default registry holds the private-training catalog
-(owner `private-learning`); packaged schemas are not registered yet and keep
-the staging rules below.
+(owner `private-learning`) and, as `file` contracts, the packaged schemas
+listed in `openmed.core.schemas.packaged_contracts`: so far the
+privacy-proxy configuration schema (owner `privacy-proxy`). Every packaged
+schema, registered or not, keeps the staging rules below.
 
 ## Staging rules
 
