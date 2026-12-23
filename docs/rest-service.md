@@ -1203,6 +1203,16 @@ The deprecated `shift_dates: true` boolean is still accepted as an alias for `me
 
 Returns `deidentify(...).to_dict()`. When `keep_mapping=true` and mapping data exists, a `mapping` field is included.
 
+Every success body also has a `receipt` member: a value-free
+[policy receipt](api/policy-receipts.md#rest-responses) with the policy,
+method, model, detectors and span counts by canonical label, never text. It is
+signed when the service has a receipt signing key
+(`OPENMED_SERVICE_RECEIPT_SIGNING_SECRET`, its `_FILE` form or
+`OPENMED_SERVICE_RECEIPT_SIGNING_KEYRING_FILE`) and unsigned otherwise. A
+configured key that cannot be read fails the request with `internal_error`
+before the model runs. The 4.3 opt-in (`Prefer: return=receipt` or
+`include_receipt=true`) is accepted and changes nothing.
+
 ### `POST /pii/deidentify/stream`
 
 Use the streaming endpoint when a client should receive safe redacted output
@@ -1226,6 +1236,7 @@ JSON object. Redacted output records arrive in order:
 {"type":"chunk","index":0,"redacted_text":"Patient [NAME] called "}
 {"type":"chunk","index":1,"redacted_text":"[PHONE] before discharge."}
 {"type":"final","audit":{"span_count":2,"spans":[{"start":8,"end":20,"canonical_label":"PERSON","text_hash":"hmac-sha256:..."}],"stream":{"chunks":4,"max_buffer":4096,"max_observed_buffer":55}},"spans":[{"start":8,"end":20,"canonical_label":"PERSON","text_hash":"hmac-sha256:..."}]}
+{"type":"receipt","receipt":{"receipt_type":"deidentification","decision":"completed","source_schema":"openmed.deidentification_stream.v1","counts":{"chunks":2,"documents":1,"entities":2,"entities.PERSON":1,"entities.PHONE":1},"labels":{"method":"mask","language":"en"},"signature":null,"...":"..."}}
 ```
 
 Concatenate `redacted_text` from records whose `type` is `chunk` to reconstruct
@@ -1240,6 +1251,15 @@ without the same controls used for the source document. Mapping-enabled streams
 use one full-document core window so placeholder numbering remains identical to
 the single-shot result; omit `keep_mapping` when early incremental output is the
 priority.
+
+The stream ends with exactly one `receipt` record, after the `final` record
+or after an in-band `timeout`, `bad_request` or `internal_error` record. Its
+counts cover the completed document only: after an error record the receipt
+has `decision: "failed"`, the error code as its only reason code,
+`documents: 0`, no span counts and no `output_text` digest. A signed receipt's
+`output_text` digest covers the concatenated `redacted_text` of the chunk
+records. Read records until the connection closes rather than stopping at
+`final`.
 
 Python clients can consume the response without buffering the NDJSON body:
 
@@ -1263,9 +1283,10 @@ with requests.post(
 ```
 
 If the configured service timeout is reached after the response has started,
-the last line has `type: "error"` and the standard `timeout` error fields; the
-response ends with exactly that one error line and no `chunk` or `final` line
-follows it. A client disconnect stops iteration without emitting further lines.
+the stream emits one line with `type: "error"` and the standard `timeout`
+error fields, then the closing `receipt` line; no `chunk` or `final` line
+follows the error. A client disconnect stops iteration without emitting
+further lines, including the receipt.
 In both cases the timeout or cancellation is recorded as the model request
 outcome, and the model reference is released so the `keep_alive` idle-unload
 timer and warm-pool eviction apply. A core window that is still running in a
@@ -1277,8 +1298,11 @@ releases the reference. Streamed source text is never written to service logs.
 
 `/pii/extract/stream` and `/pii/deidentify/stream` share these bounds. Each
 one ends the stream with at most one `type: "error"` line carrying a
-controlled code and no request content; no event follows it, and the stream
-has no `final` line.
+controlled code and no request content, and the stream has no `final` line.
+After a request-deadline `timeout` line the de-identification stream still
+sends its closing `receipt` line; after an event-cap or write-idle line, or a
+graceful-shutdown `shutting_down` line, no event follows, not even the
+receipt. The receipt line counts toward the event cap.
 
 | Bound | Setting | Terminal `error.code` | `error.details` |
 | --- | --- | --- | --- |

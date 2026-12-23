@@ -3,7 +3,10 @@
 Both NDJSON routes share one set of bounds: the request deadline (profile
 ``timeout``), a write-idle bound for consumers that stop reading, and a
 maximum event count. Every bound ends the stream with at most one value-free
-``type: "error"`` line carrying a controlled code; nothing follows it.
+``type: "error"`` line carrying a controlled code. The de-identification
+stream then closes with one ``type: "receipt"`` line after its ``final`` line
+or after an in-band error (deadline, ``bad_request``, ``internal_error``); the
+transport bounds (event count, write idle) end it with nothing after the error.
 """
 
 from __future__ import annotations
@@ -11,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from collections.abc import (
     AsyncGenerator,
     AsyncIterator,
@@ -27,9 +31,19 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import StreamingResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from openmed.core.deidentification_receipt import (
+    OUTPUT_TEXT_DIGEST,
+    content_digest_hasher,
+)
 from openmed.core.policy import canonical_policy_name, load_policy
 from openmed.core.streaming import deidentify_stream
 
+from .receipts import (
+    RECEIPT_EVENT_TYPE,
+    RECEIPT_MEMBER,
+    receipt_issued_at,
+    stream_deidentification_receipt,
+)
 from .runtime import (
     DEFAULT_SERVICE_STREAM_MAX_EVENTS,
     DEFAULT_SERVICE_STREAM_WRITE_IDLE_SECONDS,
@@ -37,6 +51,7 @@ from .runtime import (
     StreamDeadlineExceeded,
 )
 from .schemas import PIIDeidentifyRequest, PIIExtractStreamRequest
+from .signing_keys import SigningKey
 from .throttle import RequestWork, current_request_work
 
 DEFAULT_DEIDENTIFY_STREAM_CHUNK_SIZE = 1024
@@ -416,11 +431,24 @@ class PIIDeidentifyStreamRequest(PIIDeidentifyRequest):
 def deidentify_ndjson_stream(
     payload: PIIDeidentifyStreamRequest,
     runtime: ServiceRuntime,
+    *,
+    receipt_signing_key: Optional[SigningKey] = None,
 ) -> AsyncIterator[str]:
     """Return an async NDJSON iterator backed by core streaming de-identification.
 
     Policy resolution happens before the response starts so invalid policies keep
-    the REST service's normal validation/error-envelope behavior.
+    the REST service's normal validation/error-envelope behavior. The stream
+    ends with one ``receipt`` event after the ``final`` event or after an
+    in-band error line; its counts cover the completed document only.
+
+    Args:
+        payload: The validated stream request.
+        runtime: The service runtime.
+        receipt_signing_key: Active receipt key, or ``None`` for an unsigned
+            receipt.
+
+    Returns:
+        An async iterator of NDJSON lines.
     """
 
     policy_name = canonical_policy_name(payload.policy) if payload.policy else None
@@ -432,7 +460,9 @@ def deidentify_ndjson_stream(
         payload,
         runtime,
         policy_name=policy_name,
+        policy_profile=policy_profile,
         keep_mapping=keep_mapping,
+        receipt_signing_key=receipt_signing_key,
     )
 
 
@@ -442,12 +472,24 @@ async def _iterate_deidentify_ndjson(
     *,
     policy_name: str | None,
     keep_mapping: bool,
+    policy_profile: Any = None,
+    receipt_signing_key: Optional[SigningKey] = None,
 ) -> AsyncIterator[str]:
     model_key: str | None = None
     error: BaseException | None = None
     iterator: Iterator[Any] | None = None
     window: asyncio.Future[Any] | None = None
     chunk_index = 0
+    completed = False
+    final_spans: tuple[Any, ...] = ()
+    mapping_returned = False
+    failure_code: str | None = None
+    secret = receipt_signing_key.secret if receipt_signing_key is not None else None
+    output_hasher = (
+        content_digest_hasher(secret, OUTPUT_TEXT_DIGEST)
+        if secret is not None
+        else None
+    )
     timeout_seconds = float(getattr(runtime.config, "timeout", 0) or 0)
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_seconds if timeout_seconds > 0 else None
@@ -489,19 +531,20 @@ async def _iterate_deidentify_ndjson(
             if event is _END_OF_STREAM:
                 break
             if bool(getattr(event, "final", False)):
+                spans = tuple(getattr(event, "spans", ()) or ())
                 final_payload: dict[str, Any] = {
                     "type": "final",
                     "audit": dict(getattr(event, "audit_record", None) or {}),
-                    "spans": [
-                        _span_to_dict(span)
-                        for span in tuple(getattr(event, "spans", ()) or ())
-                    ],
+                    "spans": [_span_to_dict(span) for span in spans],
                 }
                 if keep_mapping:
                     mapping = dict(getattr(event, "mapping", None) or {})
                     if mapping:
                         final_payload["mapping"] = mapping
                 yield _ndjson(final_payload)
+                completed = True
+                final_spans = spans
+                mapping_returned = "mapping" in final_payload
                 continue
 
             redacted_text = str(getattr(event, "redacted_text", ""))
@@ -514,8 +557,11 @@ async def _iterate_deidentify_ndjson(
                     }
                 )
                 chunk_index += 1
+                if output_hasher is not None:
+                    output_hasher.update(redacted_text.encode("utf-8"))
     except asyncio.TimeoutError as exc:
         error = exc
+        failure_code = "timeout"
         yield _ndjson(
             {
                 "type": "error",
@@ -534,6 +580,7 @@ async def _iterate_deidentify_ndjson(
         raise
     except ValueError as exc:
         error = exc
+        failure_code = "bad_request"
         yield _ndjson(
             {
                 "type": "error",
@@ -546,6 +593,7 @@ async def _iterate_deidentify_ndjson(
         )
     except Exception as exc:
         error = exc
+        failure_code = "internal_error"
         yield _ndjson(
             {
                 "type": "error",
@@ -565,6 +613,42 @@ async def _iterate_deidentify_ndjson(
             window=window,
             error=error,
         )
+
+    # Reached after the final event or an in-band error line; a cancelled
+    # stream re-raises above and emits nothing more.
+    try:
+        receipt = stream_deidentification_receipt(
+            input_text=payload.text,
+            output_digest=(
+                f"hmac-sha256:{output_hasher.hexdigest()}"
+                if output_hasher is not None
+                else None
+            ),
+            spans=final_spans,
+            completed=completed and failure_code is None,
+            failure_code=failure_code,
+            chunks=chunk_index,
+            method="shift_dates" if payload.shift_dates else payload.method,
+            policy=policy_profile,
+            language=payload.lang,
+            model_name=payload.model_name,
+            use_safety_sweep=bool(
+                payload.use_safety_sweep
+                or (
+                    policy_profile is not None and policy_profile.safety_sweep_mandatory
+                )
+            ),
+            mapping_returned=mapping_returned,
+            issued_at=receipt_issued_at(time.time()),
+            signing_key=receipt_signing_key,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Streaming de-identification receipt was not built (%s)",
+            type(exc).__name__,
+        )
+        return
+    yield _ndjson({"type": RECEIPT_EVENT_TYPE, RECEIPT_MEMBER: receipt.to_dict()})
 
 
 def _start_window(iterator: Iterator[Any]) -> asyncio.Future[Any]:

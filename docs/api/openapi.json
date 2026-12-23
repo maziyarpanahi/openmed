@@ -4404,13 +4404,15 @@
         "operationId": "pii_deidentify_pii_deidentify_post",
         "parameters": [
           {
-            "description": "Opt in to the OpenMed 5.0 response shape: add a `receipt` member holding a policy receipt. Equivalent to the request header `Prefer: return=receipt`.",
+            "deprecated": true,
+            "description": "Accepted for 4.3 clients and ignored: every de-identification response carries a `receipt` member.",
             "in": "query",
             "name": "include_receipt",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Opt in to the OpenMed 5.0 response shape: add a `receipt` member holding a policy receipt. Equivalent to the request header `Prefer: return=receipt`.",
+              "deprecated": true,
+              "description": "Accepted for 4.3 clients and ignored: every de-identification response carries a `receipt` member.",
               "title": "Include Receipt",
               "type": "boolean"
             }
@@ -4432,11 +4434,11 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "description": "De-identification result. The `receipt` member is present only when the request opted in with `Prefer: return=receipt` or `include_receipt=true`; it becomes part of every response in 5.0.",
+                  "description": "De-identification result with its value-free policy receipt in `receipt`.",
                   "properties": {
                     "receipt": {
                       "additionalProperties": false,
-                      "description": "Policy receipt (platform contract item P1), present only when the request opted in. Signed with HMAC-SHA256 when the service has a receipt signing key; otherwise `signature` is null.",
+                      "description": "Policy receipt (platform contract item P1) for this de-identification: policy, method, model, detectors and span counts by canonical label, never text. Signed with HMAC-SHA256 when the service has a receipt signing key; otherwise `signature` is null.",
                       "properties": {
                         "count_bands": {
                           "additionalProperties": {
@@ -4745,6 +4747,9 @@
                       "type": "object"
                     }
                   },
+                  "required": [
+                    "receipt"
+                  ],
                   "title": "Response Pii Deidentify Pii Deidentify Post",
                   "type": "object"
                 }
@@ -4752,30 +4757,9 @@
             },
             "description": "Successful Response",
             "headers": {
-              "Deprecation": {
-                "description": "Announcement date for the legacy receipt-free representation. Sent only when the request did not opt in to a receipt.",
-                "example": "@1794069192",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Link": {
-                "description": "Migration guide for the receipt-free representation. Sent only when the request did not opt in to a receipt.",
-                "example": "<https://openmed.life/docs/migration/#policy-receipts>; rel=\"deprecation\"",
-                "schema": {
-                  "type": "string"
-                }
-              },
               "Preference-Applied": {
-                "description": "`return=receipt` when the request sent `Prefer: return=receipt` and the response carries a `receipt` member.",
+                "description": "`return=receipt` when the request sent `Prefer: return=receipt`. Every response carries a `receipt` member; the preference is accepted for 4.3 clients and changes nothing.",
                 "example": "return=receipt",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Vary": {
-                "description": "Always includes `Prefer`: the body depends on it.",
-                "example": "Prefer",
                 "schema": {
                   "type": "string"
                 }

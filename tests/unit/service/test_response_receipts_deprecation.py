@@ -1,4 +1,8 @@
-"""Opt-in policy receipts and the receipt-free shape announcement (P5)."""
+"""Opt-in decision receipts and the receipt-free shape announcement (P5).
+
+De-identification responses carry a receipt by default in 5.0; their tests
+live in ``test_deidentify_receipts.py``.
+"""
 
 import importlib
 import json
@@ -14,7 +18,6 @@ from openmed.service.receipts import (
     RECEIPT_SIGNING_SECRET_ENV_VAR,
     RECEIPT_SIGNING_SECRET_FILE_ENV_VAR,
     prefers_receipt,
-    receipt_content_digest,
     receipt_signing_keyring_from_env,
 )
 from openmed.service.signing_keys import (
@@ -85,54 +88,12 @@ def test_receipt_notice_on_legacy_successes_only():
         pii = client.post("/pii/deidentify", json={"text": SOURCE_TEXT})
         assert decision.status_code == pii.status_code == 200
         assert decision.json() == decide(DecisionRequest.from_dict(body)).to_dict()
-        assert pii.json() == DEIDENTIFIED
-        for response in (pii, decision):
-            _assert_legacy_notice(response)
+        _assert_legacy_notice(decision)
+        # De-identification has no receipt-free shape left to announce.
+        assert "receipt" in pii.json()
+        assert "deprecation" not in pii.headers
         assert "deprecation" not in client.get("/health").headers
         assert "deprecation" not in client.post("/pii/deidentify", json={}).headers
-
-
-def test_prefer_header_adds_a_verified_deidentification_receipt():
-    with _signed_client() as client:
-        response = client.post(
-            "/pii/deidentify",
-            json={"text": SOURCE_TEXT},
-            headers={"Prefer": "return=receipt"},
-        )
-
-    assert response.status_code == 200
-    assert response.headers["preference-applied"] == "return=receipt"
-    assert "deprecation" not in response.headers
-    assert "Prefer" in response.headers["vary"]
-    body = response.json()
-    receipt = body.pop("receipt")
-    assert body == DEIDENTIFIED
-
-    verification = verify_policy_receipt(receipt, SECRET, key_id=KEY_ID)
-    assert verification.valid and verification.reason_code == "verified"
-    assert receipt["receipt_type"] == "deidentification"
-    assert receipt["decision"] == "completed"
-    assert receipt["counts"] == {
-        "entities": 3,
-        "entities.PERSON": 1,
-        "entities.PHONE": 1,
-        "entities.unmapped": 1,
-    }
-    assert receipt["labels"] == {"method": "mask"}
-    assert receipt["flags"] == {"mapping_returned": False}
-    assert receipt["digests"] == {
-        "input_text": receipt_content_digest(SECRET, "input_text", SOURCE_TEXT),
-        "output_text": receipt_content_digest(SECRET, "output_text", OUTPUT_TEXT),
-    }
-    serialized = json.dumps(receipt)
-    for value in ("Jane", "Roe-5263", "555-0199", "[NAME]", SOURCE_TEXT):
-        assert value not in serialized
-
-    tampered = {**receipt, "counts": {**receipt["counts"], "entities": 2}}
-    assert verify_policy_receipt(tampered, SECRET).reason_code == "signature_mismatch"
-    assert verify_policy_receipt(receipt, b"wrong-key").reason_code == (
-        "signature_mismatch"
-    )
 
 
 def test_query_flag_adds_receipts_to_both_decision_shapes():
@@ -229,14 +190,18 @@ def test_unavailable_signing_key_fails_closed_without_detail():
 
     with _client(receipt_signing_keyring=BrokenResolver()) as client:
         response = client.post(
-            "/pii/deidentify", json={"text": SOURCE_TEXT}, params={"include_receipt": 1}
+            "/v1/decisions", json=_payload(), params={"include_receipt": 1}
         )
-        legacy = client.post("/pii/deidentify", json={"text": SOURCE_TEXT})
+        legacy = client.post("/v1/decisions", json=_payload())
+        deidentify = client.post("/pii/deidentify", json={"text": SOURCE_TEXT})
 
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "internal_error"
-    assert SOURCE_TEXT not in response.text
     assert legacy.status_code == 200
+    # Every de-identification response needs a receipt, so it fails closed too.
+    assert deidentify.status_code == 500
+    assert deidentify.json()["error"]["code"] == "internal_error"
+    assert SOURCE_TEXT not in deidentify.text
 
 
 @pytest.mark.parametrize(
@@ -260,7 +225,7 @@ def test_prefer_header_parsing(headers, expected):
 
 def test_openapi_documents_the_opt_in_and_the_optional_member():
     spec = create_app().openapi()
-    for path in ("/pii/deidentify", "/v1/decisions"):
+    for path in ("/v1/decisions",):
         operation = spec["paths"][path]["post"]
         parameters = {item["name"]: item for item in operation["parameters"]}
         flag = parameters["include_receipt"]

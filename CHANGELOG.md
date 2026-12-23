@@ -24,6 +24,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and span counts by canonical label; `deidentify()` and `Pipeline` accept
   `receipt_key` and `receipt_key_id` to sign it and add keyed content digests,
   and it stays attached with a null signature otherwise (#5107).
+- `POST /pii/deidentify` returns a `receipt` member on every success: the
+  library result receipt re-keyed with the service receipt key, so its
+  `source_schema` is now `openmed.deidentification_result.v1`.
+  `POST /pii/deidentify/stream` ends with one `receipt` line after the `final`
+  line or after an in-band error line, counting completed documents only. An
+  unreadable receipt signing key now fails every de-identification request
+  before inference (#5108).
+
+### Removed
+
+- The receipt-free `POST /pii/deidentify` body and its `Deprecation`, `Link`
+  and `Vary: Prefer` headers. `Prefer: return=receipt` and
+  `include_receipt=true` are accepted as no-ops (removals ledger
+  `P5-deidentify`, #5108).
 
 ## [4.3.0] - 2026-12-22
 

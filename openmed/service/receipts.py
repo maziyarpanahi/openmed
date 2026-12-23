@@ -1,12 +1,15 @@
-"""Opt-in policy receipts on REST de-identification and decision responses.
+"""Policy receipts on REST de-identification and decision responses.
 
 OpenMed 5.0 attaches a :class:`~openmed.core.schemas.policy_receipt.PolicyReceipt`
 to every ``POST /pii/deidentify`` and ``POST /v1/decisions`` response
-(platform contract item P5). In 4.3 a client opts in early with the RFC 7240
-preference ``Prefer: return=receipt`` or the ``include_receipt=true`` query
-flag, and the response gains a ``receipt`` member. Responses that do not opt in
-keep their 4.x body and announce the change with ``Deprecation`` and ``Link``
-headers.
+(platform contract item P5). De-identification responses carry one by default:
+the ``POST /pii/deidentify`` body has a ``receipt`` member and the
+``POST /pii/deidentify/stream`` NDJSON stream ends with one ``receipt`` event.
+The 4.3 opt-in (the RFC 7240 preference ``Prefer: return=receipt`` or the
+``include_receipt=true`` query flag) is accepted there as a no-op. Decision
+responses keep the 4.3 opt-in: a request opts in with the same preference or
+flag, and responses that do not opt in keep their 4.x body and announce the
+change with ``Deprecation`` and ``Link`` headers.
 
 A receipt is signed with HMAC-SHA256 when the operator configures a receipt
 signing key, kept apart from webhook keys:
@@ -21,12 +24,14 @@ signing key, kept apart from webhook keys:
 Without a key the receipt is unsigned (``"signature": null``) and carries no
 content digests, so ``verify_policy_receipt`` reports ``receipt_unsigned``.
 
-Receipts are value-free. A de-identification receipt holds the method, entity
-counts by canonical label, and, when signed, keyed digests of the input and
-output text (see :func:`receipt_content_digest`). A decision receipt holds the
-result state and reason codes, mode, backend kind and schema version, the
-access and review flags and the number of options. Neither holds source text, replacements, identifiers or
-scores.
+Receipts are value-free. A de-identification receipt is the library result
+receipt (:mod:`openmed.core.deidentification_receipt`) re-keyed with the
+service key: the policy id, version and digest, the method, language, model and
+detectors, span counts by canonical label and, when signed, keyed digests of
+the input and output text (see :func:`receipt_content_digest`). A decision
+receipt holds the result state and reason codes, mode, backend kind and schema
+version, the access and review flags and the number of options. Neither holds
+source text, replacements, identifiers or scores.
 """
 
 from __future__ import annotations
@@ -37,9 +42,16 @@ from datetime import datetime, timezone
 from typing import Any, Final, Optional
 
 from openmed.core.deidentification_receipt import (
+    DEFAULT_RECEIPT_KEY_ID,
+    DEIDENTIFICATION_RESULT_SCHEMA,
+    INPUT_TEXT_DIGEST,
+    OUTPUT_TEXT_DIGEST,
+    build_deidentification_receipt,
+    reissue_deidentification_receipt,
+)
+from openmed.core.deidentification_receipt import (
     receipt_content_digest as core_receipt_content_digest,
 )
-from openmed.core.labels import CANONICAL_LABELS
 from openmed.core.schemas.policy_receipt import PolicyReceipt, ReceiptPolicy
 
 from .signing_keys import SigningKey, SigningKeyResolver, keyring_resolver_from_env
@@ -58,17 +70,20 @@ RECEIPT_SIGNING_SECRET_FILE_ENV_VAR: Final = (
 RECEIPT_SIGNING_KEY_ID_ENV_VAR: Final = "OPENMED_SERVICE_RECEIPT_SIGNING_KEY_ID"
 
 DEIDENTIFICATION_RECEIPT_TYPE: Final = "deidentification"
-DEIDENTIFICATION_SOURCE_SCHEMA: Final = "openmed.service.pii_deidentify.v1"
+# REST de-identification receipts are library result receipts, so they name
+# the result schema rather than a service-specific one.
+DEIDENTIFICATION_SOURCE_SCHEMA: Final = DEIDENTIFICATION_RESULT_SCHEMA
+DEIDENTIFICATION_STREAM_SOURCE_SCHEMA: Final = "openmed.deidentification_stream.v1"
 DECISION_RECEIPT_TYPE: Final = "decision"
 DECISION_SOURCE_SCHEMA: Final = "openmed.decision_result"
 RECEIPT_COMPLETED: Final = "completed"
+RECEIPT_FAILED: Final = "failed"
+RECEIPT_EVENT_TYPE: Final = "receipt"
 
 _TOKEN_RE: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _LABEL_RE: Final = re.compile(r"[a-z0-9][a-z0-9_.:+-]{0,127}")
 _POLICY_ID_RE: Final = re.compile(r"[a-z][a-z0-9_.-]{0,127}")
 _POLICY_VERSION_RE: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
-_LABEL_KEY_RE: Final = re.compile(r"[A-Za-z0-9_]{1,64}")
-_UNMAPPED_LABEL: Final = "unmapped"
 
 
 def prefers_receipt(prefer_headers: Iterable[str]) -> bool:
@@ -161,8 +176,14 @@ def deidentification_receipt(
 ) -> PolicyReceipt:
     """Build the receipt for one ``/pii/deidentify`` response.
 
+    The library result receipt in the body's ``receipt`` member is re-keyed
+    with the service key and response time, so the REST receipt matches the
+    Python receipt for the same input. A body without one (for example from an
+    embedding application's own runtime) gets a receipt derived from its
+    entities, method and policy.
+
     Args:
-        response: The receipt-free response body.
+        response: The response body, with or without the library receipt.
         input_text: The request text, used only for a keyed digest.
         method: The de-identification method that ran.
         policy: Canonical policy name, when the request named one.
@@ -173,44 +194,152 @@ def deidentification_receipt(
         The receipt, signed when ``signing_key`` is given.
     """
 
-    entities = response.get("pii_entities")
-    entity_list = list(entities) if isinstance(entities, list) else []
-    counts: dict[str, int] = {"entities": len(entity_list)}
-    for entity in entity_list:
-        label = entity.get("canonical_label") if isinstance(entity, Mapping) else None
-        if not isinstance(label, str) or label not in CANONICAL_LABELS:
-            label = _UNMAPPED_LABEL
-        key = f"entities.{label}"
-        counts[key] = counts.get(key, 0) + 1
-    labels = {}
-    if _LABEL_RE.fullmatch(method):
-        labels["method"] = method
-    digests: dict[str, str] = {}
+    secret, key_id = _key_material(signing_key)
     output_text = response.get("deidentified_text")
-    if signing_key is not None and signing_key.secret is not None:
-        digests["input_text"] = receipt_content_digest(
-            signing_key.secret, "input_text", input_text
-        )
-        if isinstance(output_text, str):
-            digests["output_text"] = receipt_content_digest(
-                signing_key.secret, "output_text", output_text
+    output = output_text if isinstance(output_text, str) else None
+    mapping_returned = "mapping" in response
+    library = response.get(RECEIPT_MEMBER)
+    if isinstance(library, Mapping):
+        try:
+            return reissue_deidentification_receipt(
+                library,
+                original_text=input_text,
+                deidentified_text=output,
+                key=secret,
+                key_id=key_id,
+                issued_at=issued_at,
+                mapping_returned=mapping_returned,
             )
-    receipt = PolicyReceipt(
-        receipt_type=DEIDENTIFICATION_RECEIPT_TYPE,
-        decision=RECEIPT_COMPLETED,
-        source_schema=DEIDENTIFICATION_SOURCE_SCHEMA,
-        policy=(
-            ReceiptPolicy(policy_id=policy)
-            if policy is not None and _POLICY_ID_RE.fullmatch(policy)
-            else None
-        ),
-        counts=counts,
-        digests=digests,
-        labels=labels,
-        flags={"mapping_returned": "mapping" in response},
+        except (KeyError, TypeError, ValueError):
+            # A malformed embedded receipt is rebuilt from the body instead.
+            pass
+    entities = response.get("pii_entities")
+    return build_deidentification_receipt(
+        original_text=input_text,
+        deidentified_text=output,
+        entities=entities if isinstance(entities, list) else (),
+        method=method,
+        policy=policy
+        if policy is not None and _POLICY_ID_RE.fullmatch(policy)
+        else None,
+        mapping_returned=mapping_returned,
+        key=secret,
+        key_id=key_id,
         issued_at=issued_at,
     )
-    return _sign(receipt, signing_key)
+
+
+def stream_deidentification_receipt(
+    *,
+    input_text: str,
+    output_digest: Optional[str],
+    spans: Iterable[Any],
+    completed: bool,
+    failure_code: Optional[str],
+    chunks: int,
+    method: str,
+    policy: Any,
+    language: Optional[str],
+    model_name: Optional[str],
+    use_safety_sweep: bool,
+    mapping_returned: bool,
+    issued_at: str,
+    signing_key: Optional[SigningKey] = None,
+) -> PolicyReceipt:
+    """Build the closing receipt of one ``/pii/deidentify/stream`` response.
+
+    Counts cover completed documents only: a stream that ended with an error
+    records ``documents: 0`` and no span counts, the error code as its reason
+    code and ``failed`` as its decision.
+
+    Args:
+        input_text: The request text, used only for a keyed digest.
+        output_digest: Keyed ``output_text`` digest of the emitted redacted
+            text, or ``None`` when unsigned or not completed.
+        spans: Final spans of the completed document.
+        completed: Whether the final event was emitted.
+        failure_code: Error code of the in-band error event, if any.
+        chunks: Number of ``chunk`` events emitted.
+        method: The effective de-identification method.
+        policy: The applied policy profile, or ``None``.
+        language: The request language code.
+        model_name: The model the stream ran.
+        use_safety_sweep: Whether the safety sweep ran.
+        mapping_returned: Whether the final event carried a mapping.
+        issued_at: ``YYYY-MM-DDTHH:MM:SSZ`` issue time.
+        signing_key: Active receipt key, or ``None`` for an unsigned receipt.
+
+    Returns:
+        The receipt, signed when ``signing_key`` is given.
+    """
+
+    from openmed.core.audit import DetectorInfo
+    from openmed.core.pii import _model_format
+    from openmed.core.safety_sweep import SAFETY_SWEEP_PATTERNS_VERSION
+
+    detectors = []
+    if model_name:
+        detectors.append(
+            DetectorInfo(
+                source="ml", model_id=model_name, model_format=_model_format(model_name)
+            )
+        )
+    if use_safety_sweep:
+        detectors.append(
+            DetectorInfo(
+                source="safety_sweep",
+                model_id="safety_sweep",
+                model_format="rules",
+                metadata={"patterns_version": SAFETY_SWEEP_PATTERNS_VERSION},
+            )
+        )
+    body = build_deidentification_receipt(
+        original_text=input_text,
+        deidentified_text="",
+        entities=list(spans) if completed else (),
+        method=method,
+        policy=policy,
+        detectors=detectors,
+        language=language,
+        mapping_returned=mapping_returned and completed,
+    )
+    secret, key_id = _key_material(signing_key)
+    digests: dict[str, str] = {}
+    if secret is not None:
+        digests[INPUT_TEXT_DIGEST] = core_receipt_content_digest(
+            secret, INPUT_TEXT_DIGEST, input_text
+        )
+        if completed and output_digest is not None:
+            digests[OUTPUT_TEXT_DIGEST] = output_digest
+    receipt = PolicyReceipt(
+        receipt_type=DEIDENTIFICATION_RECEIPT_TYPE,
+        decision=RECEIPT_COMPLETED if completed else RECEIPT_FAILED,
+        source_schema=DEIDENTIFICATION_STREAM_SOURCE_SCHEMA,
+        policy=body.policy,
+        reason_codes=(
+            (failure_code,)
+            if failure_code is not None and _TOKEN_RE.fullmatch(failure_code)
+            else ()
+        ),
+        counts={
+            **body.counts,
+            "chunks": max(int(chunks), 0),
+            "documents": 1 if completed else 0,
+        },
+        digests=digests,
+        labels=body.labels,
+        flags=body.flags,
+        issued_at=issued_at,
+    )
+    if secret is None:
+        return receipt
+    return receipt.sign(secret, key_id=key_id)
+
+
+def _key_material(signing_key: Optional[SigningKey]) -> tuple[Optional[bytes], str]:
+    if signing_key is None or signing_key.secret is None:
+        return None, DEFAULT_RECEIPT_KEY_ID
+    return signing_key.secret, signing_key.key_id
 
 
 def decision_receipt(
@@ -310,7 +439,10 @@ __all__ = [
     "DECISION_SOURCE_SCHEMA",
     "DEIDENTIFICATION_RECEIPT_TYPE",
     "DEIDENTIFICATION_SOURCE_SCHEMA",
+    "DEIDENTIFICATION_STREAM_SOURCE_SCHEMA",
     "RECEIPT_COMPLETED",
+    "RECEIPT_EVENT_TYPE",
+    "RECEIPT_FAILED",
     "RECEIPT_MEMBER",
     "RECEIPT_PREFERENCE",
     "RECEIPT_QUERY_PARAMETER",
@@ -324,4 +456,5 @@ __all__ = [
     "receipt_content_digest",
     "receipt_issued_at",
     "receipt_signing_keyring_from_env",
+    "stream_deidentification_receipt",
 ]
