@@ -1,0 +1,30 @@
+{
+  "architectures": [
+    "TinyLookupTokenClassifier"
+  ],
+  "id2label": {
+    "0": "O",
+    "1": "B-first_name",
+    "2": "B-last_name",
+    "3": "B-phone_number",
+    "4": "B-email",
+    "5": "B-medical_record_number",
+    "6": "B-date",
+    "7": "B-street_address",
+    "8": "B-city"
+  },
+  "label2id": {
+    "B-city": 8,
+    "B-date": 6,
+    "B-email": 4,
+    "B-first_name": 1,
+    "B-last_name": 2,
+    "B-medical_record_number": 5,
+    "B-phone_number": 3,
+    "B-street_address": 7,
+    "O": 0
+  },
+  "max_position_embeddings": 512,
+  "model_type": "openmed-tiny-pii",
+  "pad_token_id": 0
+}
