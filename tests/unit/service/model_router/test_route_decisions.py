@@ -158,7 +158,7 @@ def test_first_matching_rule_wins() -> None:
     assert decision.provider_id == "loopback-chat"
     assert decision.egress_class is EgressClass.LOOPBACK
 
-    other = table.resolve(_context(model="other-model"))
+    other = table.resolve(_context(model="other-model", tripwire_passed=True))
     assert other.route_id == "wildcard"
     assert other.provider_id == "hosted-chat"
     assert other.egress_class is EgressClass.PUBLIC_INTERNET
@@ -237,7 +237,7 @@ def test_a_later_route_that_accepts_the_data_class_wins() -> None:
     )
 
     raw = table.resolve(_context(data_class="raw_text"))
-    redacted = table.resolve(_context(data_class="redacted_text"))
+    redacted = table.resolve(_context(data_class="redacted_text", tripwire_passed=True))
 
     assert (raw.route_id, raw.provider_id) == ("raw-local", "local-summarizer")
     assert (redacted.route_id, redacted.provider_id) == (
@@ -313,7 +313,7 @@ def test_allowed_decision_with_sentinel_alias_carries_no_alias() -> None:
     alias = "SENTINEL-alias-0042"
     table = _table(_route(models=["*"], providers=["hosted-chat"]))
 
-    decision = table.resolve(_context(model=alias))
+    decision = table.resolve(_context(model=alias, tripwire_passed=True))
 
     assert decision.allowed
     assert alias not in _rendered(decision)
@@ -351,6 +351,7 @@ def test_table_safe_dict_shows_no_url_or_credential_path() -> None:
             "models": ["summarizer"],
             "providers": ["hosted-chat", "local-summarizer"],
             "data_class": "redacted_text",
+            "allow_raw_text": False,
         }
     ]
 

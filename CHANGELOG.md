@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   digest). Resolution denies by default with `no_route`, `invalid_context` or
   `data_class_not_allowed`, never raises, and `RouteDecision.to_safe_dict()`
   carries no request text (#5135).
+- Add the model-router data-class matrix in
+  `openmed.service.model_router.policy`: raw text reaches only in-process
+  `local_only` providers, or `loopback` providers on routes that set
+  `allow_raw_text`; `private_network` and `public_internet` providers receive
+  redacted text only with a passing tripwire (`RouteContext.tripwire_passed`).
+  Route decisions deny with `raw_text_not_permitted` or `tripwire_not_passed`,
+  and a table that would send raw text to a remote provider fails to load with
+  `raw_text_to_remote_provider` (#5137).
 
 ## [4.3.0] - 2026-12-22
 
