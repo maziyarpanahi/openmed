@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hand-written runtime keeps transport, error envelopes, NDJSON streams (now
   an async iterable `EventStream`) and workflow polling, and renamed or removed
   4.x calls are mapped by HTTP method and path in the 5.0 migration guide (#5112).
+- The TypeScript REST client parity test renders the client from
+  `docs/api/openapi.json` in memory and diffs it against the committed
+  `src/rest.generated.ts` instead of matching hand-maintained regular
+  expressions, and the `typescript-rest-client` CI job runs
+  `npm run generate:check` before it builds, so a hand edit or an unregenerated
+  OpenAPI change fails with the file name (#5166).
 
 ## [4.3.0] - 2026-12-22
 
