@@ -451,10 +451,7 @@ export interface PrivacyGatewayResponse {
     reidentified_text: string;
     entity_counts: Record<string, number>;
     placeholder_hashes: string[];
-    audit: {
-        record_hash: string;
-        verified: boolean;
-    };
+    receipt: JsonObject;
 }
 export type AnalyzeResponse = PredictionResult;
 export type GroundResponse = JsonObject;

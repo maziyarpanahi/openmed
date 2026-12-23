@@ -4,6 +4,12 @@ The gateway keeps the reversible placeholder map in process memory for one
 request, forwards only the redacted prompt to the configured transport, and
 restores placeholders in the returned model text after validating that the
 model did not invent or mangle gateway tokens.
+
+A forwarded request returns a value-free policy receipt (platform contract
+item P1, see :func:`privacy_gateway_receipt`) instead of a hash that only means
+something inside the process's audit trail. The service signs it, so it can be
+verified offline. A blocked request raises and returns no receipt; the block is
+still appended to the audit trail.
 """
 
 from __future__ import annotations
@@ -16,11 +22,12 @@ import threading
 import uuid
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Final, Optional
 
 from openmed.core.errors import LegacyRootedError
+from openmed.core.schemas.policy_receipt import PolicyReceipt, ReceiptPolicy
 
 from .egress import (
     EgressAdapter,
@@ -41,6 +48,14 @@ _ZERO_HASH = "0" * 64
 _PLACEHOLDER_PATTERN = re.compile(r"<<OPENMED_PHI_[A-Z0-9_]+_[0-9A-F]{8}_[0-9]{6,}>>")
 _PLACEHOLDER_CANDIDATE_PATTERN = re.compile(r"<<OPENMED_PHI_[^<>\s]+>>")
 _PLACEHOLDER_FRAGMENT_PATTERN = re.compile(r"OPENMED[_-]PHI", re.IGNORECASE)
+PRIVACY_GATEWAY_RECEIPT_TYPE: Final = "privacy_gateway.completion"
+PRIVACY_GATEWAY_SOURCE_SCHEMA: Final = "openmed.service.privacy_gateway.v1"
+PRIVACY_GATEWAY_FORWARDED: Final = "forwarded"
+CUSTOM_POLICY_ID: Final = "custom"
+_RECEIPT_POLICY_ID_RE = re.compile(r"[a-z][a-z0-9_.-]{0,127}")
+_RECEIPT_LABEL_RE = re.compile(r"[a-z0-9][a-z0-9_.:+-]{0,127}")
+_RECEIPT_COUNT_SUFFIX_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
+_SHA256_HEX_RE = re.compile(r"[0-9a-f]{64}")
 
 EntityExtractor = Callable[..., Any]
 ExternalLLMTransport = Callable[..., Any]
@@ -171,7 +186,13 @@ class RedactionSession:
 
 @dataclass(frozen=True)
 class PrivacyGatewayResult:
-    """Successful privacy-gateway round-trip result."""
+    """Successful privacy-gateway round-trip result.
+
+    ``receipt`` is the value-free policy receipt of the forwarded request (see
+    :func:`privacy_gateway_receipt`). :meth:`PrivacyGateway.complete` returns
+    it unsigned and without an issue time; the REST service completes and signs
+    it with :meth:`with_receipt` before answering.
+    """
 
     request_id: str
     redacted_prompt: str
@@ -179,8 +200,27 @@ class PrivacyGatewayResult:
     reidentified_text: str
     entity_counts: Mapping[str, int]
     placeholder_hashes: tuple[str, ...]
-    audit_record_hash: str
-    audit_verified: bool
+    receipt: PolicyReceipt
+
+    def with_receipt(self, receipt: PolicyReceipt) -> "PrivacyGatewayResult":
+        """Return a copy carrying ``receipt``, for example a signed one.
+
+        Args:
+            receipt: A ``privacy_gateway.completion`` receipt.
+
+        Returns:
+            A new result; ``self`` is unchanged.
+
+        Raises:
+            ValueError: If ``receipt`` is not a privacy-gateway receipt.
+        """
+
+        if (
+            not isinstance(receipt, PolicyReceipt)
+            or receipt.receipt_type != PRIVACY_GATEWAY_RECEIPT_TYPE
+        ):
+            raise ValueError("receipt must be a privacy-gateway policy receipt")
+        return replace(self, receipt=receipt)
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable response without the re-identification map."""
@@ -191,10 +231,7 @@ class PrivacyGatewayResult:
             "reidentified_text": self.reidentified_text,
             "entity_counts": dict(self.entity_counts),
             "placeholder_hashes": list(self.placeholder_hashes),
-            "audit": {
-                "record_hash": self.audit_record_hash,
-                "verified": self.audit_verified,
-            },
+            "receipt": self.receipt.to_dict(),
         }
 
 
@@ -495,13 +532,14 @@ class PrivacyGateway:
                 external_response,
                 self.store.get(active_request_id),
             )
+            transport = transport_audit_metadata(self.transport)
             record = self.audit_trail.append(
                 request_id=active_request_id,
-                status="forwarded",
+                status=PRIVACY_GATEWAY_FORWARDED,
                 policy=active_policy,
                 entity_counts=session.entity_counts,
                 placeholder_hashes=session.placeholder_hashes,
-                transport=transport_audit_metadata(self.transport),
+                transport=transport,
                 response_placeholder_count=response_placeholder_count,
             )
             return PrivacyGatewayResult(
@@ -511,8 +549,15 @@ class PrivacyGateway:
                 reidentified_text=reidentified,
                 entity_counts=session.entity_counts,
                 placeholder_hashes=session.placeholder_hashes,
-                audit_record_hash=str(record["record_hash"]),
-                audit_verified=self.audit_trail.verify(),
+                receipt=privacy_gateway_receipt(
+                    policy=active_policy,
+                    detector=model_name,
+                    transport=transport,
+                    entity_counts=session.entity_counts,
+                    placeholder_hashes=session.placeholder_hashes,
+                    response_placeholder_count=response_placeholder_count,
+                    audit_record_hash=str(record["record_hash"]),
+                ),
             )
         except PrivacyGatewayError as exc:
             self.audit_trail.append(
@@ -618,6 +663,101 @@ class PrivacyGateway:
         except Exception as exc:
             raise PrivacyTransportError("External LLM transport failed") from exc
         return coerce_transport_response_text(response)
+
+
+def privacy_gateway_receipt(
+    *,
+    policy: PrivacyGatewayPolicy,
+    detector: str,
+    transport: Mapping[str, Any],
+    entity_counts: Mapping[str, int],
+    placeholder_hashes: Sequence[str],
+    response_placeholder_count: int,
+    audit_record_hash: Optional[str] = None,
+) -> PolicyReceipt:
+    """Build the unsigned, value-free receipt of one forwarded request.
+
+    The receipt records that the request was forwarded after the outbound
+    tripwire found no residual PHI and the model's placeholders validated:
+
+    * ``policy``: the policy name when it is a lowercase token (otherwise
+      ``custom``) and the ``sha256:`` digest of the policy thresholds and
+      disallowed categories;
+    * ``counts``: ``entities`` in total and ``entities.<CATEGORY>``,
+      ``placeholders`` sent, ``response_placeholders`` returned and
+      ``tripwire_residual_entities`` (always ``0`` on a forwarded request);
+    * ``digests``: ``detector`` (``sha256:`` of the detector model name),
+      ``transport_endpoint`` (the transport's endpoint hash, when it reports
+      one), ``placeholders`` (``sha256:`` of the placeholder hash list) and
+      ``audit_record`` (the hash of the matching audit-trail record);
+    * ``labels``: ``transport``, the transport type;
+    * ``flags``: ``tripwire_clear`` and ``placeholders_validated``.
+
+    It never holds the prompt, the model response, placeholder tokens or the
+    values they replace. The service adds the issue time, keyed digests of the
+    redacted prompt and the model response, and a signature.
+
+    Args:
+        policy: The policy the request ran under.
+        detector: The local detector model name.
+        transport: Safe transport metadata (see
+            :func:`transport_audit_metadata`).
+        entity_counts: Redacted entity counts by category.
+        placeholder_hashes: SHA-256 hashes of the placeholders sent.
+        response_placeholder_count: Placeholders found in the model response.
+        audit_record_hash: Hash of the audit-trail record of this request.
+
+    Returns:
+        The unsigned receipt, without an issue time.
+    """
+
+    counts: dict[str, int] = {
+        "entities": sum(int(value) for value in entity_counts.values()),
+        "placeholders": len(placeholder_hashes),
+        "response_placeholders": int(response_placeholder_count),
+        "tripwire_residual_entities": 0,
+    }
+    for category, value in sorted(entity_counts.items()):
+        suffix = category if _RECEIPT_COUNT_SUFFIX_RE.fullmatch(category) else "OTHER"
+        key = f"entities.{suffix}"
+        counts[key] = counts.get(key, 0) + int(value)
+    digests = {
+        "detector": f"sha256:{sha256_text(detector)}",
+        "placeholders": f"sha256:{sha256_text(json.dumps(list(placeholder_hashes)))}",
+    }
+    endpoint_hash = transport.get("endpoint_hash")
+    if isinstance(endpoint_hash, str) and _SHA256_HEX_RE.fullmatch(endpoint_hash):
+        digests["transport_endpoint"] = f"sha256:{endpoint_hash}"
+    if isinstance(audit_record_hash, str) and _SHA256_HEX_RE.fullmatch(
+        audit_record_hash
+    ):
+        digests["audit_record"] = f"sha256:{audit_record_hash}"
+    labels: dict[str, str] = {}
+    transport_type = transport.get("type")
+    if isinstance(transport_type, str):
+        lowered = transport_type.lower()
+        if _RECEIPT_LABEL_RE.fullmatch(lowered):
+            labels["transport"] = lowered
+    policy_document = json.dumps(
+        policy.to_audit_dict(), separators=(",", ":"), sort_keys=True
+    )
+    return PolicyReceipt(
+        receipt_type=PRIVACY_GATEWAY_RECEIPT_TYPE,
+        decision=PRIVACY_GATEWAY_FORWARDED,
+        source_schema=PRIVACY_GATEWAY_SOURCE_SCHEMA,
+        policy=ReceiptPolicy(
+            policy_id=(
+                policy.name
+                if _RECEIPT_POLICY_ID_RE.fullmatch(policy.name)
+                else CUSTOM_POLICY_ID
+            ),
+            digest=f"sha256:{sha256_text(policy_document)}",
+        ),
+        counts=counts,
+        digests=digests,
+        labels=labels,
+        flags={"placeholders_validated": True, "tripwire_clear": True},
+    )
 
 
 def default_entity_extractor(text: str, **kwargs: Any) -> Any:
@@ -861,8 +1001,12 @@ def _entity_value(entity: Any, *names: str) -> Any:
 
 
 __all__ = [
+    "CUSTOM_POLICY_ID",
     "DEFAULT_PRIVACY_GATEWAY_MIN_CONFIDENCE",
     "DEFAULT_PRIVACY_GATEWAY_POLICY",
+    "PRIVACY_GATEWAY_FORWARDED",
+    "PRIVACY_GATEWAY_RECEIPT_TYPE",
+    "PRIVACY_GATEWAY_SOURCE_SCHEMA",
     "HttpExternalLLMTransport",
     "InMemoryReidentificationStore",
     "PrivacyGateway",
@@ -880,6 +1024,7 @@ __all__ = [
     "SERVICE_PRIVACY_GATEWAY_ENDPOINT_ENV_VAR",
     "build_placeholder_token",
     "coerce_gateway_entities",
+    "privacy_gateway_receipt",
     "redact_text",
     "reidentify_placeholders",
 ]

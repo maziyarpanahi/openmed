@@ -34,6 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kits. `POST /v1/decisions` returns a receipt in both request shapes without
   an opt-in, signed with the receipt signing key when one is configured, and
   the MCP `openmed_decide` tool moves to version 2.0.0 (#5109).
+- `POST /privacy-gateway/complete` returns a value-free
+  `privacy_gateway.completion` policy receipt, signed with the receipt signing
+  key, in place of the in-process `audit` hash. `PrivacyGatewayResult` drops
+  `audit_record_hash` and `audit_verified` for `receipt`, and the new
+  `openmed.service.receipts.complete_receipt` completes and signs service
+  receipts (#5110).
 
 ## [4.3.0] - 2026-12-22
 

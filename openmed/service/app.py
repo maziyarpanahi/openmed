@@ -200,6 +200,7 @@ from .receipts import (
     RECEIPT_MEMBER,
     RECEIPT_PREFERENCE,
     RECEIPT_QUERY_PARAMETER,
+    complete_receipt,
     deidentification_receipt,
     prefers_receipt,
     receipt_issued_at,
@@ -560,15 +561,19 @@ def _with_optional_receipt(schema: Mapping[str, Any]) -> Dict[str, Any]:
     return document
 
 
-def _with_required_receipt(schema: Mapping[str, Any]) -> Dict[str, Any]:
-    """Return ``schema`` with a required ``receipt`` member."""
-    document = copy.deepcopy(dict(schema))
-    receipt = _policy_receipt_schema_ref()
-    receipt["description"] = (
+def _with_required_receipt(
+    schema: Mapping[str, Any],
+    *,
+    description: str = (
         "Policy receipt (platform contract item P1) of the decision. Signed "
         "with HMAC-SHA256 when the service has a receipt signing key; "
         "otherwise `signature` is null."
-    )
+    ),
+) -> Dict[str, Any]:
+    """Return ``schema`` with a required ``receipt`` member."""
+    document = copy.deepcopy(dict(schema))
+    receipt = _policy_receipt_schema_ref()
+    receipt["description"] = description
     document.setdefault("properties", {})[RECEIPT_MEMBER] = receipt
     required = list(document.get("required", []))
     if RECEIPT_MEMBER not in required:
@@ -2954,11 +2959,26 @@ def create_app(
             response.headers["OpenMed-Deprecation"] = SHIFT_DATES_NOTICE
         return response
 
-    @app.post(_PRIVACY_GATEWAY_PATH)
+    @app.post(
+        _PRIVACY_GATEWAY_PATH,
+        response_model=None,
+        responses={
+            200: {
+                "description": (
+                    "The re-identified model response and a policy receipt of "
+                    "the forwarded request. A blocked request answers with an "
+                    "error and no receipt."
+                ),
+                "content": {
+                    "application/json": {"schema": _privacy_gateway_response_schema()}
+                },
+            }
+        },
+    )
     async def privacy_gateway_complete(
         payload: PrivacyGatewayRequest,
         request: Request,
-    ) -> Dict[str, Any]:
+    ) -> Any:
         runtime = _get_service_runtime(request)
 
         async def _operation() -> Dict[str, Any]:
@@ -4057,11 +4077,55 @@ def _pii_deidentify_payload(
         return response
 
 
+def _privacy_gateway_response_schema() -> Dict[str, Any]:
+    """OpenAPI schema of a forwarded privacy-gateway response."""
+    return _with_required_receipt(
+        {
+            "type": "object",
+            "description": (
+                "Privacy-gateway round trip. Only `redacted_prompt` left the "
+                "process; `reidentified_text` restores the request's values in "
+                "the model response."
+            ),
+            "required": [
+                "request_id",
+                "redacted_prompt",
+                "external_response",
+                "reidentified_text",
+                "entity_counts",
+                "placeholder_hashes",
+            ],
+            "properties": {
+                "request_id": {"type": "string"},
+                "redacted_prompt": {"type": "string"},
+                "external_response": {"type": "string"},
+                "reidentified_text": {"type": "string"},
+                "entity_counts": {
+                    "type": "object",
+                    "additionalProperties": {"type": "integer", "minimum": 0},
+                },
+                "placeholder_hashes": {
+                    "type": "array",
+                    "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                },
+            },
+        },
+        description=(
+            "Policy receipt (platform contract item P1) of the forwarded request. "
+            "Signed with HMAC-SHA256 when the service has a receipt signing key; "
+            "otherwise `signature` is null."
+        ),
+    )
+
+
 def _privacy_gateway_payload(
     payload: PrivacyGatewayRequest,
     runtime: ServiceRuntime,
     fastapi_app: FastAPI,
 ) -> Dict[str, Any]:
+    # Resolve the receipt key before any egress, so an unusable keyring fails
+    # the request closed instead of after the prompt has left the process.
+    signing_key = _receipt_signing_key(fastapi_app.state)
     transport = _get_privacy_gateway_transport(fastapi_app)
     audit_trail = _get_privacy_gateway_audit_trail(fastapi_app)
     store = _get_privacy_gateway_store(fastapi_app)
@@ -4094,7 +4158,16 @@ def _privacy_gateway_payload(
         lang=payload.lang,
         normalize_accents=payload.normalize_accents,
     )
-    return result.to_dict()
+    receipt = complete_receipt(
+        result.receipt,
+        issued_at=receipt_issued_at(time.time()),
+        signing_key=signing_key,
+        content={
+            "redacted_prompt": result.redacted_prompt,
+            "external_response": result.external_response,
+        },
+    )
+    return result.with_receipt(receipt).to_dict()
 
 
 def _get_privacy_gateway_transport(fastapi_app: FastAPI) -> Any:

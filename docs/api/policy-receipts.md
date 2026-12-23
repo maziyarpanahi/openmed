@@ -140,6 +140,11 @@ Every `POST /v1/decisions` response carries a `receipt` member; see
 [fixed-option decision receipts](fixed-option-decisions.md#policy-receipts)
 and the [5.0 migration guide](../migration/4.3-to-5.0.md#decision-receipts).
 
+Every forwarded `POST /privacy-gateway/complete` response carries a
+`privacy_gateway.completion` receipt in place of the 4.x `audit` hash; see the
+[REST service reference](../rest-service.md#post-privacy-gatewaycomplete) and
+the [5.0 migration guide](../migration/4.3-to-5.0.md#privacy-gateway-receipts).
+
 `POST /pii/deidentify` returns a `receipt` member when the request opts in
 with `Prefer: return=receipt` or `include_receipt=true`. OpenMed 5.0 makes it
 the default. See [Policy receipts](../migration.md#policy-receipts) for the
@@ -185,6 +190,8 @@ adding parallel envelopes:
   (#5309, #5310, #5311).
 - De-identification results, the REST de-identification routes and the
   privacy gateway return a `PolicyReceipt` (#5107, #5108, #5110).
-- Fixed-option decision results carry a `decision` receipt (#5109).
+- Fixed-option decision results carry a `decision` receipt (#5109), and
+  forwarded privacy-gateway requests a `privacy_gateway.completion` receipt
+  (#5110).
 - `OpenMedSpan.evidence` becomes a list of `EvidenceRef` locators, with
   further located kinds (#5261, #5092, #5100).
