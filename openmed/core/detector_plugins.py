@@ -11,7 +11,7 @@ acme_mrn = "acme_openmed_detectors:detector"
 
 ```python
 from openmed.core.detector_plugins import DetectorSpec
-from openmed.core.schemas.span import OpenMedSpan, hmac_text_hash
+from openmed.core.schemas.span import OpenMedSpan, hmac_text_hash, span_text_locator
 
 
 def detector() -> DetectorSpec:
@@ -28,15 +28,18 @@ def detect(text: str, *, lang: str, context=None):
     if start < 0:
         return ()
     end = start + len("MRN: 12345")
+    text_hash = hmac_text_hash(text[start:end], "plugin-placeholder")
     return (
         OpenMedSpan(
             doc_id="plugin-placeholder",
             start=start,
             end=end,
-            text_hash=hmac_text_hash(text[start:end], "plugin-placeholder"),
+            text_hash=text_hash,
             entity_type="ID_NUM",
             canonical_label="ID_NUM",
             score=0.95,
+            evidence=span_text_locator(start, end, text_hash),
+            metadata={"detection": {"rule": "acme_mrn"}},
         ),
     )
 ```
@@ -45,6 +48,13 @@ Pipeline execution passes normalized text to plugin detectors and rewrites
 ``doc_id``, ``text_hash``, and detector provenance before arbitration. Plugins
 must return offsets into the normalized text and must not place raw PHI/PII
 surface text in metadata or evidence; the pipeline records only hashes.
+
+``evidence`` is a list of ``EvidenceRef`` locators; how the detector found a
+span (rule, validator) belongs in ``metadata["detection"]``. The pipeline
+rebuilds the span's own text locator with its own key (adding it when the
+plugin left it out), keeps ``digest`` references on the plugin-stage span and
+drops other ``text_span`` locators, whose offsets cannot follow normalization
+and window shifts. Emitted spans carry their own text locator.
 """
 
 from __future__ import annotations
@@ -75,6 +85,7 @@ from .schemas.span import (
     OpenMedSpan,
     _resolve_hmac_secret,
     hmac_text_hash,
+    span_text_locator,
 )
 
 DETECTOR_ENTRY_POINT_GROUP = "openmed.detectors"
@@ -279,6 +290,7 @@ def detect_indian_identifiers(
                 "identifier_type": subtype or canonical.casefold(),
                 "validator": validator_name,
             }
+            text_hash = hmac_text_hash(surface, hash_secret)
             candidates.append(
                 (
                     match.start(),
@@ -288,14 +300,14 @@ def detect_indian_identifiers(
                         doc_id="builtin-indian-id-detector",
                         start=match.start(),
                         end=match.end(),
-                        text_hash=hmac_text_hash(
-                            surface,
-                            hash_secret,
-                        ),
+                        text_hash=text_hash,
                         entity_type=pattern.entity_type,
                         canonical_label=canonical,
                         score=score,
                         detector="builtin",
+                        evidence=span_text_locator(
+                            match.start(), match.end(), text_hash
+                        ),
                         metadata={
                             **metadata,
                             DETECTION_METADATA_KEY: {

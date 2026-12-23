@@ -33,6 +33,7 @@ from .errors import ConfigurationError, InputError, InternalError
 from .labels import hipaa_class_for, normalize_label, policy_label_for
 from .language_router import DocumentLanguageDecision, LanguageRouter
 from .pii_entity_merger import PII_PATTERNS, PIIPattern
+from .schemas.evidence_ref import EVIDENCE_REF_KIND_TEXT_SPAN, EvidenceRef
 from .schemas.span import (
     ACTION_KEEP,
     DETECTION_METADATA_KEY,
@@ -1817,6 +1818,7 @@ class Pipeline:
                     continue
 
                 surface = text[span.start : span.end]
+                text_hash = hmac_text_hash(surface, self.hmac_secret)
                 canonical = normalize_label(span.canonical_label, context.route.lang)
                 metadata = _sanitize_plugin_mapping(span.metadata, surface)
                 metadata.setdefault("pipeline_stage", pipeline_stage)
@@ -1826,7 +1828,8 @@ class Pipeline:
                     replace(
                         span,
                         doc_id=context.doc_id,
-                        text_hash=hmac_text_hash(surface, self.hmac_secret),
+                        text_hash=text_hash,
+                        evidence=_plugin_span_evidence(span, text_hash),
                         entity_type=span.entity_type or canonical,
                         canonical_label=canonical,
                         policy_label=policy_label_for(
@@ -2387,6 +2390,25 @@ def _detector_for_entity(entity: Any, default_detector: str) -> str:
     if detector == "safety_sweep":
         return "rules:regex"
     return default_detector
+
+
+def _plugin_span_evidence(
+    span: OpenMedSpan,
+    text_hash: str,
+) -> tuple[EvidenceRef, ...]:
+    """Return a detector-plugin span's locators keyed for the pipeline.
+
+    The span's own text locator is rebuilt over ``[start, end)`` with the
+    pipeline ``text_hash``, and added when the plugin left it out. ``digest``
+    references are kept on the plugin-stage span. Other ``text_span`` locators
+    are dropped: their digests use the plugin's key and their offsets cannot
+    follow the remap to original text or streaming window shifts. Emitted
+    spans are rebuilt from the arbitrated entities and carry their own locator.
+    """
+    kept = tuple(
+        ref for ref in span.evidence if ref.kind != EVIDENCE_REF_KIND_TEXT_SPAN
+    )
+    return (*span_text_locator(span.start, span.end, text_hash), *kept)
 
 
 def _detection_for_entity(entity: Any) -> dict[str, Any]:

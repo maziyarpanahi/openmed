@@ -8,6 +8,7 @@ points, install packages, open sockets, or persist source text.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib
 import re
 from collections.abc import Iterable, Mapping, Sequence
@@ -16,12 +17,19 @@ from inspect import getattr_static
 from typing import Any
 
 from openmed.core.labels import CANONICAL_LABELS
-from openmed.core.schemas.span import OpenMedSpan, hmac_text_hash
+from openmed.core.schemas.evidence_ref import EVIDENCE_REF_KIND_TEXT_SPAN, EvidenceRef
+from openmed.core.schemas.span import (
+    OpenMedSpan,
+    SpanEvidenceError,
+    hmac_text_hash,
+    span_text_locator,
+)
 
 REASON_COMPONENT_CONTRACT = "component_contract"
 REASON_DUPLICATE_COMPONENT = "duplicate_component"
 REASON_INVALID_LABEL = "invalid_label"
 REASON_INVALID_METADATA = "invalid_metadata"
+REASON_INVALID_SPAN_EVIDENCE = "invalid_span_evidence"
 REASON_MISSING_LABELS = "missing_labels"
 REASON_NETWORK_EGRESS = "network_egress_not_local_first"
 REASON_NON_PERMISSIVE_LICENSE = "non_permissive_license"
@@ -69,15 +77,25 @@ _SEMVER_RE = re.compile(
 _PROBE_SURFACE = "OPENMED_SYNTHETIC_PERSON"
 _PROBE_TEXT = f"conformance {_PROBE_SURFACE} fixture"
 _PROBE_START = _PROBE_TEXT.index(_PROBE_SURFACE)
+_PROBE_END = _PROBE_START + len(_PROBE_SURFACE)
+_PROBE_TEXT_HASH = hmac_text_hash(_PROBE_SURFACE, "openmed-plugin-conformance")
+# Unkeyed sha256 digests of every probe substring: a plugin that digests
+# source text without a key leaks it to a dictionary search.
+_UNKEYED_PROBE_DIGESTS = frozenset(
+    "sha256:" + hashlib.sha256(_PROBE_TEXT[start:end].encode("utf-8")).hexdigest()
+    for start in range(len(_PROBE_TEXT))
+    for end in range(start + 1, len(_PROBE_TEXT) + 1)
+)
 _PROBE_SPAN = OpenMedSpan(
     doc_id="openmed-plugin-conformance",
     start=_PROBE_START,
-    end=_PROBE_START + len(_PROBE_SURFACE),
-    text_hash=hmac_text_hash(_PROBE_SURFACE, "openmed-plugin-conformance"),
+    end=_PROBE_END,
+    text_hash=_PROBE_TEXT_HASH,
     entity_type="person",
     canonical_label="PERSON",
     score=1.0,
     detector="openmed-plugin-conformance",
+    evidence=span_text_locator(_PROBE_START, _PROBE_END, _PROBE_TEXT_HASH),
     metadata={"detection": {"source": "synthetic_fixture"}},
 )
 
@@ -505,6 +523,8 @@ def _probe_recognizer(
 ) -> tuple[PluginConformanceFailure, ...]:
     try:
         spans = component.recognize(_PROBE_TEXT)
+    except SpanEvidenceError as exc:
+        return (_span_evidence_failure(metadata, exc.reason_code),)
     except Exception as exc:
         return (_runtime_exception(metadata, "recognize", exc),)
     if isinstance(spans, (str, bytes)) or not isinstance(spans, Sequence):
@@ -532,6 +552,9 @@ def _probe_recognizer(
                     "recognize() returned a label absent from declared labels",
                 ),
             )
+        evidence_failure = _span_evidence_issue(span.evidence)
+        if evidence_failure is not None:
+            return (_span_evidence_failure(metadata, evidence_failure),)
         surface = _PROBE_TEXT[span.start : span.end]
         if surface and (
             _contains_surface(span.to_dict()["evidence"], surface)
@@ -634,6 +657,36 @@ def _probe_language_pack(
             ),
         )
     return ()
+
+
+def _span_evidence_issue(evidence: object) -> str | None:
+    """Return a stable detail code when span evidence breaks the contract."""
+
+    if not isinstance(evidence, tuple) or not all(
+        isinstance(ref, EvidenceRef) for ref in evidence
+    ):
+        return "span_evidence_invalid"
+    for ref in evidence:
+        if ref.digest in _UNKEYED_PROBE_DIGESTS:
+            return "unkeyed_text_digest"
+        if ref.kind == EVIDENCE_REF_KIND_TEXT_SPAN:
+            location = ref.location or {}
+            if int(location.get("end", 0)) > len(_PROBE_TEXT):
+                return "locator_out_of_bounds"
+    return None
+
+
+def _span_evidence_failure(
+    metadata: _ComponentMetadata,
+    detail: str,
+) -> PluginConformanceFailure:
+    return PluginConformanceFailure(
+        REASON_INVALID_SPAN_EVIDENCE,
+        "recognize() must return spans whose evidence is a list of EvidenceRef "
+        f"locators with keyed digests ({detail}); detector details belong in "
+        'metadata["detection"]',
+        metadata.qualified_id,
+    )
 
 
 def _runtime_exception(
@@ -767,6 +820,7 @@ __all__ = [
     "REASON_DUPLICATE_COMPONENT",
     "REASON_INVALID_LABEL",
     "REASON_INVALID_METADATA",
+    "REASON_INVALID_SPAN_EVIDENCE",
     "REASON_MISSING_LABELS",
     "REASON_NETWORK_EGRESS",
     "REASON_NON_PERMISSIVE_LICENSE",
