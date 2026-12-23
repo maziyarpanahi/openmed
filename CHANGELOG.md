@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Read `WAVE_FORMAT_EXTENSIBLE` WAV headers whose sub-format is PCM or IEEE
+  float in `read_wav_metadata`, reporting the sub-format as `format_code` and
+  the valid bits per sample as `bit_depth`. Malformed extensions and other
+  sub-formats fail with the value-free `wav_extensible_chunk_invalid` and
+  `wav_extensible_subformat_unsupported` categories (#6015).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
