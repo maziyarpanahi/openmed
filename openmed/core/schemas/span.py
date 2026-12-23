@@ -7,7 +7,7 @@ import hashlib
 import hmac
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from importlib import resources
 from pathlib import Path
 from typing import Any, Final, Mapping, Sequence
@@ -15,7 +15,7 @@ from typing import Any, Final, Mapping, Sequence
 from openmed.core.errors import ConfigurationError, InputError
 from openmed.core.labels import CANONICAL_LABELS, policy_label_for
 
-from .evidence_ref import EvidenceRef
+from .evidence_ref import EVIDENCE_REF_KIND_TEXT_SPAN, EvidenceRef
 
 CURRENT_SCHEMA_VERSION = 2
 #: Version of the 4.x span record, whose ``evidence`` was a JSON object. Only
@@ -83,6 +83,8 @@ DETECTION_EVIDENCE_KEYS: Final = (
     "sources",
     "threshold",
 )
+#: ``evidence_type`` of the text locator a span carries for its own range.
+SPAN_TEXT_EVIDENCE_TYPE: Final = "text"
 #: Record-migration schema id of stored spans (the ``span.schema.json`` stem).
 #: ``openmed migrate`` converts version 1 spans to version 2 under it.
 SPAN_MIGRATION_SCHEMA_ID: Final = "span"
@@ -252,6 +254,94 @@ class OpenMedSpan:
         """Deserialize a span from JSON text."""
 
         return cls.from_dict(json.loads(text))
+
+
+def span_text_locator(start: int, end: int, text_hash: str) -> tuple[EvidenceRef, ...]:
+    """Return the text locator for a span's own ``[start, end)`` range.
+
+    The locator carries the offsets (Unicode scalar values) and the span's keyed
+    ``text_hash`` as its digest, never the text itself.
+
+    Args:
+        start: Inclusive start offset of the span.
+        end: Exclusive end offset of the span.
+        text_hash: The span's ``hmac-sha256`` text hash.
+
+    Returns:
+        A one-element tuple, or an empty tuple for an empty range, which has no
+        text locator.
+    """
+
+    if end <= start:
+        return ()
+    return (
+        EvidenceRef.for_text_span(
+            text_hash, start, end, evidence_type=SPAN_TEXT_EVIDENCE_TYPE
+        ),
+    )
+
+
+def is_span_text_locator(span: OpenMedSpan, ref: EvidenceRef) -> bool:
+    """Return whether ``ref`` locates ``span``'s own range and text.
+
+    Args:
+        span: The span the locator belongs to.
+        ref: One of the span's evidence locators.
+
+    Returns:
+        ``True`` for a ``text_span`` locator over ``[span.start, span.end)``
+        whose digest is ``span.text_hash``.
+    """
+
+    location = ref.location or {}
+    return (
+        ref.kind == EVIDENCE_REF_KIND_TEXT_SPAN
+        and ref.digest == span.text_hash
+        and location.get("start") == span.start
+        and location.get("end") == span.end
+    )
+
+
+def relocate_span(
+    span: OpenMedSpan,
+    *,
+    start: int,
+    end: int,
+    text_hash: str | None = None,
+) -> OpenMedSpan:
+    """Return ``span`` moved to ``[start, end)`` with its own locator moved along.
+
+    Use this whenever span offsets change, for example when they are mapped
+    from normalized back to original text or shifted by a window offset, so
+    the span's own text locator keeps matching ``start``, ``end`` and
+    ``text_hash``. Other locators are kept unchanged.
+
+    Args:
+        span: The span to move.
+        start: New inclusive start offset.
+        end: New exclusive end offset.
+        text_hash: New text hash, or ``None`` to keep the current one.
+
+    Returns:
+        The moved span.
+    """
+
+    new_hash = span.text_hash if text_hash is None else text_hash
+    evidence: list[EvidenceRef] = []
+    for ref in span.evidence:
+        if not is_span_text_locator(span, ref):
+            evidence.append(ref)
+        elif end > start:
+            evidence.append(
+                EvidenceRef.for_text_span(
+                    new_hash,
+                    start,
+                    end,
+                    evidence_type=ref.evidence_type,
+                    locator=ref.locator,
+                )
+            )
+    return replace(span, start=start, end=end, text_hash=new_hash, evidence=evidence)
 
 
 def read_span_v1(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -975,6 +1065,7 @@ __all__ = [
     "SPAN_EVIDENCE_MIGRATION_RULE",
     "SPAN_MIGRATION_SCHEMA_ID",
     "SPAN_SCHEMA_VERSION_V1",
+    "SPAN_TEXT_EVIDENCE_TYPE",
     "OpenMedSpan",
     "SchemaDriftResult",
     "build_packaged_schema_snapshot",
@@ -985,6 +1076,7 @@ __all__ = [
     "compare_schema_drift",
     "current_schema_version",
     "hmac_text_hash",
+    "is_span_text_locator",
     "load_all_schemas",
     "load_packaged_schema",
     "load_packaged_schemas",
@@ -992,9 +1084,11 @@ __all__ = [
     "load_schema_bundle",
     "load_schema_snapshot",
     "read_span_v1",
+    "relocate_span",
     "schema_aliases",
     "packaged_schema_paths",
     "schema_fingerprint",
     "schema_version_bumped",
     "schema_version_of",
+    "span_text_locator",
 ]

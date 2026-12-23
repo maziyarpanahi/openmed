@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `rule`, `validator` and `threshold` move to `metadata["detection"]`.
   `read_span_v1` reads stored 4.x spans, the Tauri client accepts locator
   lists, and `FREE_FORM_EVIDENCE_WARNING_CODE` is removed (#5092).
+- Core pipeline, streaming and custom-recognizer spans carry one EvidenceRef
+  text locator for their own range, keyed by the span `text_hash`, and keep
+  safety-sweep rule and patterns version under `metadata["detection"]`.
+  `relocate_span`, `span_text_locator` and `is_span_text_locator` keep the
+  locator in step when offsets move (#5100).
 
 ## [4.3.0] - 2026-12-22
 

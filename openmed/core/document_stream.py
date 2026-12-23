@@ -33,7 +33,7 @@ from typing import Any, Optional
 from ..processing.sentences import segment_text
 from .pii import DeidentificationMethod, PIIEntity
 from .pipeline import Pipeline
-from .schemas.span import OpenMedSpan
+from .schemas.span import OpenMedSpan, relocate_span
 
 __all__ = [
     "DocumentStreamResult",
@@ -683,7 +683,7 @@ def _shift_entity_global(entity: PIIEntity, offset: int) -> PIIEntity:
 
 
 def _shift_span_global(span: OpenMedSpan, offset: int) -> OpenMedSpan:
-    return replace(
+    return relocate_span(
         span,
         start=int(span.start) + offset,
         end=int(span.end) + offset,
