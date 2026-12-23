@@ -10,6 +10,7 @@ from jsonschema import validate
 from openmed.core.labels import ID_NUM
 from openmed.core.schemas import (
     SCHEMA_NAMES,
+    EvidenceRef,
     OpenMedSpan,
     build_schema_snapshot,
     compare_schema_drift,
@@ -42,22 +43,23 @@ def test_hmac_preserves_explicit_utf8_and_byte_keys():
 
 
 def _span() -> OpenMedSpan:
+    text_hash = hmac_text_hash("MRN-1234", "test-secret")
     return OpenMedSpan(
         doc_id="doc-1",
         start=10,
         end=18,
-        text_hash=hmac_text_hash("MRN-1234", "test-secret"),
+        text_hash=text_hash,
         entity_type="medical_record_number",
         canonical_label=ID_NUM,
         regulatory_tags=("HIPAA",),
         score=0.91,
         detector="safety_sweep",
-        evidence={"pattern": "MRN"},
+        evidence=(EvidenceRef.for_text_span(text_hash, 10, 18),),
         action="keep",
         replacement=None,
         reversible_id=None,
         section="Assessment",
-        metadata={"source": "fixture"},
+        metadata={"source": "fixture", "detection": {"rule": "MRN"}},
     )
 
 
@@ -69,6 +71,8 @@ def test_openmed_span_importable_and_round_trips_through_schema() -> None:
     restored = OpenMedSpan.from_json(span.to_json())
 
     assert restored == span
+    assert restored.evidence == span.evidence
+    assert payload["evidence"][0]["location"] == {"start": 10, "end": 18}
     assert restored.policy_label == "DIRECT_IDENTIFIER"
     assert restored.regulatory_tags == ("HIPAA",)
 

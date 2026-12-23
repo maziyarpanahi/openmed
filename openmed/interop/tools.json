@@ -622,11 +622,119 @@
                       "type": "string"
                     },
                     "evidence": {
-                      "deprecated": true,
-                      "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
-                      "type": "object"
+                      "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+                      "items": {
+                        "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "if": {
+                              "properties": {
+                                "kind": {
+                                  "const": "digest"
+                                }
+                              },
+                              "required": [
+                                "kind"
+                              ]
+                            },
+                            "then": {
+                              "not": {
+                                "required": [
+                                  "location"
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "if": {
+                              "properties": {
+                                "kind": {
+                                  "const": "text_span"
+                                }
+                              },
+                              "required": [
+                                "kind"
+                              ]
+                            },
+                            "then": {
+                              "required": [
+                                "location"
+                              ]
+                            }
+                          }
+                        ],
+                        "properties": {
+                          "digest": {
+                            "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                            "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                            "type": "string"
+                          },
+                          "evidence_schema": {
+                            "description": "Controlled schema identifier of the referenced document.",
+                            "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                            "type": "string"
+                          },
+                          "evidence_type": {
+                            "description": "Controlled token naming what the evidence is.",
+                            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                            "enum": [
+                              "digest",
+                              "text_span"
+                            ]
+                          },
+                          "location": {
+                            "additionalProperties": false,
+                            "description": "Journey text_span coordinates; end must be greater than start.",
+                            "properties": {
+                              "end": {
+                                "maximum": 9007199254740991,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "start": {
+                                "maximum": 9007199254740990,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "end",
+                              "start"
+                            ],
+                            "type": "object"
+                          },
+                          "locator": {
+                            "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                            "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                            "type": "string"
+                          },
+                          "media_type": {
+                            "maxLength": 127,
+                            "minLength": 3,
+                            "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                            "type": "string"
+                          },
+                          "schema_version": {
+                            "const": 1,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "digest",
+                          "evidence_type",
+                          "kind",
+                          "schema_version"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
                     },
                     "metadata": {
+                      "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
                       "type": "object"
                     },
                     "policy_label": {
@@ -657,7 +765,7 @@
                       ]
                     },
                     "schema_version": {
-                      "const": 1,
+                      "const": 2,
                       "type": "integer"
                     },
                     "score": {
@@ -2704,11 +2812,119 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "deprecated": true,
-                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
-                  "type": "object"
+                  "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+                  "items": {
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "digest"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "not": {
+                            "required": [
+                              "location"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "text_span"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    ],
+                    "properties": {
+                      "digest": {
+                        "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                        "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "evidence_schema": {
+                        "description": "Controlled schema identifier of the referenced document.",
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "evidence_type": {
+                        "description": "Controlled token naming what the evidence is.",
+                        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                        "enum": [
+                          "digest",
+                          "text_span"
+                        ]
+                      },
+                      "location": {
+                        "additionalProperties": false,
+                        "description": "Journey text_span coordinates; end must be greater than start.",
+                        "properties": {
+                          "end": {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "start": {
+                            "maximum": 9007199254740990,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "end",
+                          "start"
+                        ],
+                        "type": "object"
+                      },
+                      "locator": {
+                        "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                        "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                        "type": "string"
+                      },
+                      "media_type": {
+                        "maxLength": 127,
+                        "minLength": 3,
+                        "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                        "type": "string"
+                      },
+                      "schema_version": {
+                        "const": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "evidence_type",
+                      "kind",
+                      "schema_version"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "metadata": {
+                  "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
                   "type": "object"
                 },
                 "policy_label": {
@@ -2739,7 +2955,7 @@
                   ]
                 },
                 "schema_version": {
-                  "const": 1,
+                  "const": 2,
                   "type": "integer"
                 },
                 "score": {
@@ -3074,11 +3290,119 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "deprecated": true,
-                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
-                  "type": "object"
+                  "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+                  "items": {
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "digest"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "not": {
+                            "required": [
+                              "location"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "text_span"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    ],
+                    "properties": {
+                      "digest": {
+                        "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                        "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "evidence_schema": {
+                        "description": "Controlled schema identifier of the referenced document.",
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "evidence_type": {
+                        "description": "Controlled token naming what the evidence is.",
+                        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                        "enum": [
+                          "digest",
+                          "text_span"
+                        ]
+                      },
+                      "location": {
+                        "additionalProperties": false,
+                        "description": "Journey text_span coordinates; end must be greater than start.",
+                        "properties": {
+                          "end": {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "start": {
+                            "maximum": 9007199254740990,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "end",
+                          "start"
+                        ],
+                        "type": "object"
+                      },
+                      "locator": {
+                        "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                        "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                        "type": "string"
+                      },
+                      "media_type": {
+                        "maxLength": 127,
+                        "minLength": 3,
+                        "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                        "type": "string"
+                      },
+                      "schema_version": {
+                        "const": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "evidence_type",
+                      "kind",
+                      "schema_version"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "metadata": {
+                  "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
                   "type": "object"
                 },
                 "policy_label": {
@@ -3109,7 +3433,7 @@
                   ]
                 },
                 "schema_version": {
-                  "const": 1,
+                  "const": 2,
                   "type": "integer"
                 },
                 "score": {
@@ -3715,11 +4039,119 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "deprecated": true,
-                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
-                  "type": "object"
+                  "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+                  "items": {
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "digest"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "not": {
+                            "required": [
+                              "location"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "text_span"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    ],
+                    "properties": {
+                      "digest": {
+                        "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                        "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "evidence_schema": {
+                        "description": "Controlled schema identifier of the referenced document.",
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "evidence_type": {
+                        "description": "Controlled token naming what the evidence is.",
+                        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                        "enum": [
+                          "digest",
+                          "text_span"
+                        ]
+                      },
+                      "location": {
+                        "additionalProperties": false,
+                        "description": "Journey text_span coordinates; end must be greater than start.",
+                        "properties": {
+                          "end": {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "start": {
+                            "maximum": 9007199254740990,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "end",
+                          "start"
+                        ],
+                        "type": "object"
+                      },
+                      "locator": {
+                        "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                        "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                        "type": "string"
+                      },
+                      "media_type": {
+                        "maxLength": 127,
+                        "minLength": 3,
+                        "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                        "type": "string"
+                      },
+                      "schema_version": {
+                        "const": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "evidence_type",
+                      "kind",
+                      "schema_version"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "metadata": {
+                  "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
                   "type": "object"
                 },
                 "policy_label": {
@@ -3750,7 +4182,7 @@
                   ]
                 },
                 "schema_version": {
-                  "const": 1,
+                  "const": 2,
                   "type": "integer"
                 },
                 "score": {
@@ -4099,11 +4531,119 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "deprecated": true,
-                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
-                  "type": "object"
+                  "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+                  "items": {
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "digest"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "not": {
+                            "required": [
+                              "location"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "text_span"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    ],
+                    "properties": {
+                      "digest": {
+                        "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                        "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "evidence_schema": {
+                        "description": "Controlled schema identifier of the referenced document.",
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "evidence_type": {
+                        "description": "Controlled token naming what the evidence is.",
+                        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                        "enum": [
+                          "digest",
+                          "text_span"
+                        ]
+                      },
+                      "location": {
+                        "additionalProperties": false,
+                        "description": "Journey text_span coordinates; end must be greater than start.",
+                        "properties": {
+                          "end": {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "start": {
+                            "maximum": 9007199254740990,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "end",
+                          "start"
+                        ],
+                        "type": "object"
+                      },
+                      "locator": {
+                        "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                        "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                        "type": "string"
+                      },
+                      "media_type": {
+                        "maxLength": 127,
+                        "minLength": 3,
+                        "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                        "type": "string"
+                      },
+                      "schema_version": {
+                        "const": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "evidence_type",
+                      "kind",
+                      "schema_version"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "metadata": {
+                  "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
                   "type": "object"
                 },
                 "policy_label": {
@@ -4134,7 +4674,7 @@
                   ]
                 },
                 "schema_version": {
-                  "const": 1,
+                  "const": 2,
                   "type": "integer"
                 },
                 "score": {
@@ -8411,11 +8951,119 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "deprecated": true,
-                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
-                  "type": "object"
+                  "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+                  "items": {
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "digest"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "not": {
+                            "required": [
+                              "location"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "text_span"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    ],
+                    "properties": {
+                      "digest": {
+                        "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                        "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "evidence_schema": {
+                        "description": "Controlled schema identifier of the referenced document.",
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "evidence_type": {
+                        "description": "Controlled token naming what the evidence is.",
+                        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                        "enum": [
+                          "digest",
+                          "text_span"
+                        ]
+                      },
+                      "location": {
+                        "additionalProperties": false,
+                        "description": "Journey text_span coordinates; end must be greater than start.",
+                        "properties": {
+                          "end": {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "start": {
+                            "maximum": 9007199254740990,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "end",
+                          "start"
+                        ],
+                        "type": "object"
+                      },
+                      "locator": {
+                        "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                        "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                        "type": "string"
+                      },
+                      "media_type": {
+                        "maxLength": 127,
+                        "minLength": 3,
+                        "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                        "type": "string"
+                      },
+                      "schema_version": {
+                        "const": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "evidence_type",
+                      "kind",
+                      "schema_version"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "metadata": {
+                  "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
                   "type": "object"
                 },
                 "policy_label": {
@@ -8446,7 +9094,7 @@
                   ]
                 },
                 "schema_version": {
-                  "const": 1,
+                  "const": 2,
                   "type": "integer"
                 },
                 "score": {
@@ -8777,11 +9425,119 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "deprecated": true,
-                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
-                  "type": "object"
+                  "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+                  "items": {
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "digest"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "not": {
+                            "required": [
+                              "location"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "text_span"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    ],
+                    "properties": {
+                      "digest": {
+                        "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                        "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "evidence_schema": {
+                        "description": "Controlled schema identifier of the referenced document.",
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "evidence_type": {
+                        "description": "Controlled token naming what the evidence is.",
+                        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                        "enum": [
+                          "digest",
+                          "text_span"
+                        ]
+                      },
+                      "location": {
+                        "additionalProperties": false,
+                        "description": "Journey text_span coordinates; end must be greater than start.",
+                        "properties": {
+                          "end": {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "start": {
+                            "maximum": 9007199254740990,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "end",
+                          "start"
+                        ],
+                        "type": "object"
+                      },
+                      "locator": {
+                        "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                        "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                        "type": "string"
+                      },
+                      "media_type": {
+                        "maxLength": 127,
+                        "minLength": 3,
+                        "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                        "type": "string"
+                      },
+                      "schema_version": {
+                        "const": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "evidence_type",
+                      "kind",
+                      "schema_version"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "metadata": {
+                  "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
                   "type": "object"
                 },
                 "policy_label": {
@@ -8812,7 +9568,7 @@
                   ]
                 },
                 "schema_version": {
-                  "const": 1,
+                  "const": 2,
                   "type": "integer"
                 },
                 "score": {

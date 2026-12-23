@@ -42,7 +42,7 @@ CLINICAL_TOOL_NAMES = {
     "openmed_risk_score",
 }
 SYNTHETIC_CLINICAL_SPAN = {
-    "schema_version": 1,
+    "schema_version": 2,
     "doc_id": "synthetic-note-001",
     "start": 0,
     "end": 7,
@@ -53,7 +53,7 @@ SYNTHETIC_CLINICAL_SPAN = {
     "regulatory_tags": [],
     "score": 0.9,
     "detector": "synthetic-test-detector",
-    "evidence": {"synthetic": True},
+    "evidence": [],
     "action": "keep",
     "replacement": None,
     "reversible_id": None,

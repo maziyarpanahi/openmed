@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[3]
 # Add the section, then the ledger id here, when a new entry joins the ledger.
 PLANNED_SECTIONS = {
     "E2": "span-evidence",
+    "E2-span-schema": "typed-span-evidence",
     "P3": "audit-chain",
     "P5": "policy-receipts",
     "G2": "generated-clients",

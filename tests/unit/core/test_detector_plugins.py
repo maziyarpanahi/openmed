@@ -47,12 +47,12 @@ def _plugin_span(
         canonical_label=canonical_label,
         score=0.99,
         detector="local",
-        evidence={"pattern": "synthetic", "surface": surface},
         metadata={
             "safe": "ok",
             "surface": surface,
             "normalized_text": surface,
             "nested": {"text": surface, "rule": "custom"},
+            "detection": {"pattern": "synthetic", "surface": surface},
         },
     )
 
@@ -96,7 +96,7 @@ def test_register_iter_and_pipeline_route_plugin_span_through_arbitration():
     assert emitted_span.metadata["safe"] == "ok"
     assert "surface" not in plugin_stage_span.metadata
     assert "normalized_text" not in plugin_stage_span.metadata
-    assert "surface" not in plugin_stage_span.evidence
+    assert plugin_stage_span.metadata["detection"] == {"pattern": "synthetic"}
     assert result.redacted_text == "Patient   [PERSON]"
     assert "Alpha Beta" not in str(result.audit_record)
 

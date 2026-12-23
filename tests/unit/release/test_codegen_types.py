@@ -283,6 +283,7 @@ def test_contract_examples_cover_and_satisfy_every_core_schema() -> None:
 
 def test_span_examples_cover_null_and_values_and_match_python_span() -> None:
     from openmed.core.schemas import OpenMedSpan
+    from openmed.core.schemas.span import read_span_v1
 
     records = _examples()["span"]
     model = contract_schema.load_contract_model()
@@ -292,8 +293,27 @@ def test_span_examples_cover_null_and_values_and_match_python_span() -> None:
         if field.type.nullable:
             seen = {record[field.name] is None for record in records}
             assert seen == {True, False}, field.name
+    pinned = contract_schema.PINNED_SCHEMA_FILES.get("span")
     for record in records:
-        assert OpenMedSpan.from_dict(record).to_dict() == record
+        if pinned == "span_v1.schema.json":
+            # The contract types keep the 4.x span until the kits adopt
+            # typed evidence; Python still reads these records losslessly.
+            assert record["schema_version"] == 1
+            assert read_span_v1(record) == record
+        else:
+            assert pinned is None
+            assert OpenMedSpan.from_dict(record).to_dict() == record
+
+
+def test_span_contract_pin_names_the_frozen_4x_schema() -> None:
+    frozen = json.loads((SCHEMA_DIR / "span_v1.schema.json").read_text("utf-8"))
+    current = json.loads((SCHEMA_DIR / "span.schema.json").read_text("utf-8"))
+
+    assert contract_schema.PINNED_SCHEMA_FILES == {"span": "span_v1.schema.json"}
+    assert contract_schema.schema_file_name("span") == "span_v1.schema.json"
+    assert frozen["schema_version"] == 1
+    assert current["schema_version"] == 2
+    assert frozen["required"] == current["required"]
 
 
 def test_pattern_prefixes_become_template_literal_types() -> None:

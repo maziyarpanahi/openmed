@@ -70,7 +70,12 @@ from .labels import (
     id_subtype_for,
     normalize_label,
 )
-from .schemas.span import OpenMedSpan, _resolve_hmac_secret, hmac_text_hash
+from .schemas.span import (
+    DETECTION_METADATA_KEY,
+    OpenMedSpan,
+    _resolve_hmac_secret,
+    hmac_text_hash,
+)
 
 DETECTOR_ENTRY_POINT_GROUP = "openmed.detectors"
 DETECTOR_STAGES = frozenset({"deterministic", "fast_pii", "clinical_phi"})
@@ -291,11 +296,13 @@ def detect_indian_identifiers(
                         canonical_label=canonical,
                         score=score,
                         detector="builtin",
-                        evidence={
-                            "structure_valid": True,
-                            "validator": validator_name,
+                        metadata={
+                            **metadata,
+                            DETECTION_METADATA_KEY: {
+                                "structure_valid": True,
+                                "validator": validator_name,
+                            },
                         },
-                        metadata=metadata,
                     ),
                 )
             )

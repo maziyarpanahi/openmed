@@ -15,6 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed ledger entry does not link to a section of it. The removals ledger
   accepts a `removed` status for entries that 5.0 deleted (#5099).
 
+### Changed
+
+- `OpenMedSpan.evidence` is a list of `EvidenceRef` locators and
+  `span.schema.json` is at `schema_version` 2. Mapping evidence raises
+  `TypeError` naming the `openmed migrate` rule `span 1 -> 2`, version 1
+  records are refused by `OpenMedSpan.from_dict`, and detector details such as
+  `rule`, `validator` and `threshold` move to `metadata["detection"]`.
+  `read_span_v1` reads stored 4.x spans, the Tauri client accepts locator
+  lists, and `FREE_FORM_EVIDENCE_WARNING_CODE` is removed (#5092).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

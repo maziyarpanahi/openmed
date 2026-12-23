@@ -177,10 +177,12 @@ check the entries against source.
 
 ### Typed span evidence
 
-Free-form `OpenMedSpan.evidence` keys are deprecated in 4.3. Pass
-`evidence=[EvidenceRef, ...]` and read the references back with
-`OpenMedSpan.evidence_refs`; that call keeps working when 5.0 types the field
-as a list. See the [4.3 migration entry](migration/4.2-to-4.3.md#free-form-span-evidence).
+Free-form `OpenMedSpan.evidence` keys are deprecated in 4.3 and removed in
+5.0, where `evidence` is a list of `EvidenceRef` locators and detector details
+live in `metadata["detection"]`. Pass `evidence=[EvidenceRef, ...]`;
+`OpenMedSpan.evidence_refs` keeps working. See the
+[4.3 migration entry](migration/4.2-to-4.3.md#free-form-span-evidence) and the
+[5.0 migration entry](migration/4.3-to-5.0.md#typed-span-evidence).
 
 ### Audit chain
 
