@@ -437,7 +437,7 @@
   },
   "model_route_table": {
     "schema_version": 1,
-    "fingerprint": "sha256:da817bc3c73aead0d53db9b4e6644e2f900856ac248e60bc7b750f6f37065e90",
+    "fingerprint": "sha256:e1b2a13bcc932ad9e1e3feb032b8ba157c4e93e4acf413a9872ceb0f58977cf9",
     "required": [],
     "properties": [
       "providers",

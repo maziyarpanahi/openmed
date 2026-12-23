@@ -71,7 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version is never activated, and each transition is appended to the audit
   sink (`--audit-chain` on the command line) before the pointer moves (#5140).
 - Add per-route budgets to `openmed.service.model_router`: a route may carry a
-  `budget` capping requests, redacted input characters and upstream-reported
+  `budget` (part of the route-table schema) capping requests, redacted input characters and upstream-reported
   tokens per window, and `RouteBudgetLedger` keeps in-process counters on an
   injected clock, denies with `budget_exceeded` before the provider is called
   and emits value-free budget events (route id, dimension and counts) (#5141).

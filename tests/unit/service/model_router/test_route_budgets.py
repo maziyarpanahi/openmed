@@ -149,22 +149,23 @@ def test_resolution_ignores_the_budget() -> None:
 
 
 @pytest.mark.parametrize(
-    "budget",
+    ("budget", "reason_code"),
     [
-        {"max_requests": 1},
-        {"window_seconds": 0, "max_requests": 1},
-        {"window_seconds": -5, "max_requests": 1},
-        {"window_seconds": math.inf, "max_requests": 1},
-        {"window_seconds": math.nan, "max_requests": 1},
-        {"window_seconds": True, "max_requests": 1},
-        {"window_seconds": "60", "max_requests": 1},
-        {"window_seconds": 60},
-        {"window_seconds": 60, "max_requests": 0},
-        {"window_seconds": 60, "max_requests": 1.5},
-        {"window_seconds": 60, "max_tokens": True},
-        {"window_seconds": 60, "max_input_chars": -1},
-        {"window_seconds": 60, "max_requests": 1, "burst": 2},
-        "60/min",
+        ({"max_requests": 1}, "invalid_value"),
+        ({"window_seconds": 0, "max_requests": 1}, "invalid_value"),
+        ({"window_seconds": -5, "max_requests": 1}, "invalid_value"),
+        ({"window_seconds": math.inf, "max_requests": 1}, "invalid_budget"),
+        ({"window_seconds": math.nan, "max_requests": 1}, "invalid_budget"),
+        ({"window_seconds": True, "max_requests": 1}, "invalid_type"),
+        ({"window_seconds": "60", "max_requests": 1}, "invalid_type"),
+        ({"window_seconds": 60}, "invalid_value"),
+        ({"window_seconds": 60, "max_requests": 0}, "invalid_value"),
+        ({"window_seconds": 60, "max_requests": 1.5}, "invalid_type"),
+        ({"window_seconds": 60, "max_requests": 1.0}, "invalid_budget"),
+        ({"window_seconds": 60, "max_tokens": True}, "invalid_type"),
+        ({"window_seconds": 60, "max_input_chars": -1}, "invalid_value"),
+        ({"window_seconds": 60, "max_requests": 1, "burst": 2}, "unknown_field"),
+        ("60/min", "invalid_type"),
     ],
     ids=[
         "no-window",
@@ -177,18 +178,69 @@ def test_resolution_ignores_the_budget() -> None:
         "no-cap",
         "zero-cap",
         "float-cap",
+        "integral-float-cap",
         "bool-cap",
         "negative-cap",
         "unknown-field",
         "string",
     ],
 )
-def test_malformed_budgets_fail_table_validation(budget: Any) -> None:
+def test_malformed_budgets_fail_table_validation(budget: Any, reason_code: str) -> None:
+    # The route-table schema refuses most values with a JSON pointer; the
+    # budget itself catches what JSON Schema lets through (inf, NaN, 1.0).
     with pytest.raises(ModelRouteError) as excinfo:
         _table(_route(budget=budget))
 
+    assert excinfo.value.reason_code == reason_code
+    assert excinfo.value.reason_code in ROUTE_TABLE_REASON_CODES
+    assert excinfo.value.pointer.startswith("/routes/0/budget")
+
+
+@pytest.mark.parametrize(
+    "budget",
+    [
+        {"max_requests": 1},
+        {"window_seconds": 0, "max_requests": 1},
+        {"window_seconds": math.inf, "max_requests": 1},
+        {"window_seconds": True, "max_requests": 1},
+        {"window_seconds": 60},
+        {"window_seconds": 60, "max_requests": 1.0},
+        {"window_seconds": 60, "max_tokens": True},
+        {"window_seconds": 60, "max_requests": 1, "burst": 2},
+        "60/min",
+    ],
+    ids=repr,
+)
+def test_route_budget_validates_on_its_own(budget: Any) -> None:
+    with pytest.raises(ModelRouteError) as excinfo:
+        RouteBudget.from_mapping(budget)
+
     assert excinfo.value.reason_code == "invalid_budget"
-    assert "invalid_budget" in ROUTE_TABLE_REASON_CODES
+
+
+def test_budget_is_part_of_the_route_table_file_format() -> None:
+    table = RouteTable.from_toml(
+        """
+[[providers]]
+provider_id = "loopback-chat"
+api_shape = "openai_chat"
+egress_class = "loopback"
+endpoint = "http://127.0.0.1:8081/v1/chat/completions"
+
+[[routes]]
+route_id = "proxy-summaries"
+surface = "proxy"
+tasks = ["summarize"]
+models = ["summarizer"]
+providers = ["loopback-chat"]
+data_class = "redacted_text"
+budget = { window_seconds = 60, max_requests = 600, max_tokens = 400000 }
+"""
+    )
+
+    assert table.routes[0].budget == RouteBudget(
+        60.0, max_requests=600, max_tokens=400_000
+    )
 
 
 def test_model_route_refuses_a_non_budget_object() -> None:

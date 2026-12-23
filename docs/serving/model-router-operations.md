@@ -241,9 +241,13 @@ one route may send to its provider, whoever the callers are. A route carries a
 | `max_input_chars` | Most redacted input characters per window. |
 | `max_tokens` | Most upstream-reported tokens per window. Tokens are known only after a call, so the route closes once recorded tokens reach the cap. |
 
-A budget with no cap, a non-positive cap or window, or an unknown field fails
-table validation with `invalid_budget`. A route without a budget keeps the same
-table digest it had before budgets existed.
+The `budget` object is part of the route-table schema, so `openmed router
+check` validates it. A budget with no cap, a non-positive cap or window, a
+non-integer cap or an unknown field fails table validation with the schema
+reason code and the field's JSON pointer (for example `invalid_value` at
+`/routes/0/budget/max_requests`); a non-finite window fails with
+`invalid_budget`. A route without a budget keeps the same table digest it had
+before budgets existed.
 
 `RouteBudgetLedger` keeps the counters in process, in fixed windows of
 `window_seconds` on an injected clock (`time.monotonic` by default):
@@ -263,7 +267,10 @@ fits and counts it. When a cap would be exceeded it returns a deny decision on
 the same route with reason code `budget_exceeded`, and the provider is never
 called. A decision from another table, or an input size that is not a
 non-negative integer, is denied with `invalid_context`. Denials, unbudgeted
-routes and non-decisions pass through unchanged, and `admit` never raises.
+routes and non-decisions pass through unchanged, and `admit` never raises, so a
+data-class, task, offline or fallback denial from `resolve` stays as it was. A
+call that fails over to another provider on the same route still counts
+against that route's budget.
 `record_usage` adds the tokens the upstream reported to the route's current
 window. `usage(route_id)` returns the current window's counts.
 
