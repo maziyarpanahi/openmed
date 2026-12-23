@@ -81,14 +81,33 @@ def receipt_content_digest(secret: bytes | str, name: str, content: str) -> str:
         The ``hmac-sha256:<hex>`` digest.
     """
 
+    hasher = content_digest_hasher(secret, name)
+    hasher.update(content.encode("utf-8"))
+    return f"hmac-sha256:{hasher.hexdigest()}"
+
+
+def content_digest_hasher(secret: bytes | str, name: str) -> "hmac.HMAC":
+    """Return an incremental hasher for :func:`receipt_content_digest`.
+
+    Streaming surfaces feed each emitted UTF-8 fragment to ``update()`` and
+    format ``"hmac-sha256:" + hexdigest()`` at the end, so they never buffer
+    the whole text to digest it.
+
+    Args:
+        secret: The receipt signing key.
+        name: Digest name in the receipt, for example ``output_text``.
+
+    Returns:
+        An HMAC-SHA256 object keyed for ``name``.
+    """
+
     material = secret.encode("utf-8") if isinstance(secret, str) else bytes(secret)
     key = hmac.new(
         material,
         _CONTENT_DIGEST_CONTEXT + b"\x00" + name.encode("ascii"),
         hashlib.sha256,
     ).digest()
-    value = hmac.new(key, content.encode("utf-8"), hashlib.sha256).hexdigest()
-    return f"hmac-sha256:{value}"
+    return hmac.new(key, digestmod=hashlib.sha256)
 
 
 def resolve_receipt_key(
@@ -477,6 +496,7 @@ __all__ = [
     "RECEIPT_COMPLETED",
     "UNMAPPED_LABEL",
     "build_deidentification_receipt",
+    "content_digest_hasher",
     "receipt_content_digest",
     "receipt_model_label",
     "receipt_policy",

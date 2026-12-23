@@ -237,6 +237,12 @@ Without a key, receipts are unsigned (`"signature": null`) and carry no
 digests, so verification reports `receipt_unsigned`. Treat an unsigned or
 missing receipt as absence of policy evidence.
 
+!!! note "5.0"
+    `POST /pii/deidentify` now returns the receipt by default and the
+    de-identification stream ends with a `receipt` line; the opt-in is
+    accepted as a no-op. See
+    [REST de-identification responses](migration/4.3-to-5.0.md#rest-deidentification-receipts).
+
 ### Generated clients
 
 The hand-written TypeScript and Go REST clients are deprecated in 4.3 and
@@ -305,8 +311,8 @@ and MCP in `metadata.deprecation_notice`. Use the existing method argument
 alone to select date shifting.
 
 `OpenMed-Deprecation` appears only when a request sends `shift_dates`. It is
-separate from the RFC 9745 `Deprecation` and `Link` headers that
-`/pii/deidentify` sends on every successful response for the receipt-free
-representation (see [Policy receipts](#policy-receipts)). RFC 9745 marks a
+separate from the RFC 9745 `Deprecation` and `Link` headers that 4.3 sent on
+`/pii/deidentify` responses for the receipt-free representation (see
+[Policy receipts](#policy-receipts)). RFC 9745 marks a
 whole resource as deprecated, so a request field that is deprecated uses the
 OpenMed header instead.

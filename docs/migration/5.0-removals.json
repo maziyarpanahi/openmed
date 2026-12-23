@@ -43,13 +43,28 @@
     ],
     "symbols": {
       "docs/api/openapi.json": [
-        "POST /pii/deidentify",
         "POST /v1/decisions"
       ]
     },
-    "replacement": "Policy receipts attached to de-identification and decision responses (opt in with Prefer: return=receipt)",
+    "replacement": "Policy receipts attached to decision responses (opt in with Prefer: return=receipt)",
     "status": "deprecated",
     "migration_anchor": "docs/migration.md#policy-receipts",
+    "since": "4.3",
+    "remove_in": "5.0"
+  },
+  {
+    "id": "P5-deidentify",
+    "surfaces": [
+      "rest"
+    ],
+    "symbols": {
+      "docs/api/openapi.json": [
+        "POST /pii/deidentify"
+      ]
+    },
+    "replacement": "Every de-identification response carries a policy receipt; Prefer: return=receipt and include_receipt are accepted as no-ops",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#rest-deidentification-receipts",
     "since": "4.3",
     "remove_in": "5.0"
   },
