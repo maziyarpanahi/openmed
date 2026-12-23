@@ -92,7 +92,8 @@ def test_explicit_opt_in_and_environment(monkeypatch):
         not in create_app(experimental_multimodal_preflight=False).openapi()["paths"]
     )
     monkeypatch.setenv(FLAG, CANARY)
-    with pytest.raises(ValueError, match="flag is invalid") as exc:
+    # The settings loader rejects the value before the route is built.
+    with pytest.raises(ValueError, match=FLAG) as exc:
         create_app()
     assert CANARY not in str(exc.value)
 

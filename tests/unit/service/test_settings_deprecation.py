@@ -1,17 +1,18 @@
-"""Value-free configuration warnings for the 4.3 migration."""
+"""Value-free configuration checks from the 4.3 migration, enforced in 5.0."""
 
 import json
 import os
 import subprocess
 import sys
 
-from fastapi.testclient import TestClient
+import pytest
 
 from openmed.cli.main import main
 from openmed.core.settings_registry import service_setting_findings
+from openmed.service.settings import ServiceSettingsError
 
 
-def test_preflight_and_startup_share_safe_findings(monkeypatch, caplog, capsys):
+def test_preflight_and_startup_share_safe_findings(monkeypatch, capsys):
     from openmed.service.app import create_app
 
     key = "OPENMED_SERVICE_" + "UNRECOGNIZED_OPTION"
@@ -25,10 +26,13 @@ def test_preflight_and_startup_share_safe_findings(monkeypatch, caplog, capsys):
         "findings": [{"name": key, "code": "unknown_setting"}]
     }
     monkeypatch.setenv("OPENMED_PROFILE", "test")
-    with TestClient(create_app(), base_url="http://127.0.0.1") as client:
-        assert client.get("/livez").status_code == 200
-    assert sum(key in record.getMessage() for record in caplog.records) == 1
-    assert "sensitive-example-never-print" not in caplog.text + output
+    # 4.3 logged this finding at startup; 5.0 refuses to start.
+    with pytest.raises(ServiceSettingsError) as caught:
+        create_app()
+    assert [issue.to_dict() for issue in caught.value.issues] == [
+        {"name": key, "code": "unknown_setting"}
+    ]
+    assert "sensitive-example-never-print" not in str(caught.value) + output
 
 
 def test_valid_formats_ranges_and_invalid_values():
