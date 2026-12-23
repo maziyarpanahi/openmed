@@ -168,10 +168,49 @@ chat route. `model`, `role`, `type`, `stop_sequences` and numeric fields are
 forwarded unchanged. Other string fields, such as `metadata`, are redacted the
 same way as on the chat route. Transport metadata carries `"api": "messages"`.
 
+### Tool calls and tool results
+
+Message `content` lists may also carry the tool traffic of an agent loop.
+Tool results are where fetched records usually enter a conversation, so both
+block types are redacted before the transport is called:
+
+- `tool_use` blocks keep `type`, `id` and `name` byte for byte. Every string
+  leaf of `input` is redacted, whatever its key, including keys named
+  `type` or `role`. Numbers, booleans, `null` and object keys are unchanged.
+- `tool_result` blocks keep `type`, `tool_use_id` and `is_error` byte for
+  byte, so the link to the matching `tool_use` survives redaction. String
+  `content` and the `text` of each text block in a `content` list are
+  redacted. A `tool_result` without `content` is forwarded as is.
+- Other fields on a tool block follow the shared rule: string leaves are
+  redacted, except under `model`, `role` and `type` keys.
+
+```json
+[
+  {"role": "assistant", "content": [
+    {"type": "tool_use", "id": "toolu_01", "name": "lookup_chart",
+     "input": {"patient": "Avery Example"}}
+  ]},
+  {"role": "user", "content": [
+    {"type": "tool_result", "tool_use_id": "toolu_01",
+     "content": "Avery Example, record MRN-0042."}
+  ]}
+]
+```
+
+An image, document or any other non-text block inside a `tool_result` is
+refused with `content_block_unsupported`, the same reason as a top-level
+media block, before the extractor or transport runs. Tool blocks are not
+accepted in `system`. A `tool_use` without a non-empty `id` and `name` or an
+object `input` returns `tool_use_invalid`; a `tool_result` without a
+non-empty `tool_use_id`, with a non-boolean `is_error`, or with `content`
+that is neither a string nor a list returns `tool_result_invalid`. The
+text-length limit counts every string the proxy sends to the detector,
+including tool-input text under `type` keys.
+
 Invalid requests return HTTP 400 with a stable `reason` such as
 `max_tokens_invalid`, `messages_required` or `message_role_invalid`, and no
 request text. Until their redaction rules exist, the route fails closed on
-non-text content blocks (`content_block_unsupported`), on
+other non-text content blocks (`content_block_unsupported`), on
 `"stream": true` (`stream_unsupported`) and on top-level `tools` or
 `tool_choice` (`tools_unsupported`), so a tool schema is never rewritten by
 the detector. The message-count and text-length limits apply here too.

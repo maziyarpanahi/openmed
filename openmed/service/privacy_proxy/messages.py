@@ -1,12 +1,17 @@
 """Anthropic Messages API request adapter for the local privacy proxy.
 
-Validates a ``POST /v1/messages`` request and redacts its ``system`` text and
-``text`` content blocks through the same detector, tripwire and placeholder
-map as the chat-completions route.  ``model``, ``role``, ``type``,
-``stop_sequences`` and numeric fields are forwarded unchanged; other string
-fields such as ``metadata`` are redacted like the chat route.  Non-text
-content blocks are refused until their redaction rules exist, so no
-unredacted image, document, tool or thinking payload reaches a transport.
+Validates a ``POST /v1/messages`` request and redacts its ``system`` text,
+``text`` content blocks and tool traffic through the same detector, tripwire
+and placeholder map as the chat-completions route.  ``model``, ``role``,
+``type``, ``stop_sequences`` and numeric fields are forwarded unchanged; other
+string fields such as ``metadata`` are redacted like the chat route.
+
+``tool_use`` blocks keep ``id`` and ``name`` byte for byte and have every
+string leaf of ``input`` redacted.  ``tool_result`` blocks keep
+``tool_use_id`` and ``is_error`` byte for byte and have string content or
+``text`` blocks redacted.  Other content blocks, including an image or
+document inside a ``tool_result``, are refused until their redaction rules
+exist, so no unredacted media or thinking payload reaches a transport.
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ from typing import Any
 from ..privacy_gateway import sha256_text
 from .app import (
     PrivacyProxy,
+    PrivacyProxyLimitError,
     PrivacyProxyRequestError,
     RedactedChatRequest,
     _enforce_request_limits,
@@ -32,6 +38,12 @@ _ROLES = frozenset({"user", "assistant"})
 _UNTOUCHED_FIELDS = frozenset({"model", "stop_sequences", "stream"})
 # Tool definitions are contract, not content (#5124); refused until #5518's rule lands here.
 _TOOL_FIELDS = ("tools", "tool_choice")
+_TEXT_BLOCK = "text"
+_TOOL_USE_BLOCK = "tool_use"
+_TOOL_RESULT_BLOCK = "tool_result"
+# Identifiers that link a tool result to its call; forwarded byte for byte.
+_TOOL_USE_VERBATIM = frozenset({"type", "id", "name"})
+_TOOL_RESULT_VERBATIM = frozenset({"type", "tool_use_id", "is_error"})
 
 
 def validate_messages_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -65,7 +77,7 @@ def validate_messages_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
             raise PrivacyProxyRequestError(reason_code="message_role_invalid")
         if "content" not in message:
             raise PrivacyProxyRequestError(reason_code="message_content_required")
-        _validate_content(message["content"])
+        _validate_content(message["content"], allow_tools=True)
 
     if "system" in payload:
         _validate_content(payload["system"], field="system")
@@ -81,6 +93,7 @@ def prepare_messages_request(
     """Validate and redact one Messages request for the injected transport."""
     normalized = validate_messages_payload(payload)
     _enforce_request_limits(normalized, proxy.limits)
+    _enforce_redacted_text_limit(normalized, proxy.limits.max_text_chars)
     placeholder_map: dict[str, str] = {}
 
     def redact(value: str, path: tuple[str, ...]) -> str:
@@ -91,23 +104,7 @@ def prepare_messages_request(
             placeholder_map=placeholder_map,
         )
 
-    redacted = {
-        key: value
-        if key in _UNTOUCHED_FIELDS or key in {"system", "messages"}
-        else _walk_json_strings(value, redact, (key,))
-        for key, value in normalized.items()
-    }
-    if "system" in normalized:
-        redacted["system"] = _redact_content(normalized["system"], ("system",), redact)
-    redacted["messages"] = [
-        {
-            **message,
-            "content": _redact_content(
-                message["content"], ("messages", str(index), "content"), redact
-            ),
-        }
-        for index, message in enumerate(normalized["messages"])
-    ]
+    redacted = _redact_payload(normalized, redact)
 
     model = str(normalized["model"])
     digest = sha256_text(f"{request_id}:{model}")
@@ -137,7 +134,9 @@ def messages_response(restored: Any, prepared: RedactedChatRequest) -> Any:
     }
 
 
-def _validate_content(content: Any, *, field: str = "content") -> None:
+def _validate_content(
+    content: Any, *, field: str = "content", allow_tools: bool = False
+) -> None:
     if isinstance(content, str):
         return
     if not isinstance(content, list) or not content:
@@ -145,10 +144,96 @@ def _validate_content(content: Any, *, field: str = "content") -> None:
     for block in content:
         if not isinstance(block, Mapping) or not isinstance(block.get("type"), str):
             raise PrivacyProxyRequestError(reason_code="content_block_invalid")
-        if block["type"] != "text":
+        block_type = block["type"]
+        if block_type == _TEXT_BLOCK:
+            _validate_text_block(block)
+        elif allow_tools and block_type == _TOOL_USE_BLOCK:
+            _validate_tool_use_block(block)
+        elif allow_tools and block_type == _TOOL_RESULT_BLOCK:
+            _validate_tool_result_block(block)
+        else:
             raise PrivacyProxyRequestError(reason_code="content_block_unsupported")
-        if not isinstance(block.get("text"), str):
+
+
+def _validate_text_block(block: Mapping[str, Any]) -> None:
+    if not isinstance(block.get("text"), str):
+        raise PrivacyProxyRequestError(reason_code="content_block_invalid")
+
+
+def _validate_tool_use_block(block: Mapping[str, Any]) -> None:
+    if not _non_empty_string(block.get("id")) or not _non_empty_string(
+        block.get("name")
+    ):
+        raise PrivacyProxyRequestError(reason_code="tool_use_invalid")
+    if not isinstance(block.get("input"), Mapping):
+        raise PrivacyProxyRequestError(reason_code="tool_use_invalid")
+
+
+def _validate_tool_result_block(block: Mapping[str, Any]) -> None:
+    if not _non_empty_string(block.get("tool_use_id")):
+        raise PrivacyProxyRequestError(reason_code="tool_result_invalid")
+    if "is_error" in block and not isinstance(block["is_error"], bool):
+        raise PrivacyProxyRequestError(reason_code="tool_result_invalid")
+    if "content" not in block or isinstance(block["content"], str):
+        return
+    content = block["content"]
+    if not isinstance(content, list):
+        raise PrivacyProxyRequestError(reason_code="tool_result_invalid")
+    for item in content:
+        if not isinstance(item, Mapping) or not isinstance(item.get("type"), str):
             raise PrivacyProxyRequestError(reason_code="content_block_invalid")
+        if item["type"] != _TEXT_BLOCK:
+            # Images, documents and other media inside a tool result share the
+            # unsupported-content refusal until a media redaction rule exists.
+            raise PrivacyProxyRequestError(reason_code="content_block_unsupported")
+        _validate_text_block(item)
+
+
+def _non_empty_string(value: Any) -> bool:
+    return isinstance(value, str) and bool(value)
+
+
+def _enforce_redacted_text_limit(normalized: Mapping[str, Any], limit: int) -> None:
+    """Count exactly the leaves the redaction walk sends to the detector.
+
+    Tool inputs are redacted under every key, including ``type``, so the
+    shared pre-redaction count alone could miss text a client places there.
+    The dry run uses the same walk as redaction and calls no detector.
+    """
+    total = 0
+
+    def count(value: str, _path: tuple[str, ...]) -> str:
+        nonlocal total
+        total += len(value)
+        if total > limit:
+            raise PrivacyProxyLimitError(reason_code="text_length_exceeded")
+        return value
+
+    _redact_payload(normalized, count)
+
+
+def _redact_payload(
+    normalized: Mapping[str, Any],
+    redact: Callable[[str, tuple[str, ...]], str],
+) -> dict[str, Any]:
+    redacted = {
+        key: value
+        if key in _UNTOUCHED_FIELDS or key in {"system", "messages"}
+        else _walk_json_strings(value, redact, (key,))
+        for key, value in normalized.items()
+    }
+    if "system" in normalized:
+        redacted["system"] = _redact_content(normalized["system"], ("system",), redact)
+    redacted["messages"] = [
+        {
+            **message,
+            "content": _redact_content(
+                message["content"], ("messages", str(index), "content"), redact
+            ),
+        }
+        for index, message in enumerate(normalized["messages"])
+    ]
+    return redacted
 
 
 def _redact_content(
@@ -159,9 +244,75 @@ def _redact_content(
     if isinstance(content, str):
         return redact(content, path)
     return [
-        {**block, "text": redact(block["text"], (*path, str(index), "text"))}
+        _redact_block(block, (*path, str(index)), redact)
         for index, block in enumerate(content)
     ]
+
+
+def _redact_block(
+    block: Mapping[str, Any],
+    path: tuple[str, ...],
+    redact: Callable[[str, tuple[str, ...]], str],
+) -> dict[str, Any]:
+    block_type = block["type"]
+    if block_type == _TOOL_USE_BLOCK:
+        return _redact_tool_use(block, path, redact)
+    if block_type == _TOOL_RESULT_BLOCK:
+        return _redact_tool_result(block, path, redact)
+    return {**block, "text": redact(block["text"], (*path, "text"))}
+
+
+def _redact_tool_use(
+    block: Mapping[str, Any],
+    path: tuple[str, ...],
+    redact: Callable[[str, tuple[str, ...]], str],
+) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in block.items():
+        if key in _TOOL_USE_VERBATIM:
+            result[key] = value
+        elif key == "input":
+            result[key] = _redact_all_leaves(value, redact, (*path, key))
+        else:
+            result[key] = _walk_json_strings(value, redact, (*path, key))
+    return result
+
+
+def _redact_tool_result(
+    block: Mapping[str, Any],
+    path: tuple[str, ...],
+    redact: Callable[[str, tuple[str, ...]], str],
+) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in block.items():
+        if key in _TOOL_RESULT_VERBATIM:
+            result[key] = value
+        elif key == "content":
+            result[key] = _redact_content(value, (*path, key), redact)
+        else:
+            result[key] = _walk_json_strings(value, redact, (*path, key))
+    return result
+
+
+def _redact_all_leaves(
+    value: Any,
+    redact: Callable[[str, tuple[str, ...]], str],
+    path: tuple[str, ...],
+) -> Any:
+    """Redact every string leaf of a tool input; object keys are its schema."""
+    if isinstance(value, Mapping):
+        return {
+            str(key): _redact_all_leaves(child, redact, (*path, str(key)))
+            for key, child in value.items()
+        }
+    if isinstance(value, list):
+        return [
+            _redact_all_leaves(child, redact, (*path, str(index)))
+            for index, child in enumerate(value)
+        ]
+    if isinstance(value, str):
+        return redact(value, path)
+    return value
 
 
 __all__ = [

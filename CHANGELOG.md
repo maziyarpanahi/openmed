@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `openmed.service.privacy_proxy` redacts tool traffic in Messages API
+  requests: every string leaf of a `tool_use` input and the string or text
+  block content of a `tool_result` are replaced before the transport is
+  called, while `id`, `name`, `tool_use_id` and `is_error` are kept byte for
+  byte. An image or other non-text block inside a tool result is refused with
+  `content_block_unsupported` (#5122).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

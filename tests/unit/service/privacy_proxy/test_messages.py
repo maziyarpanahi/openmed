@@ -211,7 +211,11 @@ def test_invalid_messages_requests_return_coded_400_without_text(
     "block",
     [
         {"type": "image", "source": {"type": "base64", "data": "AAAA"}},
-        {"type": "tool_result", "tool_use_id": "t1", "content": SYNTHETIC_NAME},
+        {
+            "type": "tool_result",
+            "tool_use_id": "t1",
+            "content": [{"type": "image", "source": {"type": "base64"}}],
+        },
         {"type": "document", "source": {"type": "text", "data": SYNTHETIC_NAME}},
     ],
 )
