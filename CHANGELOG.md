@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- When the `openmed-pii-model-en` companion wheel is installed, the ONNX
+  backend resolves the default English PII model to the bundled files. It
+  verifies their sizes and sha256 digests and makes no network call, so a first
+  `openmed.deidentify()` or `openmed redact` succeeds offline. Results record
+  value-free `metadata["model_source"]` (`bundled`, `hub` or `local`).
+  Tampered files raise `BundledModelIntegrityError`. Explicit model ids are
+  unchanged, and without the companion the default fails fast with an install
+  hint (#5159).
 - `packaging/pii-model-en/` builds the `openmed-pii-model-en` companion wheel
   reproducibly with the standard library. Model files are read from a local
   snapshot, or fetched with `--fetch` from the Hugging Face revision pinned in

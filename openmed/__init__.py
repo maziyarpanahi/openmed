@@ -818,6 +818,9 @@ def analyze_text(
 
     base_metadata = dict(metadata) if metadata else {}
     base_metadata.setdefault("sentence_detection", sentence_detection)
+    model_source = getattr(ner_pipeline, "openmed_model_source", None)
+    if isinstance(model_source, dict):
+        base_metadata.setdefault("model_source", dict(model_source))
     if sentence_detection:
         base_metadata.setdefault("sentence_count", len(processed_segments))
         base_metadata.setdefault("sentence_language", sentence_language)

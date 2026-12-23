@@ -492,8 +492,14 @@ class ModelLoader:
             )
             self._pipelines[cache_key] = created_pipeline
             return created_pipeline
-        except Exception:
-            if getattr(self.config, "backend", None) is not None:
+        except Exception as exc:
+            from .bundled_pii import BundledModelIntegrityError
+
+            if (
+                getattr(self.config, "backend", None) is not None
+                or isinstance(exc, BundledModelIntegrityError)
+                or not HF_AVAILABLE
+            ):
                 raise
 
             logger.warning(

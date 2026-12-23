@@ -186,6 +186,15 @@ returns the `model/` directory inside the package, and
 `openmed_pii_model_en.verify()` lists any file that no longer matches the
 manifest.
 
+At runtime, when the ONNX backend is asked for the default English model and
+the companion is importable, `openmed.core.bundled_pii` loads the model from
+`model_dir()`. It first checks every file's size and sha256 against the
+packaged manifest, once per process. A missing or altered file raises
+`BundledModelIntegrityError` naming only the files, and the automatic backend
+fallback never hides that error. Explicit model ids and paths are not
+redirected. Without the companion, the default model fails fast with an
+install hint instead of starting a download of a PyTorch-only repository.
+
 Publishing is a maintainer step, separate from `.github/workflows/publish.yml`.
 The `openmed[pii]` extra does not depend on the companion yet: an unpublished
 requirement would break `uv lock` and every pip install. Add it to the extra

@@ -41,11 +41,17 @@ uv pip install ".[pii]"
 ```
 
 With no other inference backend installed, OpenMed selects ONNX Runtime
-automatically. Point `model_name` (or `openmed redact --model`) at a local
-ONNX export directory that holds `model_int8.onnx` or `model.onnx` plus
-`tokenizer.json`, for example an `-onnx` model repository downloaded ahead of
-time. The default PII model is published for Torch only, so this install needs
-an explicit ONNX model.
+automatically. The default PII model is published for Torch only. On this
+install, the default resolves to the `openmed-pii-model-en` companion wheel
+when it is installed. The companion is built from `packaging/pii-model-en` and
+is not on PyPI yet. Its files are checked against the packaged sha256 digests
+and loaded with no network call, and `result.metadata["model_source"]` records
+`"source": "bundled"` with the pinned repository and revision. Without the
+companion, point `model_name` (or `openmed redact --model`) at a local ONNX
+export directory that holds `model_int8.onnx` or `model.onnx` plus
+`tokenizer.json`. Explicit model ids and paths always load as given. See
+[the bundled model report](release/pii-bundled-model.md) for its recall
+evidence.
 
 Need the zero-shot GLiNER stack or dev tools? Stack extras as needed:
 
