@@ -71,7 +71,21 @@
         },
         "data_class": {"enum": ["value_free", "redacted_text", "raw_text"]},
         "allow_raw_text": {"type": "boolean"},
-        "challenger": {"$ref": "#/$defs/challenger"}
+        "challenger": {"$ref": "#/$defs/challenger"},
+        "budget": {"$ref": "#/$defs/budget"}
+      }
+    },
+    "budget": {
+      "description": "Per-route caps for one fixed window. Calls past a cap are denied with budget_exceeded before the provider is called.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["window_seconds"],
+      "minProperties": 2,
+      "properties": {
+        "window_seconds": {"type": "number", "exclusiveMinimum": 0},
+        "max_requests": {"type": "integer", "minimum": 1},
+        "max_input_chars": {"type": "integer", "minimum": 1},
+        "max_tokens": {"type": "integer", "minimum": 1}
       }
     },
     "challenger": {

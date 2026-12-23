@@ -210,3 +210,73 @@ Other refusals exit 1 with one of these codes:
 | `invalid_pointer` | `pointer.json` is malformed. |
 | `audit_unavailable` | The audit sink refused, or the audit-chain file does not load or verify. |
 | `store_unavailable` | The store directory cannot be read or written. |
+
+## Route budgets
+
+Principal throttling caps what one caller may send. A route budget caps what
+one route may send to its provider, whoever the callers are. A route carries a
+`budget` with a window and at least one cap:
+
+```json
+{
+  "route_id": "proxy-summaries",
+  "surface": "proxy",
+  "tasks": ["summarize"],
+  "models": ["summarizer"],
+  "providers": ["summarizer-v1"],
+  "data_class": "redacted_text",
+  "budget": {
+    "window_seconds": 60,
+    "max_requests": 600,
+    "max_input_chars": 2000000,
+    "max_tokens": 400000
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `window_seconds` | Window length; a positive number. |
+| `max_requests` | Most admitted requests per window. |
+| `max_input_chars` | Most redacted input characters per window. |
+| `max_tokens` | Most upstream-reported tokens per window. Tokens are known only after a call, so the route closes once recorded tokens reach the cap. |
+
+The `budget` object is part of the route-table schema, so `openmed router
+check` validates it. A budget with no cap, a non-positive cap or window, a
+non-integer cap or an unknown field fails table validation with the schema
+reason code and the field's JSON pointer (for example `invalid_value` at
+`/routes/0/budget/max_requests`); a non-finite window fails with
+`invalid_budget`. A route without a budget keeps the same table digest it had
+before budgets existed.
+
+`RouteBudgetLedger` keeps the counters in process, in fixed windows of
+`window_seconds` on an injected clock (`time.monotonic` by default):
+
+```python
+from openmed.service.model_router import RouteBudgetLedger
+
+ledger = RouteBudgetLedger(table, on_event=print)
+decision = ledger.admit(table.resolve(context), input_chars=len(redacted_text))
+if decision.allowed:
+    response = call_provider(table.provider(decision.provider_id), redacted_text)
+    ledger.record_usage(decision, tokens=response_usage_tokens)
+```
+
+`admit` runs before the provider. It returns the same decision when the call
+fits and counts it. When a cap would be exceeded it returns a deny decision on
+the same route with reason code `budget_exceeded`, and the provider is never
+called. A decision from another table, or an input size that is not a
+non-negative integer, is denied with `invalid_context`. Denials, unbudgeted
+routes and non-decisions pass through unchanged, and `admit` never raises, so a
+data-class, task, offline or fallback denial from `resolve` stays as it was. A
+call that fails over to another provider on the same route still counts
+against that route's budget.
+`record_usage` adds the tokens the upstream reported to the route's current
+window. `usage(route_id)` returns the current window's counts.
+
+Each denial emits a `BudgetEvent` to `on_event` and to the
+`openmed.service.model_router.budgets` logger: the kind (`denied`), the route
+id, the exhausted dimension (`requests`, `input_chars` or `tokens`), the cap,
+the amount already used and the amount requested. Events never hold text,
+model aliases or endpoints. Counters are per process; budgets shared across
+replicas are later scale-out work.
