@@ -255,6 +255,26 @@ they never repeat the input, and neither do the server's log lines. The sweep
 finds structured identifiers, not names, so clients must still send codes and
 short terms only, never notes.
 
+## Registry manifests {#registry-manifests}
+
+OpenMed ships one `server.json` manifest per server, for MCP registries and
+clients that discover servers that way:
+
+| Manifest | Server | Transports |
+| --- | --- | --- |
+| `openmed/mcp/manifests/openmed-mcp.server.json` | `io.github.maziyarpanahi/openmed-mcp` | stdio only |
+| `openmed/mcp/manifests/med-codes.server.json` | `io.github.maziyarpanahi/openmed-med-codes` | stdio and Streamable HTTP |
+
+`scripts/generate_mcp_manifests.py` writes both from their sources: the
+package version in `openmed/__about__.py`, the built-in tool registries and
+the settings schema. The manifests list environment variables by name and
+description only, never values. `README.md`, the PyPI long description,
+carries an `mcp-name:` marker for each server so a registry can check PyPI
+ownership. Run `python scripts/generate_mcp_manifests.py` after a version bump
+or a tool change; `--check` fails while a manifest is stale and
+`tests/unit/mcp/test_mcp_manifests.py` enforces it. Publishing to a registry
+is a maintainer step.
+
 ## Journey workflow tools and generated clients
 
 Six fixed-resource, read-only tools expose journey, cohort, dataset, registry,

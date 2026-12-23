@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   email, phone number, date, record number, card number, IP address or URL
   are refused with `phi_input_refused`. Refusals and log lines carry codes and
   argument names only (#5149).
+- `server.json` manifests for both MCP servers in `openmed/mcp/manifests/`,
+  written by `scripts/generate_mcp_manifests.py` from the package version, the
+  tool registries and the settings schema. `openmed-mcp` declares stdio only;
+  `openmed-med-codes` declares stdio and Streamable HTTP. `--check` fails on a
+  stale manifest, and `README.md` carries the `mcp-name:` markers registries
+  use for PyPI ownership checks (#5151).
 
 ### Changed
 

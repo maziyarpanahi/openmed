@@ -115,6 +115,10 @@ MLX 输出若缺乏证据支持会被拒绝，不会绕过保护检查。
 [命令行接口](docs/agent-usage.md#command-line-interface)。可直接使用的跨工具流程位于
 [仓库技能目录](skills/README.md)。
 
+<!-- MCP registry ownership markers; keep both. -->
+<!-- mcp-name: io.github.maziyarpanahi/openmed-mcp -->
+<!-- mcp-name: io.github.maziyarpanahi/openmed-med-codes -->
+
 ---
 
 ## 为什么选择 OpenMed？
