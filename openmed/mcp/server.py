@@ -2464,7 +2464,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run the OpenMed MCP server.")
     parser.add_argument(
         "--transport",
-        choices=("stdio", "streamable-http", "http"),
+        metavar="{stdio,streamable-http,http}",
         default=os.getenv("OPENMED_MCP_TRANSPORT", "stdio"),
         help="MCP transport. Defaults to stdio.",
     )
@@ -2475,8 +2475,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--port",
-        type=int,
-        default=_safe_int_env("OPENMED_MCP_PORT", 8081),
+        default=os.getenv("OPENMED_MCP_PORT", 8081),
         help="Port for streamable HTTP transport.",
     )
     parser.add_argument(
@@ -2500,13 +2499,27 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(openmed.__version__)
         return 0
 
+    if args.transport not in ("stdio", "streamable-http", "http"):
+        parser.error("invalid --transport / OPENMED_MCP_TRANSPORT")
+
+    try:
+        port = int(args.port)
+    except ValueError:
+        port = 0
+    if not 1 <= port <= 65535:
+        parser.error("invalid --port / OPENMED_MCP_PORT: use 1 to 65535")
+    if not args.streamable_http_path.startswith("/"):
+        parser.error(
+            "invalid --streamable-http-path / OPENMED_MCP_PATH: must start with '/'"
+        )
+
     transport = args.transport
     if transport == "http":
         transport = "streamable-http"
 
     server = create_mcp_server(
         host=args.host,
-        port=args.port,
+        port=port,
         streamable_http_path=args.streamable_http_path,
     )
     server.run(transport=transport)
