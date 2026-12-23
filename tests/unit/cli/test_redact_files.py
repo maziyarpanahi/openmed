@@ -5,14 +5,21 @@ from __future__ import annotations
 import json
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from openmed.cli import main_module
+from openmed.cli.redact_files import redact_file
 from openmed.core.pii import DeidentificationResult, PIIEntity
 
 SYNTHETIC_NAME = "Synthetic Rowan"
 SYNTHETIC_PHONE = "555-0107"
+SYNTHETIC_MRN = "MRN-0000001"
+LINE_ENDING_FIXTURES = Path(__file__).resolve().parents[2] / "fixtures/redact_files"
+LINE_ENDING_CASES = json.loads(
+    (LINE_ENDING_FIXTURES / "manifest.json").read_text(encoding="utf-8")
+)
 
 
 def test_current_deidentification_methods_are_accepted(subtests) -> None:
@@ -129,6 +136,40 @@ def test_jsonl_file_redaction_preserves_line_endings_and_line_offsets(
     assert SYNTHETIC_PHONE not in captured.out
 
 
+@pytest.mark.parametrize("case", LINE_ENDING_CASES, ids=lambda case: case["name"])
+def test_line_ending_fixtures_match_expected_bytes_and_summary(
+    case: dict[str, Any], tmp_path: Path
+) -> None:
+    source = LINE_ENDING_FIXTURES / case["input"]
+    output_path = tmp_path / case["expected"]
+
+    summary = redact_file(
+        source,
+        output_path,
+        format=case["format"],
+        deidentify_fn=_fake_deidentify,
+    ).summary
+
+    expected = (LINE_ENDING_FIXTURES / case["expected"]).read_bytes()
+    assert output_path.read_bytes() == expected
+    assert summary.input_format == case["format"]
+    assert summary.documents == case["documents"]
+    assert summary.redacted_documents == case["redacted_documents"]
+    assert [offset.line for offset in summary.offsets] == case["lines"]
+
+
+@pytest.mark.parametrize(
+    ("name", "ending"), [("lf", b"\n"), ("crlf", b"\r\n"), ("lone_cr", b"\r")]
+)
+def test_line_ending_fixtures_are_not_normalized(name: str, ending: bytes) -> None:
+    data = (LINE_ENDING_FIXTURES / f"{name}.input.txt").read_bytes()
+    text = data.replace(ending, b"")
+
+    assert data.count(ending) == 3
+    assert b"\r" not in text
+    assert b"\n" not in text
+
+
 def test_file_redaction_errors_do_not_echo_raw_input(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -165,6 +206,7 @@ def _fake_deidentify(text: str, **kwargs: object) -> DeidentificationResult:
     replacements = {
         SYNTHETIC_NAME: ("[NAME]", "NAME"),
         SYNTHETIC_PHONE: ("[PHONE]", "PHONE"),
+        SYNTHETIC_MRN: ("[ID]", "ID"),
     }
     redacted = text
     entities: list[PIIEntity] = []
