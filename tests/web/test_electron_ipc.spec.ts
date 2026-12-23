@@ -825,7 +825,7 @@ function jobIdOf(message: unknown): string {
 
 function rendererSpan(start: number, end: number): RendererOpenMedSpan {
   return {
-    schema_version: 1,
+    schema_version: 2,
     start,
     end,
     entity_type: "NAME",

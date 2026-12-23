@@ -86,7 +86,7 @@ function rendererRepresentable(vector: Vector): boolean {
 
 function rendererSpans(vector: Vector): RendererOpenMedSpan[] {
   return vector.spans.map((span) => ({
-    schema_version: 1,
+    schema_version: 2,
     start: scalarToUtf16Offset(vector.text, span.start),
     end: scalarToUtf16Offset(vector.text, span.end),
     entity_type: span.label,

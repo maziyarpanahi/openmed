@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[3]
 # Each 4.3 deprecation scheduled for 5.0 needs a planned section in the guide.
 # Add the section, then the ledger id here, when a new entry joins the ledger.
 PLANNED_SECTIONS = {
-    "E2": "span-evidence",
+    "E2": "web-span-evidence",
     "E2-span-schema": "typed-span-evidence",
     "P3": "audit-chain",
     "P5": "policy-receipts",

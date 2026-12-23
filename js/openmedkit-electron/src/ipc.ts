@@ -1,6 +1,7 @@
 import {
   CANONICAL_LABELS,
   KitParityError,
+  OPENMED_SPAN_SCHEMA_VERSION,
   POLICY_LABELS,
   confidenceToPpm,
   utf16ToScalarOffset,
@@ -608,7 +609,7 @@ export function isRendererOpenMedSpan(value: unknown): value is RendererOpenMedS
     return false;
   }
   return (
-    value.schema_version === 1 &&
+    value.schema_version === OPENMED_SPAN_SCHEMA_VERSION &&
     Number.isSafeInteger(value.start) &&
     Number.isSafeInteger(value.end) &&
     (value.start as number) >= 0 &&

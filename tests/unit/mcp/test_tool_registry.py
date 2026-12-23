@@ -23,6 +23,7 @@ from openmed.interop import adapter_tool_definitions, langchain, presidio
 from openmed.mcp import server as mcp_server
 from openmed.mcp.tool_registry import (
     CLINICAL_STAGE_ORDER,
+    SPAN_EVIDENCE_TOOL_VERSION,
     TOOL_REGISTRY,
     PluginTool,
     ToolCompatibilityError,
@@ -264,7 +265,8 @@ def test_clinical_tool_contracts_are_versioned(subtests) -> None:
         with subtests.test(tool_name=tool_name):
             spec = TOOL_REGISTRY.get(tool_name)
 
-            assert spec.version == "1.0.0"
+            # 5.0 span evidence changed every embedded span schema (#5104).
+            assert spec.version == SPAN_EVIDENCE_TOOL_VERSION == "2.0.0"
             assert spec.document()["input_schema"] == spec.input_schema
             assert spec.document()["output_schema"] == spec.output_schema
             assert spec.input_schema["required"]

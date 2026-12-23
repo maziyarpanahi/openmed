@@ -351,7 +351,13 @@ def test_web_span_type_is_guarded_against_the_generated_contract() -> None:
 
     assert 'from "./generated/contract-types";' in source
     assert 'from "./generated/contract-types";' in guards
-    assert "MutuallyAssignable<OpenMedSpan, OpenMedContractSpan>" in guards
+    # The generated span type is pinned to schema version 1 until the native
+    # kits adopt typed evidence, so the guard compares every other field and
+    # pins the evidence list separately.
+    assert "Omit<OpenMedSpan, PinnedSpanFields>" in guards
+    assert "Omit<OpenMedContractSpan, PinnedSpanFields>" in guards
+    assert 'type PinnedSpanFields = "schema_version" | "evidence";' in guards
+    assert 'MutuallyAssignable<OpenMedSpan["evidence"], EvidenceRef[]>' in guards
     for name in ("CANONICAL_LABELS", "POLICY_LABELS", "SPAN_ACTIONS"):
         assert f"export const {name}" not in source, name
 

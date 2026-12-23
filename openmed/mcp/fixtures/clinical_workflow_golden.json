@@ -3,7 +3,7 @@
   "synthetic": true,
   "workflow": {
     "name": "openmed_clinical_workflow",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "prompt_name": "openmed-clinical-workflow",
     "resource_uri": "openmed://clinical-workflow",
     "stage_order": [
@@ -226,7 +226,7 @@
       "relations": []
     },
     "ground": {
-      "schema_version": "openmed.ground.v1",
+      "schema_version": "openmed.ground.v2",
       "status": "completed",
       "spans": [
         {
@@ -311,7 +311,7 @@
       "error": null
     },
     "export": {
-      "schema_version": "openmed.export_fhir.v1",
+      "schema_version": "openmed.export_fhir.v2",
       "status": "completed",
       "spans": [
         {
@@ -479,7 +479,7 @@
       "error": null
     },
     "risk": {
-      "schema_version": "openmed.risk_score.v1",
+      "schema_version": "openmed.risk_score.v2",
       "status": "completed",
       "spans": [
         {

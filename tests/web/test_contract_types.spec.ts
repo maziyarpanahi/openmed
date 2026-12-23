@@ -150,6 +150,8 @@ test("exported label, policy and action lists equal the span schema enums", asyn
 });
 
 test("hand-written and generated span types accept the same record", () => {
+  // The generated type is pinned to span schema version 1 until the native
+  // kits adopt typed evidence; every other field must match exactly.
   const record: OpenMedContractSpan = {
     schema_version: 1,
     doc_id: "synthetic-doc",
@@ -169,9 +171,25 @@ test("hand-written and generated span types accept the same record", () => {
     section: null,
     metadata: {},
   };
-  const handWritten: OpenMedSpan = record;
-  const generated: OpenMedContractSpan = handWritten;
+  const handWritten: OpenMedSpan = { ...record, schema_version: 2, evidence: [] };
+  const generated: OpenMedContractSpan = {
+    ...handWritten,
+    schema_version: 1,
+    evidence: {},
+  };
   assert.deepEqual(generated, record);
+});
+
+test("a changed evidence type fails the span evidence guard", () => {
+  const original = ts.sys.readFile(TYPES_PATH);
+  assert.ok(original !== undefined);
+  const drifted = original.replace(
+    "  evidence: EvidenceRef[];",
+    "  evidence: Record<string, unknown>;",
+  );
+  assert.notEqual(drifted, original, "synthetic drift did not change the span type");
+  const diagnostics = diagnosticsFor(GUARD_PATH, new Map([[TYPES_PATH, drifted]]));
+  assert.ok(diagnostics.some((item) => item.code === CONSTRAINT_NOT_SATISFIED));
 });
 
 test("the span contract guard type-checks against the committed module", () => {

@@ -73,7 +73,7 @@ export interface Vectors {
 
 export function webSpan(text: string, span: VectorSpan): OpenMedSpan {
   return {
-    schema_version: 1,
+    schema_version: 2,
     doc_id: "kit-parity",
     start: scalarToUtf16Offset(text, span.start),
     end: scalarToUtf16Offset(text, span.end),
@@ -85,7 +85,7 @@ export function webSpan(text: string, span: VectorSpan): OpenMedSpan {
     score:
       span.confidence_ppm === undefined ? null : span.confidence_ppm / 1_000_000,
     detector: "kit-parity-fixture",
-    evidence: {},
+    evidence: [],
     action: span.action as OpenMedSpan["action"],
     replacement: span.replacement ?? null,
     reversible_id: null,

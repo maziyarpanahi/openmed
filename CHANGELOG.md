@@ -42,6 +42,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reserves the old `Struct` field 12, and the GraphQL span field becomes
   `evidence: [EvidenceRef!]!`. The API compatibility baselines accept both
   breaks (#5103).
+- REST, MCP and the web kit carry span evidence as `EvidenceRef` locators. The
+  OpenAPI document gains `OpenMedSpan` and `EvidenceRef` components and
+  documents the `/pii/deidentify/stream` NDJSON events. MCP `detect` spans
+  carry their own text locator; the span-bearing tools move to version `2.0.0`
+  with `.v2` output `schema_version` tokens, and the clinical workflow and its
+  span artifact schema ids follow. The `openmed` npm package types
+  `OpenMedSpan.evidence` as `EvidenceRef[]` at span schema version 2, emits a
+  locator per span, moves `token_count` to `metadata.detection` and exports
+  `spanTextLocator()` (#5104).
 
 ## [4.3.0] - 2026-12-22
 

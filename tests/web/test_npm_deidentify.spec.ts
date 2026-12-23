@@ -567,9 +567,35 @@ test("offset-less Transformers.js output is aligned to character offsets", async
     ],
   );
   assert.deepEqual(
-    result.spans.map((span) => span.evidence.token_count),
+    result.spans.map((span) => (span.metadata.detection as { token_count: number }).token_count),
     [4, 5, 5],
   );
+});
+
+test("every span carries its own value-free text locator", async () => {
+  const api = await loadApi();
+  const result = (await api.deidentify(goldenText, {
+    pipeline: transformersJsFixturePipeline,
+    hashSecret: "synthetic-locator-key",
+  })) as OpenMedDeidentifyResult;
+
+  assert.ok(result.spans.length > 0);
+  for (const span of result.spans) {
+    assert.equal(span.schema_version, 2);
+    assert.deepEqual(span.evidence, [
+      {
+        schema_version: 1,
+        kind: "text_span",
+        evidence_type: "text",
+        digest: span.text_hash,
+        location: { start: span.start, end: span.end },
+      },
+    ]);
+    const surface = goldenText.slice(span.start, span.end);
+    assert.ok(!JSON.stringify(span.evidence).includes(surface));
+    assert.ok(!JSON.stringify(span.metadata).includes(surface));
+  }
+  assert.deepEqual(api.spanTextLocator(3, 3, result.spans[0]!.text_hash), []);
 });
 
 test("word-initial tokens are not matched inside earlier words when O tokens were dropped", async () => {

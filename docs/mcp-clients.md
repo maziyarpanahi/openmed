@@ -363,6 +363,16 @@ Each stage produces a registered artifact:
 | `export` | Identifier-free FHIR Bundle |
 | `risk` | Aggregate residual-risk summary |
 
+Canonical spans use span schema version 2: `evidence` is a list of
+`EvidenceRef` locators that carry offsets and digests, never text. A `detect`
+span carries one `text_span` locator whose `digest` is the span's `text_hash`,
+and how it was found lives in `metadata["detection"]`. The tools that read or
+return spans (`openmed_clinical_pipeline`, `openmed_ground`,
+`openmed_export_fhir` and `openmed_risk_score`) are at tool version `2.0.0`
+with `.v2` output `schema_version` tokens, and the workflow and its span
+artifact schema ids are at `2.0.0` and `.v2`. See
+[REST, MCP and the web kit carry locators](migration/4.3-to-5.0.md#web-span-evidence).
+
 Execution is local and has zero network egress by default. Keep source text,
 direct identifiers, entity surfaces, and reversible mappings inside the
 trusted local runtime. Anything after the de-identification boundary may carry

@@ -303,6 +303,17 @@ retain required numeric offsets. Use the additive `RawTokenClassificationEntity`
 offset-less runtimes. Model loaders and `alignTokenOffsets()` return aligned
 entities, preserving the v2.2 typed-consumer contract.
 
+### Span Evidence
+
+Every span in `result.spans` uses span schema version 2
+(`OPENMED_SPAN_SCHEMA_VERSION`). Its `evidence` is a list of `EvidenceRef`
+locators that carry offsets and digests, never text: one `text_span` locator
+whose `digest` is the span's `text_hash` and whose `location` repeats its
+UTF-16 `start` and `end`. How the span was found lives in `metadata.detection`
+(for example `token_count`). `spanTextLocator(start, end, textHash)` builds the
+same locator for spans you create yourself. See the
+[4.3 to 5.0 migration guide](../../docs/migration/4.3-to-5.0.md#web-span-evidence).
+
 ### Shared runtime environment
 
 Transformers.js keeps `allowLocalModels` and `allowRemoteModels` on the module
