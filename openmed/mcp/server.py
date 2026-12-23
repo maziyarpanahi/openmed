@@ -129,7 +129,6 @@ from openmed.structured.decision import (
 )
 from openmed.utils.deprecation import (
     SHIFT_DATES_NOTICE,
-    deprecated,
     deprecated_parameter,
 )
 from openmed.utils.gateway import normalize_text, validate_language
@@ -150,15 +149,31 @@ PrivacyGatewayProvider = Callable[[], Any]
 JourneyCatalogProvider = Callable[[], JourneyResourceCatalog]
 
 
-def _safe_int_env(name: str, default: int) -> int:
-    """Read an environment variable as an int, falling back to *default* on error."""
-    raw = os.getenv(name)
+_PORT_ENV_VAR = "OPENMED_MCP_PORT"
+_DEFAULT_PORT = 8081
+
+
+def _port_from_env() -> int:
+    """Return ``OPENMED_MCP_PORT``, or the default port when it is unset.
+
+    Raises:
+        ConfigurationError: If the variable is not an integer from 1 to 65535.
+            The message names the variable and never echoes its value.
+    """
+    raw = os.getenv(_PORT_ENV_VAR)
     if raw is None:
-        return default
+        return _DEFAULT_PORT
     try:
-        return int(raw)
-    except (TypeError, ValueError):
-        return default
+        port = int(raw.strip())
+    except ValueError:
+        port = 0
+    if not 1 <= port <= 65535:
+        raise ConfigurationError(
+            f"{_PORT_ENV_VAR} must be an integer from 1 to 65535. Correct or "
+            "unset it before starting the MCP server.",
+            details={"setting": _PORT_ENV_VAR},
+        )
+    return port
 
 
 MCP_INSTRUCTIONS = (
@@ -529,7 +544,7 @@ def _current_mcp_access_token() -> Any:
     return get_access_token()
 
 
-_BIND_MIGRATION = "a loopback bind behind an authenticated reverse proxy, or stdio"
+_LOCAL_BIND_HOSTS = "localhost, 127.0.0.0/8 or ::1"
 
 
 def _is_loopback_bind(host: str) -> bool:
@@ -544,13 +559,26 @@ def _is_loopback_bind(host: str) -> bool:
     return address.is_loopback
 
 
-@deprecated(since="4.3", remove_in="5.0", replacement=_BIND_MIGRATION)
-def _allow_non_loopback_bind() -> None:
-    """Announce the legacy bind behavior once per HTTP server startup."""
-    logging.getLogger(__name__).warning(
-        "mcp_bind_class=non_loopback OpenMed 5.0 will refuse this bind. Use %s.",
-        _BIND_MIGRATION,
+def _non_loopback_bind_error() -> ConfigurationError:
+    """Return the value-free error for a refused network listener."""
+    return ConfigurationError(
+        "The PHI-capable OpenMed MCP server only listens on loopback "
+        f"({_LOCAL_BIND_HOSTS}). Use stdio, or bind to loopback behind an "
+        "authenticated reverse proxy. Code lookups for hosted agents belong on "
+        "the PHI-free med-codes server.",
+        details={"setting": "host", "bind_class": "non_loopback"},
     )
+
+
+def _require_loopback_bind(host: object) -> None:
+    """Refuse a network listener on any host other than loopback.
+
+    Raises:
+        ConfigurationError: If ``host`` is not ``localhost``, an address in
+            ``127.0.0.0/8`` (IPv4-mapped forms included) or ``::1``.
+    """
+    if not isinstance(host, str) or not _is_loopback_bind(host):
+        raise _non_loopback_bind_error()
 
 
 def _structured_fastmcp(
@@ -571,13 +599,11 @@ def _structured_fastmcp(
 
     class _OpenMedFastMCP(base_class):
         async def run_streamable_http_async(self) -> None:
-            if not _is_loopback_bind(self.settings.host):
-                _allow_non_loopback_bind()
+            _require_loopback_bind(self.settings.host)
             await super().run_streamable_http_async()
 
         async def run_sse_async(self, mount_path: str | None = None) -> None:
-            if not _is_loopback_bind(self.settings.host):
-                _allow_non_loopback_bind()
+            _require_loopback_bind(self.settings.host)
             await super().run_sse_async(mount_path)
 
         async def call_tool(
@@ -2335,7 +2361,15 @@ def create_mcp_server(
     governance_consent_receipt_provider: Optional[GovernedConsentProvider] = None,
     governance_clock: Optional[Callable[[], datetime]] = None,
 ) -> Any:
-    """Create a FastMCP server exposing OpenMed tools, resources, and prompts."""
+    """Create a FastMCP server exposing OpenMed tools, resources, and prompts.
+
+    The server handles PHI, so its network transports are local only:
+    ``run(transport="streamable-http")`` and ``run(transport="sse")`` raise
+    :class:`~openmed.core.errors.ConfigurationError` before binding unless
+    ``host`` is ``localhost``, an address in ``127.0.0.0/8`` or ``::1``. Stdio
+    opens no listener and ignores ``host``. When ``port`` is not given,
+    ``OPENMED_MCP_PORT`` must be unset or an integer from 1 to 65535.
+    """
     if consent_policy is not None and consent_verifier is not None:
         raise ConfigurationError(
             "Provide consent_policy or consent_verifier, not both. Remove one "
@@ -2411,7 +2445,7 @@ def create_mcp_server(
         "instructions": MCP_INSTRUCTIONS,
         "website_url": "https://openmed.life/docs/",
         "host": host or os.getenv("OPENMED_MCP_HOST", "127.0.0.1"),
-        "port": port or _safe_int_env("OPENMED_MCP_PORT", 8081),
+        "port": port or _port_from_env(),
         "streamable_http_path": streamable_http_path,
         "stateless_http": True,
         "json_response": True,
@@ -2471,13 +2505,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--host",
         default=os.getenv("OPENMED_MCP_HOST", "127.0.0.1"),
-        help="Host for streamable HTTP transport.",
+        help=(
+            "Loopback host for streamable HTTP transport "
+            f"({_LOCAL_BIND_HOSTS}). Any other host is refused."
+        ),
     )
     parser.add_argument(
         "--port",
         type=int,
-        default=_safe_int_env("OPENMED_MCP_PORT", 8081),
-        help="Port for streamable HTTP transport.",
+        default=None,
+        help=f"Port for streamable HTTP transport. Defaults to {_DEFAULT_PORT}.",
     )
     parser.add_argument(
         "--streamable-http-path",
@@ -2504,9 +2541,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     if transport == "http":
         transport = "streamable-http"
 
+    try:
+        # Refuse a non-local listener before any server or socket exists.
+        if transport != "stdio":
+            _require_loopback_bind(args.host)
+        port = args.port if args.port is not None else _port_from_env()
+    except ConfigurationError as error:
+        parser.error(str(error))
+
     server = create_mcp_server(
         host=args.host,
-        port=args.port,
+        port=port,
         streamable_http_path=args.streamable_http_path,
     )
     server.run(transport=transport)

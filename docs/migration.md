@@ -279,7 +279,8 @@ The PHI-capable MCP server warns on non-loopback HTTP startup in 4.3.
 For 5.0 bind the server to loopback behind an authenticated reverse proxy,
 or use stdio. Docker deployments can colocate the proxy and the MCP server
 in the same network namespace. A separate PHI-free server for code lookups
-is planned for 5.0 and is not part of 4.3.
+is planned for 5.0 and is not part of 4.3. 5.0 refuses the bind; see
+[Local-only MCP server](migration/4.3-to-5.0.md#mcp-local-only).
 [Transport and container examples](mcp-clients.md#streamable-http-connections)
 
 ### FHIR Bulk import path

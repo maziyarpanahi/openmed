@@ -15,6 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed ledger entry does not link to a section of it. The removals ledger
   accepts a `removed` status for entries that 5.0 deleted (#5099).
 
+### Changed
+
+- `openmed-mcp` refuses non-local transports. Streamable HTTP and SSE start
+  only on `localhost`, `127.0.0.0/8` or `::1`; any other host exits with a
+  usage error before binding (or raises `ConfigurationError` from
+  `create_mcp_server(...).run()`), with no override flag. An invalid
+  `OPENMED_MCP_PORT` now stops startup instead of falling back to 8081.
+  `Dockerfile.mcp` and the Compose `mcp` services run stdio only. See the
+  [migration guide](docs/migration/4.3-to-5.0.md#mcp-local-only) (#5098).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

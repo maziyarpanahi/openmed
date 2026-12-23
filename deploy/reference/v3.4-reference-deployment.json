@@ -346,7 +346,7 @@
     },
     {
       "id": "mcp_server",
-      "summary": "MCP server. Standard input and output is the default; the Compose profile runs stateless streamable HTTP on the internal network only.",
+      "summary": "MCP server over standard input and output, including the optional Compose profile. Streamable HTTP binds loopback only.",
       "replica_modes": [
         {
           "mode": "single",
@@ -553,35 +553,30 @@
     {
       "id": "mcp_streamable_http",
       "status": "restricted",
-      "summary": "Stateless MCP streamable HTTP in the optional Compose profile. Plaintext, no published port, insecure-loopback authorization mode enabled; reachable only from the internal network.",
+      "summary": "Stateless MCP streamable HTTP on a loopback bind only. The PHI-capable server refuses any other host at startup, has no TLS, and no shipped manifest starts it.",
       "services": [
         "mcp_server"
       ],
       "security_posture": {
         "encryption": "none",
         "authentication": "optional",
-        "default_exposure": "internal_network",
+        "default_exposure": "loopback",
         "constraint_codes": [
-          "internal_network_only",
-          "no_published_port",
+          "loopback_bind_only",
+          "non_loopback_bind_refused",
           "authorization_disabled_by_default",
-          "insecure_loopback_mode_enabled"
+          "no_manifest_wiring"
         ]
       },
       "references": {
+        "modules": [
+          "openmed.mcp.server:main"
+        ],
         "routes": [
           {
             "surface": "mcp",
             "method": "POST",
             "path": "/mcp"
-          }
-        ],
-        "manifests": [
-          {
-            "path": "deploy/openmed-compose.yaml",
-            "compose_services": [
-              "mcp"
-            ]
           }
         ]
       }
@@ -1066,16 +1061,11 @@
     },
     {
       "id": "public_mcp_streamable_http",
-      "reason_code": "insecure_loopback_mode",
-      "summary": "Publishing the Compose MCP streamable HTTP listener. The profile enables the insecure-loopback authorization mode and has no TLS.",
+      "reason_code": "non_loopback_bind_refused",
+      "summary": "Serving the PHI-capable MCP streamable HTTP listener beyond loopback. The server refuses a non-loopback bind at startup; use stdio or an authenticated reverse proxy on the same host.",
       "references": {
-        "manifests": [
-          {
-            "path": "deploy/openmed-compose.yaml",
-            "compose_services": [
-              "mcp"
-            ]
-          }
+        "modules": [
+          "openmed.mcp.server:main"
         ]
       }
     },

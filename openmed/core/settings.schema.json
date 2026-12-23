@@ -1431,7 +1431,7 @@
           "x-module": "openmed.service.security"
         },
         "OPENMED_MCP_HOST": {
-          "description": "Bind host for the streamable HTTP transport.",
+          "description": "Bind host for the streamable HTTP transport; loopback only (localhost, 127.0.0.0/8 or ::1).",
           "type": "string",
           "default": "127.0.0.1",
           "x-secret": false,
@@ -1453,7 +1453,7 @@
           "x-module": "openmed.mcp.server"
         },
         "OPENMED_MCP_PORT": {
-          "description": "Port for the streamable HTTP transport; a non-integer value falls back to the default.",
+          "description": "Port for the streamable HTTP transport; from 1 to 65535.",
           "type": "integer",
           "default": 8081,
           "x-secret": false,
