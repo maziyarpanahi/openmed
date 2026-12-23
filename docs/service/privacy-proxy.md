@@ -1,32 +1,165 @@
 # Local privacy proxy
 
-OpenMed includes a small OpenAI-compatible chat-completions boundary for
-applications that already speak the common message-completion protocol. It
-listens locally, redacts text before calling an injected inference transport,
-and restores the placeholders only in the local response.
+The privacy proxy is a local HTTP endpoint for applications that already call
+a language model. It accepts two request shapes:
 
-The proxy exposes both `POST /v1/chat/completions` and
-`POST /chat/completions`. Both routes require a single
-`Content-Type: application/json` header and accept parameters such as
-`charset=utf-8`. A missing, repeated, or unsupported content type returns
-HTTP 415 with the reason `unsupported_content_type` before the proxy reads
-the request body.
+- **OpenAI-shaped** chat completions at `POST /v1/chat/completions`.
+- **Messages-shaped** requests, the Anthropic Messages API shape, at
+  `POST /v1/messages`.
 
-Send requests using this JSON shape.
+For each request the proxy redacts identifiers locally, sends only the
+redacted request to the configured transport, and restores the placeholders
+in the reply before the application sees it. The replacement map lives in
+memory for one request. It never appears in transport metadata, responses,
+errors or logs.
 
-```json
-{
-  "model": "local-fixture",
-  "messages": [
-    {"role": "user", "content": "Contact Avery Example at 555-0100."}
-  ]
-}
+!!! warning "A privacy boundary, not a compliance certification"
+    The proxy reduces what leaves the machine. It does not certify a
+    deployment as compliant with HIPAA, GDPR or any other regulation, it makes
+    no clinical decisions, and a detector can miss an identifier. Use
+    synthetic data in development and validate residual risk for each
+    deployment.
+
+## Quick start
+
+### 1. Describe the proxy
+
+`openmed proxy serve` reads one TOML file. This one serves both request
+shapes on the loopback interface; every other key keeps its default. The
+[configuration file](#configuration-file) section lists all keys.
+
+```toml
+# proxy.toml
+schema_version = 1
+
+[listen]
+host = "127.0.0.1"
+port = 8787
+
+[api]
+shapes = ["openai_chat_completions", "anthropic_messages"]
 ```
 
-Create the app with a local transport. The transport receives a copied request
-mapping whose text leaves contain deterministic `OPENMED_PHI` placeholders;
-the in-memory replacement map is not passed in metadata and is discarded when
-the request finishes.
+### 2. Check and start it
+
+```bash
+pip install "openmed[service]"
+openmed proxy check --config proxy.toml
+openmed proxy serve --config proxy.toml
+```
+
+`check` validates the file and prints the value-free effective configuration
+without opening a socket. `serve` refuses a non-loopback bind unless
+authentication is enabled. See [Command line](#command-line).
+
+The proxy reaches a model only through a configured transport. Without one,
+completion requests fail closed with `503 privacy_proxy_not_configured` and no
+network call, and `GET /health` reports `"transport_configured": false`. To
+serve an on-device model from Python, see [Python API](#python-api).
+
+### 3. Point a client at it
+
+Clients keep their request code and change only the base URL.
+
+| Client shape | Base URL | Usual SDK setting |
+| --- | --- | --- |
+| OpenAI-shaped | `http://127.0.0.1:8787/v1` | `base_url` argument or `OPENAI_BASE_URL` |
+| Messages-shaped | `http://127.0.0.1:8787` | `base_url` argument or `ANTHROPIC_BASE_URL` |
+
+```bash
+export OPENAI_BASE_URL=http://127.0.0.1:8787/v1
+export ANTHROPIC_BASE_URL=http://127.0.0.1:8787
+```
+
+Messages SDKs append `/v1/messages` themselves. A base URL that already ends
+in `/v1` also works, through `POST /chat/completions` and `POST /messages`.
+SDKs usually insist on an API key value. With proxy authentication off, any
+placeholder value works. The proxy never forwards an inbound `Authorization`
+or `x-api-key` header to the transport. When proxy authentication is on, that
+header carries a proxy credential (see
+[Inbound protections](#inbound-protections)).
+
+An OpenAI-shaped request:
+
+```bash
+curl -s http://127.0.0.1:8787/v1/chat/completions \
+  -H 'content-type: application/json' \
+  -d '{"model": "local-fixture",
+       "messages": [{"role": "user",
+                     "content": "Call Avery Example at 555-0100."}]}'
+```
+
+A Messages-shaped request. `max_tokens` is required:
+
+```bash
+curl -s http://127.0.0.1:8787/v1/messages \
+  -H 'content-type: application/json' \
+  -d '{"model": "local-fixture", "max_tokens": 256,
+       "system": "The patient is Avery Example.",
+       "messages": [{"role": "user",
+                     "content": "Call Avery Example at 555-0100."}]}'
+```
+
+Both replies keep their own shape: a `chat.completion` object or a Messages
+`message` object, with the synthetic name and number restored.
+
+## What happens to a request
+
+1. **Inbound checks.** The trusted host, optional authentication, body size,
+   content type, request shape, message count and text length are checked
+   before the detector runs. Every completion route needs exactly one
+   `Content-Type: application/json` header, with optional parameters such as
+   `charset=utf-8`. A missing, repeated or unsupported content type returns
+   HTTP 415 with reason `unsupported_content_type` before the body is read.
+2. **Redaction.** Every text value the shape allows goes through the
+   detector, and each detected span becomes a placeholder such as
+   `<<OPENMED_PHI_NAME_1A2B3C4D_000001>>`. The outbound tripwire scans the
+   redacted text again and refuses the request if anything is left
+   (`outbound_tripwire_detected`).
+3. **Transport.** The transport receives the redacted request and value-free
+   metadata: request id, model, stream flag, placeholder count, API shape and
+   the number of thinking blocks passed through.
+4. **Restoration.** Placeholders in the reply are restored only if this
+   request created them. An unknown, duplicated or mangled placeholder rejects
+   the reply with HTTP 502, or ends a stream with an error event.
+
+## Feature guide
+
+| Topic | OpenAI-shaped route | Messages-shaped route |
+| --- | --- | --- |
+| Streaming | `data:` chunks and a final `data: [DONE]`. See [Streaming](#streaming). | Named events, no `[DONE]`. See [Messages streaming](#messages-streaming). |
+| Tool calls | Tool calls and tool messages are redacted like any other string value, including function names and arguments. | `tool_use` inputs are restored in responses. Request-side `tools`, `tool_use` and `tool_result` follow [Messages-shaped requests](#messages-shaped-requests). |
+| Refused content | Content parts are not checked by type yet. Their string fields go through the text detector and are forwarded, so send text-only content. | Image, document and other blocks without a redaction rule are refused with `content_block_unsupported`. |
+| Reasoning | `reasoning_content` and `reasoning` are restored or dropped. See [Reasoning and thinking](#reasoning-and-thinking). | Signed `thinking` blocks pass through untouched. See [Reasoning and thinking](#reasoning-and-thinking). |
+| Placeholder scope | One request. A reply that repeats a placeholder from an earlier request is rejected. | Same, with reason `unknown_placeholder`. |
+| Evidence | Every response carries `x-privacy-proxy: local` and `x-request-id`. | Same. |
+| Limits | Request bytes, messages, text characters and stream time. See [Inbound protections](#inbound-protections). | Same limits. |
+| Errors | One envelope with a fixed message and a `reason` code. See [Error codes](#error-codes). | Same envelope; streams end with an `error` event. |
+
+The request id in `x-request-id` is a digest of the request body, or of a
+valid `x-request-id` header the client sent, so a client can match a reply to
+its request without the proxy storing anything. Evidence the proxy produces is
+value-free: codes, counts and digests, never request or reply text. The proxy
+does not attach a policy receipt to its responses yet; other OpenMed surfaces
+use the value-free [policy receipt](../api/policy-receipts.md) envelope. The
+proxy exposes no metrics endpoint. `GET /health` reports readiness and whether
+a transport is configured, without calling a model.
+
+Which model a request may reach, and whether it may leave the machine, is
+decided by the operator's egress and routing policy, described in
+[Service egress policy](../serving/egress-policy.md). Reason codes shared
+across OpenMed surfaces are listed in
+[Structured public errors](../api/errors.md); the proxy's own codes are in
+[Error codes](#error-codes) below.
+
+## Python API
+
+Embed the proxy in a Python application when the transport is an on-device
+model or other in-process code. `create_app` returns a FastAPI app. The
+transport receives a copied, JSON-compatible request whose text values hold
+placeholders. It also receives `request_id`, `stream` and `metadata` keyword
+arguments when its signature accepts them. It may be synchronous or
+asynchronous.
 
 ```python
 from typing import Any
@@ -36,28 +169,39 @@ from openmed.service.privacy_proxy import create_app
 
 def local_transport(payload: dict[str, Any], **_: Any) -> str:
     # Call an on-device model here. `payload` is already redacted.
-    return payload["messages"][-1]["content"]
+    return "Reply from the local model."
 
 
 app = create_app(transport=local_transport)
 ```
 
-Run that application with:
-
 ```bash
-uvicorn my_proxy:app --host 127.0.0.1 --port 8081
+uvicorn my_proxy:app --host 127.0.0.1 --port 8787
 ```
+
+The same app serves both request shapes. A transport may return plain text, a
+`PrivacyGatewayTransportResponse`, or a mapping in the shape of the route it
+serves (`choices` for chat completions, a Messages `message` for Messages).
+The proxy builds a response of the right shape around plain text. For
+streaming requests it may return a synchronous or asynchronous iterable of
+text chunks or shape-specific chunks. An object with `complete` and `stream`
+methods is also accepted, and `stream` is used for streaming requests. The
+`metadata["api"]` value (`chat.completions` or `messages`) tells a shared
+transport which shape it is serving.
 
 The module-level `openmed.service.privacy_proxy.app` is import-safe, but has no
 transport configured and therefore rejects completion requests with a
 PHI-free `503` response. It never creates a network client. Inject an
 explicitly local transport before serving requests.
 
-Set `"stream": true` to receive standard server-sent events. The transport
-may return text chunks, OpenAI-style chunk mappings, or a synchronous or
-asynchronous iterable of either. Placeholder tokens split across chunks are
-buffered until they can be restored; the replacement map itself is never sent
-as an event.
+## Streaming
+
+Set `"stream": true` on a chat-completions request to receive standard
+server-sent events. The transport may return text chunks, OpenAI-style chunk
+mappings, or a synchronous or asynchronous iterable of either. Placeholder
+tokens split across chunks are buffered until they can be restored; the
+replacement map itself is never sent as an event. Messages-shaped streams use
+named events instead; see [Messages streaming](#messages-streaming).
 
 ## Inbound protections
 
@@ -334,6 +478,16 @@ events. The proxy records only the number of thinking blocks it passed
 through, as `thinking_block_count` on the prepared request and in transport
 metadata.
 
-This is a privacy boundary, not a compliance certification or a clinical
-decision system. Use synthetic fixtures in development and validate residual
-risk for the deployment context.
+## Scope and limits
+
+- The proxy is a privacy boundary, not a compliance certification or a
+  clinical decision system. It does not replace a deployment's own risk
+  assessment, access control or audit.
+- Detection is statistical. The outbound tripwire is a second check, not a
+  guarantee. Validate recall on synthetic data that looks like your traffic.
+- The transport you configure decides where redacted requests go. The proxy
+  checks what it sends, not where the transport sends it.
+- Placeholders are request-scoped, and the proxy never creates, edits or
+  summarizes model output beyond restoring its own placeholders.
+- Use synthetic fixtures in development. Do not send real patient data to a
+  proxy whose transport and policy you have not reviewed.

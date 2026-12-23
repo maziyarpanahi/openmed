@@ -1,5 +1,9 @@
 # Outbound request privacy filter
 
+!!! tip "Looking for the HTTP proxy?"
+    The [local privacy proxy](privacy-proxy.md) wraps this boundary in an HTTP
+    endpoint for OpenAI-shaped and Messages-shaped clients.
+
 `openmed.service.privacy_proxy.outbound` provides the local boundary between
 message-style request construction and a configured inference transport. It
 accepts JSON request bodies with a top-level `messages` list, runs an injected

@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `reasoning_fields` option (`restore` by default, or `drop`) for unsigned
   `reasoning_content` and `reasoning` fields, and forwards `reasoning_effort`
   unredacted (#5169).
+- `docs/service/privacy-proxy.md` now opens with a quick start around
+  `openmed proxy serve` for both OpenAI-shaped and Messages-shaped clients:
+  base-URL settings, synthetic requests for each shape, the request
+  lifecycle, a feature guide covering streaming, tool calls, refused content,
+  placeholder scope, evidence, limits and errors, and a plain statement that
+  the proxy is a privacy boundary, not a compliance certification (#5132).
 
 ## [4.3.0] - 2026-12-22
 
