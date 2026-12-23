@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails when an `announced_breaks` entry, a REST break-allowlist entry or a
   removed ledger entry does not link to a section of it. The removals ledger
   accepts a `removed` status for entries that 5.0 deleted (#5099).
+- `openmed-med-codes`, a PHI-free MCP server in `openmed.mcp.med_codes`, looks
+  up, validates and navigates codes with `lookup_code`, `validate_code`,
+  `code_ancestors`, `code_children`, `crosswalk_code`, `search_terms` and
+  `list_vocabularies`. Every tool is `phi_free`, read-only and closed-world.
+  It loads code systems only from operator-supplied release files (ICD-10-CM,
+  HPO, LOINC, RxNorm, MeSH, CVX) plus the bundled CC0 crosswalks, refuses
+  SNOMED CT, CPT and UMLS, and serves stdio or Streamable HTTP (#5148).
 
 ### Changed
 

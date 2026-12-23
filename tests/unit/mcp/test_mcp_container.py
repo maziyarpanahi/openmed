@@ -19,6 +19,7 @@ ALL_INTERFACE_BIND = re.compile(
     r"(?:--host[ =]+|OPENMED_MCP_HOST=|-\s+)(?:0\.0\.0\.0|::)(?=[\s\"']|$)",
     re.MULTILINE,
 )
+FENCED_BLOCK = re.compile(r"^```[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
 MCP_DOCS = (
     BASE_DIR / "docs" / "security" / "mcp-threat-model.md",
     BASE_DIR / "docs" / "deploy" / "self-hosted-compose.md",
@@ -99,6 +100,12 @@ def test_container_client_commands_are_documented() -> None:
 def test_no_manifest_or_doc_binds_the_phi_capable_server_off_loopback() -> None:
     # The bundle's other services keep their own binds; its mcp service is
     # checked structurally above.
-    for path in (MCP_DOCKERFILE, COMPOSE_FILE, CLIENT_DOCS, *MCP_DOCS):
-        text = path.read_text(encoding="utf-8")
-        assert not ALL_INTERFACE_BIND.search(text), path.name
+    for path in (MCP_DOCKERFILE, COMPOSE_FILE):
+        assert not ALL_INTERFACE_BIND.search(path.read_text(encoding="utf-8"))
+    # Docs may show the PHI-free med-codes server on a network interface, but
+    # no snippet that starts openmed-mcp may bind beyond loopback.
+    for path in (CLIENT_DOCS, *MCP_DOCS):
+        for block in FENCED_BLOCK.findall(path.read_text(encoding="utf-8")):
+            if "openmed-med-codes" in block:
+                continue
+            assert not ALL_INTERFACE_BIND.search(block), path.name
