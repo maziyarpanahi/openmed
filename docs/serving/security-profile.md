@@ -129,7 +129,7 @@ terminate TLS and enforce budgets in front of the service.
 |---|---|---|---|
 | `listener.transport` | advisory | listener is loopback, terminates TLS, or sits behind the mTLS proxy | |
 | `auth.enabled` | required | `OPENMED_SERVICE_AUTH_ENABLED=true` | |
-| `auth.credentials` | required | API-key hashes, a JWKS or mTLS is configured | |
+| `auth.credentials` | required | API-key hashes, a JWKS or mTLS is configured (with none of them set, `OPENMED_SERVICE_AUTH_ENABLED=true` already stops startup) | |
 | `auth.jwt_claims` | required | with a JWKS: issuer, audience and a max lifetime of at most 24 hours | |
 | `auth.deny_by_default` | required | `OPENMED_SERVICE_AUTH_DENY_BY_DEFAULT` is not disabled | |
 | `auth.route_policy` | required | every mounted route has a declared policy | |

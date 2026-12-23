@@ -70,7 +70,21 @@ def test_every_declared_service_setting_maps_to_exactly_one_field():
     fields = setting_fields()
     names = [item.name for item in fields]
 
-    assert sorted(names) == sorted(declared_setting_names(SECTION_SERVICE))
+    gateway = {
+        declaration.name
+        for declaration in setting_declarations("mcp")
+        if declaration.module == "openmed.service.security"
+    }
+
+    assert gateway == {
+        "OPENMED_MCP_ALLOW_INSECURE_LOCALHOST",
+        "OPENMED_MCP_AUTHORIZATION_SERVER_URL",
+        "OPENMED_MCP_AUTH_ENABLED",
+        "OPENMED_MCP_REQUIRED_SCOPES",
+        "OPENMED_MCP_RESOURCE_URL",
+        "OPENMED_MCP_STATE_CHANGE_SCOPES",
+    }
+    assert sorted(names) == sorted(declared_setting_names(SECTION_SERVICE) | gateway)
     assert len(set(names)) == len(names)
     locations = [(item.section, item.field) for item in fields]
     assert len(set(locations)) == len(locations)

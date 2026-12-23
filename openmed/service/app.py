@@ -1767,7 +1767,7 @@ def create_app(
                 mtls.stop_reload_watcher()
             fastapi_app.state.drain_report = await coordinator.drain()
 
-    api_docs = parse_api_docs_config()
+    api_docs = parse_api_docs_config(settings)
     app = FastAPI(
         title="OpenMed REST API",
         version=openmed.__version__,
@@ -1783,7 +1783,7 @@ def create_app(
     app.state.job_payload_key_provider = job_payload_key_provider
     app.state.bulk_storage = BulkStoragePolicy.from_env()
     app.state.bulk_job_bounds = bulk_job_bounds_from_env()
-    auth_config = parse_service_auth_config()
+    auth_config = parse_service_auth_config(settings)
     if api_docs.public:
         auth_config = replace(
             auth_config,
@@ -1791,7 +1791,7 @@ def create_app(
         )
     app.state.auth = ServiceAuth(auth_config, error_response=_error_response)
     app.state.mtls = ServiceMTLS(
-        parse_service_mtls_config(),
+        parse_service_mtls_config(settings),
         error_response=_error_response,
     )
     app.state.job_ownership = JobOwnershipPolicy.from_env(

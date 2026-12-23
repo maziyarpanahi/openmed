@@ -64,6 +64,14 @@ export OPENMED_MCP_REQUIRED_SCOPES=mcp:read
 openmed-mcp --transport streamable-http --host 0.0.0.0 --port 8081
 ```
 
+These `OPENMED_MCP_*` gateway settings are loaded and validated with the
+service settings (`openmed.service.settings.ServiceSettings`, `security`
+section), so `openmed config service-check` reports an invalid one and the
+server refuses to start with a value-free `ServiceSettingsError`. To build the
+gateway from settings you loaded yourself, pass
+`authorization_config=MCPAuthorizationConfig.from_settings(settings)` to
+`create_mcp_server`.
+
 The authorization server must publish RFC 8414 metadata with S256 PKCE
 support. The protected resource must publish RFC 9728 metadata that names the
 same resource URL and the authorization server issuer. Authorization-code

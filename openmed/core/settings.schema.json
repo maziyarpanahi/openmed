@@ -279,7 +279,7 @@
           "x-module": "openmed.service.auth"
         },
         "OPENMED_SERVICE_AUTH_FAILURE_RATE_LIMIT_KEY": {
-          "description": "Client identity that keys failed-authentication buckets (aliases process, xff, client and remote are accepted).",
+          "description": "Client identity that keys failed-authentication buckets.",
           "type": "string",
           "enum": ["global", "x-forwarded-for", "peer"],
           "default": "x-forwarded-for",

@@ -13,6 +13,10 @@ sectioned snapshot:
    credential setting, read with the rules of
    :mod:`openmed.service.secret_files`.
 
+The loader also owns the remote MCP gateway security settings
+(``OPENMED_MCP_AUTH_ENABLED`` and the other ``OPENMED_MCP_*`` names that
+:mod:`openmed.service.security` declares), which form the ``security`` section.
+
 Sections and fields are derived from the schema, so the environment-variable
 reference and the loader cannot drift. A declaration's owning module names its
 section (``openmed.service.runtime`` is the ``runtime`` section), and the
@@ -750,7 +754,58 @@ def _shadow_model(
         )
 
 
-_CROSS_FIELD_RULES: tuple[CrossFieldRule, ...] = (_batch_watermarks, _shadow_model)
+_AUTH_ENABLED = "OPENMED_SERVICE_AUTH_ENABLED"
+_AUTH_CREDENTIALS = (
+    "OPENMED_SERVICE_AUTH_API_KEYS",
+    "OPENMED_SERVICE_AUTH_API_KEYS_FILE",
+    "OPENMED_SERVICE_AUTH_JWKS",
+    "OPENMED_SERVICE_AUTH_JWKS_FILE",
+)
+_MTLS_ENABLED = "OPENMED_SERVICE_MTLS_ENABLED"
+_MTLS_CA_BUNDLE = "OPENMED_SERVICE_MTLS_CA_BUNDLE"
+_MTLS_CLIENT_CERT_HEADER = "OPENMED_SERVICE_MTLS_CLIENT_CERT_HEADER"
+_MTLS_TRUSTED_PROXIES = "OPENMED_SERVICE_MTLS_TRUSTED_PROXIES"
+
+
+def _auth_credentials(
+    values: Mapping[str, Any], sources: Mapping[str, str]
+) -> Iterator[SettingIssue]:
+    # Authentication needs an API key, JWKS or client-certificate source. A
+    # credential file that fails to load is reported on its own.
+    if values.get(_AUTH_ENABLED) is not True or values.get(_MTLS_ENABLED) is True:
+        return
+    if any(values.get(name) is not None for name in _AUTH_CREDENTIALS):
+        return
+    yield SettingIssue(
+        _AUTH_ENABLED,
+        MISSING_REQUIRED_SETTING,
+        related="OPENMED_SERVICE_AUTH_API_KEYS",
+    )
+
+
+def _mtls_sources(
+    values: Mapping[str, Any], sources: Mapping[str, str]
+) -> Iterator[SettingIssue]:
+    if values.get(_MTLS_ENABLED) is not True:
+        return
+    if not values.get(_MTLS_CA_BUNDLE):
+        yield SettingIssue(
+            _MTLS_CA_BUNDLE, MISSING_REQUIRED_SETTING, related=_MTLS_ENABLED
+        )
+    if values.get(_MTLS_CLIENT_CERT_HEADER) and not values.get(_MTLS_TRUSTED_PROXIES):
+        yield SettingIssue(
+            _MTLS_TRUSTED_PROXIES,
+            MISSING_REQUIRED_SETTING,
+            related=_MTLS_CLIENT_CERT_HEADER,
+        )
+
+
+_CROSS_FIELD_RULES: tuple[CrossFieldRule, ...] = (
+    _auth_credentials,
+    _batch_watermarks,
+    _mtls_sources,
+    _shadow_model,
+)
 
 
 # -- per-setting checks beyond the schema ------------------------------------------
@@ -770,6 +825,7 @@ def _ip_networks(value: Any) -> bool:
 #: ``False`` or raises ``ValueError`` for an invalid parsed value.
 _VALUE_CHECKS: dict[str, Callable[[Any], bool]] = {
     "OPENMED_SERVICE_TRUSTED_PROXIES": _ip_networks,
+    _MTLS_TRUSTED_PROXIES: _ip_networks,
 }
 
 
@@ -998,7 +1054,19 @@ def _section_and_field(declaration: SettingDeclaration) -> tuple[str, str]:
 
 
 def _loader_declarations() -> tuple[SettingDeclaration, ...]:
-    return setting_declarations(SECTION_SERVICE)
+    # The MCP gateway security settings are read by the service security
+    # module, so the loader owns them too; the MCP server's own transport
+    # settings stay with the server.
+    gateway = tuple(
+        declaration
+        for declaration in setting_declarations(_SECTION_MCP)
+        if declaration.module == _GATEWAY_SECURITY_MODULE
+    )
+    return (*setting_declarations(SECTION_SERVICE), *gateway)
+
+
+_SECTION_MCP = "mcp"
+_GATEWAY_SECURITY_MODULE = "openmed.service.security"
 
 
 @lru_cache(maxsize=1)
@@ -1107,6 +1175,22 @@ def _thaw(value: Any) -> Any:
     return value
 
 
+def plain_value(value: Any) -> Any:
+    """Return a mutable copy of a frozen setting value.
+
+    Settings hold lists as tuples and objects as read-only mappings. Use this
+    to hand a JSON value, such as a revealed credential document, to code that
+    expects plain lists and dictionaries.
+
+    Args:
+        value: A value read from :class:`ServiceSettings`.
+
+    Returns:
+        The same data with tuples as lists and mappings as dictionaries.
+    """
+    return _thaw(value)
+
+
 __all__ = [
     "CONFLICTING_SETTINGS",
     "INVALID_SETTING_NAME",
@@ -1132,6 +1216,7 @@ __all__ = [
     "check_service_settings",
     "parse_byte_size",
     "parse_setting_value",
+    "plain_value",
     "setting_field",
     "setting_fields",
 ]
