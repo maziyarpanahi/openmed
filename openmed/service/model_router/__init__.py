@@ -14,6 +14,8 @@
 * :mod:`openmed.service.model_router.shadow` shadows a route's challenger on
   sampled redacted calls and records a value-free comparison, never returning
   the challenger's output.
+* :mod:`openmed.service.model_router.versions` stores route tables as
+  content-addressed versions and promotes or rolls back an atomic pointer.
 """
 
 from __future__ import annotations
@@ -78,6 +80,18 @@ from openmed.service.model_router.shadow import (
     observe_text,
     sample_point,
 )
+from openmed.service.model_router.versions import (
+    ROUTE_VERSION_REASON_CODES,
+    TRANSITION_EVENT_TYPE,
+    RoutePointer,
+    RouteTableStore,
+    RouteTableTransition,
+    RouteTableVersion,
+    RouteTransitionAction,
+    RouteVersionError,
+    canonical_table_bytes,
+    version_digest,
+)
 
 __all__ = [
     "DATA_CLASS_DENIAL_CODES",
@@ -92,11 +106,13 @@ __all__ = [
     "ROUTE_POLICY_VIOLATION_CODES",
     "ROUTE_TABLE_REASON_CODES",
     "ROUTE_TABLE_SCHEMA_ID",
+    "ROUTE_VERSION_REASON_CODES",
     "SCHEMA_ERROR_CODES",
     "SHADOW_ELIGIBILITY_CODES",
     "SHADOW_EVENT_TYPE",
     "SURFACE_DEFAULT_TASKS",
     "TASK_HEADER",
+    "TRANSITION_EVENT_TYPE",
     "ApiShape",
     "ChallengerSpec",
     "DataClass",
@@ -110,12 +126,19 @@ __all__ = [
     "RouteContext",
     "RouteDecision",
     "RouteOutcome",
+    "RoutePointer",
     "RouteSurface",
     "RouteTable",
+    "RouteTableStore",
+    "RouteTableTransition",
+    "RouteTableVersion",
     "RouteTask",
+    "RouteTransitionAction",
+    "RouteVersionError",
     "ShadowComparison",
     "ShadowObservation",
     "ShadowRunner",
+    "canonical_table_bytes",
     "circuit_availability",
     "data_class_denial",
     "fallback_eligible",
@@ -128,4 +151,5 @@ __all__ = [
     "route_table_schema",
     "route_table_schema_error",
     "sample_point",
+    "version_digest",
 ]
