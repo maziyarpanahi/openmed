@@ -1,0 +1,8 @@
+code,description,billable,synonyms
+E11,Type 2 diabetes mellitus,0,
+E11.6,Type 2 diabetes mellitus with other specified complications,0,
+E11.65,Type 2 diabetes mellitus with hyperglycemia,1,Type 2 diabetes with high blood sugar
+E11.9,Type 2 diabetes mellitus without complications,1,Type 2 diabetes|Adult-onset diabetes
+I10,Essential (primary) hypertension,1,High blood pressure
+J18,"Pneumonia, unspecified organism",0,
+J18.9,"Pneumonia, unspecified",1,

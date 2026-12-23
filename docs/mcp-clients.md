@@ -174,6 +174,61 @@ workstation, and the PHI-capable server will not listen anywhere else. Connect
 hosted agents to the PHI-free med-codes server for code lookups, and route
 clinical text through the authenticated REST service.
 
+## PHI-free med-codes server {#med-codes}
+
+`openmed-med-codes` is a second, separate MCP server for code lookups. It takes
+codes and short terms only, never patient text, so it may run in a hosted
+agent or listen on a network interface. It does not import the PHI-capable
+OpenMed modules. Every tool is declared `phi_free`, read-only, idempotent and
+closed-world, and the server refuses to register any other kind of tool.
+
+| Tool | Purpose |
+| --- | --- |
+| `list_vocabularies` | Loaded code systems and crosswalks, with versions, counts and `sha256:` digests |
+| `lookup_code` | Display text, billable flag, parents and synonyms of one code |
+| `validate_code` | Whether a code exists and, with `billable_only`, is billable |
+| `code_ancestors` | Every ancestor of a code, nearest first |
+| `code_children` | Direct children of a code |
+| `crosswalk_code` | Target codes from the bundled CC0 crosswalks |
+| `search_terms` | Codes whose display, synonyms or crosswalk aliases match a short term |
+
+OpenMed bundles no code-system release. Load each one from a file you
+obtained under its own license with `--vocabulary SYSTEM=PATH`; the file is
+read once at startup and never copied. Without any release the server still
+answers `crosswalk_code` and alias searches from the small CC0 crosswalks.
+
+```bash
+openmed-med-codes \
+  --vocabulary icd10cm=/data/releases/icd10cm_order_2026.txt \
+  --vocabulary hpo=/data/releases/hp.obo
+```
+
+| System key | Accepted release files |
+| --- | --- |
+| `icd10cm` | CMS ICD-10-CM order file (`.txt`) or a projection |
+| `hpo` | HPO OBO file (`.obo`) or a projection |
+| `rxnorm` | `RXNCONSO.RRF` (`SAB=RXNORM` rows only) or a projection |
+| `loinc`, `mesh`, `cvx` | A projection, for example `Loinc.csv` |
+
+A projection is a JSON, JSONL, CSV or TSV file with `code`, `display`, and
+optional `parent`, `billable` and `synonyms` columns (`|`-separated);
+common release column names such as `LOINC_NUM` and `LONG_COMMON_NAME` are
+recognized. ICD-10-CM parents are derived from code prefixes when a file does
+not list them. Restricted-license systems (SNOMED CT, CPT, UMLS) are refused at
+startup; keep them behind user-controlled, out-of-process integrations.
+
+The server defaults to stdio and also serves Streamable HTTP on any host, by
+default `127.0.0.1:8082/mcp`:
+
+```bash
+openmed-med-codes --transport streamable-http --port 8082 \
+  --vocabulary icd10cm=/data/releases/icd10cm_order_2026.txt
+```
+
+Serving a vocabulary to other hosts can count as redistributing it. Check the
+license of every release you load before you publish the endpoint, and put an
+authenticating gateway in front of it when the license requires one.
+
 ## Journey workflow tools and generated clients
 
 Six fixed-resource, read-only tools expose journey, cohort, dataset, registry,
