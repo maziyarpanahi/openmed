@@ -421,3 +421,27 @@ def test_text_under_tool_input_type_keys_counts_toward_the_text_limit() -> None:
     assert response.status_code == 413
     assert response.json()["error"]["details"]["reason"] == "text_length_exceeded"
     assert transport.payloads == []
+
+
+def test_extra_text_block_fields_are_redacted_in_messages_and_tool_results() -> None:
+    citation = {"type": "char_location", "cited_text": SYNTHETIC_NAME}
+    text_block = {
+        "type": "text",
+        "text": "See record.",
+        "citations": [citation],
+        "cache_control": {"type": "ephemeral"},
+    }
+    transport = RecordingTransport()
+    body = _conversation(_tool_use({}), _tool_result([dict(text_block)]))
+    body["messages"][0]["content"] = [dict(text_block)]
+    with _client(transport) as client:
+        response = client.post("/v1/messages", json=body)
+
+    assert response.status_code == 200
+    _assert_no_sentinel(transport.payload)
+    top_level = transport.payload["messages"][0]["content"][0]
+    _, tool_result = _forwarded_blocks(transport)
+    for forwarded in (top_level, tool_result["content"][0]):
+        assert forwarded["cache_control"] == {"type": "ephemeral"}
+        assert forwarded["citations"][0]["type"] == "char_location"
+        assert forwarded["citations"][0]["cited_text"].startswith("<<OPENMED_PHI_")

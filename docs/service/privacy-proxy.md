@@ -164,7 +164,9 @@ The proxy requires `model`, a positive integer `max_tokens`, and a non-empty
 `messages` list with `user` and `assistant` roles. `content` and `system` may
 be a string or a list of `text` blocks. The `system` text and every text block
 go through the same detector, outbound tripwire and placeholder map as the
-chat route. `model`, `role`, `type`, `stop_sequences` and numeric fields are
+chat route. Extra text-block fields such as `citations` are not forwarded
+verbatim: their string leaves are redacted, except under `model`, `role` and
+`type` keys. `model`, `role`, `type`, `stop_sequences` and numeric fields are
 forwarded unchanged. Other string fields, such as `metadata`, are redacted the
 same way as on the chat route. Transport metadata carries `"api": "messages"`.
 

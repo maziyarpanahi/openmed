@@ -259,7 +259,25 @@ def _redact_block(
         return _redact_tool_use(block, path, redact)
     if block_type == _TOOL_RESULT_BLOCK:
         return _redact_tool_result(block, path, redact)
-    return {**block, "text": redact(block["text"], (*path, "text"))}
+    return _redact_text_block(block, path, redact)
+
+
+def _redact_text_block(
+    block: Mapping[str, Any],
+    path: tuple[str, ...],
+    redact: Callable[[str, tuple[str, ...]], str],
+) -> dict[str, Any]:
+    # ``citations`` and other extra fields can quote source text, so they take
+    # the shared rule instead of being forwarded verbatim.
+    result: dict[str, Any] = {}
+    for key, value in block.items():
+        if key == "type":
+            result[key] = value
+        elif key == "text":
+            result[key] = redact(value, (*path, key))
+        else:
+            result[key] = _walk_json_strings(value, redact, (*path, key))
+    return result
 
 
 def _redact_tool_use(
