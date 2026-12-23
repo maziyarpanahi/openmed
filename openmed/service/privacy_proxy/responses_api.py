@@ -29,7 +29,6 @@ The restored response carries an ``openmed_receipt`` member and an
 
 from __future__ import annotations
 
-import re
 import time
 from collections.abc import Callable, Mapping
 from typing import Any, Optional
