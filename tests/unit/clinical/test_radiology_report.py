@@ -272,6 +272,30 @@ def test_captures_stated_organ_system_category(subtests):
             assert parsed["assessment_category"] == category
 
 
+def test_code_prefix_is_left_out_of_the_category_only(subtests):
+    findings = "Synthetic observation measuring 12 mm."
+    for stated, system, category in [
+        ("LI-RADS LR-4", "LI-RADS", "4"),
+        ("TI-RADS TR4", "TI-RADS", "4"),
+        ("LI-RADS category LR-M", "LI-RADS", "M"),
+        ("li-rads lr-tiv", "LI-RADS", "TIV"),
+    ]:
+        with subtests.test(stated=stated):
+            impression = f"{stated}."
+            text = f"FINDINGS: {findings}\nIMPRESSION: {impression}"
+            parsed = parse_radiology_report(text)
+
+            # The short value and the system are recorded separately.
+            assert parsed["assessment_system"] == system
+            assert parsed["assessment_category"] == category
+            # The report text and its offsets keep the prefix as written.
+            assert parsed["findings_text"] == findings
+            assert parsed["impression_text"] == impression
+            start, end = parsed["section_spans"][IMPRESSION]
+            assert (start, end) == (text.index(stated), len(text))
+            assert text[start:end] == impression
+
+
 def test_does_not_capture_organ_system_reference_text(subtests):
     for text in [
         # A legend that lists every category is reference material.

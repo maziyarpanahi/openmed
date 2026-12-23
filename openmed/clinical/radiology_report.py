@@ -7,6 +7,11 @@ BI-RADS, Lung-RADS, LI-RADS, PI-RADS, TI-RADS and O-RADS. It makes no
 assessment decision of its own: the category is read verbatim from the report
 text, never computed or inferred from the findings.
 
+The category field holds the short value only. The ``LR-`` and ``TR`` code
+prefixes are left out of it, so ``LR-4`` and ``TR4`` both read as ``4``, and the
+system is recorded separately. The section text and its spans keep the wording
+of the report, prefix included.
+
 Segmentation uses a documented heading lexicon matched at line starts, with
 sentence-boundary inline cues (e.g. ``IMPRESSION:``) for flattened reports.
 Character spans for each captured section are preserved for provenance.
@@ -85,7 +90,12 @@ SECTION_INLINE_CUES: dict[str, tuple[str, ...]] = {
 
 
 class RadiologyReportTemplate(TypedDict):
-    """Segmented radiology report with a stated (never inferred) RADS category."""
+    """Segmented radiology report with a stated (never inferred) RADS category.
+
+    ``assessment_category`` is the short value (``4`` for ``LR-4`` or ``TR4``)
+    and only has a meaning together with ``assessment_system``. The section
+    texts are exact slices of the report at ``section_spans``.
+    """
 
     findings_text: str
     impression_text: str
@@ -377,7 +387,9 @@ def parse_radiology_report(text: str) -> RadiologyReportTemplate:
         ``assessment_category`` are populated only when a BI-RADS, Lung-RADS,
         LI-RADS, PI-RADS, TI-RADS or O-RADS category is explicitly written;
         otherwise both are ``None``. A code prefix is dropped from the
-        category, so ``LI-RADS LR-4`` and ``TI-RADS TR4`` both read as ``4``.
+        category, so ``LI-RADS LR-4`` and ``TI-RADS TR4`` both read as ``4``
+        and ``assessment_system`` tells them apart. The section texts and spans
+        are not changed by this.
     """
     source = text or ""
     spans = _segment(source)
