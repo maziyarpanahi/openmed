@@ -70,7 +70,7 @@ class RouteEvidenceError(RuntimeError, LegacyRootedError):
         reason_code: ``route_audit_unavailable``.
     """
 
-    code = ROUTE_AUDIT_UNAVAILABLE
+    reason_code = ROUTE_AUDIT_UNAVAILABLE
 
     def __init__(self, reason_code: str = ROUTE_AUDIT_UNAVAILABLE) -> None:
         super().__init__(reason_code)
