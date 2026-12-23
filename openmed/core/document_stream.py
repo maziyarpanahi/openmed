@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ..processing.sentences import segment_text
+from ..utils import deprecation as _deprecation
 from .pii import DeidentificationMethod, PIIEntity
 from .pipeline import Pipeline
 from .schemas.span import OpenMedSpan
@@ -364,6 +365,12 @@ class DocumentStreamDeidentifier:
     Args mirror :func:`openmed.core.pii.deidentify` where applicable.
     """
 
+    @_deprecation.deprecated_parameter(
+        "shift_dates",
+        since="4.3",
+        remove_in="5.0",
+        replacement='method="shift_dates"',
+    )
     def __init__(
         self,
         *,
@@ -536,17 +543,23 @@ class DocumentStreamDeidentifier:
         if not window_text.strip():
             return
 
-        result = self.pipeline.run(
-            window_text,
-            method=self.method,
-            keep_year=self.keep_year,
-            shift_dates=self.shift_dates,
-            date_shift_days=self.date_shift_days,
-            keep_mapping=self.keep_mapping,
-            consistent=self.consistent,
-            seed=self.seed,
-            locale=self.locale,
-        )
+        # The constructor already warned about the shift_dates alias.
+        with _deprecation._forwarded_parameter("shift_dates"):
+            result = self.pipeline.run(
+                window_text,
+                method=self.method,
+                keep_year=self.keep_year,
+                **(
+                    {}
+                    if self.shift_dates is None
+                    else {"shift_dates": self.shift_dates}
+                ),
+                date_shift_days=self.date_shift_days,
+                keep_mapping=self.keep_mapping,
+                consistent=self.consistent,
+                seed=self.seed,
+                locale=self.locale,
+            )
 
         # Pipeline spans are relative to ``PipelineResult.original_text``. The
         # default pipeline strips the window before inference, while a caller

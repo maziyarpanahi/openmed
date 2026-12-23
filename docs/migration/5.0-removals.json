@@ -169,8 +169,33 @@
       "mcp"
     ],
     "symbols": {
+      "openmed/aio.py": [
+        "adeidentify.shift_dates"
+      ],
+      "openmed/core/document_stream.py": [
+        "DocumentStreamDeidentifier.__init__.shift_dates"
+      ],
       "openmed/core/pii.py": [
         "deidentify.shift_dates"
+      ],
+      "openmed/core/pipeline.py": [
+        "Pipeline.run.shift_dates"
+      ],
+      "openmed/core/streaming.py": [
+        "StreamingDeidentifier.__init__.shift_dates"
+      ],
+      "openmed/interop/gateway.py": [
+        "PrivacyGatewayConfig.shift_dates"
+      ],
+      "openmed/mcp/server.py": [
+        "openmed_deidentify.shift_dates"
+      ],
+      "openmed/service/client.py": [
+        "OpenMedClient.deidentify.shift_dates",
+        "PIIDeidentifyRequest.shift_dates"
+      ],
+      "openmed/service/graphql_schema.py": [
+        "DeidentifyInput.shift_dates"
       ]
     },
     "since": "4.3",

@@ -232,7 +232,12 @@ been recorded yet.
   a receipt announce the receipt-free response shape with `Deprecation` and
   `Link` headers (#5263).
 - The de-identification `shift_dates` boolean alias warns and is scheduled
-  for removal in 5.0. Use `method="shift_dates"` (#5267).
+  for removal in 5.0. Use `method="shift_dates"` (#5267). Every public API
+  that accepts it warns once at the caller, including `adeidentify`,
+  `Pipeline.run`, the streaming de-identifiers, `PrivacyGatewayConfig`, the
+  REST and GraphQL request types and the MCP tool, and the OpenAPI document
+  marks the REST fields `deprecated`. `deprecated_parameter` can now decorate
+  a class constructor and skip the default value.
 - Import FHIR Bulk helpers from `openmed.interop.fhir.bulk`. The legacy
   `openmed.interop.fhir_bulk` module warns on import starting in 4.3 (#5268).
 - Pass `authorization_config=` when constructing the MCP server. The
