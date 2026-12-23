@@ -286,3 +286,7 @@ through `deprecated_parameter`, `deprecated_attribute` or `deprecated_module`
 with a due `remove_in` and the same release's removals ledger
 (`docs/migration/X.0-removals.json`) listed that surface as `deprecated`. A
 ledger entry without the released runtime warning does not count.
+
+A `deprecated_parameter` marker on a class, or on its `__init__`, also
+announces the removal of the attribute that stores that constructor field,
+such as a dataclass field. The same ledger rule applies.

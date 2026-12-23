@@ -23,7 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with a due `remove_in`, when that tag's removals ledger also listed the
   surface as `deprecated`. A ledger entry without a released runtime warning
   still fails the gate, and `check_removals_ledger.py` now also finds
-  `deprecated_attribute` markers (#5978).
+  `deprecated_attribute` markers (#5978). A `deprecated_parameter` marker on
+  a class or its `__init__` also covers the attribute that stores that
+  constructor field.
 
 ## [4.3.0] - 2026-12-22
 
