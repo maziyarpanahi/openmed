@@ -376,6 +376,24 @@ must never cross that boundary. Grounded codes and exported resources require
 human review and must not automatically trigger clinical, treatment, billing,
 or medical-device decisions.
 
+When `allow_external_llm=true`, the external `ground` stage is resolved
+through the model router before any call. The route context uses the `mcp`
+surface, the `code_lookup` task, the model alias `privacy-gateway` and the
+`redacted_text` data class. Pass `model_route_table` (a `RouteTable`, see
+[egress policy](serving/egress-policy.md#model-routes-and-route-decisions))
+and `model_route_transports` (transports keyed by provider id) to
+`create_mcp_server` or `build_mcp_tool_handlers`. Without a table, an
+injected privacy-gateway provider is the `local_only` route. Failing that,
+`OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT` becomes the single
+`public_internet` provider `legacy-privacy-gateway`, as for
+[`POST /privacy-gateway/complete`](rest-service.md#post-privacy-gatewaycomplete).
+
+If no route allows the stage, the pipeline makes no network call and returns
+`status: "failed"` with error code `model_route_denied`. The error's details
+carry the router's reason code (for example `no_route`), the provider id and
+the egress class, and nothing else. The artifacts and trace of the stages
+that already ran are kept. Stages after the denied one do not run.
+
 ## Remote authentication and protocol headers
 
 The built-in MCP server does not validate API keys or bearer tokens. Never bind
