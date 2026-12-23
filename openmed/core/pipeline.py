@@ -39,6 +39,8 @@ from .schemas.span import (
     OpenMedSpan,
     _resolve_hmac_secret,
     hmac_text_hash,
+    relocate_span,
+    span_text_locator,
 )
 from .telemetry import PIPELINE_STAGE_NAMES, PipelineTelemetry, StageTelemetry
 
@@ -1739,6 +1741,7 @@ class Pipeline:
                 continue
             start, end = bounds
             surface = text[start:end]
+            text_hash = hmac_text_hash(surface, self.hmac_secret)
             label = str(getattr(entity, "label", "") or "")
             canonical = normalize_label(label, lang=context.route.lang)
             detector = _detector_for_entity(entity, default_detector)
@@ -1753,13 +1756,14 @@ class Pipeline:
                     doc_id=context.doc_id,
                     start=start,
                     end=end,
-                    text_hash=hmac_text_hash(surface, self.hmac_secret),
+                    text_hash=text_hash,
                     entity_type=label or canonical,
                     canonical_label=canonical,
                     policy_label=policy_label_for(canonical, lang=context.route.lang),
                     regulatory_tags=(hipaa_class,) if hipaa_class is not None else (),
                     score=float(getattr(entity, "confidence", 0.0) or 0.0),
                     detector=detector,
+                    evidence=span_text_locator(start, end, text_hash),
                     section=_section_for_span(start, end, context.section_metadata),
                     metadata=metadata,
                 )
@@ -2916,15 +2920,13 @@ def _remap_spans_to_original(
             "normalized_text_hash",
             hmac_text_hash(normalized_surface, hmac_secret),
         )
-        remapped_spans.append(
-            replace(
-                span,
-                start=original_start,
-                end=original_end,
-                text_hash=hmac_text_hash(original_surface, hmac_secret),
-                metadata=metadata,
-            )
+        moved = relocate_span(
+            span,
+            start=original_start,
+            end=original_end,
+            text_hash=hmac_text_hash(original_surface, hmac_secret),
         )
+        remapped_spans.append(replace(moved, metadata=metadata))
     return tuple(remapped_spans)
 
 
