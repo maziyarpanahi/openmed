@@ -96,7 +96,7 @@ def test_missing_onnx_runtime_has_actionable_error():
     config = OpenMedConfig.from_profile("low_resource")
 
     with patch.object(OnnxBackend, "is_available", return_value=False):
-        with pytest.raises(RuntimeError, match=r"openmed\[onnx-runtime\]"):
+        with pytest.raises(RuntimeError, match=r"openmed\[pii\]"):
             get_backend(config=config)
 
 

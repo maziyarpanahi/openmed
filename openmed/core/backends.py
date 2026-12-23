@@ -186,9 +186,14 @@ class OnnxTokenClassificationPipeline:
 
 
 class OnnxBackend:
-    """CPU-only ONNX Runtime backend with an INT8-capable model loader."""
+    """CPU-only ONNX Runtime backend with an INT8-capable model loader.
 
-    _RUNTIME_MODULES = ("huggingface_hub", "numpy", "onnxruntime", "tokenizers")
+    ``pip install 'openmed[pii]'`` installs everything local inference needs.
+    Hub downloads import ``huggingface_hub`` lazily and raise their own install
+    hint, so the availability probe does not require it.
+    """
+
+    _RUNTIME_MODULES = ("numpy", "onnxruntime", "tokenizers")
 
     def __init__(self, config: Any = None) -> None:
         self._config = config
@@ -301,7 +306,8 @@ def get_backend(
     Auto-detection order:
         1. MLX — if on Apple Silicon *and* ``mlx`` is importable.
         2. HuggingFace — default fallback.
-        3. ONNX Runtime — CPU fallback when only ``onnx-runtime`` is installed.
+        3. ONNX Runtime — CPU fallback when only ``openmed[pii]`` (or
+           ``onnx-runtime``) is installed.
     """
     configured_name = getattr(config, "backend", None)
     if name is None and configured_name is not None:
@@ -317,7 +323,7 @@ def get_backend(
             if name == "onnx":
                 raise RuntimeError(
                     "Backend 'onnx' is not available. Install the CPU runtime "
-                    "with: pip install 'openmed[onnx-runtime]'. The low_resource "
+                    "with: pip install 'openmed[pii]'. The low_resource "
                     "profile does not fall back to a Torch backend."
                 )
             if name == "remote":
@@ -339,8 +345,8 @@ def get_backend(
 
     raise RuntimeError(
         "No inference backend available. "
-        "Install at least one: pip install openmed[hf], openmed[mlx], "
-        "or openmed[onnx-runtime]"
+        "Install at least one: pip install openmed[pii] (ONNX Runtime, no "
+        "Torch), openmed[hf], or openmed[mlx]"
     )
 
 
