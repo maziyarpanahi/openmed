@@ -100,8 +100,20 @@ named after their record and property, for example
 | property not in `required` | `T?`, omitted when `nil` |
 
 `OpenMedContractJSONValue` keeps integers, other numbers, booleans, strings,
-arrays, objects and `null` distinct, so free-form `evidence`, `metadata` and
-`parameters` objects survive a decode and encode round trip unchanged.
+arrays, objects and `null` distinct, so free-form `metadata`, `parameters` and
+relation `evidence` objects survive a decode and encode round trip unchanged.
+
+Span evidence is typed ahead of `span.schema.json`: OpenMedKit 5.0 declares
+`OpenMedContractSpan.evidence` as `[OpenMedEvidenceRef]`, the Swift form of the
+`EvidenceRef` contract (`evidence_ref.schema.json`). The generator emits it
+whether the schema still declares the 4.x free-form mapping or the 5.0 array,
+so the Swift type does not change when the span schema moves to its next
+version. A stored 4.x span whose `evidence` is a mapping still decodes: its
+evidence reads as an empty list and `evidenceDecodingNote` is
+`.legacyMapping`. The note is never encoded. Once the span schema declares
+version 2, the generated decoder also accepts version 1 records with the
+4.x mapping and upgrades them. See
+[Span evidence](../migration/4.3-to-5.0.md#span-evidence).
 
 Decoding is exact and fails closed:
 
@@ -211,9 +223,12 @@ The generated Swift file is already in `swift format` style, so
 records for every core schema. The Python tests validate them against the
 schemas, the TypeScript spec type-checks them against the generated
 interfaces, and `ContractTypesTests` decodes and re-encodes every one of them
-with the generated Swift types. The Swift test also turns each span of the
-Swift-Kotlin parity fixture `fixtures/parity/expected_spans.json` into an
-`OpenMedContractSpan` record and requires the same lossless round trip.
+with the generated Swift types; the 4.x span examples round-trip with an
+empty evidence list. The Swift test also turns each span of the Swift-Kotlin
+parity fixture `fixtures/parity/expected_spans.json` into an
+`OpenMedContractSpan` record with a text locator and requires a lossless round
+trip. `EvidenceRefTests` replays the shared
+`tests/fixtures/parity/evidence_ref_v1.json` vectors.
 
 New generated Kotlin API also needs `./gradlew :openmedkit:apiDump` so
 `android/openmedkit/api/openmedkit.api` records it.

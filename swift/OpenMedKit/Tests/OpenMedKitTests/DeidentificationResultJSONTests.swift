@@ -31,8 +31,12 @@ final class DeidentificationResultJSONTests: XCTestCase {
         )
 
         let json = try result.toJSON()
+        // Evidence digests are keyed per process; compare them structurally.
+        let evidence = try result.piiEntities.map { record in
+            String(decoding: try JSONEncoder.sortedCompact.encode(record.evidence), as: UTF8.self)
+        }
         let expected = """
-            {"deidentified_text":"[FULL_NAME] has ID [MEDICAL_RECORD_NUMBER].","metadata":{},"method":"mask","num_entities_redacted":2,"original_text":"Alex Example has ID TEST-123.","pii_entities":[{"action":"mask","confidence":1,"end":12,"entity_type":"full_name","label":"full_name","start":0,"text":"Alex Example"},{"action":"mask","confidence":0.5,"end":28,"entity_type":"medical_record_number","label":"medical_record_number","start":20,"text":"TEST-123"}],"timestamp":"1970-01-01T00:00:00Z"}
+            {"deidentified_text":"[FULL_NAME] has ID [MEDICAL_RECORD_NUMBER].","metadata":{},"method":"mask","num_entities_redacted":2,"original_text":"Alex Example has ID TEST-123.","pii_entities":[{"action":"mask","confidence":1,"end":12,"entity_type":"full_name","evidence":\(evidence[0]),"label":"full_name","start":0,"text":"Alex Example"},{"action":"mask","confidence":0.5,"end":28,"entity_type":"medical_record_number","evidence":\(evidence[1]),"label":"medical_record_number","start":20,"text":"TEST-123"}],"timestamp":"1970-01-01T00:00:00Z"}
             """
         XCTAssertEqual(json, expected)
 
@@ -42,9 +46,13 @@ final class DeidentificationResultJSONTests: XCTestCase {
         let records = try XCTUnwrap(object["pii_entities"] as? [[String: Any]])
         XCTAssertEqual(
             Set(records[0].keys),
-            ["action", "confidence", "end", "entity_type", "label", "start", "text"]
+            ["action", "confidence", "end", "entity_type", "evidence", "label", "start", "text"]
         )
         XCTAssertNil(records[0]["entityType"])
+        let locator = try XCTUnwrap((records[1]["evidence"] as? [[String: Any]])?.first)
+        XCTAssertEqual(locator["kind"] as? String, "text_span")
+        XCTAssertEqual(locator["location"] as? [String: Int], ["start": 20, "end": 28])
+        XCTAssertFalse(evidence.joined().contains("TEST-123"))
     }
 
     func testDeidentificationResultJSONIsDeterministic() throws {
@@ -66,5 +74,13 @@ final class DeidentificationResultJSONTests: XCTestCase {
         )
 
         XCTAssertEqual(try result.toJSON(), try result.toJSON())
+    }
+}
+
+extension JSONEncoder {
+    fileprivate static var sortedCompact: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return encoder
     }
 }

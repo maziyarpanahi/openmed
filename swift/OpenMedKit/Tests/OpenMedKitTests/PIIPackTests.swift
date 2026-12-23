@@ -107,6 +107,10 @@
             for span in extraction.spans {
                 let range = try XCTUnwrap(span.range(in: Self.note))
                 XCTAssertTrue([Self.firstName, Self.email].contains(String(Self.note[range])))
+                XCTAssertEqual(span.evidence.map(\.kind), [.textSpan])
+                XCTAssertEqual(span.evidence.first?.location, .init(start: span.start, end: span.end))
+                let locator = String(decoding: try XCTUnwrap(span.evidence.first).canonicalJSON, as: UTF8.self)
+                XCTAssertFalse(locator.contains(String(Self.note[range])))
             }
 
             let deidentified = try pack.deidentify(Self.note)

@@ -593,6 +593,30 @@ public struct DeidentifiedSpanAction: Equatable, Sendable {
     public let end: Int
     public let confidence: Float
     public let replacement: String?
+    /// Where the span came from: one `textSpan` locator for `[start, end)`
+    /// whose digest is a keyed hash of the covered source text. The text
+    /// itself is never stored.
+    public let evidence: [OpenMedEvidenceRef]
+
+    init(
+        label: String,
+        canonicalLabel: String,
+        action: PolicyAction,
+        start: Int,
+        end: Int,
+        confidence: Float,
+        replacement: String?,
+        evidence: [OpenMedEvidenceRef] = []
+    ) {
+        self.label = label
+        self.canonicalLabel = canonicalLabel
+        self.action = action
+        self.start = start
+        self.end = end
+        self.confidence = confidence
+        self.replacement = replacement
+        self.evidence = evidence
+    }
 }
 
 /// Result of an on-device policy-driven de-identification run.

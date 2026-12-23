@@ -226,12 +226,15 @@ public struct OpenMedContractSpan: Codable, Equatable, Sendable {
     /// JSON Schema: minimum 0; maximum 1.
     public let score: Double?
     public let detector: String?
-    public let evidence: [String: OpenMedContractJSONValue]
+    /// `EvidenceRef` locators. A 4.x free-form evidence mapping decodes as an empty list and sets `evidenceDecodingNote`.
+    public let evidence: [OpenMedEvidenceRef]
     public let action: OpenMedContractSpanAction
     public let replacement: String?
     public let reversibleId: String?
     public let section: String?
     public let metadata: [String: OpenMedContractJSONValue]
+    /// Set when `evidence` was decoded from a 4.x free-form mapping; never encoded.
+    public let evidenceDecodingNote: OpenMedEvidenceDecodingNote?
 
     /// Creates the record; schema constants are filled in.
     public init(
@@ -245,7 +248,7 @@ public struct OpenMedContractSpan: Codable, Equatable, Sendable {
         regulatoryTags: [String],
         score: Double?,
         detector: String?,
-        evidence: [String: OpenMedContractJSONValue],
+        evidence: [OpenMedEvidenceRef],
         action: OpenMedContractSpanAction,
         replacement: String?,
         reversibleId: String?,
@@ -269,6 +272,7 @@ public struct OpenMedContractSpan: Codable, Equatable, Sendable {
         self.reversibleId = reversibleId
         self.section = section
         self.metadata = metadata
+        self.evidenceDecodingNote = nil
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -324,7 +328,9 @@ public struct OpenMedContractSpan: Codable, Equatable, Sendable {
         } else {
             self.detector = try container.decode(String.self, forKey: .detector)
         }
-        self.evidence = try container.decode([String: OpenMedContractJSONValue].self, forKey: .evidence)
+        let evidence = try OpenMedEvidenceRef.decodeContractEvidence(from: container, forKey: .evidence)
+        self.evidence = evidence.refs
+        self.evidenceDecodingNote = evidence.note
         self.action = try container.decode(OpenMedContractSpanAction.self, forKey: .action)
         if try container.decodeNil(forKey: .replacement) {
             self.replacement = nil

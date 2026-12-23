@@ -320,7 +320,12 @@ enum OpenMedRedaction {
                 end: span.end,
                 confidence: Float(span.confidencePPM ?? 0)
                     / Float(KitParity.confidenceScale),
-                replacement: span.replacement
+                replacement: span.replacement,
+                evidence: OpenMedEvidenceRef.processTextLocator(
+                    in: text,
+                    start: span.start,
+                    end: span.end
+                ).map { [$0] } ?? []
             )
         }
         return PolicyDeidentificationResult(

@@ -6,6 +6,9 @@ from the eight core schemas in ``openmed/core/schemas/json/``. Every record
 becomes a ``Codable, Equatable, Sendable`` struct prefixed ``OpenMedContract``
 so it cannot clash with existing OpenMedKit types; string enums become
 ``String``-backed enums; free-form objects use ``OpenMedContractJSONValue``.
+Span evidence is ``[OpenMedEvidenceRef]`` (the hand-written
+``OpenMedEvidenceRef.swift``): a 4.x free-form evidence mapping decodes as an
+empty list and sets the record's ``evidenceDecodingNote``.
 
 Decoding is exact: a required key that is missing fails even when its value
 may be ``null``, an explicit ``null`` is encoded back as ``null``, a property
@@ -52,6 +55,11 @@ OUTPUT = (
 )
 TYPE_PREFIX = "OpenMedContract"
 JSON_VALUE = f"{TYPE_PREFIX}JSONValue"
+EVIDENCE_REF = "OpenMedEvidenceRef"
+EVIDENCE_NOTE = "OpenMedEvidenceDecodingNote"
+EVIDENCE_NOTE_PROPERTY = "evidenceDecodingNote"
+#: OpenMedKit types span evidence as ``EvidenceRef`` lists (#6007).
+TYPED_EVIDENCE = True
 INDENT = "    "
 
 #: Swift keywords that must be escaped with backticks when used as names.
@@ -356,6 +364,8 @@ def _swift_base(ref: TypeRef, record: Record, field: Field) -> str:
         return type_name(ref.record)
     if ref.kind == "json_object":
         return f"[String: {JSON_VALUE}]"
+    if ref.kind == "evidence_refs":
+        return f"[{EVIDENCE_REF}]"
     if ref.kind == "array":
         assert ref.items is not None
         return f"[{_swift_type(ref.items, record, field)}]"
@@ -372,6 +382,11 @@ def _swift_literal(value: int | str | bool) -> str:
 
 def _doc(field: Field) -> str | None:
     ref = field.type
+    if ref.kind == "evidence_refs":
+        return (
+            "`EvidenceRef` locators. A 4.x free-form evidence mapping decodes as "
+            f"an empty list and sets `{EVIDENCE_NOTE_PROPERTY}`."
+        )
     if ref.const is not None:
         return f"Always `{_swift_literal(ref.const)}`."
     parts = [
@@ -398,6 +413,10 @@ def _record_block(record: Record) -> str:
             "property_name_collision", f"{record.schema}{record.pointer}"
         )
     i1, i2, i3 = INDENT, INDENT * 2, INDENT * 3
+    evidence = next(
+        (field for field in record.fields if field.type.kind == "evidence_refs"),
+        None,
+    )
     lines = [f"/// {summary}", f"public struct {name}: Codable, Equatable, Sendable {{"]
     for field, swift in properties:
         doc = _doc(field)
@@ -406,6 +425,12 @@ def _record_block(record: Record) -> str:
         lines.append(
             f"{i1}public let {_identifier(swift)}: {_field_type(field, record)}"
         )
+    if evidence is not None:
+        lines.append(
+            f"{i1}/// Set when `{camel_case(evidence.name)}` was decoded from a 4.x "
+            "free-form mapping; never encoded."
+        )
+        lines.append(f"{i1}public let {EVIDENCE_NOTE_PROPERTY}: {EVIDENCE_NOTE}?")
 
     # Memberwise initializer; constants are fixed by the schema.
     parameters = [
@@ -427,6 +452,8 @@ def _record_block(record: Record) -> str:
             lines.append(f"{i2}self.{swift} = {_swift_literal(field.type.const)}")
         else:
             lines.append(f"{i2}self.{swift} = {_identifier(swift)}")
+    if evidence is not None:
+        lines.append(f"{i2}self.{EVIDENCE_NOTE_PROPERTY} = nil")
     lines.append(f"{i1}}}")
 
     lines.append("")
@@ -443,8 +470,20 @@ def _record_block(record: Record) -> str:
     lines.append(f'{i3}record: "{name}"')
     lines.append(f"{i2})")
     lines.append(f"{i2}let container = try decoder.container(keyedBy: CodingKeys.self)")
+    legacy = evidence.type.legacy_schema_versions if evidence is not None else ()
+    deferred: list[str] = []
     for field, swift in properties:
+        if legacy and field.type.const is not None and field.name == "schema_version":
+            # Checked after evidence: a legacy version is valid only with the
+            # 4.x mapping, and the record is upgraded to the current version.
+            lines.append(
+                f"{i2}let decoded{pascal_case(field.name)} = try container.decode("
+                f"Int.self, forKey: .{swift})"
+            )
+            deferred = _legacy_version_lines(field, swift, legacy, i2)
+            continue
         lines.extend(_decode_lines(field, swift, record, i2))
+    lines.extend(deferred)
     lines.append(f"{i1}}}")
 
     lines.append("")
@@ -457,11 +496,40 @@ def _record_block(record: Record) -> str:
     return "\n".join(lines)
 
 
+def _legacy_version_lines(
+    field: Field, swift: str, legacy: tuple[int, ...], indent: str
+) -> list[str]:
+    inner = indent + INDENT
+    literal = _swift_literal(field.type.const)  # type: ignore[arg-type]
+    versions = ", ".join(str(version) for version in legacy)
+    decoded = f"decoded{pascal_case(field.name)}"
+    message = f"{field.name} must be {literal}"
+    return [
+        f"{indent}guard {decoded} == {literal}",
+        f"{inner}|| (self.{EVIDENCE_NOTE_PROPERTY} != nil && [{versions}].contains({decoded}))",
+        f"{indent}else {{",
+        f"{inner}throw DecodingError.dataCorruptedError(",
+        f"{inner}{INDENT}forKey: .{swift},",
+        f"{inner}{INDENT}in: container,",
+        f'{inner}{INDENT}debugDescription: "{message}"',
+        f"{inner})",
+        f"{indent}}}",
+        f"{indent}self.{swift} = {literal}",
+    ]
+
+
 def _decode_lines(field: Field, swift: str, record: Record, indent: str) -> list[str]:
     ref = field.type
     key = f".{swift}"
     base = _swift_base(ref, record, field)
     inner = indent + INDENT
+    if ref.kind == "evidence_refs":
+        return [
+            f"{indent}let {swift} = try {EVIDENCE_REF}.decodeContractEvidence("
+            f"from: container, forKey: {key})",
+            f"{indent}self.{swift} = {swift}.refs",
+            f"{indent}self.{EVIDENCE_NOTE_PROPERTY} = {swift}.note",
+        ]
     if not field.required:
         return [
             f"{indent}self.{swift} = try container.decodeIfPresent("
@@ -517,6 +585,7 @@ def main(argv: list[str] | None = None) -> int:
         default_output=OUTPUT,
         render=render,
         argv=argv,
+        typed_evidence=TYPED_EVIDENCE,
     )
 
 
