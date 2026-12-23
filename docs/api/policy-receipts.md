@@ -145,6 +145,12 @@ Every forwarded `POST /privacy-gateway/complete` response carries a
 [REST service reference](../rest-service.md#post-privacy-gatewaycomplete) and
 the [5.0 migration guide](../migration/4.3-to-5.0.md#privacy-gateway-receipts).
 
+The local privacy proxy attaches a `privacy_proxy.chat_completion` receipt to
+every successful chat completion: a top-level `openmed_receipt` on JSON
+responses and a final chunk with empty `choices` before `data: [DONE]` on
+streams. See [Local privacy proxy](../service/privacy-proxy.md#policy-receipts)
+and the [5.0 migration guide](../migration/4.3-to-5.0.md#privacy-proxy-receipts).
+
 `POST /pii/deidentify` returns a `receipt` member when the request opts in
 with `Prefer: return=receipt` or `include_receipt=true`. OpenMed 5.0 makes it
 the default. See [Policy receipts](../migration.md#policy-receipts) for the
@@ -190,8 +196,9 @@ adding parallel envelopes:
   (#5309, #5310, #5311).
 - De-identification results, the REST de-identification routes and the
   privacy gateway return a `PolicyReceipt` (#5107, #5108, #5110).
-- Fixed-option decision results carry a `decision` receipt (#5109), and
+- Fixed-option decision results carry a `decision` receipt (#5109),
   forwarded privacy-gateway requests a `privacy_gateway.completion` receipt
-  (#5110).
+  (#5110), and privacy-proxy chat completions a
+  `privacy_proxy.chat_completion` receipt (#5094).
 - `OpenMedSpan.evidence` becomes a list of `EvidenceRef` locators, with
   further located kinds (#5261, #5092, #5100).

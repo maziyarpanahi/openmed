@@ -40,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `audit_record_hash` and `audit_verified` for `receipt`, and the new
   `openmed.service.receipts.complete_receipt` completes and signs service
   receipts (#5110).
+- Privacy-proxy chat completions carry a value-free
+  `privacy_proxy.chat_completion` policy receipt: a top-level
+  `openmed_receipt` on JSON responses and one final chunk with empty
+  `choices` before a single `data: [DONE]` on streams, with an
+  `x-openmed-receipt-id` header. Receipts are signed with the service receipt
+  key settings or `create_app(receipt_signing_keyring=...)` (#5094).
 
 ## [4.3.0] - 2026-12-22
 
