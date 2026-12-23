@@ -22,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `openmed proxy serve --config` serves it with Uvicorn on `127.0.0.1:8787`
   by default. A non-loopback listener is refused before binding unless
   authentication is enabled (#5129).
+- Run the privacy proxy from a container: `Dockerfile.proxy` builds a
+  Torch-free image on a digest-pinned slim Python base with ONNX Runtime,
+  runs as the non-root UID 65532 with `openmed proxy serve` as its entrypoint
+  and a `/health` healthcheck. The docs show a one-command `docker run` that
+  binds the host port to `127.0.0.1` with a read-only root filesystem, and
+  the multi-arch container workflow builds and smoke-tests the image without
+  pushing it (#5173).
 
 ## [4.3.0] - 2026-12-22
 
