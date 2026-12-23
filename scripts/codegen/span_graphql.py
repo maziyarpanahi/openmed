@@ -9,7 +9,8 @@ span contract. This script renders its properties, in canonical order, into
   ``Float`` and ``boolean`` to ``Boolean``; scalars stay nullable, as they were
   before generation, so a partial span or entity mapping still resolves;
 * ``object`` maps to ``JSON!`` and ``array`` to a non-null list of non-null
-  items, such as ``[String!]!``.
+  items, such as ``[String!]!``; an item that references
+  ``#/$defs/evidence_ref`` maps to the hand-written ``EvidenceRef`` type.
 
 The canonical order is the schema's ``required`` order, followed by any other
 property in name order. ``label`` and ``text`` are compatibility fields that
@@ -40,12 +41,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # copy, or ``--check`` would validate a different tree.
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-# 5.0 types span evidence as a list of EvidenceRef locators (span schema
-# version 2, #5092). Until #5103 gives gRPC and GraphQL a typed EvidenceRef,
-# their span type is generated from the frozen 4.x schema and carries
-# evidence in the 4.x wire shape, an object whose refs member lists the
-# locators.
-DEFAULT_SCHEMA_PATH = REPO_ROOT / "openmed/core/schemas/json/span_v1.schema.json"
+DEFAULT_SCHEMA_PATH = REPO_ROOT / "openmed/core/schemas/json/span.schema.json"
 DEFAULT_MODULE_PATH = REPO_ROOT / "openmed/service/graphql_span_fields.py"
 DEFAULT_RUNTIME_PATH = REPO_ROOT / "openmed/service/graphql_schema.py"
 _BEGIN_FIELDS = "    # BEGIN generated canonical span annotations\n"
@@ -59,6 +55,10 @@ _SCALARS = {
     "number": "Float",
     "boolean": "Boolean",
 }
+#: Schema references rendered as hand-written GraphQL object types, with the
+#: Strawberry class that implements each.
+REF_TYPES: Mapping[str, str] = {"#/$defs/evidence_ref": "EvidenceRef"}
+_REF_CLASSES: Mapping[str, str] = {"EvidenceRef": "EvidenceRefType"}
 _MODULE_HEADER = '''"""Canonical ``OpenMedSpan`` GraphQL fields, generated from the span schema.
 
 Generated from ``openmed/core/schemas/json/span.schema.json`` by
@@ -105,6 +105,13 @@ def graphql_type(name: str, prop: Mapping[str, Any]) -> str:
         items = prop.get("items")
         if not isinstance(items, Mapping):
             raise SpanGraphQLCodegenError(f"array property {name!r} has no items")
+        if "$ref" in items:
+            ref_type = REF_TYPES.get(str(items["$ref"]))
+            if ref_type is None or set(items) != {"$ref"}:
+                raise SpanGraphQLCodegenError(
+                    f"array property {name!r} has unsupported items"
+                )
+            return f"[{ref_type}!]!"
         item = _base_type(name, items, nullable_allowed=False)
         if item == "array":
             raise SpanGraphQLCodegenError(f"array property {name!r} nests arrays")
@@ -154,6 +161,7 @@ def _render_runtime(source: str, schema: Mapping[str, Any]) -> str:
         "Float": "float",
         "Boolean": "bool",
         "JSON": "JSON",
+        **_REF_CLASSES,
     }
     fields = []
     for name, kind in canonical_fields(schema):

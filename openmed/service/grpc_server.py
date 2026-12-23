@@ -16,6 +16,8 @@ import grpc
 from google.protobuf import struct_pb2
 
 from openmed.core.capabilities import capability_descriptor
+from openmed.core.schemas.evidence_ref import EvidenceRef
+from openmed.core.schemas.span import parse_span_evidence
 from openmed.core.streaming import deidentify_stream
 
 from .app import _analyze_payload, _pii_deidentify_payload, _pii_extract_payload
@@ -784,7 +786,9 @@ def _openmed_span(item: Any) -> openmed_pb2.OpenMedSpan:
     )
     _copy_optional_float(message, "score", data.get("score"))
     _copy_optional_text(message, "detector", data.get("detector"))
-    message.evidence.CopyFrom(_struct_from_mapping(_span_evidence_wire(data)))
+    message.evidence.extend(
+        _evidence_ref(ref) for ref in parse_span_evidence(data.get("evidence"))
+    )
     _copy_optional_text(message, "replacement", data.get("replacement"))
     _copy_optional_text(message, "reversible_id", data.get("reversible_id"))
     _copy_optional_text(message, "section", data.get("section"))
@@ -792,19 +796,21 @@ def _openmed_span(item: Any) -> openmed_pb2.OpenMedSpan:
     return message
 
 
-def _span_evidence_wire(data: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Return span evidence in the ``Struct`` wire shape of the span message.
-
-    A schema version 2 span holds a list of ``EvidenceRef`` objects. Until the
-    message gains a typed ``EvidenceRef`` field (#5103), the list travels as
-    the 4.x transitional object ``{"refs": [...]}``; empty evidence stays an
-    empty object.
-    """
-    evidence = data.get("evidence")
-    if isinstance(evidence, Mapping):
-        return evidence
-    refs = [_plain_mapping(ref) for ref in evidence or ()]
-    return {"refs": refs} if refs else {}
+def _evidence_ref(ref: EvidenceRef) -> openmed_pb2.EvidenceRef:
+    """Return the typed protobuf form of one span evidence locator."""
+    message = openmed_pb2.EvidenceRef(
+        schema_version=ref.schema_version,
+        kind=ref.kind,
+        evidence_type=ref.evidence_type,
+        digest=ref.digest,
+    )
+    _copy_optional_text(message, "media_type", ref.media_type)
+    _copy_optional_text(message, "evidence_schema", ref.evidence_schema)
+    _copy_optional_text(message, "locator", ref.locator)
+    if ref.location is not None:
+        message.location.start = int(ref.location["start"])
+        message.location.end = int(ref.location["end"])
+    return message
 
 
 def _copy_optional_text(message: Any, field_name: str, value: Any) -> None:

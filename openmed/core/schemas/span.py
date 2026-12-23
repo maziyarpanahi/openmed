@@ -284,6 +284,27 @@ class OpenMedSpan:
         return cls.from_dict(json.loads(text))
 
 
+def parse_span_evidence(value: Any) -> tuple[EvidenceRef, ...]:
+    """Parse span evidence from its JSON wire form.
+
+    Transports use this to turn a span's ``evidence`` (a list of
+    ``EvidenceRef`` objects or their JSON mappings) into typed records.
+
+    Args:
+        value: The wire ``evidence`` value; ``None`` means no evidence.
+
+    Returns:
+        The validated ``EvidenceRef`` records, in order.
+
+    Raises:
+        SpanEvidenceError: ``value`` is a mapping (the 4.x shape) or not a
+            list.
+        EvidenceRefError: An item is not a valid ``EvidenceRef``.
+    """
+
+    return _evidence_from_wire(value)
+
+
 def span_text_locator(start: int, end: int, text_hash: str) -> tuple[EvidenceRef, ...]:
     """Return the text locator for a span's own ``[start, end)`` range.
 
@@ -1121,5 +1142,6 @@ __all__ = [
     "schema_fingerprint",
     "schema_version_bumped",
     "schema_version_of",
+    "parse_span_evidence",
     "span_text_locator",
 ]

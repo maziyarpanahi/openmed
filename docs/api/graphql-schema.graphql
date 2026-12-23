@@ -93,6 +93,22 @@ type EntityType {
   policyLabel: String!
 }
 
+type EvidenceLocation {
+  start: Int!
+  end: Int!
+}
+
+type EvidenceRef {
+  schemaVersion: Int!
+  kind: String!
+  evidenceType: String!
+  digest: String!
+  mediaType: String
+  evidenceSchema: String
+  locator: String
+  location: EvidenceLocation
+}
+
 """
 The `JSON` scalar type represents JSON values as specified by [ECMA-404](https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf).
 """
@@ -176,7 +192,7 @@ type OpenMedSpan {
   regulatoryTags: [String!]!
   score: Float
   detector: String
-  evidence: JSON!
+  evidence: [EvidenceRef!]!
   action: String
   replacement: String
   reversibleId: String

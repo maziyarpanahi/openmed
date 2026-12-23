@@ -10,14 +10,19 @@ span contract. This script renders the ``OpenMedSpan`` message block of
   or ``minimum``/``maximum``) to ``int32`` and any other ``integer`` to
   ``int64``;
 * ``object`` maps to ``google.protobuf.Struct`` and ``array`` to a
-  ``repeated`` field of its item type;
+  ``repeated`` field of its item type; an item that references
+  ``#/$defs/evidence_ref`` maps to the hand-written ``EvidenceRef`` message;
 * a scalar gets ``optional`` when the property is not required, when it is
   nullable, or when the field map keeps explicit presence for compatibility.
 
 Wire numbers come from the committed field map
 ``scripts/codegen/openmed_span_fields.json``. A new property takes the next free
 number, above every number ever used, and a removed property becomes a
-``reserved`` number and name, so a number is never reused.
+``reserved`` number and name, so a number is never reused. A property whose
+wire type changes incompatibly moves to a new number in the field map by hand,
+and its old number is reserved without a name, because the name lives on
+(5.0 moved ``evidence`` from ``Struct`` field 12 to ``repeated EvidenceRef``
+field 18).
 
 Usage::
 
@@ -39,17 +44,14 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-# 5.0 types span evidence as a list of EvidenceRef locators (span schema
-# version 2, #5092). Until #5103 gives gRPC and GraphQL a typed EvidenceRef,
-# their span type is generated from the frozen 4.x schema and carries
-# evidence in the 4.x wire shape, an object whose refs member lists the
-# locators.
-DEFAULT_SCHEMA_PATH = REPO_ROOT / "openmed/core/schemas/json/span_v1.schema.json"
+DEFAULT_SCHEMA_PATH = REPO_ROOT / "openmed/core/schemas/json/span.schema.json"
 DEFAULT_PROTO_PATH = REPO_ROOT / "openmed/service/proto/openmed.proto"
 DEFAULT_FIELD_MAP_PATH = Path(__file__).resolve().with_name("openmed_span_fields.json")
 MESSAGE_NAME = "OpenMedSpan"
 FIELD_MAP_VERSION = 1
 STRUCT_TYPE = "google.protobuf.Struct"
+#: Schema references rendered as hand-written messages of ``openmed.proto``.
+REF_MESSAGES: Mapping[str, str] = {"#/$defs/evidence_ref": "EvidenceRef"}
 HEADER = (
     "// Generated from openmed/core/schemas/json/span.schema.json by\n"
     "// scripts/codegen/span_proto.py; edit the schema, not this block.\n"
@@ -72,15 +74,16 @@ class SpanCodegenError(ValueError):
 
 @dataclass(frozen=True)
 class ReservedField:
-    """A wire number and name retired from the message.
+    """A wire number, and usually its name, retired from the message.
 
     Attributes:
         number: Retired field number.
-        name: Retired field name.
+        name: Retired field name, or ``None`` when the number was retired by
+            a wire-type change and the name lives on under a new number.
     """
 
     number: int
-    name: str
+    name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -110,7 +113,10 @@ class FieldMap:
                 or number in _IMPLEMENTATION_RESERVED
             ):
                 raise SpanCodegenError("field map has an invalid field number")
-        names = [*self.fields, *(item.name for item in self.reserved)]
+        names = [
+            *self.fields,
+            *(item.name for item in self.reserved if item.name is not None),
+        ]
         if len(names) != len(set(names)):
             raise SpanCodegenError("field map reuses a field name")
         if any(not _FIELD_NAME_RE.match(name) for name in names):
@@ -125,7 +131,11 @@ class FieldMap:
             "message": MESSAGE_NAME,
             "fields": dict(sorted(self.fields.items(), key=lambda item: item[1])),
             "reserved": [
-                {"number": item.number, "name": item.name}
+                (
+                    {"number": item.number}
+                    if item.name is None
+                    else {"number": item.number, "name": item.name}
+                )
                 for item in sorted(self.reserved, key=lambda item: item.number)
             ],
             "explicit_presence": sorted(self.explicit_presence),
@@ -157,7 +167,10 @@ def load_field_map(path: Path = DEFAULT_FIELD_MAP_PATH) -> FieldMap:
         raise SpanCodegenError("field map has an unexpected shape")
     try:
         reserved = tuple(
-            ReservedField(number=item["number"], name=str(item["name"]))
+            ReservedField(
+                number=item["number"],
+                name=None if item.get("name") is None else str(item["name"]),
+            )
             for item in document.get("reserved", ())
         )
         return FieldMap(
@@ -165,7 +178,7 @@ def load_field_map(path: Path = DEFAULT_FIELD_MAP_PATH) -> FieldMap:
             reserved=reserved,
             explicit_presence=frozenset(document.get("explicit_presence", ())),
         )
-    except (KeyError, TypeError) as exc:
+    except (AttributeError, KeyError, TypeError) as exc:
         raise SpanCodegenError("field map has an unexpected shape") from exc
 
 
@@ -191,7 +204,7 @@ def update_field_map(schema: Mapping[str, Any], field_map: FieldMap) -> FieldMap
     reserved = list(field_map.reserved)
     for name in sorted(set(fields) - set(properties)):
         reserved.append(ReservedField(number=fields.pop(name), name=name))
-    reserved_names = {item.name for item in reserved}
+    reserved_names = {item.name for item in reserved if item.name is not None}
     used = [*fields.values(), *(item.number for item in reserved)]
     next_number = max(used, default=0) + 1
     for name in sorted(set(properties) - set(fields)):
@@ -236,6 +249,11 @@ def proto_field(
         items = prop.get("items")
         if not isinstance(items, Mapping):
             raise SpanCodegenError(f"array property {name!r} has no item schema")
+        if "$ref" in items:
+            message = REF_MESSAGES.get(str(items["$ref"]))
+            if message is None or set(items) != {"$ref"}:
+                raise SpanCodegenError(f"array property {name!r} has unsupported items")
+            return "repeated ", message
         item_base, item_nullable = _base_type(name, items)
         if item_nullable or item_base == "array":
             raise SpanCodegenError(f"array property {name!r} has unsupported items")
@@ -267,8 +285,10 @@ def render_message(schema: Mapping[str, Any], field_map: FieldMap) -> str:
     reserved = sorted(field_map.reserved, key=lambda item: item.number)
     if reserved:
         numbers = ", ".join(str(item.number) for item in reserved)
-        names = ", ".join(f'"{item.name}"' for item in reserved)
-        lines.extend([f"  reserved {numbers};", f"  reserved {names};"])
+        lines.append(f"  reserved {numbers};")
+        names = ", ".join(f'"{item.name}"' for item in reserved if item.name)
+        if names:
+            lines.append(f"  reserved {names};")
     for name, number in sorted(field_map.fields.items(), key=lambda item: item[1]):
         label, proto_type = proto_field(
             name,
