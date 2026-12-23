@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   placeholders in `text` blocks and `tool_use` inputs, wraps plain-text
   transport replies with a deterministic `msg_` id, and rejects unknown,
   duplicated or mangled placeholders with HTTP 502 (#5118).
+- `openmed.service.privacy_proxy` streams `POST /v1/messages` responses with
+  `"stream": true` as named Messages server-sent events. Placeholders split
+  across `text_delta` events are held back per content block, `tool_use`
+  input fragments are restored after reassembly, plain-text transports get a
+  synthesized message, and failures end the stream with one value-free
+  `error` event (#5119).
 
 ## [4.3.0] - 2026-12-22
 
