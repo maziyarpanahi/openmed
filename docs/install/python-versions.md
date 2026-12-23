@@ -123,6 +123,7 @@ source builds.
 | `onnx` | install | install |  |
 | `edge-diarization` | install | install |  |
 | `onnx-runtime` | install | install |  |
+| `pii` | install | install | Wheel-only resolution (OpenMed itself and `jieba` from source) checked 2026-12-23 with uv 0.11.28 and CPython 3.14.6. |
 | `edge-sbc` | install | install |  |
 | `openvino` | install | install |  |
 | `docs` | install | install |  |

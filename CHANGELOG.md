@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `openmed[pii]` is the smallest de-identification install: ONNX Runtime,
+  `tokenizers` and NumPy, without Torch or Transformers. With only that extra
+  installed, `openmed.deidentify()` and `openmed redact` pick the ONNX backend
+  automatically, the ONNX availability probe no longer requires
+  `huggingface_hub`, and missing-runtime errors name `openmed[pii]` (#5157).
 - `scripts/release/qualify_bundled_pii_model.py` qualifies a small English PII
   model for the slim `openmed[pii]` install: it measures FP32 and INT8 ONNX
   bundle sizes against PyPI's per-file limit, checks licenses and training-data
