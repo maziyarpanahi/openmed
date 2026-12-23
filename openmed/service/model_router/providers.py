@@ -25,6 +25,10 @@ id, API shape, egress class and an endpoint origin digest only. Endpoint URLs
 and credential paths stay out of ``repr``, safe dictionaries and errors, and
 credential files are never opened here.
 
+A declaration with ``"kind": "decision_server"`` declares a decision-model
+server instead; :mod:`openmed.service.model_router.decision_providers` parses
+and loads it.
+
 Route resolution, budgets and shadowing build on these declarations in their
 own modules.
 """
@@ -53,16 +57,20 @@ from openmed.service.egress import (
 
 PROVIDER_REASON_CODES: Final = frozenset(
     {
+        "decision_endpoint_refused",
         "duplicate_provider",
         "egress_class_mismatch",
+        "egress_class_not_permitted",
         "endpoint_address_not_permitted",
         "invalid_credential_file",
+        "invalid_decision_provider",
         "invalid_endpoint",
         "invalid_provider",
         "invalid_provider_id",
         "local_only_has_credential",
         "local_only_has_endpoint",
         "missing_endpoint",
+        "phi_requires_loopback",
         "provider_not_declared",
         "unknown_api_shape",
         "unknown_egress_class",
@@ -84,6 +92,8 @@ class ApiShape(str, Enum):
     OPENMED_LOCAL = "openmed_local"
     OPENAI_CHAT = "openai_chat"
     MESSAGES = "messages"
+    SYSTEM_ONE = "system_one"
+    OPENAI_DECISIONS = "openai_decisions"
 
 
 class EgressClass(str, Enum):
@@ -106,7 +116,10 @@ _SHAPE_CREDENTIAL: Final = {
     ApiShape.OPENMED_LOCAL: EgressCredential.BEARER,
     ApiShape.OPENAI_CHAT: EgressCredential.BEARER,
     ApiShape.MESSAGES: EgressCredential.HEADER,
+    ApiShape.SYSTEM_ONE: EgressCredential.BEARER,
+    ApiShape.OPENAI_DECISIONS: EgressCredential.BEARER,
 }
+_DECISION_PROVIDER_KIND: Final = "decision_server"
 
 
 class ModelProviderError(ConfigurationError):
@@ -166,13 +179,7 @@ class ProviderSpec:
         )
         egress_class = _enum(EgressClass, self.egress_class, "unknown_egress_class")
         object.__setattr__(self, "egress_class", egress_class)
-        if self.credential_file is not None and (
-            not isinstance(self.credential_file, str)
-            or not self.credential_file
-            or len(self.credential_file) > _MAX_CREDENTIAL_FILE_LENGTH
-            or "\0" in self.credential_file
-        ):
-            raise ModelProviderError("invalid_credential_file")
+        _check_credential_file(self.credential_file)
         if egress_class is EgressClass.LOCAL_ONLY:
             if self.endpoint is not None:
                 raise ModelProviderError("local_only_has_endpoint")
@@ -192,7 +199,9 @@ class ProviderSpec:
         Args:
             value: Mapping with ``provider_id``, ``api_shape`` and
                 ``egress_class``, and optionally ``endpoint`` and
-                ``credential_file``. Unknown fields are refused.
+                ``credential_file``. Unknown fields are refused. A mapping
+                with ``"kind": "decision_server"`` is parsed by
+                :meth:`~openmed.service.model_router.decision_providers.DecisionProviderSpec.from_mapping`.
 
         Returns:
             The validated provider.
@@ -202,6 +211,14 @@ class ProviderSpec:
                 invalid declaration.
         """
 
+        if cls is ProviderSpec and isinstance(value, Mapping) and "kind" in value:
+            if value["kind"] != _DECISION_PROVIDER_KIND:
+                raise ModelProviderError("invalid_provider")
+            from openmed.service.model_router.decision_providers import (
+                DecisionProviderSpec,
+            )
+
+            return DecisionProviderSpec.from_mapping(value)
         if not isinstance(value, Mapping) or not set(value) <= _FIELDS:
             raise ModelProviderError("invalid_provider")
         if "egress_class" not in value:
@@ -382,6 +399,16 @@ class ProviderRegistry:
             _REGISTRY_DIGEST_DOMAIN + canonical.encode("utf-8")
         ).hexdigest()
         return {"providers": providers, "digest": "sha256:" + digest}
+
+
+def _check_credential_file(value: Any) -> None:
+    if value is not None and (
+        not isinstance(value, str)
+        or not value
+        or len(value) > _MAX_CREDENTIAL_FILE_LENGTH
+        or "\0" in value
+    ):
+        raise ModelProviderError("invalid_credential_file")
 
 
 def _enum(enum_type: type[Enum], value: Any, reason_code: str) -> Any:

@@ -19,6 +19,9 @@
 * :mod:`openmed.service.model_router.budgets` caps requests, input characters
   and upstream-reported tokens per route and window, denying with
   ``budget_exceeded`` before a provider is called.
+* :mod:`openmed.service.model_router.decision_providers` declares decision
+  servers as providers with a derived egress class and routes every decision
+  call before the server is contacted.
 """
 
 from __future__ import annotations
@@ -29,6 +32,21 @@ from openmed.service.model_router.budgets import (
     BudgetEvent,
     BudgetUsage,
     RouteBudgetLedger,
+)
+from openmed.service.model_router.decision_providers import (
+    DECISION_PROVIDER_KIND,
+    DECISION_ROUTE_DENIAL_CODES,
+    DECISION_ROUTE_DENIED_CODE,
+    DecisionProvider,
+    DecisionProviderError,
+    DecisionProviderSpec,
+    DecisionRouteDeniedError,
+    RoutedDecisionBackend,
+    RoutedQuestionSetDecisionBackend,
+    load_decision_provider,
+    local_decision_provider,
+    route_decision_backend,
+    routed_service_backend,
 )
 from openmed.service.model_router.fallback import (
     FALLBACK_REASONS,
@@ -107,6 +125,9 @@ from openmed.service.model_router.versions import (
 __all__ = [
     "BUDGET_EVENT_KINDS",
     "DATA_CLASS_DENIAL_CODES",
+    "DECISION_PROVIDER_KIND",
+    "DECISION_ROUTE_DENIAL_CODES",
+    "DECISION_ROUTE_DENIED_CODE",
     "FALLBACK_REASONS",
     "MAX_ROUTE_TABLE_BYTES",
     "MODEL_WILDCARD",
@@ -131,6 +152,10 @@ __all__ = [
     "BudgetUsage",
     "ChallengerSpec",
     "DataClass",
+    "DecisionProvider",
+    "DecisionProviderError",
+    "DecisionProviderSpec",
+    "DecisionRouteDeniedError",
     "EgressClass",
     "ModelProviderError",
     "ModelRoute",
@@ -152,6 +177,8 @@ __all__ = [
     "RouteTask",
     "RouteTransitionAction",
     "RouteVersionError",
+    "RoutedDecisionBackend",
+    "RoutedQuestionSetDecisionBackend",
     "ShadowComparison",
     "ShadowObservation",
     "ShadowRunner",
@@ -160,13 +187,17 @@ __all__ = [
     "data_class_denial",
     "fallback_eligible",
     "is_broader_egress",
+    "load_decision_provider",
+    "local_decision_provider",
     "observe_text",
     "offline_denial",
     "provider_circuit_key",
     "request_task",
+    "route_decision_backend",
     "route_policy_violation",
     "route_table_schema",
     "route_table_schema_error",
+    "routed_service_backend",
     "sample_point",
     "version_digest",
 ]

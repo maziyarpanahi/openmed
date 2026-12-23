@@ -246,7 +246,12 @@ _PRIMARY_CIRCUIT_OPEN: Final = "primary_circuit_open"
 _POINTER_RE: Final = re.compile(r"^(?:/[A-Za-z0-9_.~-]*)*$")
 _PROVIDER_ERROR_FIELDS: Final = {
     "credential_file": ("invalid_credential_file", "local_only_has_credential"),
-    "egress_class": ("egress_class_mismatch", "unknown_egress_class"),
+    "egress_class": (
+        "egress_class_mismatch",
+        "egress_class_not_permitted",
+        "unknown_egress_class",
+    ),
+    "contains_phi": ("phi_requires_loopback",),
     "endpoint": (
         "endpoint_address_not_permitted",
         "invalid_endpoint",

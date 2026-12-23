@@ -280,3 +280,131 @@ id, the exhausted dimension (`requests`, `input_chars` or `tokens`), the cap,
 the amount already used and the amount requested. Events never hold text,
 model aliases or endpoints. Counters are per process; budgets shared across
 replicas are later scale-out work.
+
+## Decision-server providers
+
+A decision server (see
+[Local decision servers](../api/fixed-option-decisions.md#local-decision-servers))
+is declared in the route table like any other provider, with
+`"kind": "decision_server"`, the `system_one` or `openai_decisions` API shape
+and the model fields the backend records:
+
+```json
+{
+  "providers": [
+    {
+      "kind": "decision_server",
+      "provider_id": "local-decider",
+      "api_shape": "system_one",
+      "egress_class": "loopback",
+      "endpoint": "http://127.0.0.1:8000/v1/systemone",
+      "model_id": "vllm-sr/d3-mini",
+      "revision": "0123456789abcdef0123456789abcdef01234567",
+      "license_id": "Apache-2.0"
+    },
+    {
+      "kind": "decision_server",
+      "provider_id": "gpu-decider",
+      "api_shape": "openai_decisions",
+      "egress_class": "private_network",
+      "endpoint": "http://10.24.8.9:8000/v1/decisions",
+      "model_id": "synthetic-org/decider-4b",
+      "revision": "89abcdef0123456789abcdef0123456789abcdef",
+      "license_id": "Apache-2.0",
+      "contains_phi": false
+    }
+  ],
+  "routes": [
+    {
+      "route_id": "decisions-on-host",
+      "surface": "decisions",
+      "tasks": ["classify"],
+      "models": ["vllm-sr/d3-mini"],
+      "providers": ["local-decider"],
+      "data_class": "raw_text",
+      "allow_raw_text": true
+    },
+    {
+      "route_id": "decisions-on-gpu-host",
+      "surface": "decisions",
+      "tasks": ["classify"],
+      "models": ["synthetic-org/decider-4b"],
+      "providers": ["gpu-decider"],
+      "data_class": "redacted_text"
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `endpoint` or `unix_socket` | Exactly one: an `http` or `https` URL, or an absolute socket path (with an optional request `path`). |
+| `model_id`, `revision`, `license_id` | Required; recorded in the backend identity. `license_sha256` and `served_model` are optional. |
+| `contains_phi` | Whether requests may hold PHI. `true` by default, which requires `loopback`. |
+| `credential_file` | Optional bearer key file, read only when the provider is loaded. |
+
+The egress class is checked when the table loads: a Unix socket, `localhost`
+and loopback literals are `loopback`, private literals and other hostnames are
+`private_network`, and `public_internet` is refused with
+`egress_class_not_permitted`. A declared class the endpoint cannot have fails
+with `egress_class_mismatch`, and a `private_network` provider without
+`"contains_phi": false` fails with `phi_requires_loopback`. These refusals
+carry the field's JSON pointer, as every table refusal does.
+
+`load_decision_provider(spec)` then builds the `DecisionServerBackend` and
+derives the egress class from the backend's scope (`loopback` and
+`unix_socket` are `loopback`, `private_network` is `private_network`), so the
+class is proven, not claimed. A `loopback` provider whose `localhost` resolves
+to a private address, or a private hostname that resolves to loopback, is
+refused with `egress_class_mismatch`. A `private_network` declaration approves
+exactly its own origin; offline mode and other endpoint-policy refusals fail
+with `decision_endpoint_refused` and the static endpoint reason. In-process
+backends such as `DETERMINISTIC_DECISION_BACKEND` register with
+`local_decision_provider(provider_id, backend)` as `local_only` providers
+declared with the `openmed_local` API shape.
+
+`route_decision_backend(provider, table)` wraps the backend so every call is
+routed first, on surface `decisions` with task `classify` and the backend's
+model id as the alias:
+
+```python
+from openmed.service.model_router import (
+    RouteTable,
+    load_decision_provider,
+    route_decision_backend,
+)
+from openmed.structured import decide
+
+table = RouteTable.from_file("routes.json")
+provider = load_decision_provider(table.provider("gpu-decider"))
+backend = route_decision_backend(provider, table)
+result = decide(request, backend=backend)
+```
+
+A provider that may receive PHI resolves with the `raw_text` data class, so
+the data-class matrix decides as for any provider. A provider declared with
+`"contains_phi": false` resolves with `redacted_text` only after an
+independent safety sweep finds nothing in the input, instructions, options,
+option descriptions and score levels; the route context then carries a passing
+tripwire. A request that trips the sweep is denied with
+`safety_sweep_tripped`, and a request with media is denied with
+`unswept_media`, because media cannot be swept for text identifiers. A sweep
+that raises counts as tripped.
+
+Any denial raises `DecisionRouteDeniedError` before a socket opens, and
+`decide` returns a typed `failure` with the code `decision_route_denied`. The
+error's `reason_code` is the route reason (`no_route`, `offline_mode`,
+`data_class_not_allowed` and the others), `provider_not_declared`,
+`egress_class_mismatch` when the table declares the provider with another
+class, or `provider_not_routed` when the route names another provider. The
+error and its log record hold the reason code, provider id, route id and table
+digest only. The backend's own endpoint policy still applies to every call: a
+route can only narrow where a decision request goes.
+
+The service and MCP surfaces route decisions when a table is configured. Set
+`app.state.route_table` (and `app.state.decision_provider_id` when the table
+names the configured `decision_backend` by something other than its
+`identity.backend_id`); `/v1/decisions`, the OpenAI-compatible decisions route
+and `/v1/systemone` then resolve before the backend is called. For MCP, pass
+`route_table=` and `decision_provider_id=` to `create_mcp_server`. Without a
+table, decisions behave as before.

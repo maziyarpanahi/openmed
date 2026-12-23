@@ -635,6 +635,30 @@ async def _negotiate_decision_body(request: Request) -> None:
         raise _DecisionShapeRefused(exc.reason_code) from None
 
 
+def _service_decision_backend(state: Any) -> Any:
+    """Return the configured decision backend, routed when a table is set.
+
+    Without ``state.route_table`` the backend is used as configured. With one,
+    every call resolves a route decision first (surface ``decisions``, task
+    ``classify``) and a denial becomes a typed ``failure`` with the code
+    ``decision_route_denied`` before the backend is contacted.
+    """
+
+    backend = getattr(state, "decision_backend", DETERMINISTIC_DECISION_BACKEND)
+    table = getattr(state, "route_table", None)
+    if table is None:
+        return backend
+    from openmed.service.model_router.decision_providers import (
+        routed_service_backend,
+    )
+
+    return routed_service_backend(
+        backend,
+        table,
+        provider_id=getattr(state, "decision_provider_id", None),
+    )
+
+
 def _decide_with_service_state(
     state: Any,
     decision_request: CoreDecisionRequest,
@@ -643,7 +667,7 @@ def _decide_with_service_state(
 
     return decide(
         decision_request,
-        backend=getattr(state, "decision_backend", DETERMINISTIC_DECISION_BACKEND),
+        backend=_service_decision_backend(state),
         policy=getattr(state, "decision_access_policy", DecisionAccessPolicy()),
         calibration_profiles=getattr(state, "decision_calibration_profiles", None),
     )
@@ -1805,6 +1829,9 @@ def create_app(
         else receipt_signing_keyring_from_env()
     )
     app.state.decision_backend = DETERMINISTIC_DECISION_BACKEND
+    # Optional model route table; when set, decision calls are routed first.
+    app.state.route_table = None
+    app.state.decision_provider_id = None
     app.state.decision_access_policy = DecisionAccessPolicy()
     app.state.decision_calibration_profiles = None
 
@@ -2567,7 +2594,7 @@ def create_app(
                 protect_and_decide,
                 {"state": payload.state, "questions": payload.questions},
                 cleaner=clean,
-                backend=app_state.decision_backend,
+                backend=_service_decision_backend(app_state),
                 policy=app_state.decision_access_policy,
                 profiles=app_state.decision_calibration_profiles,
                 audit_key=app_state.system_one_audit_key,
