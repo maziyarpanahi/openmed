@@ -10,13 +10,16 @@ field lands; med-codes then switches to it.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
-from openmed.core.errors import ConfigurationError, InputError
+from openmed.core.errors import ConfigurationError
 
+from .errors import MED_CODES_ERROR_CODES, MedCodesToolError
+from .guard import MAX_TERM_CHARS, check_code, check_term
 from .vocabularies import (
     SUPPORTED_SYSTEMS,
     CodeEntry,
@@ -41,27 +44,12 @@ PHI_FREE = "phi_free"
 PHI_CAPABLE = "phi_capable"
 DATA_CLASS_META_KEY = "openmed.life/data_class"
 
-MED_CODES_ERROR_CODES: Mapping[str, str] = {
-    "invalid_arguments": "The tool arguments do not match the tool's input schema.",
-    "unknown_tool": "The tool is not offered by this server.",
-    "unknown_system": "The code system is not supported by this server.",
-    "vocabulary_unavailable": "No release of this code system is loaded.",
-    "internal_error": "The tool could not complete the request.",
-}
-
 Handler = Callable[[MedCodesVocabularies, Mapping[str, Any]], dict[str, Any]]
 
-
-class MedCodesToolError(InputError):
-    """A med-codes tool call was refused with a stable, value-free code.
-
-    Args:
-        code: One of :data:`MED_CODES_ERROR_CODES`.
-        details: Optional value-free context such as an argument name.
-    """
-
-    def __init__(self, code: str, *, details: Mapping[str, Any] | None = None):
-        super().__init__(MED_CODES_ERROR_CODES[code], code=code, details=details)
+_LOGGER = logging.getLogger(__name__)
+# Schema failures that have a more specific refusal code than
+# invalid_arguments.
+_SCHEMA_ERROR_CODES = {"maxLength": "input_too_long", "pattern": "invalid_code_format"}
 
 
 @dataclass(frozen=True)
@@ -184,6 +172,7 @@ _CODE_PROPERTY = {
     "type": "string",
     "minLength": 1,
     "maxLength": 32,
+    "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]*$",
     "description": "A single code, for example E11.9 or HP:0001945. Never text.",
 }
 _CODE_REF = {
@@ -215,16 +204,21 @@ def _system_and_code_schema() -> dict[str, Any]:
     )
 
 
-def _resolve_table(vocabularies: MedCodesVocabularies, system: Any) -> CodeTable:
-    key = canonical_system(system)
+def _resolve(
+    vocabularies: MedCodesVocabularies, arguments: Mapping[str, Any]
+) -> tuple[CodeTable, str]:
+    # The code is checked against its system's pattern before the table is
+    # consulted, so a malformed code never reaches a lookup.
+    key = canonical_system(arguments["system"])
     if key not in SUPPORTED_SYSTEMS:
         raise MedCodesToolError("unknown_system", details={"argument": "system"})
+    code = check_code(key, normalize_code(key, arguments["code"]))
     table = vocabularies.table(key)
     if table is None:
         raise MedCodesToolError(
             "vocabulary_unavailable", details={"argument": "system", "system": key}
         )
-    return table
+    return table, code
 
 
 def _code_ref(entry: CodeEntry) -> dict[str, Any]:
@@ -240,8 +234,7 @@ def _list_vocabularies(
 def _lookup_code(
     vocabularies: MedCodesVocabularies, arguments: Mapping[str, Any]
 ) -> dict[str, Any]:
-    table = _resolve_table(vocabularies, arguments["system"])
-    code = normalize_code(table.system, arguments["code"])
+    table, code = _resolve(vocabularies, arguments)
     entry = table.entries.get(code)
     payload: dict[str, Any] = {"system": table.system, "code": code}
     if entry is None:
@@ -260,8 +253,7 @@ def _lookup_code(
 def _validate_code(
     vocabularies: MedCodesVocabularies, arguments: Mapping[str, Any]
 ) -> dict[str, Any]:
-    table = _resolve_table(vocabularies, arguments["system"])
-    code = normalize_code(table.system, arguments["code"])
+    table, code = _resolve(vocabularies, arguments)
     entry = table.entries.get(code)
     billable_only = bool(arguments.get("billable_only", False))
     if entry is None:
@@ -282,8 +274,7 @@ def _validate_code(
 def _code_ancestors(
     vocabularies: MedCodesVocabularies, arguments: Mapping[str, Any]
 ) -> dict[str, Any]:
-    table = _resolve_table(vocabularies, arguments["system"])
-    code = normalize_code(table.system, arguments["code"])
+    table, code = _resolve(vocabularies, arguments)
     if code not in table.entries:
         return {"system": table.system, "code": code, "found": False, "ancestors": []}
     return {
@@ -299,8 +290,7 @@ def _code_ancestors(
 def _code_children(
     vocabularies: MedCodesVocabularies, arguments: Mapping[str, Any]
 ) -> dict[str, Any]:
-    table = _resolve_table(vocabularies, arguments["system"])
-    code = normalize_code(table.system, arguments["code"])
+    table, code = _resolve(vocabularies, arguments)
     if code not in table.entries:
         return {"system": table.system, "code": code, "found": False, "children": []}
     return {
@@ -321,7 +311,7 @@ def _crosswalk_code(
         raise MedCodesToolError("unknown_system", details={"argument": "source_system"})
     target = arguments.get("target_system")
     target_key = None if target is None else canonical_system(target)
-    code = normalize_code(source, arguments["code"])
+    code = check_code(source, normalize_code(source, arguments["code"]))
     return {
         "source_system": source,
         "code": code,
@@ -332,6 +322,7 @@ def _crosswalk_code(
 def _search_terms(
     vocabularies: MedCodesVocabularies, arguments: Mapping[str, Any]
 ) -> dict[str, Any]:
+    term = check_term(arguments["term"])
     system = arguments.get("system")
     key = None
     if system is not None:
@@ -339,7 +330,7 @@ def _search_terms(
         if key not in SUPPORTED_SYSTEMS and key not in vocabularies.crosswalk_systems():
             raise MedCodesToolError("unknown_system", details={"argument": "system"})
     matches, truncated = vocabularies.search(
-        arguments["term"], system=key, limit=int(arguments.get("limit", 10))
+        term, system=key, limit=int(arguments.get("limit", 10))
     )
     return {
         "results": [match.to_dict() for match in matches],
@@ -526,8 +517,11 @@ _SPECS: tuple[tuple[MedCodesToolSpec, Handler], ...] = (
                     "term": {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 256,
-                        "description": "A short term of a few words.",
+                        "maxLength": MAX_TERM_CHARS,
+                        "description": (
+                            "A short clinical term of a few words. Notes, "
+                            "sentences and identifiers are refused."
+                        ),
                     },
                     "system": _SYSTEM_PROPERTY,
                     "limit": {
@@ -591,7 +585,8 @@ def call_med_codes_tool(
     """Validate arguments, run one tool and return ``(payload, is_error)``.
 
     Error payloads are ``{"error": {"code", "message", "details"}}`` with a code
-    from :data:`MED_CODES_ERROR_CODES`. They never include argument values.
+    from :data:`MED_CODES_ERROR_CODES`. Neither they nor the log lines this
+    function writes include argument values.
 
     Args:
         vocabularies: Loaded vocabularies.
@@ -618,13 +613,21 @@ def call_med_codes_tool(
         if errors:
             path = [str(part) for part in errors[0].absolute_path]
             raise MedCodesToolError(
-                "invalid_arguments",
+                _SCHEMA_ERROR_CODES.get(errors[0].validator, "invalid_arguments"),
                 details={"argument": path[0]} if path else {},
             )
         return handler(vocabularies, payload), False
     except MedCodesToolError as error:
+        _LOGGER.info(
+            "med-codes call refused: tool=%s code=%s",
+            name if registry.get(name) is not None else "unregistered",
+            error.code,
+        )
         return {"error": error.to_dict()}, True
-    except Exception:
+    except Exception as error:
+        _LOGGER.warning(
+            "med-codes tool failed: tool=%s error=%s", name, type(error).__name__
+        )
         return {
             "error": {
                 "code": "internal_error",

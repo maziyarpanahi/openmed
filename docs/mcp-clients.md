@@ -229,6 +229,23 @@ Serving a vocabulary to other hosts can count as redistributing it. Check the
 license of every release you load before you publish the endpoint, and put an
 authenticating gateway in front of it when the license requires one.
 
+### Input checks
+
+The server refuses patient-like input before any lookup runs:
+
+| Refusal code | When |
+| --- | --- |
+| `invalid_code_format` | A code does not match its system's format, for example `HP:` and seven digits for HPO or at most eight digits for RxNorm |
+| `input_too_long` | A term is over 120 characters or 12 words |
+| `phi_input_refused` | A term spans several lines, holds a number of six or more digits, or the deterministic safety sweep finds an SSN, email, phone number, date, record number, card number, IP address or URL in it |
+
+Refusals return `isError: true` with
+`{"error": {"code", "message", "details"}}`. The details name the argument,
+the reason and, for identifiers, only their categories, such as `["email"]`;
+they never repeat the input, and neither do the server's log lines. The sweep
+finds structured identifiers, not names, so clients must still send codes and
+short terms only, never notes.
+
 ## Journey workflow tools and generated clients
 
 Six fixed-resource, read-only tools expose journey, cohort, dataset, registry,
