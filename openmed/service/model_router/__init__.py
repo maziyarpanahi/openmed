@@ -5,6 +5,9 @@
 * :mod:`openmed.service.model_router.routes` maps a call's surface, task and
   model alias to one declared provider and returns a value-free
   :class:`RouteDecision`.
+* :mod:`openmed.service.model_router.shadow` shadows a route's challenger on
+  sampled redacted calls and records a value-free comparison, never returning
+  the challenger's output.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from openmed.service.model_router.routes import (
     MODEL_WILDCARD,
     ROUTE_DECISION_REASON_CODES,
     ROUTE_TABLE_REASON_CODES,
+    ChallengerSpec,
     DataClass,
     ModelRoute,
     ModelRouteError,
@@ -30,13 +34,27 @@ from openmed.service.model_router.routes import (
     RouteSurface,
     RouteTable,
 )
+from openmed.service.model_router.shadow import (
+    OBSERVATION_ERROR_CODES,
+    SHADOW_ELIGIBILITY_CODES,
+    SHADOW_EVENT_TYPE,
+    ShadowComparison,
+    ShadowObservation,
+    ShadowRunner,
+    observe_text,
+    sample_point,
+)
 
 __all__ = [
     "MODEL_WILDCARD",
+    "OBSERVATION_ERROR_CODES",
     "PROVIDER_REASON_CODES",
     "ROUTE_DECISION_REASON_CODES",
     "ROUTE_TABLE_REASON_CODES",
+    "SHADOW_ELIGIBILITY_CODES",
+    "SHADOW_EVENT_TYPE",
     "ApiShape",
+    "ChallengerSpec",
     "DataClass",
     "EgressClass",
     "ModelProviderError",
@@ -49,4 +67,9 @@ __all__ = [
     "RouteOutcome",
     "RouteSurface",
     "RouteTable",
+    "ShadowComparison",
+    "ShadowObservation",
+    "ShadowRunner",
+    "observe_text",
+    "sample_point",
 ]

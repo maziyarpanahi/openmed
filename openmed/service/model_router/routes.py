@@ -22,6 +22,12 @@ Decisions are value-free: they carry the outcome, a reason code, the route
 id, the provider id, its egress class and a digest of the table. They never
 carry the model alias, task string, prompt or response.
 
+A route may name a shadow :class:`ChallengerSpec`: a declared provider whose
+egress class is no broader than the route's first provider, with an
+operator-set sample fraction that defaults to 0. Resolution ignores it;
+:mod:`openmed.service.model_router.shadow` uses it after the champion has
+answered.
+
 Example:
     >>> table = RouteTable.from_mapping(
     ...     {
@@ -60,6 +66,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -117,14 +124,18 @@ ROUTE_DECISION_REASON_CODES: Final = frozenset(
 
 ROUTE_TABLE_REASON_CODES: Final = frozenset(
     {
+        "challenger_egress_broader",
+        "challenger_is_champion",
         "duplicate_route",
         "duplicate_route_model",
         "duplicate_route_provider",
         "duplicate_route_task",
+        "invalid_challenger",
         "invalid_model_alias",
         "invalid_route",
         "invalid_route_id",
         "invalid_route_table",
+        "invalid_sample_fraction",
         "invalid_task",
         "missing_data_class",
         "provider_not_declared",
@@ -144,11 +155,14 @@ _ROUTE_ID_RE: Final = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
 _TASK_RE: Final = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 _MODEL_ALIAS_RE: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
 _TABLE_FIELDS: Final = frozenset({"providers", "routes"})
-_ROUTE_FIELDS: Final = frozenset(
+_REQUIRED_ROUTE_FIELDS: Final = frozenset(
     {"route_id", "surface", "tasks", "models", "providers", "data_class"}
 )
+_ROUTE_FIELDS: Final = _REQUIRED_ROUTE_FIELDS | {"challenger"}
+_CHALLENGER_FIELDS: Final = frozenset({"provider_id", "sample_fraction"})
 _TABLE_DIGEST_DOMAIN: Final = b"openmed.model_router.route_table.v1\0"
 _DATA_CLASS_ORDER: Final = {value: rank for rank, value in enumerate(DataClass)}
+_EGRESS_ORDER: Final = {value: rank for rank, value in enumerate(EgressClass)}
 
 
 class ModelRouteError(ConfigurationError):
@@ -179,6 +193,82 @@ class ModelRouteError(ConfigurationError):
 
 
 @dataclass(frozen=True)
+class ChallengerSpec:
+    """A shadow challenger for one route.
+
+    The challenger receives a copy of a sampled call after the route's first
+    provider (the champion) has answered. Its output is compared value-free
+    and discarded; see :mod:`openmed.service.model_router.shadow`.
+
+    Attributes:
+        provider_id: Declared provider that shadows the champion. Its egress
+            class must be no broader than the champion's, and it must not be
+            the champion itself; :class:`RouteTable` checks both at load.
+        sample_fraction: Fraction of eligible calls to shadow, from ``0`` to
+            ``1``. The default ``0`` never calls the challenger.
+
+    Raises:
+        ModelRouteError: With ``invalid_challenger`` for a malformed provider
+            id or ``invalid_sample_fraction`` for a fraction that is not a
+            finite number between 0 and 1.
+    """
+
+    provider_id: str
+    sample_fraction: float = 0.0
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.provider_id, str) or not self.provider_id:
+            raise ModelRouteError("invalid_challenger")
+        fraction = self.sample_fraction
+        if (
+            isinstance(fraction, bool)
+            or not isinstance(fraction, (int, float))
+            or not math.isfinite(fraction)
+            or not 0 <= fraction <= 1
+        ):
+            raise ModelRouteError("invalid_sample_fraction")
+        object.__setattr__(self, "sample_fraction", float(fraction))
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, Any]) -> "ChallengerSpec":
+        """Build a challenger from its JSON object form.
+
+        Args:
+            value: Mapping with ``provider_id`` and optionally
+                ``sample_fraction``. Unknown fields are refused.
+
+        Returns:
+            The validated challenger.
+
+        Raises:
+            ModelRouteError: If the mapping is malformed.
+        """
+
+        if (
+            not isinstance(value, Mapping)
+            or not set(value) <= _CHALLENGER_FIELDS
+            or "provider_id" not in value
+        ):
+            raise ModelRouteError("invalid_challenger")
+        return cls(
+            provider_id=value["provider_id"],
+            sample_fraction=value.get("sample_fraction", 0.0),
+        )
+
+    def to_safe_dict(self) -> dict[str, Any]:
+        """Return the challenger as a JSON-ready mapping of operator settings.
+
+        Returns:
+            ``provider_id`` and ``sample_fraction``.
+        """
+
+        return {
+            "provider_id": self.provider_id,
+            "sample_fraction": self.sample_fraction,
+        }
+
+
+@dataclass(frozen=True)
 class ModelRoute:
     """One route: where calls for a surface, task and model alias may go.
 
@@ -192,6 +282,8 @@ class ModelRoute:
             rest are fallback candidates. At least one, no duplicates.
         data_class: Most sensitive data class the route accepts. Requests
             carrying a more sensitive class do not match the route.
+        challenger: Optional shadow challenger; ``None`` (the default) means
+            the route is never shadowed.
 
     Raises:
         ModelRouteError: If a field is invalid.
@@ -203,8 +295,13 @@ class ModelRoute:
     models: tuple[str, ...]
     providers: tuple[str, ...]
     data_class: DataClass
+    challenger: Optional[ChallengerSpec] = None
 
     def __post_init__(self) -> None:
+        if self.challenger is not None and not isinstance(
+            self.challenger, ChallengerSpec
+        ):
+            raise ModelRouteError("invalid_challenger")
         if (
             not isinstance(self.route_id, str)
             or _ROUTE_ID_RE.fullmatch(self.route_id) is None
@@ -250,8 +347,9 @@ class ModelRoute:
 
         Args:
             value: Mapping with ``route_id``, ``surface``, ``tasks``,
-                ``models``, ``providers`` and ``data_class``. Unknown fields
-                are refused.
+                ``models``, ``providers`` and ``data_class``, and optionally
+                a ``challenger`` object (see :meth:`ChallengerSpec.from_mapping`).
+                Unknown fields are refused.
 
         Returns:
             The validated route.
@@ -265,8 +363,9 @@ class ModelRoute:
             raise ModelRouteError("invalid_route")
         if "data_class" not in value:
             raise ModelRouteError("missing_data_class")
-        if not _ROUTE_FIELDS <= set(value):
+        if not _REQUIRED_ROUTE_FIELDS <= set(value):
             raise ModelRouteError("invalid_route")
+        challenger = value.get("challenger")
         return cls(
             route_id=value["route_id"],
             surface=value["surface"],
@@ -274,6 +373,9 @@ class ModelRoute:
             models=value["models"],
             providers=value["providers"],
             data_class=value["data_class"],
+            challenger=(
+                None if challenger is None else ChallengerSpec.from_mapping(challenger)
+            ),
         )
 
     def serves(self, surface: RouteSurface, task: str, model: str) -> bool:
@@ -307,10 +409,12 @@ class ModelRoute:
 
         Returns:
             ``route_id``, ``surface``, ``tasks``, ``models``, ``providers``
-            and ``data_class``.
+            and ``data_class``, plus ``challenger`` when the route has one.
+            A route without a challenger keeps the same view, and so the same
+            table digest, as before challengers existed.
         """
 
-        return {
+        view: dict[str, Any] = {
             "route_id": self.route_id,
             "surface": self.surface.value,
             "tasks": list(self.tasks),
@@ -318,6 +422,9 @@ class ModelRoute:
             "providers": list(self.providers),
             "data_class": self.data_class.value,
         }
+        if self.challenger is not None:
+            view["challenger"] = self.challenger.to_safe_dict()
+        return view
 
 
 @dataclass(frozen=True)
@@ -401,9 +508,11 @@ class RouteTable:
         routes: Routes in priority order; route ids must be unique.
 
     Raises:
-        ModelRouteError: With ``duplicate_route`` for a repeated route id or
-            ``provider_not_declared`` when a route names an undeclared
-            provider.
+        ModelRouteError: With ``duplicate_route`` for a repeated route id,
+            ``provider_not_declared`` when a route or challenger names an
+            undeclared provider, ``challenger_is_champion`` when a challenger
+            is the route's first provider, or ``challenger_egress_broader``
+            when a challenger's egress class is broader than that provider's.
     """
 
     def __init__(
@@ -422,10 +531,9 @@ class RouteTable:
                 raise ModelRouteError("duplicate_route")
             seen.add(route.route_id)
             for provider_id in route.providers:
-                try:
-                    registry.get(provider_id)
-                except ModelProviderError:
-                    raise ModelRouteError("provider_not_declared") from None
+                _declared(registry, provider_id)
+            if route.challenger is not None:
+                _check_challenger(registry, route, route.challenger)
             checked.append(route)
         self._registry = registry
         self._routes = tuple(checked)
@@ -506,6 +614,21 @@ class RouteTable:
         """
 
         return self._registry.get(provider_id)
+
+    def route(self, route_id: Optional[str]) -> Optional[ModelRoute]:
+        """Return the route with ``route_id``, for example a decision's route.
+
+        Args:
+            route_id: Route id, usually ``RouteDecision.route_id``.
+
+        Returns:
+            The route, or ``None`` when the table has no such route.
+        """
+
+        for route in self._routes:
+            if route.route_id == route_id:
+                return route
+        return None
 
     def resolve(self, context: RouteContext) -> RouteDecision:
         """Resolve one call to an allow or deny decision.
@@ -595,6 +718,27 @@ class RouteTable:
         )
 
 
+def _declared(registry: ProviderRegistry, provider_id: str) -> ProviderSpec:
+    try:
+        return registry.get(provider_id)
+    except ModelProviderError:
+        raise ModelRouteError("provider_not_declared") from None
+
+
+def _check_challenger(
+    registry: ProviderRegistry, route: ModelRoute, challenger: ChallengerSpec
+) -> None:
+    champion = _declared(registry, route.providers[0])
+    candidate = _declared(registry, challenger.provider_id)
+    if candidate.provider_id == champion.provider_id:
+        raise ModelRouteError("challenger_is_champion")
+    # The data-class matrix only narrows as the egress class widens, so a
+    # challenger no broader than the champion may receive whatever the
+    # champion may receive.
+    if _EGRESS_ORDER[candidate.egress_class] > _EGRESS_ORDER[champion.egress_class]:
+        raise ModelRouteError("challenger_egress_broader")
+
+
 def _enum(enum_type: type[Enum], value: Any, reason_code: str) -> Any:
     member = _coerce(enum_type, value)
     if member is None:
@@ -641,6 +785,7 @@ __all__ = [
     "MODEL_WILDCARD",
     "ROUTE_DECISION_REASON_CODES",
     "ROUTE_TABLE_REASON_CODES",
+    "ChallengerSpec",
     "DataClass",
     "ModelRoute",
     "ModelRouteError",

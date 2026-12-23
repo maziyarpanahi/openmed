@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   digest). Resolution denies by default with `no_route`, `invalid_context` or
   `data_class_not_allowed`, never raises, and `RouteDecision.to_safe_dict()`
   carries no request text (#5135).
+- Add shadow challengers to `openmed.service.model_router`: a route may name a
+  `challenger` provider with a `sample_fraction` (default 0), the table refuses
+  a challenger whose egress class is broader than the route's first provider,
+  and `ShadowRunner` calls the challenger after the champion answers on sampled
+  `redacted_text` or `value_free` calls (deterministic by request-id digest),
+  discards its output and appends a value-free comparison of placeholder
+  integrity, schema validity, refusal and reported usage to the audit sink
+  (#5139).
 
 ## [4.3.0] - 2026-12-22
 
