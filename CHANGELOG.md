@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scripts/install/smoke_check.py --artifacts DIR --profile pii` installs the
+  built wheel with `[pii]` and a synthetic companion model into a fresh venv.
+  It then redacts a synthetic note through the installed `openmed redact` while a
+  `sitecustomize` socket guard refuses and records every connection. The profile
+  fails on any connection attempt, on any synthetic identifier left in the output,
+  if Torch or Transformers resolves, or if the default model does not come from
+  the bundled companion. The `sdk-compatibility` CI job runs it on Linux and
+  macOS for pushes and for pull requests that touch packaging or the PII path
+  (#5160).
 - When the `openmed-pii-model-en` companion wheel is installed, the ONNX
   backend resolves the default English PII model to the bundled files. It
   verifies their sizes and sha256 digests and makes no network call, so a first
