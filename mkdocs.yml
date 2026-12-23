@@ -136,6 +136,7 @@ nav:
       - Self-hosted Redaction Service: service/self-hosted-redaction.md
       - Inbound Placeholder Restoration: service/inbound-restoration.md
       - Local Privacy Proxy: service/privacy-proxy.md
+      - Model Router: service/model-router.md
       - MCP Client Connections: mcp-clients.md
       - MCP Clinical Gateway Threat Model: security/mcp-threat-model.md
       - REST API Recipes: rest-recipes.md
