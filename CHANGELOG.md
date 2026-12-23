@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed ledger entry does not link to a section of it. The removals ledger
   accepts a `removed` status for entries that 5.0 deleted (#5099).
 
+### Changed
+
+- `openmed.service.app.create_app` loads and validates every service setting
+  once through the new `openmed.service.settings.ServiceSettings` loader, which
+  reads the environment, an optional `OPENMED_SERVICE_SETTINGS_FILE` JSON file
+  and mounted secret files. An unknown `OPENMED_SERVICE_*` name, an invalid
+  value or conflicting settings now stop startup with a value-free
+  `ServiceSettingsError` that names each setting, its reason code and the
+  closest declared name, instead of the 4.3 startup warning.
+  `openmed config service-check` runs the same checks offline and also reports
+  conflicts and suggestions (#5095).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
