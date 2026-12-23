@@ -1093,6 +1093,36 @@
           "x-secret": false,
           "x-module": "openmed.service.runtime"
         },
+        "OPENMED_SERVICE_RECEIPT_SIGNING_KEYRING_FILE": {
+          "description": "Receipt signing keyring file with rotating key generations for opt-in response receipts.",
+          "type": ["string", "null"],
+          "default": null,
+          "x-env-format": "path",
+          "x-secret": false,
+          "x-module": "openmed.service.receipts"
+        },
+        "OPENMED_SERVICE_RECEIPT_SIGNING_KEY_ID": {
+          "description": "Public identifier of the single receipt signing secret.",
+          "type": ["string", "null"],
+          "default": null,
+          "x-secret": false,
+          "x-module": "openmed.service.receipts"
+        },
+        "OPENMED_SERVICE_RECEIPT_SIGNING_SECRET": {
+          "description": "Receipt signing secret; set it, its file form, or a keyring file, never more than one. Without one, opt-in receipts are unsigned.",
+          "type": "string",
+          "x-secret": true,
+          "x-module": "openmed.service.receipts"
+        },
+        "OPENMED_SERVICE_RECEIPT_SIGNING_SECRET_FILE": {
+          "description": "File holding OPENMED_SERVICE_RECEIPT_SIGNING_SECRET.",
+          "type": ["string", "null"],
+          "default": null,
+          "x-env-format": "path",
+          "x-secret": false,
+          "x-secret-file-for": "OPENMED_SERVICE_RECEIPT_SIGNING_SECRET",
+          "x-module": "openmed.service.receipts"
+        },
         "OPENMED_SERVICE_REPLICA_ACCEPT_LOCAL_STATE": {
           "description": "Comma-separated replica-local components accepted in multi-replica mode.",
           "type": "array",
@@ -1242,6 +1272,23 @@
           "default": null,
           "x-env-format": "csv",
           "x-default-note": "unset serves the built-in default models plus the preloaded ones.",
+          "x-secret": false,
+          "x-module": "openmed.service.runtime"
+        },
+        "OPENMED_SERVICE_SHADOW_MODEL": {
+          "description": "Served candidate model that sampled de-identification requests also run against in memory for local shadow evaluation.",
+          "type": ["string", "null"],
+          "default": null,
+          "x-default-note": "unset disables shadow evaluation.",
+          "x-secret": false,
+          "x-module": "openmed.service.runtime"
+        },
+        "OPENMED_SERVICE_SHADOW_SAMPLE_RATE": {
+          "description": "Fraction of successful de-identification requests that also run against the shadow model; 0 disables sampling.",
+          "type": "number",
+          "default": 0.0,
+          "minimum": 0,
+          "maximum": 1,
           "x-secret": false,
           "x-module": "openmed.service.runtime"
         },
@@ -1698,6 +1745,22 @@
           "x-secret": false,
           "x-module": "openmed.eval.datasets.cmeee"
         },
+        "OPENMED_I2B2_2010_PATH": {
+          "description": "Directory of i2b2/VA 2010 concept, assertion and relation data (credentialed corpus under data-use terms).",
+          "type": "string",
+          "x-env-format": "path",
+          "x-user-supplied": true,
+          "x-secret": false,
+          "x-module": "openmed.eval.datasets.i2b2_2010"
+        },
+        "OPENMED_I2B2_2012_PATH": {
+          "description": "Directory of i2b2 2012 temporal data (credentialed corpus under data-use terms).",
+          "type": "string",
+          "x-env-format": "path",
+          "x-user-supplied": true,
+          "x-secret": false,
+          "x-module": "openmed.eval.datasets.i2b2_2012"
+        },
         "OPENMED_I2B2_PATH": {
           "description": "Directory of i2b2 2006 or 2014 de-identification data (credentialed corpus under data-use terms).",
           "type": "string",
@@ -2143,6 +2206,14 @@
           "type": "string",
           "x-secret": true,
           "x-module": "openmed.eval.harness"
+        },
+        "OPENMED_G1A_PUBLIC_KEY_FILE": {
+          "description": "Path to the trusted raw Ed25519 reviewer public key that verifies credentialed G1a recall certifications for the leaderboard.",
+          "type": "string",
+          "x-env-format": "path",
+          "x-user-supplied": true,
+          "x-secret": false,
+          "x-module": "openmed.eval.leaderboard"
         },
         "OPENMED_JOURNEY_RELEASE_KEY": {
           "description": "HMAC key, at least 32 bytes, that signs Journey release packets.",

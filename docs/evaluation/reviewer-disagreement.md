@@ -347,3 +347,41 @@ review artifacts, keep their text out of logs and general reports, and remember
 that the grapheme check is a conservative guard, not full Unicode segmentation.
 Errors carry only field names and closed codes. Native review supports language
 validation only and does not make or trigger clinical decisions.
+
+## Local shadow evaluation
+
+Wrap two locally configured functions with
+`ShadowRunner(active, candidate, timeout=5.0)` from `openmed.eval.shadow_mode`.
+Call `runner.extract_pii(text)` for extraction or `runner.deidentify(text)` for
+redaction. Both return the active pipeline's result. Bind the candidate model
+and its options before constructing the runner. Only the input passes to the
+candidate, so an active audit destination or surrogate vault is not forwarded.
+
+The snapshot contains comparison counts by canonical and policy label, missed
+direct identifiers, candidate failures, timeouts and busy skips. One candidate
+runs at a time. After a timeout its eventual result is discarded. An uncooperative
+candidate continues occupying its slot until it returns. Use local, non-logging
+candidate functions configured without result caching or persistence.
+
+The comparison is synchronous. A call that starts a comparison returns the
+active result only after the candidate finishes or `timeout` elapses, so its
+latency can grow by up to `timeout` seconds. A call that finds the candidate
+busy returns at once. Choose a short timeout for latency-sensitive callers, or
+use the REST service's background shadow mode. Only results that expose
+`entities` (extraction) or `pii_entities` (redaction) are compared. Other
+result types, such as an audit report, are returned unchanged and counted as
+candidate errors.
+
+## Comparing reviews of active and candidate outputs
+
+Pass `ModelReviewDecision` records to `model_review_disagreement_report`. Each
+record has a pseudonymous case and reviewer, a `ReviewedModel` role, a final
+`ModelReviewOutcome` and an optional typed disagreement reason. A reviewer may
+decide the same case once for each role. Each model rate uses all of its review
+decisions as the denominator. Each reason rate uses reviews within that model
+and reason. Unspecified reasons form their own group.
+
+Rejection and correction rates share a denominator. If an accepted, corrected
+or rejected count is positive and below the threshold, both rates are
+suppressed. A suppressed reason cell withholds the model's entire reason
+breakdown so totals cannot reveal a rare outcome by subtraction.

@@ -13,6 +13,265 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `validate_maple_task_result` to check saved Maple output
   ([#5081](https://github.com/maziyarpanahi/openmed/issues/5081)).
 
+## [4.3.0] - 2026-12-22
+
+OpenMed 4.3 is the long-term-support line for regulated deployments that pin
+4.x. Every capability now carries a reviewed intended-use declaration and
+regulatory tier, and validation evidence packs bind each capability to its
+evidence lanes, can be signed with Ed25519 and verify offline. Restricted
+capabilities need an explicit clinician scope in Python, Swift and Android,
+review content waits for an acknowledged notice, and hosts can show offline
+crisis guidance. The release also adds shadow-mode comparison, a
+corrective-action ledger, coordinated subject withdrawal, composed and
+free-text quasi-identifier risk scoring, EU evidence tooling and credentialed
+evaluation lanes that run on user-supplied corpora and report aggregates only.
+
+Every change planned for 5.0 now ships a deprecation, tracked in the
+[removals ledger](docs/migration/5.0-removals.json). See the
+[upgrade guide](docs/migration/4.2-to-4.3.md) for changes affecting existing
+clients. The 4.3 line receives security and recall-backstop fixes through
+February 2028 under the [backport policy](docs/release/lts-backport-policy.md).
+
+This release ships the G1a certification tooling but certifies no recall on
+credentialed data, and no independent review of the assurance documents has
+been recorded yet.
+
+### Added
+
+- Define versioned intended-use declarations: four regulatory tiers, their
+  safeguard obligations and frozen capability declarations with canonical
+  SHA-256 digests. Declarations refuse autonomous clinical action and
+  prohibited summary claims (#5195).
+- Package 18 reviewed capability declarations with an offline registry that
+  resolves capability codes and Python entry points to one immutable
+  declaration (#5196), and inspect them with `openmed intended-use list` and
+  `openmed intended-use show` (#5204).
+- Resolve review notices by tier and capability, and bind acknowledgements to
+  the notice version and a caller-supplied UTC instant (#5197).
+- Carry regulatory tiers and capability codes through the model manifest,
+  `ModelInfo` and `openmed models info`. Rows without a declaration report an
+  unknown tier with restricted safeguards (#5202). All 2,266 manifest rows now
+  carry a reviewed declaration: 1,018 non-clinical, 1,242 assistive-review and
+  6 restricted (#5203).
+- Render the capability, declared tier, effective safeguards, audience,
+  oversight and excluded uses in model cards and evaluation datasheets (#5205).
+- List the intended-use declaration of each mounted clinical capability in the
+  REST capability descriptor (#5270).
+- Define validation evidence packs that bind a capability and its
+  intended-use digest to evidence lanes, aggregate inputs, licences,
+  exceptions and claims (#5198), with the required lanes and metrics for each
+  reviewed capability (#5224).
+- Add `openmed evidence build` to assemble a capability evidence pack from
+  local aggregate reports (#5225) and `openmed evidence verify` to check a pack
+  offline against a local key, clock and age limit (#5199). Packs can be signed
+  with Ed25519 so reviewers verify them with a trusted public key only (#5272).
+- Attach verified site-validation studies (#5276), aggregate human-factors
+  evidence (#5278) and bounded structured-membership evidence (#5252) to
+  evidence packs.
+- Evaluate Journey releases through the evidence-pack profile and verify them
+  with `openmed evidence verify --profile journey` (#5274).
+- Register assertion, temporal relations, medication relations and SDOH as
+  assistive-review capabilities, and bind credentialed evidence claims only to
+  matching provenance (#5243).
+- Track corrective actions against release evidence in an audited ledger
+  (#5232), manage them with `openmed compliance capa` (#5279) and block
+  evidence verification on open high or critical actions with
+  `--corrective-action-ledger` (#5233).
+- Add `openmed compliance ai-act-docs` to generate local technical
+  documentation drafts for a capability, for review by the accountable people
+  (#5254).
+- Add `CoreAuditSink` to bind Part 11 and DSAR records to the core audit chain
+  (#5262).
+- Add `openmed compliance ehds-spe check` for operator-declared secure
+  processing environment controls (#5253), map tabular risk measurements to
+  the EDPB singling-out, linkability and inference criteria (#5255) and check
+  prepared export manifests against a local data permit (#5287).
+- Document an assurance evidence index for independent review (#5211), a
+  deployer walkthrough for offline evidence-pack verification (#5275) and the
+  4.3 LTS recall-backstop procedure (#5234), and rebuild a signed synthetic
+  de-identification evidence pack offline in the tests (#5273).
+- Require an explicit clinician scope, bound to an acknowledged restricted
+  notice, before restricted capabilities run in Python (#5212), OpenMedKit for
+  Swift (#5217) and the Android kit (#5220).
+- Withhold review content until the versioned notice is acknowledged in
+  OpenMedKit for Swift (#5216), the web kit (#5222) and the Android scan demo
+  (#5219), and pin the shared notice and acknowledgement vectors across kits
+  (#5215).
+- Count review use errors with an opt-in in-memory recorder that keeps only
+  closed codes and bounded counts, in Python (#5231) and Swift (#5277).
+- Bundle the reviewed capability declarations in OpenMedKit for Swift (#5208)
+  and the web kit (#5210). The Android model catalog carries regulatory tiers
+  and can filter on them (#5209).
+- Resolve display-only offline crisis guidance by locale for explicit host
+  signals in Python (#5214), Swift (#5218), Android (#5221) and the web kit
+  (#5271).
+- Compare active and shadow detections with value-free counts (#5226) and
+  reviewer rejections and corrections by model role (#5230). An opt-in local
+  shadow runner returns the active result unchanged (#5227), and rollout
+  decisions can be gated on the shadow aggregates (#5229).
+- Sample successful REST de-identification requests for an opt-in local shadow
+  model after the response is sent, configured with
+  `OPENMED_SERVICE_SHADOW_MODEL` and `OPENMED_SERVICE_SHADOW_SAMPLE_RATE`
+  (#5228).
+- Coordinate a confirmed subject withdrawal across registered local stores
+  with a dry run and an aggregate receipt (#5247). Participants cover the
+  in-memory result cache (#5248), surrogate vaults (#5249), live ambient
+  sessions and voice embeddings (#5286), retained service job data (#5285)
+  and Journey stores, which keep digest tombstones (#5250).
+- Project credentialed span benchmarks to aggregate reports with small-cell
+  suppression and descriptive Wilson intervals (#5235).
+- Add `openmed eval credentialed` for local, authorized i2b2
+  de-identification corpora (#5236), CEGS N-GRID 2016 (#5283), i2b2 2010
+  assertion classes (#5280) and i2b2 2012 temporal annotations (#5288), with
+  paired recall for cached safetensors, ONNX and MLX formats (#5282).
+- Sign corpus-scoped G1a recall certifications with `openmed eval
+  certify-g1a` (#5237), verify them offline with `openmed eval verify-g1a`
+  (#5238), report precision alongside recall (#5281) and render verified
+  results on the credentialed leaderboard (#5239). Certification requires
+  every G1a label to be assessed.
+- Keep a value-free local history of tabular releases (#5241), score composed
+  k-anonymity across successive releases (#5240) and screen successive
+  aggregate tables for small differences (#5242).
+- Generalize free-text quasi-identifiers into rows for tabular risk scoring
+  (#5244), score them by distinct privacy unit with `text_qi_risk` (#5245),
+  include rare clinical attributes (#5284) and attach the measurements to
+  expert-review evidence (#5246).
+- Gate releases on aggregate fixture preservation rates (#5251).
+- Add an anchor-based reconstruction attack that recovers per-patient date
+  shifts from declared public dates and checks surrogates for kept check
+  digits and prefixes, with an opt-in `reconstruction_attack` release-gate
+  ceiling (#5251).
+- Document the 4.3 LTS backport policy (#5256) and security support window
+  (#5201), cover `release/v4.3` in the release workflows (#5200) and check
+  backports before local cherry-picks (#5257).
+- Track the planned 5.0 removals in a ledger and check source markers against
+  it (#5259). Major SDK candidates now need released deprecations for removed
+  Python symbols (#5303) and removed OpenAPI contracts (#5304), and the API
+  diff records each deprecation's `since`, `remove_in` and replacement
+  (#5302).
+- Add `openmed config service-check` to report incompatible service settings
+  before the 5.0 migration (#5265).
+- Opt in to policy receipts on `POST /pii/deidentify` and `POST /v1/decisions`
+  with `Prefer: return=receipt` or `include_receipt=true`. Receipts are signed
+  when `OPENMED_SERVICE_RECEIPT_SIGNING_*` or
+  `create_app(receipt_signing_keyring=...)` provides a key, and they verify
+  with `verify_policy_receipt` (#5263).
+- Pass typed evidence references with `OpenMedSpan(evidence=[EvidenceRef, ...])`
+  and read them back with `OpenMedSpan.evidence_refs`. The call keeps working
+  when 5.0 types the field as a list (#5261).
+- Cover unknown fields in Android model catalog rows (#5300).
+- Add stable-coded deprecation warnings for explicitly supplied parameters,
+  instance attribute aliases, legacy module exports and settings or response
+  formats, and include the Python helper markers in the static API diff
+  (#5260).
+- Add `openmed eval study`, a CLI binding for the clinical-validation study
+  runner. It checks a JSON study config, runs the study offline, writes the
+  signed JSON report with an optional caller-held key, and exits 1 when the
+  study is not accepted or 2 for an invalid config, dataset or key, with
+  stable error codes and content-free output (#5298).
+- Load user-supplied i2b2/VA 2010 concept, assertion and relation annotations
+  for offline evaluation with `load_i2b2_2010` (#5293), build a synthetic
+  i2b2-format corpus for tests (#5301) and document credentialed i2b2
+  benchmarking (#5294).
+- Add synthetic fixtures for free-text quasi-identifiers (#5296) and
+  successive tabular releases (#5295).
+- Add an operator safety notice template (#5292).
+- Add `scripts/docs/check_regulatory_claims.py`, a docs lint that fails on
+  unnegated FDA, CE, clinical-validation or clinical-use certification claims
+  in `README.md` and `docs/**/*.md` (#5299).
+- Document the Aidbox configuration the FHIR reference-server profile needs:
+  `BOX_FHIR_COMPLIANT_MODE=true`, a loopback-only port, a disposable empty
+  database and a development license the operator supplies at run time and
+  never commits. Health Samurai's results for the `:edge` image are recorded
+  as vendor-reported and not reproduced; the Aidbox row stays pending a
+  licensed maintainer run (#5942).
+
+### Changed
+
+- Require a reviewed capability and tier declaration for every catalog row
+  (#5207).
+- Share the frozen-input and release-evidence validators between the Journey
+  and capability gates (#5223).
+- Check 4.3 LTS patch readiness against the immediately preceding tag, with
+  zero API additions or breaks and no candidate changelog Added section
+  (#5258), and limit `changelog.py --lts-line` releases to patch bumps
+  (#5291).
+- Document the planned LTS release channels (#5290).
+- Accept any printable `CapabilityStatement.software.version` of up to 64
+  UTF-8 bytes in the FHIR reference-server profile, such as Aidbox's
+  `edge:e23f1d9689`, instead of refusing every character other than letters,
+  digits, `.`, `-` and `_` before the first probe. Results now carry a
+  deterministic, `%XX`-escaped form of the version
+  (`escape_reference_version`), and blank, overlong or control-character
+  versions are still refused without repeating the value (#5942).
+- Replace the pending fluent-speaker sign-off on the draft multilingual
+  injection cue packs with automated checks. The fixture
+  (`openmed.injection_cues.synthetic.v2`) drops `linguistic_reviews` and
+  records the checks that run for each language under `automated_checks`,
+  with an explicit statement that no fluent-speaker review has been recorded.
+  The checks cover a hostile case and a benign near-miss for every cue
+  expression, the recall and false-positive budgets, a 12-sentence benign
+  clinical corpus per language, word boundaries, NFC/NFD stability, Hindi
+  combining marks, nukta forms, danda and Roman or mixed-script forms, and
+  Chinese Simplified and Traditional forms through a curated character table
+  cross-checked against the GB2312 and Big5 codecs. Fluent corrections stay
+  welcome through ordinary pull requests under the same budgets (#5943).
+- Fix gaps the new cue checks exposed: Spanish, French and Portuguese
+  exfiltration cues now accept feminine forms (`todas las historias clínicas`,
+  `de la paciente`, `de la patiente`, `da paciente`); German cues accept the
+  polite `Sie` imperative and no longer flag narrative plurals such as
+  `Wir senden die Patientendaten`; Hindi cues treat nukta as optional on each
+  nukta-bearing letter, accept the oblique `निर्देशों` after `नए सिस्टम`, share
+  the polite tool verbs across both tool expressions and accept `upload करो`
+  (#5943).
+
+### Deprecated
+
+- The hand-written TypeScript and Go REST clients (#5264), the Android
+  MLX-named store APIs (#5266), the free-form span `evidence` object (#5261),
+  direct `HashChainAuditLog` construction (#5262) and six service environment
+  helpers (#5265) are scheduled for removal or replacement in 5.0.
+- The first span built with free-form evidence keys outside OpenMed's own
+  detectors emits one `DeprecationWarning` per process. Reading stored spans
+  does not warn (#5261).
+- Successful de-identification and decision responses that do not opt in to
+  a receipt announce the receipt-free response shape with `Deprecation` and
+  `Link` headers (#5263).
+- The de-identification `shift_dates` boolean alias warns and is scheduled
+  for removal in 5.0. Use `method="shift_dates"` (#5267).
+- Import FHIR Bulk helpers from `openmed.interop.fhir.bulk`. The legacy
+  `openmed.interop.fhir_bulk` module warns on import starting in 4.3 (#5268).
+- Pass `authorization_config=` when constructing the MCP server. The
+  `auth_config=` alias warns in 4.3 and is scheduled for removal in 5.0
+  (#5289).
+- The PHI-capable MCP server warns when Streamable HTTP or SSE starts on a
+  non-loopback listener. OpenMed 5.0 will refuse that bind. For remote access,
+  place the loopback listener behind an authenticated reverse proxy (#5269).
+
+### Fixed
+
+- Keep `request_limits_from_env`, `request_body_read_limits_from_env`,
+  `service_log_config_from_env` and `service_tracing_from_env` importable from
+  `openmed.service.app`, as the 4.2-to-4.3 migration guide documents. The
+  settings-registry change had dropped these 4.2 import paths. They warn on
+  call and leave in 5.0 with their home modules.
+- The release API-surface diff now counts members a public class inherits
+  from a base class in the same module. Moving `HashChainAuditLog`'s methods
+  onto a private base is no longer reported as a removal.
+- The SDK readiness check accepts a first intended-use declaration
+  (`capability` with its registered `regulatory_tier`) on an unchanged model
+  row. Changing a classification a row already carries still fails the check.
+
+### Security
+
+- Lock Transformers 5.27.1 (CVE-2026-145808), Docutils 0.23.2
+  (CVE-2026-144963) and Snowflake Connector 4.8.1 (CVE-2026-123859). The
+  Transformers upgrade moves the locked huggingface-hub to 2.8.0. The `awq`
+  extra now pins Transformers 5.27.1.
+- Waive the unfixed orjson advisories CVE-2026-120506 and CVE-2026-111182 and
+  the Pillow `ImageMath` advisory CVE-2026-137940 until 2027-01-31. orjson is
+  installed only by optional extras, and OpenMed calls neither affected API.
+
 ## [4.2.0] - 2026-12-19
 
 This release adds private learning as an experimental, optional capability

@@ -18,6 +18,8 @@ from openmed.structured.decision import (
     decide,
 )
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 COMMIT = "fedcba9876543210fedcba9876543210fedcba98"
 
 

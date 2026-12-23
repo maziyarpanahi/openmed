@@ -28,7 +28,14 @@ break every downstream install, so it follows SemVer and moves more slowly.
 |---|---|---|---|---|
 | Nightly / edge | `pip install openmed --pre` | Latest green code and gated model pins | every green merge or daily | early adopters and internal evaluation |
 | Stable | `pip install openmed` | Full golden-suite pass and canary-ready pins | patch daily-to-weekly, minor monthly | default users |
-| LTS | `pip install "openmed==1.8.*"` | Security and recall-backstop fixes only | as needed for 12 months | regulated deployments |
+| LTS | `pip install "openmed==4.3.*"` | Security and recall-backstop fixes only | as needed for 12 months | regulated deployments |
+
+The planned LTS lines are 4.3 and 6.2, each supported for 12 months with
+security and recall-backstop fixes only. See the
+[4.3 LTS backport policy](lts-backport-policy.md) for eligibility and the
+maintenance branch, and the
+[security policy](https://github.com/maziyarpanahi/openmed/blob/master/SECURITY.md)
+for security reporting and supported-version guidance.
 
 Nightly builds use PEP 440 development releases such as `1.9.0.devN`.
 Release candidates such as `1.9.0rc1` are reserved for pre-stable cuts.
@@ -140,10 +147,10 @@ gates.
 For an SDK candidate that retains model targets, use the explicit SDK stream:
 
 ```bash
-python -m openmed.eval.release_readiness --sdk-baseline v4.1.0 \
-  --migration-guide docs/migration/4.1-to-4.2.md \
+python -m openmed.eval.release_readiness --sdk-baseline v4.2.0 \
+  --migration-guide docs/migration/4.2-to-4.3.md \
   --api-compat-report api-surface-diff.json \
-  --e2e-report e2e-golden-report.json --version 4.2.0 \
+  --e2e-report e2e-golden-report.json --version 4.3.0 \
   --output release-readiness-report.json --json
 ```
 
@@ -160,6 +167,14 @@ Minor and patch SDK releases must have no breaking APIs except for the exact
 v3.1.0 security removals documented above. A major release may
 include intentional breaking APIs only when every reported symbol is covered
 by its migration guide; the readiness report retains their count and guide hash.
+
+For candidates after 4.3.0 on the 4.3 LTS line, add `--lts` and use the
+immediately preceding 4.3 tag as `--sdk-baseline`. For example, 4.3.2 uses
+`v4.3.1` for both the SDK baseline and the API diff. The LTS gate rejects API
+additions and breaks, and it rejects an `Added` section in the candidate's
+changelog entry. The SDK Release Candidate workflow selects this mode for
+4.3 patch candidates, including those on `release/v4.3`.
+
 Model candidates use `--gate-report` with signed evaluation evidence; the two
 CLI modes cannot be combined. Both streams require API, documentation,
 disclaimer, and golden-suite checks, and emit signed readiness reports.
@@ -229,3 +244,39 @@ python scripts/release/orchestrate.py audit \
 
 Publication is an explicit local operation and follows the [manual Hugging Face
 publication policy](../security/hf-token-policy.md).
+
+### Shadow comparisons during model rollout
+
+Build the `shadow_comparison` artifact for G1a, G2 and G7 from
+`compare_shadow_spans(active, candidate)`. Each call compares one document, so
+sum the per-document counts over the shadow evaluation set and keep the three
+top-level fields. The policy totals must still equal the canonical-label sums. Pass it to `advance`,
+`RolloutCoordinator.apply_gate` or `decide_rollback` together with
+`ShadowThresholds(max_missed_direct_identifiers=limit)`. The deploying team
+chooses the limit and can also cap total active-only spans with
+`max_active_only`. An absent limit leaves the existing rollout policy in force.
+
+With a shadow policy enabled, missing evidence holds promotion. A measured
+breach holds a shadow candidate, and the rollback decision for a live canary
+or stable candidate selects its last green version. Audit records bind the
+validated comparison digest. Keep the aggregate and the chosen limits with
+the release inputs to replay the decision.
+
+
+### Planning a 4.3 LTS backport
+
+In a full local clone with the source commits, maintenance branch and 4.3
+tags, run `python scripts/release/backport.py --target release/v4.3 --pr 123`
+or pass commit IDs in pick order. The helper reads the merged PR's
+`backport-4.3` label, simulates the picks in a temporary clone, checks commit
+attribution and the Fixed/Security changelog entries, and compares the
+candidate's Python API with the latest reachable stable 4.3 tag. To apply a
+successful plan locally, check out the clean target branch and add `--apply`.
+Each commit carries its source SHA in the cherry-pick trailer.
+
+
+For an X.0.0 SDK candidate, run `python scripts/release/deprecation_gate.py
+--version X.0.0 --candidate HEAD` in a full checkout with release tags.
+The gate compares the Python API with the latest stable X-1 tag and searches
+all stable X-1 releases for a deprecation whose removal date has arrived.
+It prints each breaking symbol missing that evidence and fails the candidate.
