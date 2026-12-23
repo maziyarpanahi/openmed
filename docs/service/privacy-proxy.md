@@ -26,7 +26,8 @@ Send requests using this JSON shape.
 Create the app with a local transport. The transport receives a copied request
 mapping whose text leaves contain deterministic `OPENMED_PHI` placeholders;
 the in-memory replacement map is not passed in metadata and is discarded when
-the request finishes.
+the request finishes. To keep placeholders stable across the turns of a chat,
+see [Conversation vault](#conversation-vault).
 
 ```python
 from typing import Any
@@ -170,7 +171,7 @@ enabled = false
 | `policy` | `name` (`strict`), `min_confidence` (`0.85`), `disallowed_entity_categories` (`[]`) | A span under `min_confidence` or in a disallowed category blocks the request before any transport call. |
 | `limits` | `max_request_bytes`, `max_messages`, `max_text_chars`, `max_stream_seconds` | Same bounds and defaults as the `OPENMED_PRIVACY_PROXY_*` settings above. |
 | `auth` | `enabled` (`false`), `deny_by_default` (`true`), `api_keys_file`, `jwks_file`, `jwt_issuer`, `jwt_audiences` | Present, it replaces the `OPENMED_SERVICE_AUTH_*` settings for the proxy. Enabled auth needs at least one credential file. |
-| `conversation_vault` | `enabled` (`false`), `ttl_seconds` (`3600`), `max_conversations` (`1024`), `max_entries` (`4096`), `store` (`memory`), `path`, `key_file` | Opt-in placeholder stability across conversation turns. `store = "file"` requires `path` and `key_file`. |
+| `conversation_vault` | `enabled` (`false`), `ttl_seconds` (`3600`), `max_conversations` (`1024`), `max_entries` (`4096`), `store` (`memory`), `path`, `key_file` | Opt-in placeholder stability across conversation turns; see [Conversation vault](#conversation-vault). `store = "file"` requires `path` and `key_file`. |
 | `routes` | `table` | Route-table file for the model router. |
 
 A value in the file overrides the matching environment setting, which
@@ -276,7 +277,81 @@ standard error as `privacy proxy warning <pointer>: <code>`:
 | Warning | Meaning |
 | --- | --- |
 | `route_table_not_enforced` | `routes.table` is set, but this build does not route through the model router yet. |
-| `conversation_vault_unavailable` | `conversation_vault.enabled` is true, but this build keeps placeholders request-scoped. |
+
+`check` also reports `conversation_vault` with `enabled`, the `store` and the
+number of live conversations and sealed entries.
+
+## Conversation vault
+
+Placeholders are request-scoped by default: the same name gets a new
+placeholder in every turn, so the upstream model cannot tell it is one person,
+and a placeholder it repeats from an earlier turn is rejected as unknown. The
+opt-in conversation vault keeps one placeholder per identifier for the life of
+a conversation:
+
+```toml
+[conversation_vault]
+enabled = true
+ttl_seconds = 3600
+```
+
+A client opts a request in with the `x-openmed-conversation-id` header. The
+id is 1 to 128 characters from `A-Z a-z 0-9 . _ : -` and starts with a letter
+or digit; anything else is refused with `400 conversation_id_invalid`. Use an
+opaque id such as a random UUID, never a patient or account identifier.
+Requests without the header keep request-scoped placeholders. With the vault
+disabled, the header is refused with `400 conversation_vault_disabled`.
+
+Within a conversation:
+
+- The same identifier, matched by its detected category and exact text, gets
+  the same placeholder in every turn.
+- The response restoration map holds every placeholder issued in the
+  conversation, so a placeholder the model repeats from an earlier turn is
+  restored. Placeholders never issued in that conversation, including
+  another conversation's, are still rejected with `unknown_placeholder`.
+- The conversation expires `ttl_seconds` after its last turn. After that, its
+  placeholders are rejected, and a new turn with the same id starts a fresh
+  conversation that never reuses an old placeholder.
+- `DELETE /v1/openmed/conversations/{conversation_id}` clears it at once and
+  answers `204`, whether or not the conversation existed. With
+  authentication enabled it needs the `pii:write` scope, like the completion
+  routes.
+- At `max_entries` identifiers, a turn with a new identifier is refused with
+  `413 conversation_vault_full` before any transport call; known identifiers
+  keep working. At `max_conversations`, the least recently used conversation
+  is dropped.
+
+The vault never stores the conversation id or an identifier in the clear. It
+keys conversations by an HMAC of the id and identifiers by an HMAC of their
+category and text. Original values are sealed with the scheme of
+`EncryptedMappingVault`, an HMAC-SHA256 keystream with an HMAC-SHA256 tag
+over the ciphertext and its conversation and placeholder. They stay sealed in
+memory and are opened only to build one request's restoration map. The memory
+store uses a random per-process key, so a restart forgets every conversation.
+
+The file store keeps conversations across restarts:
+
+```toml
+[conversation_vault]
+enabled = true
+store = "file"
+path = "state/conversation-vault.json"
+key_file = "secrets/conversation-vault.key"
+```
+
+The key file must hold at least 32 bytes, for example the output of
+`python -c "import secrets; print(secrets.token_urlsafe(48))"`. It is read
+with the same secret-file rules as the credential files, so the production
+profile refuses a key file that other users can read. The vault file holds
+only HMAC keys, placeholders, expiry times and sealed values. It is rewritten
+atomically with owner-only permissions when a turn changes it, and expired
+conversations are dropped from it. `openmed proxy check` opens the file and
+checks every sealed entry against the key. A wrong key or a modified file is
+refused with `conversation_vault_integrity` at `/conversation_vault/path`, and
+a short key with `conversation_vault_key_too_short` at
+`/conversation_vault/key_file`. A turn whose vault write fails is refused with
+`502 conversation_vault_write_failed` before any transport call.
 
 ## Container image
 
@@ -380,12 +455,12 @@ replacement map.
 | 400 | `bad_request` | Untrusted `Host` header (shared service envelope) |
 | 401 / 403 / 429 | `authentication_required`, `invalid_credentials`, `forbidden`, `auth_rate_limited` | Shared service auth envelope |
 | 413 | `request_size_exceeded` | Body over the byte limit (shared operational-limit envelope) |
-| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid` |
-| 413 | `privacy_proxy_limit_exceeded` | `message_count_exceeded`, `text_length_exceeded` |
+| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid`, `conversation_id_invalid`, `conversation_vault_disabled` |
+| 413 | `privacy_proxy_limit_exceeded` | `message_count_exceeded`, `text_length_exceeded`, `conversation_vault_full` |
 | 400 | `privacy_proxy_redaction_failed` | `redaction_failed`, `outbound_tripwire_detected`, `placeholder_collision` and policy reasons |
 | 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response` |
 | 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk` and restoration reasons |
-| 502 | `privacy_proxy_error` | `privacy_proxy_error` (unexpected failure) |
+| 502 | `privacy_proxy_error` | `privacy_proxy_error` (unexpected failure), `conversation_vault_write_failed`, `conversation_vault_integrity` |
 | 503 | `privacy_proxy_not_configured` | `missing_transport` |
 | Stream event | `privacy_proxy_timeout` | `stream_duration_exceeded` |
 

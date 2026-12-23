@@ -58,6 +58,7 @@ from ..secret_files import (
 )
 from ..security_headers import parse_trusted_hosts
 from ..security_profile import resolve_security_profile
+from .vault import CONVERSATION_PATH, ConversationVault, ConversationVaultError
 
 PRIVACY_PROXY_TRUSTED_HOSTS_ENV_VAR: Final = "OPENMED_PRIVACY_PROXY_TRUSTED_HOSTS"
 PRIVACY_PROXY_MAX_REQUEST_BYTES_ENV_VAR: Final = (
@@ -78,9 +79,11 @@ _MAX_STREAM_SECONDS_CEILING: Final = 86_400.0
 
 # Completion routes redact, call the transport and restore, which matches the
 # REST privacy-gateway route, so they share its scope.
+# Clearing a conversation drops restoration state, so it shares that scope.
 PRIVACY_PROXY_ROUTE_SCOPES: Final[Mapping[tuple[str, str], tuple[str, ...]]] = {
     ("POST", "/v1/chat/completions"): ("pii:write",),
     ("POST", "/chat/completions"): ("pii:write",),
+    ("DELETE", CONVERSATION_PATH): ("pii:write",),
 }
 
 
@@ -232,7 +235,8 @@ CONVERSATION_VAULT_STORES: Final = ("memory", "file")
 # Codes carried by :class:`PrivacyProxyConfigFinding`. Secret-file failures
 # reuse the shared ``secret_file_*`` codes. ``api_shape_unavailable``,
 # ``app_configuration_invalid`` and ``non_loopback_bind_requires_auth`` come
-# from preparing the app in ``privacy_proxy.serve``.
+# from preparing the app in ``privacy_proxy.serve``; the ``conversation_vault_*``
+# codes come from opening the conversation vault.
 PRIVACY_PROXY_CONFIG_ERROR_CODES: Final = frozenset(
     {
         "api_shape_unavailable",
@@ -242,6 +246,9 @@ PRIVACY_PROXY_CONFIG_ERROR_CODES: Final = frozenset(
         "config_file_too_large",
         "config_file_unreadable",
         "config_not_utf8",
+        "conversation_vault_integrity",
+        "conversation_vault_key_too_short",
+        "conversation_vault_unreadable",
         "credential_file_invalid",
         "environment_setting_invalid",
         "inline_secret",
@@ -468,16 +475,62 @@ class PrivacyProxyConfig:
             return resolve_auth_config(None)
         return resolve_auth_config(_auth_config_from_settings(self.auth))
 
+    def create_conversation_vault(
+        self, *, clock: Optional[Callable[[], float]] = None
+    ) -> Optional[ConversationVault]:
+        """Open the conversation vault the ``[conversation_vault]`` table asks for.
+
+        The key file is read with the shared secret-file rules. The file
+        store is read and every sealed entry's tag checked; nothing is
+        written until a conversation changes.
+
+        Args:
+            clock: Optional wall-clock source, for tests.
+
+        Returns:
+            The vault, or ``None`` when the table leaves it disabled.
+
+        Raises:
+            PrivacyProxyConfigError: The key file cannot be used or holds
+                fewer than 32 bytes, or the vault file cannot be read or fails
+                its integrity check with this key.
+        """
+        settings = self.conversation_vault
+        if not settings.enabled:
+            return None
+        key = None
+        if settings.key_file is not None:
+            key = _read_credential_file(
+                settings.key_file, "/conversation_vault/key_file"
+            ).encode("utf-8")
+        pointer = "/conversation_vault/path"
+        try:
+            return ConversationVault(
+                key=key,
+                ttl_seconds=settings.ttl_seconds,
+                max_conversations=settings.max_conversations,
+                max_entries=settings.max_entries,
+                path=settings.path if settings.store == "file" else None,
+                **({"clock": clock} if clock is not None else {}),
+            )
+        except ConversationVaultError as exc:
+            reason = exc.reason_code
+            if reason == "conversation_vault_key_too_short":
+                pointer = "/conversation_vault/key_file"
+        raise PrivacyProxyConfigError([PrivacyProxyConfigFinding(pointer, reason)])
+
     def create_app_kwargs(self) -> dict[str, Any]:
         """Return keyword arguments for :func:`create_app`.
 
         Returns:
             ``trusted_hosts``, ``operational_limits``, ``limits``,
-            ``auth_config``, ``redaction_model`` and ``policy``. A transport
-            and an extractor are not part of the file.
+            ``auth_config``, ``redaction_model``, ``policy`` and
+            ``conversation_vault``. A transport and an extractor are not part
+            of the file.
 
         Raises:
-            PrivacyProxyConfigError: See :meth:`resolve_auth_config`.
+            PrivacyProxyConfigError: See :meth:`resolve_auth_config` and
+                :meth:`create_conversation_vault`.
         """
         return {
             "trusted_hosts": self.listen.trusted_hosts,
@@ -486,6 +539,7 @@ class PrivacyProxyConfig:
             "auth_config": self.resolve_auth_config(),
             "redaction_model": self.redaction_model,
             "policy": self.policy,
+            "conversation_vault": self.create_conversation_vault(),
         }
 
     def to_dict(self) -> dict[str, Any]:

@@ -199,6 +199,7 @@ def _check_text(report: dict[str, Any]) -> str:
         f"  routes: {', '.join(report['routes'])}",
         f"  redaction model: {config['redaction']['model']}",
         f"  auth: {auth_text}",
+        "  conversation vault: " + _vault_text(report["conversation_vault"]),
         "  transport: "
         + (
             "configured"
@@ -211,6 +212,15 @@ def _check_text(report: dict[str, Any]) -> str:
         for warning in report["warnings"]
     )
     return "\n".join(lines)
+
+
+def _vault_text(vault: dict[str, Any]) -> str:
+    if not vault["enabled"]:
+        return "disabled"
+    return (
+        f"{vault['store']} store ({vault['conversations']} conversations, "
+        f"{vault['entries']} entries)"
+    )
 
 
 __all__ = ["add_proxy_command", "run_check", "run_serve"]

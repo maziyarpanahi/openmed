@@ -46,9 +46,7 @@ API_SHAPE_ROUTES: Final[Mapping[str, tuple[str, ...]]] = {
 }
 """Routes each API shape owns. A shape is served when any route exists."""
 
-PRIVACY_PROXY_WARNING_CODES: Final = frozenset(
-    {"conversation_vault_unavailable", "route_table_not_enforced"}
-)
+PRIVACY_PROXY_WARNING_CODES: Final = frozenset({"route_table_not_enforced"})
 """Codes of non-fatal findings: the key is valid but this build ignores it."""
 
 ProxyRunner = Callable[..., Any]
@@ -85,8 +83,9 @@ class PreparedPrivacyProxy:
 
         Returns:
             A JSON-ready mapping with the effective configuration, listener
-            exposure, credential counts, served routes and warnings. It
-            never holds a credential, a path or request content.
+            exposure, credential counts, served routes, conversation vault
+            counts and warnings. It never holds a credential, a path,
+            a conversation id or request content.
         """
         listen = self.config.listen
         return {
@@ -102,9 +101,20 @@ class PreparedPrivacyProxy:
                 "jwks_key_count": self.jwks_key_count,
             },
             "routes": list(self.routes),
+            "conversation_vault": self._vault_report(),
             "transport_configured": self.transport_configured,
             "findings": [],
             "warnings": [warning.to_dict() for warning in self.warnings],
+        }
+
+    def _vault_report(self) -> dict[str, Any]:
+        vault = self.app.state.privacy_proxy.conversation_vault
+        if vault is None:
+            return {"enabled": False}
+        return {
+            "enabled": True,
+            "store": "file" if vault.persistent else "memory",
+            **vault.stats(),
         }
 
 
@@ -286,12 +296,6 @@ def _unsupported_key_warnings(
     config: PrivacyProxyConfig,
 ) -> tuple[PrivacyProxyConfigFinding, ...]:
     warnings: list[PrivacyProxyConfigFinding] = []
-    if config.conversation_vault.enabled:
-        warnings.append(
-            PrivacyProxyConfigFinding(
-                "/conversation_vault/enabled", "conversation_vault_unavailable"
-            )
-        )
     if config.route_table is not None:
         warnings.append(
             PrivacyProxyConfigFinding("/routes/table", "route_table_not_enforced")
