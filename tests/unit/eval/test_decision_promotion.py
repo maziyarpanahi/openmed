@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 import socket
+from io import BytesIO
 
 import pytest
+from PIL import Image
 
 from openmed.eval.decision_promotion import (
     HOLD,
@@ -28,6 +31,7 @@ from openmed.structured.decision import (
     EncoderDecisionBackend,
     decide,
 )
+from openmed.structured.decision_media import DecisionMedia
 
 CALIBRATION_ID = "site.triage.fixed_choice"
 OPTIONS = ("urgent", "routine")
@@ -218,6 +222,106 @@ def test_declared_option_without_any_example_holds():
     assert compare_decision_pairs(pairs).reasons == (
         "insufficient_option_support_fixed_choice",
     )
+
+
+def test_option_declared_only_where_both_backends_fail_holds():
+    # Both backends fail on the one request that declares "critical".
+    failing = DecisionCalibrationExample(
+        slice_name="synthetic",
+        request=DecisionRequest(
+            mode=DecisionMode.FIXED_CHOICE,
+            input_text="Synthetic outage urgent 0",
+            options=("urgent", "critical"),
+            calibration_id=CALIBRATION_ID,
+        ),
+        expected_choices=("urgent",),
+    )
+
+    def broken(inner):
+        def scorer(text, options, mode):
+            if "outage" in text:
+                raise RuntimeError("synthetic failure")
+            _, _, expected, position = text.split()
+            hit = int(position) < inner
+            return [0.95 if (o == expected) is hit else 0.05 for o in options]
+
+        return scorer
+
+    champion, challenger = backend("old", broken(16)), backend("new", broken(20))
+    live = compare(challenger, champion=champion, cases=[*examples(), failing])
+
+    assert live.verdict == HOLD
+    assert live.reasons == ("insufficient_option_support_fixed_choice",)
+    assert len(live.to_dict()["modes"]["fixed_choice"]["options"]) == 3
+
+    def pair(item):
+        return LabelledDecisionPair(
+            item.expected_choices,
+            *(
+                decide(item.request, backend=b, calibration_profiles=PROFILES)
+                for b in (champion, challenger)
+            ),
+        )
+
+    recorded = compare_decision_pairs([pair(item) for item in [*examples(), failing]])
+
+    assert recorded.verdict == HOLD
+    assert recorded.reasons == ("unknown_options_fixed_choice",)
+
+
+def synthetic_image(shade: int) -> DecisionMedia:
+    buffer = BytesIO()
+    Image.new("L", (2, 2), shade).save(buffer, format="PNG")
+    data = buffer.getvalue()
+    return DecisionMedia(
+        data,
+        media_type="image/png",
+        byte_size=len(data),
+        sha256=hashlib.sha256(data).hexdigest(),
+    )
+
+
+def test_case_identity_covers_the_whole_question():
+    scored = []
+
+    def scorer(text, options, mode):
+        scored.append(text)
+        return [0.95, 0.05]
+
+    def case(**changes):
+        fields = {
+            "mode": DecisionMode.FIXED_CHOICE,
+            "input_text": "Synthetic note",
+            "options": OPTIONS,
+            "calibration_id": CALIBRATION_ID,
+            "instructions": "Synthetic question one",
+            **changes,
+        }
+        return DecisionCalibrationExample(
+            "synthetic", DecisionRequest(**fields), ("urgent",)
+        )
+
+    def run(*cases):
+        same = backend("same", scorer)
+        return compare(same, champion=same, cases=cases).to_dict()
+
+    first = case()
+    other_question = case(instructions="Synthetic question two")
+    described = case(option_descriptions=("Synthetic, today", None))
+
+    pictured = [case(media=(synthetic_image(shade),)) for shade in (0, 255)]
+
+    questions = run(first, other_question, described, *pictured)
+    assert questions["evidence"]["cases"] == 5
+    # Equal outputs for a different question must not give the same record.
+    digests = {run(item)["evidence"]["digest"] for item in (first, other_question)}
+    assert len(digests) == 2
+
+    scored.clear()
+    for copy in (case(timeout_ms=4000), case(input_text="synthetic  NOTE")):
+        with pytest.raises(DecisionPromotionError, match="^duplicate_case$"):
+            run(first, copy)
+    assert not scored
 
 
 def test_thin_evidence_holds_even_when_the_challenger_looks_unsafe():
@@ -493,6 +597,8 @@ def test_invalid_comparisons_fail_with_controlled_codes():
     fails("invalid_pair", lambda: pair(expected=OPTIONS))
     fails("invalid_pair", lambda: pair(expected=("unlisted",)))
     fails("invalid_pair", lambda: pair(challenger=None))
+    fails("invalid_pair", lambda: pair(options="urgent"))
+    fails("pair_mismatch", lambda: pair(options=("urgent", "deferred")))
     fails("invalid_pair", lambda: compare_decision_pairs([first]))
     fails(
         "mixed_backends",

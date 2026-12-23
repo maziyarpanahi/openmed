@@ -50,6 +50,7 @@ from openmed.structured.decision import (
     DecisionCalibrationProfile,
     DecisionError,
     DecisionMode,
+    DecisionRequest,
     DecisionResult,
     DecisionState,
     decide,
@@ -129,12 +130,17 @@ class LabelledDecisionPair:
         challenger: Result of the candidate backend on the same request.
         case_digest: Optional digest that identifies the case. When present
             it is used to refuse duplicates, which would inflate support.
+        options: Options the request declared. Needed only when both results
+            failed, because a failed result does not list them. Without them
+            such a case leaves the declared options unknown, and the verdict
+            is ``HOLD``.
     """
 
     expected_choices: tuple[str, ...] = field(repr=False)
     champion: DecisionResult = field(repr=False)
     challenger: DecisionResult = field(repr=False)
     case_digest: str | None = field(default=None, repr=False)
+    options: tuple[str, ...] = field(default=(), repr=False)
 
     def __post_init__(self) -> None:
         champion, challenger = self.champion, self.challenger
@@ -142,14 +148,16 @@ class LabelledDecisionPair:
             challenger, DecisionResult
         ):
             raise DecisionPromotionError("invalid_pair")
+        for name in ("expected_choices", "options"):
+            values = getattr(self, name)
+            if (
+                isinstance(values, str)
+                or not isinstance(values, Sequence)
+                or not all(isinstance(item, str) for item in values)
+            ):
+                raise DecisionPromotionError("invalid_pair")
+            object.__setattr__(self, name, tuple(values))
         expected = self.expected_choices
-        if (
-            isinstance(expected, str)
-            or not isinstance(expected, Sequence)
-            or not all(isinstance(item, str) for item in expected)
-        ):
-            raise DecisionPromotionError("invalid_pair")
-        object.__setattr__(self, "expected_choices", tuple(expected))
         if champion.mode is not challenger.mode:
             raise DecisionPromotionError("pair_mismatch")
         if champion.mode not in QUALIFIABLE_DECISION_MODES:
@@ -161,15 +169,19 @@ class LabelledDecisionPair:
             or not (self.case_digest is None or isinstance(self.case_digest, str))
         ):
             raise DecisionPromotionError("invalid_pair")
-        options = [_options(result) for result in (champion, challenger)]
-        if all(options) and options[0] != options[1]:
+        declared = {
+            options
+            for options in (self.options, _options(champion), _options(challenger))
+            if options
+        }
+        if len(declared) > 1:
             raise DecisionPromotionError("pair_mismatch")
-        for result, declared in zip((champion, challenger), options, strict=True):
+        if not all(set(expected) <= set(options) for options in declared):
+            raise DecisionPromotionError("invalid_pair")
+        for result in (champion, challenger):
             if result.state is DecisionState.DENIED:
                 # An access refusal says nothing about the backend.
                 raise DecisionPromotionError("denied_result")
-            if declared and not set(expected) <= set(declared):
-                raise DecisionPromotionError("invalid_pair")
             if result.state is DecisionState.SUCCESS and result.confidence is None:
                 raise DecisionPromotionError("invalid_pair")
 
@@ -295,6 +307,9 @@ def compare_decision_backends(
         for profiles in (champion_profiles, challenger_profiles):
             if example.request.calibration_id not in profiles:
                 raise DecisionPromotionError("calibration_unavailable")
+    digests = [_case_digest(example.request) for example in cases]
+    if len(set(digests)) != len(digests):
+        raise DecisionPromotionError("duplicate_case")
     pairs = [
         LabelledDecisionPair(
             expected_choices=example.expected_choices,
@@ -308,17 +323,10 @@ def compare_decision_backends(
                 backend=challenger,
                 calibration_profiles=challenger_profiles,
             ),
-            case_digest=_digest(
-                _canonical(
-                    [
-                        example.request.mode.value,
-                        _normalize(example.request.input_text),
-                        sorted(_normalize(item) for item in example.request.options),
-                    ]
-                )
-            ),
+            case_digest=digest,
+            options=example.request.options,
         )
-        for example in cases
+        for example, digest in zip(cases, digests, strict=True)
     ]
     return compare_decision_pairs(pairs, policy=policy)
 
@@ -366,6 +374,8 @@ def compare_decision_pairs(
         if not group:
             continue
         support = _support(group)
+        if not all(_declared(pair) for pair in group):
+            evidence_gaps.append(f"unknown_options_{mode.value}")
         champion = _metrics(group, [pair.champion for pair in group], support)
         challenger = _metrics(group, [pair.challenger for pair in group], support)
         if min(support.values()) < policy.min_examples_per_option:
@@ -434,10 +444,40 @@ def _options(result: DecisionResult) -> tuple[str, ...]:
     return tuple(str(item["option"]) for item in result.option_scores)
 
 
+def _declared(pair: LabelledDecisionPair) -> tuple[str, ...]:
+    return pair.options or _options(pair.champion) or _options(pair.challenger)
+
+
+def _case_digest(request: DecisionRequest) -> str:
+    """Identify a case by everything that can change its correct answer.
+
+    Identifiers, timeouts and access fields are left out, so a copy that
+    differs only in those is still a duplicate.
+    """
+    descriptions = request.option_descriptions or (None,) * len(request.options)
+    return _digest(
+        _canonical(
+            [
+                request.mode.value,
+                request.input_format.value,
+                _normalize(request.input_text),
+                _normalize(request.instructions or ""),
+                sorted(
+                    [_normalize(option), _normalize(description or "")]
+                    for option, description in zip(
+                        request.options, descriptions, strict=True
+                    )
+                ),
+                [item.sha256 for item in request.media],
+            ]
+        )
+    )
+
+
 def _support(group: Sequence[LabelledDecisionPair]) -> Counter[str]:
     support: Counter[str] = Counter()
     for pair in group:
-        for option in _options(pair.champion) or _options(pair.challenger):
+        for option in _declared(pair):
             support[_normalize(option)] += 0
         support.update({_normalize(choice) for choice in pair.expected_choices})
     return support
@@ -612,13 +652,13 @@ def _evidence_digest(cases: Sequence[LabelledDecisionPair]) -> str:
                         pair.case_digest,
                         pair.champion.mode.value,
                         sorted(pair.expected_choices),
+                        list(_declared(pair)),
                         *(
                             [
                                 result.state.value,
                                 result.code,
                                 list(result.choices),
                                 result.confidence,
-                                list(_options(result)),
                             ]
                             for result in (pair.champion, pair.challenger)
                         ),

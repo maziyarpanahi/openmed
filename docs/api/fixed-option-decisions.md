@@ -604,8 +604,11 @@ qualify both backends under the same `--calibration-id`. Like `decide`, the
 call needs an acknowledged clinician review scope. If both backends have
 already answered the same requests, for example in shadow operation, pass
 `LabelledDecisionPair` items to `compare_decision_pairs` instead. Give each
-pair a `case_digest` if you want duplicate cases refused;
-`compare_decision_backends` always refuses them.
+pair a `case_digest` if you want duplicate cases refused, and the request's
+`options` when both backends failed on it, because failed results do not list
+them. `compare_decision_backends` does both. It treats two examples as the same
+case when their mode, input, instructions, options, option descriptions and
+media match.
 
 Metrics are computed per decision mode, so one mode cannot hide a regression
 in another. An answer is correct when the selected choices equal the expected
@@ -627,7 +630,8 @@ this order:
 
 1. `HOLD` when any declared option has fewer than `min_examples_per_option`
    cases (default 20), with the reason `insufficient_option_support_<mode>`,
-   or when either backend answered nothing (`no_answered_cases_<mode>`).
+   when either backend answered nothing (`no_answered_cases_<mode>`), or when
+   the options of a pair are unknown (`unknown_options_<mode>`).
    Regressions are still listed among the reasons.
 2. `REJECT` on any regression marked `REJECT` above.
 3. `HOLD` on any other regression.
