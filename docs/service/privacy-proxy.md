@@ -131,9 +131,9 @@ replacement map.
 | 400 | `bad_request` | Untrusted `Host` header (shared service envelope) |
 | 401 / 403 / 429 | `authentication_required`, `invalid_credentials`, `forbidden`, `auth_rate_limited` | Shared service auth envelope |
 | 413 | `request_size_exceeded` | Body over the byte limit (shared operational-limit envelope) |
-| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid` |
+| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid`, `reasoning_effort_invalid` |
 | 413 | `privacy_proxy_limit_exceeded` | `message_count_exceeded`, `text_length_exceeded` |
-| 400 | `privacy_proxy_redaction_failed` | `redaction_failed`, `outbound_tripwire_detected`, `placeholder_collision` and policy reasons |
+| 400 | `privacy_proxy_redaction_failed` | `redaction_failed`, `outbound_tripwire_detected`, `placeholder_collision`, `thinking_block_contains_identifier` (Messages) and policy reasons |
 | 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response`, `upstream_stream_error` (Messages streams) |
 | 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk` and restoration reasons |
 | 502 | `privacy_proxy_error` | `privacy_proxy_error` (unexpected failure) |
@@ -171,9 +171,11 @@ same way as on the chat route. Transport metadata carries `"api": "messages"`.
 Invalid requests return HTTP 400 with a stable `reason` such as
 `max_tokens_invalid`, `messages_required` or `message_role_invalid`, and no
 request text. Until their redaction rules exist, the route fails closed on
-non-text content blocks (`content_block_unsupported`) and on top-level
+other content blocks (`content_block_unsupported`) and on top-level
 `tools` or `tool_choice` (`tools_unsupported`), so a tool schema is never
-rewritten by the detector. The message-count and text-length limits apply here too.
+rewritten by the detector. Signed `thinking` and `redacted_thinking` blocks
+on `assistant` turns are accepted; see
+[Reasoning and thinking](#reasoning-and-thinking). The message-count and text-length limits apply here too.
 Inbound `x-api-key` and `Authorization` headers are never passed to the
 transport.
 
@@ -275,6 +277,62 @@ dropped), `invalid_stream_chunk` (a malformed or out-of-order event, or
 (a `tool_use` input longer than 4,194,304 characters) and `stream_duration_exceeded`.
 The response status is already `200` by then, so clients must read the error
 event. Chat-completions streaming is unchanged.
+
+## Reasoning and thinking
+
+The proxy never creates, edits or summarizes model reasoning. It follows one
+rule per API shape, because the two shapes protect reasoning differently.
+
+**Messages `thinking` blocks are signed, so they pass through untouched.** The
+upstream signs each `thinking` block over the text it produced, and it only
+ever saw redacted text, so a genuine block holds placeholders rather than
+identifiers. Rewriting the text would invalidate the signature and break
+multi-turn tool use. So the proxy:
+
+- accepts `thinking` (with string `thinking` and `signature`) and
+  `redacted_thinking` (with string `data`) blocks on `assistant` turns only,
+  and refuses them elsewhere with `content_block_unsupported`;
+- forwards them byte-identical, never redacting them or restoring
+  placeholders inside them, in requests, responses and streams
+  (`thinking_delta` and `signature_delta` events pass through as they arrive),
+  so clients see placeholders inside thinking;
+- runs the outbound tripwire over a client-supplied `thinking` text and
+  refuses the request with HTTP 400 `thinking_block_contains_identifier`
+  instead of editing it;
+- treats `redacted_thinking.data` as opaque and never decodes or scans it.
+
+The top-level `thinking` request setting, such as
+`{"type": "enabled", "budget_tokens": 1024}`, is forwarded unchanged like
+`model`. It may hold only lowercase tokens and numbers; anything else returns
+`thinking_invalid`.
+
+Placeholders are request-scoped, so a placeholder inside an earlier turn's
+thinking block does not match the new placeholders of a later turn. The
+upstream sees both, and a later reply that repeats an earlier turn's
+placeholder in a `text` block is rejected as `unknown_placeholder`.
+
+**OpenAI-compatible reasoning fields carry no signature, so they can be
+restored.** Some OpenAI-compatible servers return unsigned reasoning text in
+`reasoning_content` or `reasoning` next to `content`. The `reasoning_fields`
+argument of `create_app` chooses how the chat route treats them:
+
+| Mode | Responses | Requests |
+| --- | --- | --- |
+| `restore` (default) | Placeholders are restored like `content`. Streams keep one buffer per choice and field, so a placeholder split across deltas is restored once. | Assistant messages are redacted like `content`. |
+| `drop` | The fields are removed from each choice before restoration, and a stream chunk left empty is skipped. | The fields are removed from assistant messages before redaction and are never sent upstream. |
+
+```python
+app = create_app(transport=local_transport, reasoning_fields="drop")
+```
+
+`reasoning_effort` is forwarded unchanged like `model` and must be a lowercase
+token such as `"low"` or `"high"`; anything else returns
+`reasoning_effort_invalid`.
+
+Thinking and reasoning text never enters proxy error bodies or stream error
+events. The proxy records only the number of thinking blocks it passed
+through, as `thinking_block_count` on the prepared request and in transport
+metadata.
 
 This is a privacy boundary, not a compliance certification or a clinical
 decision system. Use synthetic fixtures in development and validate residual

@@ -4,9 +4,15 @@ Validates a ``POST /v1/messages`` request and redacts its ``system`` text and
 ``text`` content blocks through the same detector, tripwire and placeholder
 map as the chat-completions route.  ``model``, ``role``, ``type``,
 ``stop_sequences`` and numeric fields are forwarded unchanged; other string
-fields such as ``metadata`` are redacted like the chat route.  Non-text
-content blocks are refused until their redaction rules exist, so no
-unredacted image, document, tool or thinking payload reaches a transport.
+fields such as ``metadata`` are redacted like the chat route.  Other
+non-text content blocks are refused until their redaction rules exist, so no
+unredacted image, document or tool payload reaches a transport.
+
+Signed ``thinking`` and ``redacted_thinking`` blocks on ``assistant`` turns
+are forwarded byte-identical, because their signature covers the redacted
+text the upstream produced.  The proxy never redacts or restores them.  A
+client-supplied ``thinking`` text that trips the outbound tripwire is refused
+instead of edited, and ``redacted_thinking.data`` is opaque and never decoded.
 
 Responses are restored into the Messages ``message`` shape.  Placeholders are
 restored only in ``text`` blocks and in the string leaves of ``tool_use``
@@ -36,16 +42,20 @@ from typing import Any, Optional
 from ..privacy_gateway import (
     PrivacyGatewayError,
     PrivacyGatewayTransportResponse,
+    coerce_gateway_entities,
     sha256_text,
 )
 from .app import (
+    _SETTING_TOKEN,
     PrivacyProxy,
     PrivacyProxyError,
+    PrivacyProxyRedactionError,
     PrivacyProxyRequestError,
     PrivacyProxyResponseError,
     PrivacyProxyTransportError,
     RedactedChatRequest,
     _bounded_items,
+    _call_detector,
     _enforce_request_limits,
     _error_payload,
     _IncrementalRestorer,
@@ -61,7 +71,9 @@ MESSAGES_COMPATIBILITY_PATH = "/messages"
 MESSAGES_API = "messages"
 _ROLES = frozenset({"user", "assistant"})
 # Forwarded verbatim; every other top-level string leaf is redacted.
-_UNTOUCHED_FIELDS = frozenset({"model", "stop_sequences", "stream"})
+# ``thinking`` is the request's extended-thinking setting, validated as tokens
+# and numbers only, not a content block.
+_UNTOUCHED_FIELDS = frozenset({"model", "stop_sequences", "stream", "thinking"})
 # Tool definitions are contract, not content (#5124); refused until #5518's rule lands here.
 _TOOL_FIELDS = ("tools", "tool_choice")
 MESSAGE_TYPE = "message"
@@ -70,6 +82,14 @@ DEFAULT_STOP_REASON = "end_turn"
 # ``thinking``, are returned exactly as the transport produced them.
 _TEXT_BLOCK = "text"
 _TOOL_USE_BLOCK = "tool_use"
+_THINKING_BLOCK = "thinking"
+_REDACTED_THINKING_BLOCK = "redacted_thinking"
+# Signed reasoning blocks accepted on assistant turns and forwarded unchanged,
+# with the string fields each must carry.
+_SIGNED_THINKING_FIELDS = {
+    _THINKING_BLOCK: ("thinking", "signature"),
+    _REDACTED_THINKING_BLOCK: ("data",),
+}
 # OpenAI-style finish reasons a plain transport may report, mapped to the
 # Messages stop reason a client expects.  Anything else ends the turn.
 _FINISH_REASON_STOP_REASONS = {"length": "max_tokens"}
@@ -101,6 +121,8 @@ def validate_messages_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         raise PrivacyProxyRequestError(reason_code="stream_invalid")
     if any(field in payload for field in _TOOL_FIELDS):
         raise PrivacyProxyRequestError(reason_code="tools_unsupported")
+    if "thinking" in payload:
+        _validate_thinking_config(payload["thinking"])
 
     messages = payload.get("messages")
     if not isinstance(messages, list) or not messages:
@@ -112,7 +134,7 @@ def validate_messages_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
             raise PrivacyProxyRequestError(reason_code="message_role_invalid")
         if "content" not in message:
             raise PrivacyProxyRequestError(reason_code="message_content_required")
-        _validate_content(message["content"])
+        _validate_content(message["content"], role=message["role"])
 
     if "system" in payload:
         _validate_content(payload["system"], field="system")
@@ -144,17 +166,33 @@ def prepare_messages_request(
         else _walk_json_strings(value, redact, (key,))
         for key, value in normalized.items()
     }
+
+    def check_thinking(text: str) -> None:
+        _refuse_identifier_in_thinking(proxy, text)
+
     if "system" in normalized:
-        redacted["system"] = _redact_content(normalized["system"], ("system",), redact)
+        redacted["system"] = _redact_content(
+            normalized["system"], ("system",), redact, check_thinking
+        )
     redacted["messages"] = [
         {
             **message,
             "content": _redact_content(
-                message["content"], ("messages", str(index), "content"), redact
+                message["content"],
+                ("messages", str(index), "content"),
+                redact,
+                check_thinking,
             ),
         }
         for index, message in enumerate(normalized["messages"])
     ]
+    thinking_blocks = sum(
+        1
+        for message in normalized["messages"]
+        if isinstance(message["content"], list)
+        for block in message["content"]
+        if block["type"] in _SIGNED_THINKING_FIELDS
+    )
 
     model = str(normalized["model"])
     digest = sha256_text(f"{request_id}:{model}")
@@ -167,6 +205,7 @@ def prepare_messages_request(
         stream=bool(normalized.get("stream", False)),
         placeholder_map=placeholder_map,
         api=MESSAGES_API,
+        thinking_block_count=thinking_blocks,
     )
 
 
@@ -964,7 +1003,12 @@ def _input_json_delta_event(index: int, partial_json: str) -> MessagesStreamEven
     )
 
 
-def _validate_content(content: Any, *, field: str = "content") -> None:
+def _validate_content(
+    content: Any,
+    *,
+    field: str = "content",
+    role: Optional[str] = None,
+) -> None:
     if isinstance(content, str):
         return
     if not isinstance(content, list) or not content:
@@ -972,23 +1016,77 @@ def _validate_content(content: Any, *, field: str = "content") -> None:
     for block in content:
         if not isinstance(block, Mapping) or not isinstance(block.get("type"), str):
             raise PrivacyProxyRequestError(reason_code="content_block_invalid")
-        if block["type"] != "text":
+        block_type = block["type"]
+        if block_type in _SIGNED_THINKING_FIELDS and role == "assistant":
+            required = _SIGNED_THINKING_FIELDS[block_type]
+        elif block_type == _TEXT_BLOCK:
+            required = ("text",)
+        else:
             raise PrivacyProxyRequestError(reason_code="content_block_unsupported")
-        if not isinstance(block.get("text"), str):
+        if not all(isinstance(block.get(name), str) for name in required):
             raise PrivacyProxyRequestError(reason_code="content_block_invalid")
+
+
+def _validate_thinking_config(value: Any) -> None:
+    """Accept the extended-thinking setting only as tokens and numbers."""
+    if not isinstance(value, Mapping):
+        raise PrivacyProxyRequestError(reason_code="thinking_invalid")
+    for item in value.values():
+        if item is None or isinstance(item, (bool, int)):
+            continue
+        if isinstance(item, str) and _SETTING_TOKEN.fullmatch(item):
+            continue
+        raise PrivacyProxyRequestError(reason_code="thinking_invalid")
+
+
+def _refuse_identifier_in_thinking(proxy: PrivacyProxy, text: str) -> None:
+    """Refuse a thinking block whose text trips the outbound tripwire.
+
+    Upstream only ever saw redacted text, so a genuine block holds placeholders,
+    not identifiers.  Editing the text would invalidate its signature, so a hit
+    refuses the request instead.  The text itself never enters the error.
+    """
+    if not text:
+        return
+    try:
+        residual = _call_detector(
+            proxy.tripwire_extractor,
+            text,
+            model_name=proxy.redaction_model,
+            confidence_threshold=0.0,
+            use_smart_merging=True,
+            lang="en",
+            normalize_accents=None,
+        )
+        entities = coerce_gateway_entities(residual, text)
+    except Exception:
+        raise PrivacyProxyRedactionError() from None
+    if entities:
+        raise PrivacyProxyRedactionError(
+            reason_code="thinking_block_contains_identifier"
+        )
 
 
 def _redact_content(
     content: Any,
     path: tuple[str, ...],
     redact: Callable[[str, tuple[str, ...]], str],
+    check_thinking: Callable[[str], None],
 ) -> Any:
     if isinstance(content, str):
         return redact(content, path)
-    return [
-        {**block, "text": redact(block["text"], (*path, str(index), "text"))}
-        for index, block in enumerate(content)
-    ]
+    blocks: list[Any] = []
+    for index, block in enumerate(content):
+        if block["type"] == _THINKING_BLOCK:
+            check_thinking(block["thinking"])
+            blocks.append(dict(block))
+        elif block["type"] == _REDACTED_THINKING_BLOCK:
+            blocks.append(dict(block))
+        else:
+            blocks.append(
+                {**block, "text": redact(block["text"], (*path, str(index), "text"))}
+            )
+    return blocks
 
 
 __all__ = [
