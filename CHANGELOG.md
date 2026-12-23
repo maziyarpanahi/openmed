@@ -242,6 +242,20 @@ been recorded yet.
   non-loopback listener. OpenMed 5.0 will refuse that bind. For remote access,
   place the loopback listener behind an authenticated reverse proxy (#5269).
 
+### Fixed
+
+- Keep `request_limits_from_env`, `request_body_read_limits_from_env`,
+  `service_log_config_from_env` and `service_tracing_from_env` importable from
+  `openmed.service.app`, as the 4.2-to-4.3 migration guide documents. The
+  settings-registry change had dropped these 4.2 import paths. They warn on
+  call and leave in 5.0 with their home modules.
+- The release API-surface diff now counts members a public class inherits
+  from a base class in the same module. Moving `HashChainAuditLog`'s methods
+  onto a private base is no longer reported as a removal.
+- The SDK readiness check accepts a first intended-use declaration
+  (`capability` with its registered `regulatory_tier`) on an unchanged model
+  row. Changing a classification a row already carries still fails the check.
+
 ### Security
 
 - Lock Transformers 5.27.1 (CVE-2026-145808), Docutils 0.23.2

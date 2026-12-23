@@ -163,6 +163,7 @@ from .logging import (
     _service_log_config_from_env,
     current_request_id,
     request_scope_path,
+    service_log_config_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
     set_access_log_brief,
     set_access_log_grounding,
     set_access_log_model_name,
@@ -225,6 +226,8 @@ from .request_limits import (
     _request_body_read_limits_from_env,
     _request_limits_from_env,
     connection_rejection_count,
+    request_body_read_limits_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
+    request_limits_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
 )
 from .request_signing import install_request_signing
 from .resilience import CircuitBreakerOpenError, circuit_breaker_details
@@ -296,6 +299,7 @@ from .tracing import (
     _service_tracing_from_env,
     operational_trace_attributes,
     result_summary_attributes,
+    service_tracing_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
     set_current_span_attributes,
     trace_service_stage,
 )
