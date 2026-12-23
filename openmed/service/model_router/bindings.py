@@ -37,6 +37,7 @@ from openmed.service.model_router.fallback import (
     provider_circuit_key,
 )
 from openmed.service.model_router.providers import (
+    PROVIDER_REASON_CODES,
     ApiShape,
     EgressClass,
     ModelProviderError,
@@ -66,10 +67,14 @@ BINDING_REASON_CODES: Final = frozenset(
 )
 """Reason codes a binding adds when a route allows a call it cannot serve."""
 
-MODEL_ROUTE_DENIED_REASON_CODES: Final = ROUTE_DECISION_REASON_CODES | (
-    BINDING_REASON_CODES
+MODEL_ROUTE_DENIED_REASON_CODES: Final = (
+    ROUTE_DECISION_REASON_CODES | BINDING_REASON_CODES | PROVIDER_REASON_CODES
 )
-"""Every reason code a :class:`ModelRouteDenied` can carry."""
+"""Every reason code a :class:`ModelRouteDenied` can carry.
+
+Provider reason codes cover a provider derived from configuration, such as a
+legacy endpoint variable, that cannot be declared.
+"""
 
 TransportFactory = Callable[[ProviderSpec], Optional[Any]]
 
@@ -82,9 +87,9 @@ class ModelRouteDenied(PolicyError):
     attached.
 
     Args:
-        reason_code: A route decision reason code, or one of
-            :data:`BINDING_REASON_CODES`. Any other value is reported as
-            ``no_route``.
+        reason_code: A route decision reason code, one of
+            :data:`BINDING_REASON_CODES`, or a provider reason code. Any other
+            value is reported as ``no_route``.
         decision: The decision that refused the call, or that allowed a call
             no transport can serve.
 
@@ -372,7 +377,7 @@ def injected_transport_table(
         api_shape=ApiShape.OPENMED_LOCAL,
         egress_class=EgressClass.LOCAL_ONLY,
     )
-    return _single_provider_table(
+    return single_provider_table(
         provider,
         route_id=INJECTED_TRANSPORT_PROVIDER_ID,
         surface=surface,
@@ -380,13 +385,31 @@ def injected_transport_table(
     )
 
 
-def _single_provider_table(
+def single_provider_table(
     provider: ProviderSpec,
     *,
     route_id: str,
     surface: RouteSurface | str,
-    data_class: DataClass | str,
+    data_class: DataClass | str = DataClass.REDACTED_TEXT,
 ) -> RouteTable:
+    """Return a table with one provider and one route to it.
+
+    Configurations that predate route tables translate to this shape.
+
+    Args:
+        provider: The only declared provider.
+        route_id: Id of the only route.
+        surface: Surface the route serves.
+        data_class: Most sensitive data class the route accepts.
+
+    Returns:
+        A table whose route serves every task and model alias on
+        ``surface``.
+
+    Raises:
+        ModelRouteError: If the route id, surface or data class is invalid.
+    """
+
     route = ModelRoute(
         route_id=route_id,
         surface=surface,
@@ -407,4 +430,5 @@ __all__ = [
     "RouteBinding",
     "RoutedTransport",
     "injected_transport_table",
+    "single_provider_table",
 ]

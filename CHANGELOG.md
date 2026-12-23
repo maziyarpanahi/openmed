@@ -69,6 +69,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `openmed.service.model_router.bindings` adds `RouteBinding`,
   `RoutedTransport.run` and the value-free `ModelRouteDenied` error that the
   other surfaces reuse (#5143).
+- Route `POST /privacy-gateway/complete` through the model router: the
+  endpoint resolves a `RouteDecision` on the `gateway` surface, with the task
+  from the `x-openmed-task` header, before any transport call, taking the
+  transport from `app.state.model_route_table` (with
+  `app.state.model_route_transports`, sharing the runtime's circuit
+  breakers), then an injected `app.state.privacy_gateway_transport` (the
+  `local_only` provider `injected-transport`), then
+  `OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT`, which becomes the single
+  `public_internet` provider `legacy-privacy-gateway` whose route accepts
+  only redacted text. A denied route, including `offline_mode`, returns
+  `503 privacy_gateway_not_configured` with the router's reason code and
+  makes no network call (#5144).
 
 ## [4.3.0] - 2026-12-22
 
