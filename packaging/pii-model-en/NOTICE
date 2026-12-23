@@ -1,0 +1,52 @@
+openmed-pii-model-en NOTICE
+===========================
+
+This distribution packages an English PII token-classification model in ONNX
+format for the OpenMed `openmed[pii]` install. The packaging code and this
+notice are licensed under Apache-2.0 (see LICENSE). The model files are
+redistributed unmodified from the pinned Hugging Face revision recorded in
+openmed_pii_model_en/manifest.json, together with their sha256 digests.
+
+Bundled model
+-------------
+
+Name: OpenMed PII ClinicalE5 Small 33M v1 (ONNX INT8 export)
+Source: https://huggingface.co/OpenMed/OpenMed-PII-ClinicalE5-Small-33M-v1-onnx-android
+Revision: 79f7db205869b1be4be23ac4f42aa95bdedc5aee
+License: Apache-2.0
+Files: model_int8.onnx, config.json, id2label.json, openmed-onnx.json,
+tokenizer.json, tokenizer_config.json, README.md (model card)
+
+Fine-tuned from:
+Name: OpenMed PII ClinicalE5 Small 33M v1
+Source: https://huggingface.co/OpenMed/OpenMed-PII-ClinicalE5-Small-33M-v1
+Revision: 2ea947130eb28d610ceb96472af0b694fce9c344
+License: Apache-2.0
+
+Base model
+----------
+
+Name: e5-small-v2
+Source: https://huggingface.co/intfloat/e5-small-v2
+Revision: ffb93f3bd4047442299a41ebb6fa998a38507c52
+License: MIT. The upstream MIT notice applies to the base model weights from
+which the bundled model was derived; see the source repository for the
+copyright statement.
+
+Training data attribution
+-------------------------
+
+Name: Nemotron-PII
+Source: https://huggingface.co/datasets/nvidia/Nemotron-PII
+Revision: b70ffaf5ff39e079776134c5bf4381f00a9fd1ed
+License: CC-BY-4.0
+Usage: Synthetic training data for the fine-tuned model. No dataset records are
+included in this distribution.
+
+Qualification
+-------------
+
+This model has not passed the OpenMed bundled-model qualification gate. See
+docs/release/pii-bundled-model.md in the OpenMed repository for the measured
+recall, leakage and size evidence. Review that report before relying on this
+package as a default de-identification model.
