@@ -955,3 +955,57 @@ def test_empty_required_uid_is_refused_before_writing(tmp_path):
     ):
         deidentify_dicom_headers(source)
     assert source.read_bytes() == original
+
+
+def test_empty_optional_uids_stay_empty_and_others_are_remapped(tmp_path):
+    source = _write_synthetic_dicom(tmp_path / "empty-optional-uid.dcm")
+    dataset = pydicom.dcmread(source)
+    dataset.StorageMediaFileSetUID = ""
+    dataset.ReferencedFrameOfReferenceUID = ""
+    dataset.FailedSOPInstanceUIDList = [SOP_UID, "", SERIES_UID]
+    dataset.save_as(source, enforce_file_format=True)
+
+    deidentify_dicom_headers(source)
+
+    cleaned = pydicom.dcmread(source)
+    assert cleaned.StorageMediaFileSetUID == ""
+    assert cleaned.ReferencedFrameOfReferenceUID == ""
+    assert cleaned.SOPInstanceUID not in {"", SOP_UID}
+    assert cleaned.SeriesInstanceUID not in {"", SERIES_UID}
+    assert list(cleaned.FailedSOPInstanceUIDList) == [
+        cleaned.SOPInstanceUID,
+        "",
+        cleaned.SeriesInstanceUID,
+    ]
+
+
+@pytest.mark.parametrize(
+    "keyword", ["SOPInstanceUID", "StudyInstanceUID", "SeriesInstanceUID"]
+)
+def test_empty_instance_identity_uids_are_still_refused(tmp_path, keyword):
+    source = _write_synthetic_dicom(tmp_path / "empty-identity-uid.dcm")
+    dataset = pydicom.dcmread(source)
+    setattr(dataset, keyword, "")
+    dataset.save_as(source, enforce_file_format=True)
+    original = source.read_bytes()
+    with pytest.raises(
+        dicom_module.DicomDeidentificationError, match="profile_uid_invalid"
+    ):
+        deidentify_dicom_headers(source)
+    assert source.read_bytes() == original
+
+
+@pytest.mark.filterwarnings("ignore:Invalid value for VR UI:UserWarning")
+def test_malformed_non_empty_uid_never_survives_next_to_empty_uids(tmp_path):
+    source = _write_synthetic_dicom(tmp_path / "malformed-uid.dcm")
+    dataset = pydicom.dcmread(source)
+    dataset.StorageMediaFileSetUID = ""
+    dataset.FrameOfReferenceUID = "MRN-12345"
+    dataset.save_as(source, enforce_file_format=True)
+
+    deidentify_dicom_headers(source)
+
+    cleaned = pydicom.dcmread(source)
+    assert cleaned.StorageMediaFileSetUID == ""
+    assert cleaned.FrameOfReferenceUID.startswith("2.25.")
+    assert b"MRN-12345" not in source.read_bytes()

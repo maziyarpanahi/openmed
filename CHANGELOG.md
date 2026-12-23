@@ -1010,6 +1010,11 @@ remains a separate qualification check.
 
 ### Fixed
 
+- Keep empty DICOM UID values empty during header de-identification instead
+  of refusing the file with `profile_uid_invalid`. DICOM allows zero-length
+  Type 2 and Type 3 UIDs such as `StorageMediaFileSetUID` and
+  `ReferencedFrameOfReferenceUID`. An empty `SOPInstanceUID`,
+  `StudyInstanceUID` or `SeriesInstanceUID` is still refused (#6003).
 - Keep the `hf`, `mlx`, `onnx-runtime` and `edge-sbc` extras on `tokenizers`
   0.x. tokenizers 1.0 removed the encoding, padding and truncation methods
   that ONNX inference, zero-shot export and the GLiClass decision loader
