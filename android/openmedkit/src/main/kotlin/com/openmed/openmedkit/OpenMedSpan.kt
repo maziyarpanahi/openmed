@@ -1,5 +1,7 @@
 package com.openmed.openmedkit
 
+import com.openmed.openmedkit.evidence.EvidenceRef
+
 /**
  * On-device view of the canonical OpenMed span record (OM-027 section 4.3).
  *
@@ -21,6 +23,9 @@ package com.openmed.openmedkit
  * @property score Model confidence in `[0.0, 1.0]`.
  * @property schemaVersion On-device span schema version; must equal
  *   [SCHEMA_VERSION].
+ * @property evidence Value-free [EvidenceRef] locators saying where the span
+ *   came from. [fromEntityPrediction] attaches one `text_span` locator whose
+ *   digest is a keyed hash of [text]; the text itself is never stored in it.
  */
 data class OpenMedSpan(
     val start: Int,
@@ -30,6 +35,7 @@ data class OpenMedSpan(
     val canonicalLabel: String,
     val score: Float,
     val schemaVersion: Int = SCHEMA_VERSION,
+    val evidence: List<EvidenceRef> = emptyList(),
 ) {
     // Invalid fields throw OpenMedArgumentException (input_error), an
     // IllegalArgumentException whose message carries offsets but never text.
@@ -65,7 +71,9 @@ data class OpenMedSpan(
         /**
          * Build an [OpenMedSpan] from an [EntityPrediction]. The canonical
          * label defaults to the raw model [EntityPrediction.label]; pass
-         * [canonicalLabel] explicitly to attach a normalized label.
+         * [canonicalLabel] explicitly to attach a normalized label. A
+         * non-empty span gets one `text_span` [EvidenceRef] for its range,
+         * keyed with a per-process key like Python's per-pipeline key.
          */
         fun fromEntityPrediction(
             prediction: EntityPrediction,
@@ -78,6 +86,13 @@ data class OpenMedSpan(
                 rawLabel = prediction.label,
                 canonicalLabel = canonicalLabel,
                 score = prediction.confidence,
+                evidence = listOfNotNull(
+                    EvidenceRef.processTextLocatorForSurface(
+                        surface = prediction.text,
+                        start = prediction.start,
+                        end = prediction.end,
+                    ),
+                ),
             )
     }
 }

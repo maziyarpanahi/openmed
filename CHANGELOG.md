@@ -15,6 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed ledger entry does not link to a section of it. The removals ledger
   accepts a `removed` status for entries that 5.0 deleted (#5099).
 
+### Changed
+
+- The Android kit types span evidence as `EvidenceRef` locators:
+  `OpenMedContractSpan.evidence` is `List<EvidenceRef>` instead of a
+  `JsonObject`, `OpenMedSpan`, `deid.OpenMedSpan` and `DeidentifiedSpanAction`
+  gain an `evidence` list, the de-identification paths attach one keyed
+  `text_span` locator per span, and a stored 4.x span still decodes with an
+  empty list and a `LEGACY_MAPPING` decoding note. Shared vectors in
+  `tests/fixtures/parity/evidence_ref_v1.json` (#6008).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

@@ -39,6 +39,7 @@ on:
       - 'openmed/core/schemas/json/model_lifecycle_event.schema.json'
       - 'tests/fixtures/parity/error_codes_v1.json'
       - 'tests/fixtures/parity/date_shift_v1.json'
+      - 'tests/fixtures/parity/evidence_ref_v1.json'
       - 'tests/fixtures/parity/identifier_validators_v1.json'
       - 'tests/fixtures/parity/safety_primitives_v1.json'
       - 'tests/fixtures/parity/tokenizer/**'
@@ -87,6 +88,7 @@ on:
       - 'openmed/core/schemas/json/model_lifecycle_event.schema.json'
       - 'tests/fixtures/parity/error_codes_v1.json'
       - 'tests/fixtures/parity/date_shift_v1.json'
+      - 'tests/fixtures/parity/evidence_ref_v1.json'
       - 'tests/fixtures/parity/identifier_validators_v1.json'
       - 'tests/fixtures/parity/safety_primitives_v1.json'
       - 'tests/fixtures/parity/tokenizer/**'
@@ -228,6 +230,7 @@ jobs:
         --tests '*ModelDownloaderTest'
         --tests '*ErrorCodeParityTest'
         --tests '*DateShiftParityTest'
+        --tests '*EvidenceRefParityTest'
         --tests '*IdentifierValidatorParityTest'
         --tests '*OpenMedDisclaimerTest'
         --stacktrace

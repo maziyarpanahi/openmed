@@ -406,6 +406,53 @@
       }
     },
     {
+      "id": "evidence_ref_v1",
+      "path": "tests/fixtures/parity/evidence_ref_v1.json",
+      "sha256": "2cf54e8be8687bbd949e2a77f3104f994a3302b95d51183016390442806003aa",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "valid",
+          "id_field": "id"
+        },
+        {
+          "key": "invalid",
+          "id_field": "id"
+        },
+        {
+          "key": "text_locators",
+          "id_field": "id"
+        },
+        {
+          "key": "legacy_spans",
+          "id_field": "id"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/parity/test_evidence_ref_vectors.py"
+          ]
+        },
+        "swift": {
+          "status": "not_applicable",
+          "reason": "OpenMedKit for Swift types span evidence in #6007, which adds its consumer."
+        },
+        "kotlin": {
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/parity/EvidenceRefParityTest.kt"
+          ]
+        },
+        "web": {
+          "status": "not_applicable",
+          "reason": "The web kit types span evidence in #5104, which adds its consumer."
+        }
+      }
+    },
+    {
       "id": "expected_spans",
       "path": "fixtures/parity/expected_spans.json",
       "sha256": "d261ac3f428b43b069a13f11392fad043a118b0ccef90816bf2bfb60889ed43c",

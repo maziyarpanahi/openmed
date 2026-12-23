@@ -1,5 +1,7 @@
 package com.openmed.openmedkit
 
+import com.openmed.openmedkit.evidence.EvidenceRef
+import com.openmed.openmedkit.evidence.EvidenceRefLocation
 import com.openmed.openmedkit.contract.OpenMedContractAction
 import com.openmed.openmedkit.contract.OpenMedContractAuditEvent
 import com.openmed.openmedkit.contract.OpenMedContractCanonicalLabel
@@ -33,8 +35,10 @@ import kotlin.test.assertTrue
  * fixture with the generated `com.openmed.openmedkit.contract` types from
  * `scripts/codegen/emit_kotlin_types.py`.
  *
- * Every record must decode and encode back to equivalent JSON. Failure
- * messages carry schema names, indices, keys and reason codes only.
+ * Every record must decode and encode back to equivalent JSON, except that
+ * span evidence is typed: a 4.x free-form evidence mapping decodes as an empty
+ * `EvidenceRef` list with a decoding note. Failure messages carry schema names,
+ * indices, keys and reason codes only.
  */
 class ContractTypesTest {
     private val roundTrips: Map<String, (JsonObject) -> JsonObject> = mapOf(
@@ -60,8 +64,14 @@ class ContractTypesTest {
             val roundTrip = roundTrips.getValue(schema)
             assertTrue(records.isNotEmpty(), schema)
             records.forEachIndexed { index, record ->
+                // The shared examples are 4.x spans; their mapping reads as [].
+                val expected = if (schema == "span" && record["evidence"] is JsonObject) {
+                    JsonObject(record + ("evidence" to JsonArray(emptyList())))
+                } else {
+                    record
+                }
                 assertTrue(
-                    equivalent(record, roundTrip(record)),
+                    equivalent(expected, roundTrip(record)),
                     "$schema[$index] changed in a decode and encode round trip",
                 )
             }
@@ -113,16 +123,29 @@ class ContractTypesTest {
                         "regulatory_tags" to JsonArray(emptyList()),
                         "score" to JsonNull,
                         "detector" to JsonPrimitive("native_span_parity_fixture"),
-                        "evidence" to JsonObject(
-                            listOf("utf8_start", "utf8_end", "utf16_start", "utf16_end")
-                                .associateWith { span.getValue(it) },
+                        "evidence" to JsonArray(
+                            listOf(
+                                JsonObject(
+                                    mapOf(
+                                        "digest" to JsonPrimitive("hmac-sha256:" + "0".repeat(64)),
+                                        "evidence_type" to JsonPrimitive("text"),
+                                        "kind" to JsonPrimitive("text_span"),
+                                        "location" to JsonObject(
+                                            mapOf("start" to JsonPrimitive(start), "end" to JsonPrimitive(end)),
+                                        ),
+                                        "schema_version" to JsonPrimitive(1),
+                                    ),
+                                ),
+                            ),
                         ),
                         "action" to (action?.getValue("action") ?: JsonPrimitive("keep")),
                         "replacement" to (action?.getValue("replacement") ?: JsonNull),
                         "reversible_id" to JsonNull,
                         "section" to JsonNull,
                         "metadata" to JsonObject(
-                            mapOf("policy" to fixtureCase.getValue("policy")),
+                            mapOf("policy" to fixtureCase.getValue("policy")) +
+                                listOf("utf8_start", "utf8_end", "utf16_start", "utf16_end")
+                                    .associateWith { span.getValue(it) },
                         ),
                     ),
                 )
@@ -135,7 +158,13 @@ class ContractTypesTest {
                 assertEquals(label, contract.entityType, context)
                 assertEquals(canonical, contract.canonicalLabel.value, context)
                 assertEquals(policy, contract.policyLabel.value, context)
-                assertEquals(span.getValue("utf16_end"), contract.evidence["utf16_end"], context)
+                assertEquals(span.getValue("utf16_end"), contract.metadata["utf16_end"], context)
+                assertEquals(
+                    EvidenceRefLocation(start = start.toLong(), end = end.toLong()),
+                    contract.evidence.single().location,
+                    context,
+                )
+                assertNull(contract.evidenceDecodingNote, context)
                 assertNull(contract.score, context)
                 assertTrue(equivalent(record, contract.toJson()), context)
                 assertEquals(contract, OpenMedContractSpan.fromJson(contract.toJson()), context)
@@ -199,8 +228,20 @@ class ContractTypesTest {
             "start" to JsonPrimitive(1.5) to "OpenMedContractSpan.start: expected_integer",
             "score" to JsonPrimitive("0.5") to "OpenMedContractSpan.score: expected_number",
             "detector" to JsonPrimitive(true) to "OpenMedContractSpan.detector: expected_string",
-            "evidence" to JsonArray(emptyList()) to
-                "OpenMedContractSpan.evidence: expected_object",
+            "evidence" to JsonPrimitive("SYNTHETIC-NOT-EVIDENCE") to
+                "OpenMedContractSpan.evidence: expected_array",
+            "evidence" to JsonArray(
+                listOf(
+                    JsonObject(
+                        mapOf(
+                            "digest" to JsonPrimitive("SYNTHETIC-SECRET-VALUE"),
+                            "evidence_type" to JsonPrimitive("text"),
+                            "kind" to JsonPrimitive("digest"),
+                            "schema_version" to JsonPrimitive(1),
+                        ),
+                    ),
+                ),
+            ) to "OpenMedContractSpan.evidence: digest: digest_invalid",
             "regulatory_tags" to JsonArray(listOf(JsonPrimitive(7))) to
                 "OpenMedContractSpan.regulatory_tags: expected_string",
         )
@@ -241,7 +282,9 @@ class ContractTypesTest {
             regulatoryTags = emptyList(),
             score = null,
             detector = null,
-            evidence = JsonObject(mapOf("flag" to JsonPrimitive(true))),
+            evidence = listOf(
+                EvidenceRef.textSpan(digest = "hmac-sha256:" + "a".repeat(64), start = 0, end = 4),
+            ),
             action = OpenMedContractSpanAction.FORMAT_PRESERVE,
             replacement = null,
             reversibleId = null,
@@ -270,9 +313,9 @@ class ContractTypesTest {
         decode: (JsonObject) -> T,
         encode: (T) -> JsonObject,
     ): (JsonObject) -> JsonObject = { json ->
-        val decoded = decode(json)
-        val encoded = encode(decoded)
-        assertEquals(decoded, decode(encoded))
+        val encoded = encode(decode(json))
+        // Encoding is stable; values may differ only by a decoding note.
+        assertEquals(encoded, encode(decode(encoded)))
         encoded
     }
 
