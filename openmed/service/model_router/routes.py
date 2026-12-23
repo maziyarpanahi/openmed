@@ -14,13 +14,13 @@ could carry request text.
 Routes are checked in table order and the first route that applies wins. A
 route applies when its surface equals the context surface, its ``models``
 list holds the model alias (or the explicit wildcard ``"*"``), its ``tasks``
-list holds the task, and the request's data class is no more sensitive than
-the route's ``data_class``. The first provider of the winning route serves the
-call when the data-class matrix in :mod:`openmed.service.model_router.policy`
-lets it receive the request: raw text only reaches in-process providers (or
-opted-in loopback ones), and remote providers only receive redacted text whose
-tripwire passed. The same table and the same context always produce the same
-decision.
+allow-list holds the task (a :class:`RouteTask`), and the request's data class
+is no more sensitive than the route's ``data_class``. The first provider of
+the winning route serves the call when the data-class matrix in
+:mod:`openmed.service.model_router.policy` lets it receive the request: raw
+text only reaches in-process providers (or opted-in loopback ones), and remote
+providers only receive redacted text whose tripwire passed. The same table and
+the same context always produce the same decision.
 
 Decisions are value-free: they carry the outcome, a reason code, the route
 id, the provider id, its egress class and a digest of the table. They never
@@ -70,6 +70,7 @@ import tomllib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
+from types import MappingProxyType
 from typing import Any, Final, Optional, Union
 
 from openmed.core.errors import ConfigurationError
@@ -103,6 +104,36 @@ class RouteSurface(str, Enum):
     DECISIONS = "decisions"
 
 
+class RouteTask(str, Enum):
+    """Closed vocabulary of purposes a model call may serve.
+
+    Every route lists the tasks it allows. A call for a task outside this
+    vocabulary, or for a task its route does not list, is denied with
+    ``task_not_allowed``.
+    """
+
+    CHAT = "chat"
+    SUMMARIZE = "summarize"
+    EXTRACT = "extract"
+    CLASSIFY = "classify"
+    DEIDENTIFY = "deidentify"
+    CODE_LOOKUP = "code_lookup"
+
+
+TASK_HEADER: Final = "x-openmed-task"
+"""Request header that names the task of a model call."""
+
+SURFACE_DEFAULT_TASKS: Final = MappingProxyType(
+    {
+        RouteSurface.PROXY: RouteTask.CHAT,
+        RouteSurface.GATEWAY: RouteTask.CHAT,
+        RouteSurface.MCP: RouteTask.CHAT,
+        RouteSurface.DECISIONS: RouteTask.CLASSIFY,
+    }
+)
+"""Task assumed for a surface when the request does not name one."""
+
+
 class RouteOutcome(str, Enum):
     """Outcome of one route decision."""
 
@@ -118,6 +149,7 @@ ROUTE_DECISION_REASON_CODES: Final = (
             "no_route",
             "provider_not_declared",
             "route_matched",
+            "task_not_allowed",
         }
     )
     | DATA_CLASS_DENIAL_CODES
@@ -169,7 +201,7 @@ MODEL_WILDCARD: Final = "*"
 """Model alias that makes a route match every valid alias."""
 
 _ROUTE_ID_RE: Final = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
-_TASK_RE: Final = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+_TASKS: Final = frozenset(task.value for task in RouteTask)
 _MODEL_ALIAS_RE: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
 _REQUIRED_ROUTE_FIELDS: Final = frozenset(
     {"route_id", "surface", "tasks", "models", "providers", "data_class"}
@@ -258,7 +290,8 @@ class ModelRoute:
     Attributes:
         route_id: Stable lower-case id shown in decisions.
         surface: Surface the route serves.
-        tasks: Tasks the route serves; at least one, no duplicates.
+        tasks: Tasks the route allows, from :class:`RouteTask`; at least
+            one, no duplicates. A route without declared tasks is refused.
         models: Model aliases the route serves; at least one, no duplicates.
             ``"*"`` matches every valid alias and must be the only entry.
         providers: Ordered provider ids. The first one serves the call; the
@@ -298,8 +331,11 @@ class ModelRoute:
             "data_class",
             _enum(DataClass, self.data_class, "unknown_data_class"),
         )
-        tasks = _string_tuple(self.tasks, "route_without_tasks", "invalid_task")
-        if any(_TASK_RE.fullmatch(task) is None for task in tasks):
+        tasks = tuple(
+            task.value if isinstance(task, RouteTask) else task
+            for task in _string_tuple(self.tasks, "route_without_tasks", "invalid_task")
+        )
+        if any(task not in _TASKS for task in tasks):
             raise ModelRouteError("invalid_task")
         if len(set(tasks)) != len(tasks):
             raise ModelRouteError("duplicate_route_task")
@@ -370,10 +406,21 @@ class ModelRoute:
             separately.
         """
 
-        return (
-            surface is self.surface
-            and task in self.tasks
-            and (self.models == (MODEL_WILDCARD,) or model in self.models)
+        return task in self.tasks and self.serves_model(surface, model)
+
+    def serves_model(self, surface: RouteSurface, model: str) -> bool:
+        """Return whether the route serves this surface and model alias.
+
+        Args:
+            surface: Validated surface of the call.
+            model: Validated model alias of the call.
+
+        Returns:
+            ``True`` when both match, whatever the task.
+        """
+
+        return surface is self.surface and (
+            self.models == (MODEL_WILDCARD,) or model in self.models
         )
 
     def accepts(self, data_class: DataClass) -> bool:
@@ -414,7 +461,8 @@ class RouteContext:
     Attributes:
         surface: Surface the call enters through, a :class:`RouteSurface`
             value.
-        task: Task the caller asks for, for example ``"summarize"``.
+        task: Task the caller asks for, a :class:`RouteTask` value such as
+            ``"summarize"``; see :func:`request_task`.
         model: Model alias the caller names.
         data_class: Data class of the content the provider would receive.
             Defaults to ``raw_text``, the most sensitive class, so a caller
@@ -722,11 +770,14 @@ class RouteTable:
         Returns:
             ``allow`` with ``route_matched`` and the first provider of the
             first route that applies; otherwise ``deny`` with
-            ``invalid_context`` for a malformed context,
+            ``invalid_context`` for a malformed surface, data class or alias,
+            ``task_not_allowed`` for a task outside :class:`RouteTask` or one
+            that no route serving the surface and alias lists,
             ``data_class_not_allowed`` when a route serves the surface, task
             and alias but none accepts the data class,
             ``raw_text_not_permitted`` or ``tripwire_not_passed`` when the
-            data-class matrix forbids the provider, or ``no_route``.
+            data-class matrix forbids the provider, or ``no_route``. The task
+            string is never echoed.
         """
 
         if not isinstance(context, RouteContext):
@@ -738,16 +789,23 @@ class RouteTable:
         if (
             surface is None
             or data_class is None
-            or not isinstance(task, str)
-            or _TASK_RE.fullmatch(task) is None
             or not isinstance(model, str)
             or _MODEL_ALIAS_RE.fullmatch(model) is None
         ):
             return self._deny("invalid_context")
+        if isinstance(task, RouteTask):
+            task = task.value
+        if not isinstance(task, str) or task not in _TASKS:
+            return self._deny("task_not_allowed")
 
         refused_route: Optional[str] = None
+        unlisted_route: Optional[str] = None
         for route in self._routes:
-            if not route.serves(surface, task, model):
+            if not route.serves_model(surface, model):
+                continue
+            if task not in route.tasks:
+                if unlisted_route is None:
+                    unlisted_route = route.route_id
                 continue
             if not route.accepts(data_class):
                 if refused_route is None:
@@ -756,6 +814,8 @@ class RouteTable:
             return self._allow(route, data_class, context.tripwire_passed)
         if refused_route is not None:
             return self._deny("data_class_not_allowed", route_id=refused_route)
+        if unlisted_route is not None:
+            return self._deny("task_not_allowed", route_id=unlisted_route)
         return self._deny("no_route")
 
     def to_safe_dict(self) -> dict[str, Any]:
@@ -808,6 +868,35 @@ class RouteTable:
             table_digest=self._digest,
             route_id=route_id,
         )
+
+
+def request_task(
+    surface: Any, headers: Optional[Mapping[str, Any]] = None
+) -> Optional[str]:
+    """Return the task a request asks for: its header, else the surface default.
+
+    The ``x-openmed-task`` header is matched case-insensitively and returned
+    as sent, stripped of surrounding whitespace, without validation:
+    :meth:`RouteTable.resolve` denies a task outside :class:`RouteTask` with
+    ``task_not_allowed`` and never echoes it.
+
+    Args:
+        surface: Surface of the request, a :class:`RouteSurface` value.
+        headers: Request headers, or ``None``.
+
+    Returns:
+        The header value when present, otherwise the surface's entry in
+        :data:`SURFACE_DEFAULT_TASKS`, or ``None`` for an unknown surface
+        without a header.
+    """
+
+    for name, value in (headers or {}).items():
+        if isinstance(name, str) and name.lower() == TASK_HEADER:
+            return value.strip() if isinstance(value, str) else value
+    member = _coerce(RouteSurface, surface)
+    if member is None:
+        return None
+    return SURFACE_DEFAULT_TASKS[member].value
 
 
 def _field_pointer(
@@ -875,6 +964,7 @@ def _table_digest(registry: ProviderRegistry, routes: tuple[ModelRoute, ...]) ->
 
 
 __all__ = [
+    "MAX_ROUTE_TABLE_BYTES",
     "MODEL_WILDCARD",
     "ROUTE_DECISION_REASON_CODES",
     "ROUTE_TABLE_REASON_CODES",
@@ -886,4 +976,8 @@ __all__ = [
     "RouteOutcome",
     "RouteSurface",
     "RouteTable",
+    "RouteTask",
+    "SURFACE_DEFAULT_TASKS",
+    "TASK_HEADER",
+    "request_task",
 ]
