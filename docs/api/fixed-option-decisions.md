@@ -656,8 +656,12 @@ declares `1.1.0` cannot carry `media`. `1.1.0` and later results always carry
 requests, results and documents are kept as compatibility fixtures and must
 keep validating and deciding exactly as recorded.
 
-Same-major migration preserves unknown result fields under `extensions`;
-different major versions are rejected. Migrating a `1.1.0` or later result to
+Same-major migration preserves unknown result fields under `extensions`.
+Migrating a `1.x` result to `2.0.0` is lossy: it is brought to `1.2.0` and
+gains a `{"status": "not_recorded", "receipt_type": "decision"}` marker in
+place of the receipt, because a receipt cannot be issued for a past decision;
+the marker never verifies. A `2.0.0` result cannot be migrated back to `1.x`,
+and other major versions are rejected. Migrating a `1.1.0` or later result to
 `1.0.0` moves non-empty question fields into `extensions`, and migrating back
 restores them; question-set results cannot be expressed in `1.0.0`. Results
 have the same fields at `1.1.0` and `1.2.0`.

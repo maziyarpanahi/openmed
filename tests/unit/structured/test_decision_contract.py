@@ -77,7 +77,7 @@ PINNED_FINGERPRINTS = {
 # Append-only once published: one entry per receipted result document version.
 RESULT_DOCUMENT_FINGERPRINTS = {
     "2.0.0": (
-        "sha256:3ee1de32df4b9759b9378252a2915938a7224fce925f660c5b4bffd573690ef0"
+        "sha256:0baacfe398493f0d2e08fab24e7f7adf36c9ace01142d84e53a2ed67a138ff64"
     ),
 }
 GENERATORS = {
@@ -218,4 +218,5 @@ def test_mcp_decision_tool_carries_the_current_contract_version() -> None:
     spec = TOOL_REGISTRY.get("openmed_decide")
 
     assert spec.version == DECISION_RESULT_SCHEMA_VERSION
-    assert spec.output_schema == decision_result_schema()
+    # The tool issues receipts, so its output never holds the migration marker.
+    assert spec.output_schema == decision_result_schema(allow_not_recorded=False)

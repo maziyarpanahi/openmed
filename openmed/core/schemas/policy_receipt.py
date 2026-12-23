@@ -22,12 +22,20 @@ signed with HMAC-SHA256 over the canonical bytes of the receipt without its
 
 The JSON Schema is ``openmed/core/schemas/json/policy_receipt.schema.json``
 (``load_schema("policy_receipt")``).
+
+A record written before its producer issued receipts cannot be given one after
+the fact: nobody can sign for a past decision. Record migrators put the
+:func:`not_recorded_receipt` marker (``{"status": "not_recorded",
+"receipt_type": ...}``) in the receipt slot instead, and
+:func:`verify_policy_receipt` reports it as ``receipt_not_recorded``, never as
+valid.
 """
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import re
 import threading
 from collections.abc import Callable, Iterable, Mapping
@@ -55,6 +63,7 @@ POLICY_RECEIPT_MAX_REASON_CODES: Final = 64
 VERIFIED: Final = "verified"
 RECEIPT_INVALID: Final = "receipt_invalid"
 RECEIPT_UNSIGNED: Final = "receipt_unsigned"
+RECEIPT_NOT_RECORDED: Final = "receipt_not_recorded"
 SIGNATURE_ALGORITHM_UNSUPPORTED: Final = "signature_algorithm_unsupported"
 SIGNATURE_KEY_MISMATCH: Final = "signature_key_mismatch"
 SIGNATURE_MISMATCH: Final = "signature_mismatch"
@@ -62,10 +71,13 @@ VERIFICATION_REASON_CODES: Final = (
     VERIFIED,
     RECEIPT_INVALID,
     RECEIPT_UNSIGNED,
+    RECEIPT_NOT_RECORDED,
     SIGNATURE_ALGORITHM_UNSUPPORTED,
     SIGNATURE_KEY_MISMATCH,
     SIGNATURE_MISMATCH,
 )
+NOT_RECORDED_STATUS: Final = "not_recorded"
+"""``status`` of the marker that stands in for a receipt that was never issued."""
 
 _TOKEN_RE: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _RECEIPT_TYPE_RE: Final = re.compile(r"(?=.{1,128}\Z)[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*")
@@ -484,6 +496,8 @@ def verify_policy_receipt(
     """
 
     material = _key_material(key)
+    if is_not_recorded_receipt(receipt):
+        return PolicyReceiptVerification(False, RECEIPT_NOT_RECORDED)
     try:
         if isinstance(receipt, PolicyReceipt):
             parsed = PolicyReceipt.from_dict(receipt.to_dict())
@@ -515,6 +529,54 @@ def verify_policy_receipt(
             False, SIGNATURE_MISMATCH, signature.key_id, digest
         )
     return PolicyReceiptVerification(True, VERIFIED, signature.key_id, digest)
+
+
+def not_recorded_receipt(receipt_type: str) -> dict[str, str]:
+    """Return the marker for a receipt that was never issued.
+
+    Record migrators put it in the receipt slot of records written before
+    their producer issued receipts. It holds no digests, counts or signature,
+    because a receipt cannot be reconstructed for a past operation.
+
+    Args:
+        receipt_type: Dotted controlled name of the receipt the record lacks,
+            for example ``decision``.
+
+    Returns:
+        ``{"status": "not_recorded", "receipt_type": receipt_type}``.
+
+    Raises:
+        PolicyReceiptError: ``token_invalid`` for a malformed name.
+    """
+
+    _require(_RECEIPT_TYPE_RE, receipt_type, "receipt_type", "token_invalid")
+    return {"status": NOT_RECORDED_STATUS, "receipt_type": receipt_type}
+
+
+def is_not_recorded_receipt(value: Any) -> bool:
+    """Return whether ``value`` is a :func:`not_recorded_receipt` marker.
+
+    Args:
+        value: A receipt candidate: a mapping, JSON text or anything else.
+
+    Returns:
+        ``True`` for a mapping (or JSON object text) with exactly the members
+        ``status`` (``not_recorded``) and a well-formed ``receipt_type``.
+    """
+
+    if isinstance(value, (str, bytes, bytearray)):
+        try:
+            value = json.loads(value)
+        except (TypeError, ValueError):
+            return False
+    if not isinstance(value, Mapping) or set(value) != {"status", "receipt_type"}:
+        return False
+    receipt_type = value.get("receipt_type")
+    return (
+        value.get("status") == NOT_RECORDED_STATUS
+        and isinstance(receipt_type, str)
+        and _RECEIPT_TYPE_RE.fullmatch(receipt_type) is not None
+    )
 
 
 def sign_policy_receipt(
@@ -791,7 +853,9 @@ __all__ = [
     "POLICY_RECEIPT_SCHEMA_NAME",
     "POLICY_RECEIPT_SCHEMA_VERSION",
     "POLICY_RECEIPT_SIGNATURE_ALGORITHM",
+    "NOT_RECORDED_STATUS",
     "RECEIPT_INVALID",
+    "RECEIPT_NOT_RECORDED",
     "RECEIPT_UNSIGNED",
     "SIGNATURE_ALGORITHM_UNSUPPORTED",
     "SIGNATURE_KEY_MISMATCH",
@@ -807,6 +871,8 @@ __all__ = [
     "ReceiptSignature",
     "SupportsPolicyReceipt",
     "canonical_receipt_bytes",
+    "is_not_recorded_receipt",
+    "not_recorded_receipt",
     "project_policy_receipt",
     "receipt_digest",
     "register_policy_receipt_projection",
