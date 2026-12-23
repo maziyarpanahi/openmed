@@ -3,9 +3,14 @@ package org.openmed.installedconsumer
 import android.content.Context
 import com.openmed.openmedkit.OpenMedBackend
 import com.openmed.openmedkit.OpenMedKit
-import com.openmed.openmedkit.OpenMedMLXModelCacheState
 import com.openmed.openmedkit.OpenMedModelStore
 import com.openmed.openmedkit.PolicyDeidentificationResult
+import com.openmed.openmedkit.artifact.ArtifactAcquisitionRequest
+import com.openmed.openmedkit.artifact.ArtifactAcquisitionResult
+import com.openmed.openmedkit.artifact.ArtifactBackendCapability
+import com.openmed.openmedkit.artifact.ArtifactCacheState
+import com.openmed.openmedkit.artifact.ArtifactNetworkConsent
+import com.openmed.openmedkit.artifact.ArtifactRef
 import com.openmed.openmedkit.cache.ModelCache
 import com.openmed.openmedkit.catalog.ModelCatalog
 import com.openmed.openmedkit.catalog.ModelCatalogEntry
@@ -51,9 +56,22 @@ object MigrationExamples {
     fun redactBlocking(kit: OpenMedKit, text: String): PolicyDeidentificationResult =
         runBlocking { redact(kit, text) }
 
-    /** The legacy MLX-named store only reports a marker-file state on Android. */
-    fun legacyStoreState(repoId: String, cacheDirectory: File): OpenMedMLXModelCacheState =
-        OpenMedModelStore.mlxModelCacheState(repoId, cacheDirectory = cacheDirectory)
+    /** Replace the removed MLX-named cache state with the format-aware one. */
+    fun artifactState(ref: ArtifactRef, cacheDirectory: File): ArtifactCacheState =
+        OpenMedModelStore.artifactCacheState(ref = ref, cacheDirectory = cacheDirectory)
+
+    /** Offline acquisition; Apple-only formats are refused before cache or network. */
+    fun acquireOffline(ref: ArtifactRef, cacheDirectory: File): ArtifactAcquisitionResult =
+        runBlocking {
+            OpenMedModelStore.acquireArtifact(
+                request = ArtifactAcquisitionRequest(
+                    ref = ref,
+                    backend = ArtifactBackendCapability.onnxRuntime(),
+                    networkConsent = ArtifactNetworkConsent.DENIED,
+                ),
+                cacheDirectory = cacheDirectory,
+            )
+        }
 
     /**
      * Map the documented typed incompatibilities to stable codes.
@@ -63,7 +81,6 @@ object MigrationExamples {
      */
     fun incompatibilityCode(error: Throwable): String? = when {
         error is ModelIntegrityException -> "integrity_mismatch"
-        error is UnsupportedOperationException -> "unsupported_on_android"
         error is PolicyProfileException && error.code == "profile_unknown" ->
             "unknown_policy_profile"
         error is PolicyProfileException && error.code == "resource_missing" ->

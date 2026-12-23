@@ -20,8 +20,8 @@ Android-native ONNX/TFLite types:
 
 Use these catalog APIs, or the
 [format-aware artifact acquisition](#format-aware-artifact-acquisition) contract,
-for Android-runnable artifacts. Android never runs MLX artifacts: the MLX-named
-`OpenMedModelStore` members are deprecated and keep only source compatibility.
+for Android-runnable artifacts. Android never runs MLX artifacts, and 5.0
+removed the MLX-named `OpenMedModelStore` members.
 See [Migrating from the MLX-named store](#migrating-from-the-mlx-named-store).
 
 ## List available models
@@ -310,11 +310,11 @@ file contents.
 ### Migrating from the MLX-named store
 
 The Android `OpenMedModelStore` scaffold mirrored Swift's MLX symbol names but
-never downloaded anything. Its MLX-named members are now `@Deprecated` with IDE
-replacements, and the store gains format-aware entry points that delegate to
+never downloaded anything. 4.x deprecated those members; 5.0 removes them. The
+store keeps only the format-aware entry points, which delegate to
 `ArtifactAcquisition`:
 
-| Deprecated member | Replacement |
+| Removed in 5.0 | Replacement |
 | --- | --- |
 | `OpenMedModelStore.downloadMLXModel(repoID, revision, cacheDirectory)` | `OpenMedModelStore.acquireArtifact(request, cacheDirectory)` |
 | `OpenMedModelStore.cachedMLXModelDirectory(repoID, revision, cacheDirectory)` | `OpenMedModelStore.cachedArtifact(ref, cacheDirectory)?.directory` |
@@ -322,12 +322,12 @@ replacements, and the store gains format-aware entry points that delegate to
 | `OpenMedModelStore.mlxModelCacheState(repoID, revision, cacheDirectory)` | `OpenMedModelStore.artifactCacheState(ref, cacheDirectory)` |
 | `OpenMedMLXModelCacheState` | `ArtifactCacheState` |
 
-Removal is scheduled for 5.0. The deprecated members compile with warnings in
-4.x. `downloadMLXModel` still returns a directory that already carries the
-legacy ready marker and otherwise throws `UnsupportedOperationException`.
-Legacy scaffold directories that would resolve outside the cache root,
-including through a symlink, now raise `IllegalArgumentException`, and the
-state queries report them as `missing`.
+Name the format and runtime in an `ArtifactRef`. An MLX or Core ML reference
+is Apple-only: `acquireArtifact` returns `ArtifactAcquisitionResult.Unsupported`
+with reason `format_not_android_runnable` before it reads the cache or the
+network. The legacy `.openmed-artifact-ready` scaffold directories are no
+longer read; acquire an ONNX or TFLite artifact instead. The Swift
+`OpenMedModelStore` keeps its MLX members because Apple platforms run MLX.
 
 ## Task packs
 

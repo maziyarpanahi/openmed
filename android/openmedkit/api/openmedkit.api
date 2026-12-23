@@ -280,15 +280,6 @@ public abstract interface class com/openmed/openmedkit/OpenMedLifecycleSource {
 	public abstract fun subscribe (Lcom/openmed/openmedkit/OpenMedLifecycleObserver;)Ljava/io/Closeable;
 }
 
-public final class com/openmed/openmedkit/OpenMedMLXModelCacheState : java/lang/Enum {
-	public static final field missing Lcom/openmed/openmedkit/OpenMedMLXModelCacheState;
-	public static final field partial Lcom/openmed/openmedkit/OpenMedMLXModelCacheState;
-	public static final field ready Lcom/openmed/openmedkit/OpenMedMLXModelCacheState;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/OpenMedMLXModelCacheState;
-	public static fun values ()[Lcom/openmed/openmedkit/OpenMedMLXModelCacheState;
-}
-
 public final class com/openmed/openmedkit/OpenMedMemoryPressure : java/lang/Enum {
 	public static final field CRITICAL Lcom/openmed/openmedkit/OpenMedMemoryPressure;
 	public static final field Companion Lcom/openmed/openmedkit/OpenMedMemoryPressure$Companion;
@@ -311,14 +302,6 @@ public final class com/openmed/openmedkit/OpenMedModelStore {
 	public static synthetic fun acquireArtifact$default (Lcom/openmed/openmedkit/artifact/ArtifactAcquisitionRequest;Ljava/io/File;Lcom/openmed/openmedkit/download/HuggingFaceModelClient;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static final fun artifactCacheState (Lcom/openmed/openmedkit/artifact/ArtifactRef;Ljava/io/File;)Lcom/openmed/openmedkit/artifact/ArtifactCacheState;
 	public static final fun cachedArtifact (Lcom/openmed/openmedkit/artifact/ArtifactRef;Ljava/io/File;)Lcom/openmed/openmedkit/artifact/AcquiredArtifact;
-	public static final fun cachedMLXModelDirectory (Ljava/lang/String;Ljava/lang/String;Ljava/io/File;)Ljava/io/File;
-	public static synthetic fun cachedMLXModelDirectory$default (Ljava/lang/String;Ljava/lang/String;Ljava/io/File;ILjava/lang/Object;)Ljava/io/File;
-	public static final fun downloadMLXModel (Ljava/lang/String;Ljava/lang/String;Ljava/io/File;)Ljava/io/File;
-	public static synthetic fun downloadMLXModel$default (Ljava/lang/String;Ljava/lang/String;Ljava/io/File;ILjava/lang/Object;)Ljava/io/File;
-	public static final fun isMLXModelCached (Ljava/lang/String;Ljava/lang/String;Ljava/io/File;)Z
-	public static synthetic fun isMLXModelCached$default (Ljava/lang/String;Ljava/lang/String;Ljava/io/File;ILjava/lang/Object;)Z
-	public static final fun mlxModelCacheState (Ljava/lang/String;Ljava/lang/String;Ljava/io/File;)Lcom/openmed/openmedkit/OpenMedMLXModelCacheState;
-	public static synthetic fun mlxModelCacheState$default (Ljava/lang/String;Ljava/lang/String;Ljava/io/File;ILjava/lang/Object;)Lcom/openmed/openmedkit/OpenMedMLXModelCacheState;
 }
 
 public final class com/openmed/openmedkit/OpenMedRetryGuidance : java/lang/Enum {

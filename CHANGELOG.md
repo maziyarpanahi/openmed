@@ -34,6 +34,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Python's `verify_policy_receipt` accept. Shared vectors in
   `tests/fixtures/parity/deidentification_receipt_v1.json` (#6010).
 
+### Removed
+
+- The Android `OpenMedModelStore` drops the MLX-named helpers that 4.x
+  deprecated (`downloadMLXModel`, `cachedMLXModelDirectory`,
+  `isMLXModelCached`, `mlxModelCacheState`) and the `OpenMedMLXModelCacheState`
+  enum. Use `acquireArtifact`, `cachedArtifact` and `artifactCacheState` with
+  an `ArtifactRef`; MLX and Core ML references resolve as unsupported with
+  `format_not_android_runnable`. The Swift MLX APIs are unchanged (#5116).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
