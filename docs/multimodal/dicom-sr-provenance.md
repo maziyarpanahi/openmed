@@ -139,11 +139,21 @@ standard downloads or bundled terminology dictionaries.
 
 The default removes optional identifying attributes (`X`), clears zero-length
 attributes (`Z`), replaces required non-empty values with VR-compatible dummies
-(`D`), and deterministically remaps instance UIDs (`U`). Composite actions use
+(`D`), and remaps instance UIDs (`U`). Composite actions use
 the first listed alternative; OpenMed does not infer IOD-specific attribute
 types. Dummy sequences contain one item, and default SR `ContentSequence`
 contains a dummy comment. Applying these rules does not validate an IOD or
 establish clinical utility. Review resulting objects for the intended workflow.
+
+Replacement UIDs are keyed by a salt. Set `uid_salt` on the policy, or
+`OPENMED_DICOM_UID_SALT` for a project, to map a source UID to the same
+replacement in every run that shares the secret; salts shorter than 16 bytes
+raise `uid_salt_too_short`. Without one, each call draws a random salt, so
+replacements are consistent within that call only and the result reports
+`uid_consistency` as `run`. The audit report carries `uid_consistency` and a
+keyed `uid_salt_fingerprint`, never the salt. See
+[DICOM UID salt](../migration/4.3-to-5.0.md#dicom-uid-salt) in the 5.0
+migration guide.
 
 Unlisted public attributes with unknown tags or `UN` values are removed.
 Known sequences are recursively processed; numeric/image attributes and code

@@ -2083,6 +2083,12 @@
           "x-secret": false,
           "x-module": "openmed.clinical.grounding.vocab"
         },
+        "OPENMED_DICOM_UID_SALT": {
+          "description": "Project secret of at least 16 bytes that keys DICOM replacement UIDs when the policy sets no uid_salt, so every run that shares it maps a UID the same way; unset draws a random salt per run.",
+          "type": "string",
+          "x-secret": true,
+          "x-module": "openmed.multimodal.dicom"
+        },
         "OPENMED_EVAL_CACHE_DIR": {
           "description": "Evaluation report cache directory.",
           "type": ["string", "null"],
