@@ -869,6 +869,60 @@ def test_sdk_catalog_edits_cannot_change_tokenizer_measurements(tmp_path):
     assert report.decision == NOT_READY
 
 
+def test_sdk_continuity_accepts_a_first_intended_use_declaration(tmp_path):
+    root = _sdk_repository(tmp_path)
+    path = root / "models.jsonl"
+    row = json.loads(path.read_text())
+    row.update(capability="extract_pii", regulatory_tier="non_clinical")
+    path.write_text(json.dumps(row) + "\n")
+    report = evaluate_readiness(repo_root=root, sdk_baseline="v1.0.0")
+    assert report.decision == READY, report.to_dict()
+    assert report.checks[0].details["catalog_metadata_changes"] == {
+        "synthetic/model": ["capability", "regulatory_tier"]
+    }
+
+
+def test_sdk_continuity_rejects_unregistered_or_inconsistent_intended_use(
+    subtests, tmp_path
+):
+    case_root = tmp_path
+    for declaration in [
+        {"capability": "made_up_capability", "regulatory_tier": "non_clinical"},
+        {"capability": "extract_pii", "regulatory_tier": "assistive_review"},
+        {"capability": "extract_pii"},
+        {"regulatory_tier": "non_clinical"},
+    ]:
+        with subtests.test(declaration=declaration):
+            tmp_path = case_root / str(len(list(case_root.iterdir())))
+            tmp_path.mkdir()
+            root = _sdk_repository(tmp_path)
+            path = root / "models.jsonl"
+            row = json.loads(path.read_text())
+            row.update(declaration)
+            path.write_text(json.dumps(row) + "\n")
+            report = evaluate_readiness(repo_root=root, sdk_baseline="v1.0.0")
+            assert report.decision == NOT_READY
+            assert not report.checks[0].passed
+
+
+def test_sdk_catalog_edits_cannot_reclassify_intended_use():
+    from openmed.eval import release_readiness
+
+    declared = {
+        "repo_id": "synthetic/model",
+        "license": "apache-2.0",
+        "capability": "extract_pii",
+        "regulatory_tier": "non_clinical",
+    }
+    reclassified = dict(
+        declared, capability="analyze_text", regulatory_tier="assistive_review"
+    )
+    with pytest.raises(ValueError, match="intended-use classification changed"):
+        release_readiness._catalog_metadata_changes(
+            json.dumps(declared).encode(), json.dumps(reclassified).encode()
+        )
+
+
 def _add_summary_policy(root: Path) -> dict:
     path = root / "gates/baseline.json"
     payload = json.loads(path.read_text())

@@ -321,7 +321,7 @@
     ]
   },
   "span": {
-    "fingerprint": "sha256:c6c3f3ffdf8fcb909b25a5a6085962cfaddfbfd8e15988a5240543f81f0e9999",
+    "fingerprint": "sha256:8a8dbf4cda1caaba56b90bd8817819fa4b16b08d0ab32c582c51081e36ced5e9",
     "properties": [
       "action",
       "canonical_label",
@@ -363,7 +363,7 @@
     "schema_version": 1
   },
   "settings": {
-    "fingerprint": "sha256:55f79aecf4815bbc08de6b56c67df11a3a9b786c59fcbf29515d818ff39d3639",
+    "fingerprint": "sha256:9fb80e5015b176d3650e201b47b33a22e30eccc9b3a64d2a61d5ad0c97c70e39",
     "properties": [
       "core",
       "eval_datasets",

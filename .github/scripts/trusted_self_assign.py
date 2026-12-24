@@ -15,6 +15,7 @@ from urllib.request import Request, urlopen
 
 COMMAND = "/assign"
 MIN_MERGED_PULL_REQUESTS = 1
+RESERVED_LABEL = "contributor-reserved"
 GITHUB_API_VERSION = "2026-03-10"
 GITHUB_API_URL = "https://api.github.com"
 LOGIN_PATTERN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
@@ -36,6 +37,7 @@ class AssignmentRequest:
     issue_number: int
     login: str
     existing_assignees: frozenset[str]
+    reserved: bool = False
 
 
 class AssignmentClient(Protocol):
@@ -204,10 +206,19 @@ def parse_assignment_request(event: dict[str, Any]) -> AssignmentRequest | None:
             raise EventPayloadError("Relevant issue has an invalid assignee")
         existing_assignees.add(assignee["login"].casefold())
 
+    labels = issue.get("labels", [])
+    if not isinstance(labels, list):
+        raise EventPayloadError("Relevant issue has an invalid label list")
+    reserved = any(
+        isinstance(label, dict) and label.get("name") == RESERVED_LABEL
+        for label in labels
+    )
+
     return AssignmentRequest(
         issue_number=issue_number,
         login=login,
         existing_assignees=frozenset(existing_assignees),
+        reserved=reserved,
     )
 
 
@@ -237,6 +248,19 @@ def process_event(
             ),
         )
         return "ineligible"
+
+    if assignment.reserved:
+        client.add_comment(
+            repository,
+            assignment.issue_number,
+            (
+                f"@{assignment.login}, this issue is labelled `{RESERVED_LABEL}`: "
+                "it is kept for people who have not had a pull request merged "
+                "into this repository yet, so `/assign` does not apply to it. "
+                "Issues labelled `help wanted` without that label are open to you."
+            ),
+        )
+        return "reserved"
 
     client.add_assignee(repository, assignment.issue_number, assignment.login)
     return "assigned"
