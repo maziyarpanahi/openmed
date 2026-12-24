@@ -394,6 +394,107 @@ def test_lazy_reexport_map_honors_attribute_aliases():
     assert surface["fixturepkg.public"].source_target == "fixturepkg.api.implementation"
 
 
+_DIRECT_LOG = (
+    "class AuditLog:\n"
+    "    GENESIS: str = 'genesis'\n"
+    "    def __init__(self, limit: int = 10) -> None:\n"
+    "        self.limit = limit\n"
+    "    def append(self, event: str) -> None:\n"
+    "        pass\n"
+    "    def verify(self) -> bool:\n"
+    "        return True\n"
+)
+
+_INHERITED_LOG = (
+    "class _RecordLog:\n"
+    "    GENESIS: str = 'genesis'\n"
+    "    def __init__(self, limit: int = 10) -> None:\n"
+    "        self.limit = limit\n"
+    "    def append(self, event: str) -> None:\n"
+    "        pass\n"
+    "    def verify(self) -> bool:\n"
+    "        return True\n"
+    "class AuditLog(_RecordLog):\n"
+    "    pass\n"
+)
+
+
+def _log_surface(source: str) -> dict[str, object]:
+    return api_surface_diff.extract_surface_from_sources(
+        {
+            PurePosixPath("fixturepkg/__init__.py"): (
+                "from .audit import AuditLog\n__all__ = ['AuditLog']\n"
+            ),
+            PurePosixPath("fixturepkg/audit.py"): source,
+        },
+        "fixturepkg",
+    )
+
+
+def test_members_moved_to_a_private_same_module_base_are_not_breaking():
+    before = _log_surface(_DIRECT_LOG)
+    after = _log_surface(_INHERITED_LOG)
+
+    diff = api_surface_diff.diff_surfaces(before, after, package="fixturepkg")
+
+    assert diff.breaking == ()
+    for name in ("GENESIS", "append", "verify", "limit"):
+        assert f"fixturepkg.AuditLog.{name}" in after
+        assert f"fixturepkg.audit.AuditLog.{name}" in after
+    assert "fixturepkg.audit._RecordLog" not in after
+    assert after["fixturepkg.AuditLog"].signature == "(limit: int = 10) -> None"
+    assert after["fixturepkg.AuditLog.append"].qualname == "AuditLog.append"
+
+
+def test_member_removed_from_a_private_base_is_still_breaking():
+    before = _log_surface(_INHERITED_LOG)
+    after = _log_surface(
+        _INHERITED_LOG.replace(
+            "    def verify(self) -> bool:\n        return True\n", ""
+        )
+    )
+
+    diff = api_surface_diff.diff_surfaces(before, after, package="fixturepkg")
+
+    assert {change.symbol for change in diff.breaking} == {
+        "fixturepkg.AuditLog.verify",
+        "fixturepkg.audit.AuditLog.verify",
+    }
+
+
+def test_subclass_member_overrides_the_inherited_one():
+    surface = _log_surface(
+        _INHERITED_LOG.replace(
+            "class AuditLog(_RecordLog):\n    pass\n",
+            "class AuditLog(_RecordLog):\n"
+            "    def append(self, event: str, *, strict: bool = False) -> None:\n"
+            "        pass\n",
+        )
+    )
+
+    assert surface["fixturepkg.audit.AuditLog.append"].signature == (
+        "(event: str, *, strict: bool = False) -> None"
+    )
+
+
+def test_bases_imported_from_other_modules_stay_opaque():
+    surface = api_surface_diff.extract_surface_from_sources(
+        {
+            PurePosixPath("fixturepkg/__init__.py"): "",
+            PurePosixPath("fixturepkg/base.py"): (
+                "class Base:\n    def ping(self) -> None:\n        pass\n"
+            ),
+            PurePosixPath("fixturepkg/child.py"): (
+                "from .base import Base\nclass Child(Base):\n    pass\n"
+            ),
+        },
+        "fixturepkg",
+    )
+
+    assert "fixturepkg.base.Base.ping" in surface
+    assert "fixturepkg.child.Child.ping" not in surface
+
+
 def test_resolving_a_previously_opaque_import_is_not_breaking():
     before = {
         "fixturepkg.VALUE": api_surface_diff.Symbol(

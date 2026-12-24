@@ -19,6 +19,12 @@ from .linkage import (
     linkage_attack,
     longitudinal_linkage_attack,
 )
+from .reconstruction import (
+    DateAnchor,
+    ReconstructionAttackResult,
+    ShiftedDate,
+    reconstruction_attack,
+)
 from .reid import (
     MembershipInferenceResult,
     ReidAttackResult,
@@ -35,13 +41,16 @@ __all__ = [
     "AdversarialAttackArtifact",
     "AdversarialRobustnessReport",
     "ConfusableAttackCase",
+    "DateAnchor",
     "LinkageAttackResult",
     "LongitudinalLinkageAttackResult",
     "MixedScriptEvasionGateError",
     "MixedScriptEvasionReport",
+    "ReconstructionAttackResult",
     "ReidAttackResult",
     "MembershipInferenceResult",
     "ShadowMembershipInferenceResult",
+    "ShiftedDate",
     "adversarial_robustness_report",
     "generate_reid_leaderboard",
     "generate_confusable_attack_corpus",
@@ -49,6 +58,7 @@ __all__ = [
     "longitudinal_linkage_attack",
     "membership_inference_attack",
     "mixed_script_evasion_report",
+    "reconstruction_attack",
     "replay_adversarial_attack",
     "render_reid_leaderboard",
     "run_reid_attack",
