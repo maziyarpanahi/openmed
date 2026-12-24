@@ -5,6 +5,11 @@ against published paid cloud tiers. The report is deterministic, contains no
 source text, and keeps every cloud row linked to the price captured for it.
 It is planning evidence, not a vendor quote or a guarantee of savings.
 
+Before running the benchmark, validate a custom table against the
+[cloud price table schema](https://github.com/maziyarpanahi/openmed/blob/master/openmed/core/schemas/json/cloud_price_table.schema.json).
+Enable date format checks in your validator. The benchmark also checks source URLs,
+overlapping tiers and inconsistent dates.
+
 ## What the report computes
 
 The input performance report must provide `docs_per_second` and
