@@ -88,7 +88,7 @@ class FileRedactionSummary:
     per_label_counts: dict[str, int]
     offsets: list[RedactionOffset]
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, include_offsets: bool = True) -> dict[str, Any]:
         """Serialize the summary without source values or file paths."""
         counts = dict(sorted(self.per_label_counts.items()))
         return {
@@ -98,7 +98,8 @@ class FileRedactionSummary:
             "redacted_documents": self.redacted_documents,
             "total_spans": self.total_spans,
             "per_label_counts": counts,
-            "offsets": [offset.to_dict() for offset in self.offsets],
+            "offsets": [offset.to_dict() for offset in self.offsets] if include_offsets else [],
+            "offsets_omitted": not include_offsets,
         }
 
 
@@ -224,6 +225,13 @@ def add_redact_files_command(subparsers: argparse._SubParsersAction) -> None:
         action="store_false",
         help="Disable deterministic structured-identifier detection.",
     )
+    parser.add_argument(
+        "--no-offsets",
+        dest="include_offsets",
+        action="store_false",
+        default=True,
+        help="Omit span offsets from stdout and --report JSON for a counts-only summary.",
+    )
     parser.set_defaults(handler=run_from_args, use_safety_sweep=True)
 
 
@@ -288,7 +296,8 @@ def run_from_args(args: argparse.Namespace, *, config: Any | None = None) -> int
             exit_code=EXIT_ERROR,
         ) from None
 
-    payload = result.summary.to_dict()
+    include_offsets = bool(getattr(args, "include_offsets", True))
+    payload = result.summary.to_dict(include_offsets=include_offsets)
     if report_path is not None:
         try:
             _write_report(report_path, payload)
