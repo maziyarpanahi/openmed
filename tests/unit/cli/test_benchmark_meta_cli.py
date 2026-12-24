@@ -29,6 +29,74 @@ def test_list_all_suites_offline(monkeypatch, capsys):
     assert by_name["golden"]["access"] == "public-synthetic"
 
 
+def list_suites(capsys, *options):
+    assert main_module.main(["benchmark", "list-suites", *options, "--json"]) == 0
+    return json.loads(capsys.readouterr().out)["data"]
+
+
+def test_list_suites_without_filters_is_unchanged(capsys):
+    data = list_suites(capsys)
+    assert [r["suite"] for r in data["suites"]] == list(REGISTERED_EVAL_SUITES)
+    assert data["count"] == len(REGISTERED_EVAL_SUITES)
+    assert data["filters"] == {}
+
+
+@pytest.mark.parametrize(
+    "access",
+    ["public-synthetic", "local-dua-required", "user-supplied", "public-sample"],
+)
+def test_list_suites_filters_by_access(access, capsys):
+    every_row = list_suites(capsys)["suites"]
+    data = list_suites(capsys, "--access", access)
+    assert data["suites"]
+    assert data["suites"] == [r for r in every_row if r["access"].startswith(access)]
+    assert data["count"] == len(data["suites"])
+    assert data["filters"] == {"access": access}
+
+
+def test_list_suites_filters_by_exact_task(capsys):
+    every_row = list_suites(capsys)["suites"]
+    data = list_suites(capsys, "--task", "clinical_ner")
+    assert data["suites"]
+    assert data["suites"] == [r for r in every_row if r["task"] == "clinical_ner"]
+    assert data["count"] == len(data["suites"])
+    assert data["filters"] == {"task": "clinical_ner"}
+
+
+def test_list_suites_combines_filters(capsys):
+    access = ["--access", "public-synthetic"]
+    task = ["--task", "clinical_deidentification"]
+    by_access = list_suites(capsys, *access)
+    by_task = list_suites(capsys, *task)
+    both = list_suites(capsys, *access, *task)
+    assert both["suites"] == [r for r in by_access["suites"] if r in by_task["suites"]]
+    assert 0 < both["count"] < min(by_access["count"], by_task["count"])
+    assert both["filters"] == {**by_access["filters"], **by_task["filters"]}
+
+
+@pytest.mark.parametrize("task", ["", "clinical_deid", "no-such-task"])
+def test_list_suites_without_match_is_empty_success(task, capsys):
+    data = list_suites(capsys, "--task", task)
+    assert data == {"suites": [], "count": 0, "filters": {"task": task}}
+    assert main_module.main(["benchmark", "list-suites", "--task", task]) == 0
+    assert capsys.readouterr().out == "No suites match the given filters.\n"
+
+
+def test_list_suites_rejects_unknown_access(capsys):
+    with pytest.raises(SystemExit) as exc_info:
+        main_module.main(["benchmark", "list-suites", "--access", "unknown"])
+    assert exc_info.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
+
+
+def test_list_suites_human_output_is_filtered(capsys):
+    options = ["--access", "public-synthetic", "--task", "clinical_deidentification"]
+    expected = [r["suite"] for r in list_suites(capsys, *options)["suites"]]
+    assert main_module.main(["benchmark", "list-suites", *options]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split(" | ")[0] for line in lines] == expected
+
+
 def test_default_suite_task_is_explicit(subtests):
     for suite in DEFAULT_SUITES:
         with subtests.test(suite=suite):
