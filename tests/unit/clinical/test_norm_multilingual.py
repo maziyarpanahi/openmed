@@ -19,6 +19,7 @@ from openmed.clinical import (
 )
 from openmed.eval.normalization import (
     DEFAULT_MULTILINGUAL_NORM_FIXTURE,
+    load_multilingual_norm_fixture,
     score_multilingual_norm_fixture,
     score_multilingual_norm_records,
 )
@@ -218,3 +219,18 @@ def test_multilingual_norm_fixture_contains_only_synthetic_permissive_content():
         if not line.strip():
             continue
         assert json.loads(line)["provenance"] == "synthetic-permissive"
+
+
+def test_multilingual_norm_fixture_covers_every_task_per_language():
+    required_tasks = {"measurement", "frequency", "vital", "lab_flag"}
+    tasks_by_language: dict[str, set[str]] = {}
+    for record in load_multilingual_norm_fixture():
+        tasks_by_language.setdefault(str(record["language"]), set()).add(
+            str(record["task"])
+        )
+
+    assert tasks_by_language
+    for language, tasks in sorted(tasks_by_language.items()):
+        assert required_tasks <= tasks, (
+            f"{language} missing tasks: {sorted(required_tasks - tasks)}"
+        )
