@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+from importlib.resources import files
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from openmed.eval import cost as cost_module
 from openmed.eval.cost import cost_vs_cloud_report, load_cloud_prices
@@ -267,3 +269,31 @@ def test_cost_report_validates_indent_and_documents_marginal_tiers():
     markdown = report.to_markdown()
     assert "Marginal USD / 1M chars" in markdown
     assert "marginal monthly bands" in markdown
+
+
+def test_cloud_price_schema_validates_bundled_table_and_requires_verification():
+    schema = json.loads(
+        files("openmed.core.schemas")
+        .joinpath("json/cloud_price_table.schema.json")
+        .read_text(encoding="utf-8")
+    )
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(
+        schema, format_checker=Draft202012Validator.FORMAT_CHECKER
+    )
+    table = json.loads(
+        files("openmed.eval")
+        .joinpath("data/cloud_prices.json")
+        .read_text(encoding="utf-8")
+    )
+    validator.validate(table)
+
+    row = table["prices"][0]
+    for invalid in (
+        {key: value for key, value in row.items() if key != "source_url"},
+        {**row, "verify": False},
+        {**row, "source_url": "http://example.org"},
+        {**row, "captured_at": "2026-02-30"},
+        {**row, "minimum_monthly_characters": -1},
+    ):
+        assert not validator.is_valid({**table, "prices": [invalid]})

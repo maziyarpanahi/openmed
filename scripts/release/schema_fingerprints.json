@@ -897,6 +897,22 @@
     ],
     "schema_version": "1.0.0"
   },
+  "openmed/core/schemas/json/cloud_price_table.schema.json": {
+    "fingerprint": "sha256:7829a06daf6dfca5b6f4da1068d4e0207ce661ddfec85484080a285866de195b",
+    "properties": [
+      "captured_at",
+      "currency",
+      "notes",
+      "prices",
+      "schema_version"
+    ],
+    "required": [
+      "currency",
+      "prices",
+      "schema_version"
+    ],
+    "schema_version": 1
+  },
   "openmed/core/schemas/json/code.schema.json": {
     "fingerprint": "sha256:ad4e56848f6cbf9cf3d3935af4ab264c318479ad81a16fb5f3de4db6ee1af48f",
     "properties": [
