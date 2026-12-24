@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Return source offsets from `extract_pii(preserve_whitespace=True)` when the
+  text starts with whitespace. Spans were shifted left by the leading
+  whitespace, so masking by offset covered the wrong characters. The fix also
+  covers India clinical script windows and `Pipeline`, which now passes
+  `preserve_whitespace` on for code-mixed text (#6262).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
