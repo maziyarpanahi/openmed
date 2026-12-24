@@ -72,6 +72,7 @@ def test_text_file_redaction_reports_phi_free_offsets_and_options(
     assert payload["redacted_documents"] == 1
     assert payload["total_spans"] == 2
     assert payload["per_label_counts"] == {"NAME": 1, "PHONE": 1}
+    assert payload["offsets_omitted"] is False
     assert [item["start"] for item in payload["offsets"]] == [7, 28]
     assert all(SYNTHETIC_NAME not in json.dumps(item) for item in payload["offsets"])
     assert all(SYNTHETIC_PHONE not in json.dumps(item) for item in payload["offsets"])
@@ -159,6 +160,50 @@ def test_file_redaction_errors_do_not_echo_raw_input(
     assert payload["error"]["code"] == "redaction_failed"
     assert SYNTHETIC_NAME not in captured.out
     assert captured.err == ""
+
+
+def test_text_file_redaction_no_offsets_omits_offsets_and_preserves_counts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    input_path = tmp_path / "support-export.txt"
+    with_offsets_out = tmp_path / "with.redacted.txt"
+    no_offsets_out = tmp_path / "without.redacted.txt"
+    report_path = tmp_path / "counts-only.report.json"
+    input_path.write_text(
+        f"Caller {SYNTHETIC_NAME} used {SYNTHETIC_PHONE}.\n", encoding="utf-8"
+    )
+    monkeypatch.setattr("openmed.core.pii.deidentify", _fake_deidentify)
+
+    assert (
+        main_module.main(["redact-files", str(input_path), str(with_offsets_out)])
+        == 0
+    )
+    with_payload = json.loads(capsys.readouterr().out)
+
+    assert (
+        main_module.main(
+            [
+                "redact-files",
+                str(input_path),
+                str(no_offsets_out),
+                "--no-offsets",
+                "--report",
+                str(report_path),
+            ]
+        )
+        == 0
+    )
+    no_payload = json.loads(capsys.readouterr().out)
+    report_payload = json.loads(report_path.read_text(encoding="utf-8"))
+
+    assert no_offsets_out.read_bytes() == with_offsets_out.read_bytes()
+    assert no_payload["offsets"] == []
+    assert no_payload["offsets_omitted"] is True
+    assert report_payload == no_payload
+    for key in ("documents", "redacted_documents", "total_spans", "per_label_counts"):
+        assert no_payload[key] == with_payload[key]
 
 
 def _fake_deidentify(text: str, **kwargs: object) -> DeidentificationResult:
