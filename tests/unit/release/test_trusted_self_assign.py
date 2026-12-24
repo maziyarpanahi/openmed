@@ -49,6 +49,7 @@ def issue_comment_event(
     user_type: str = "User",
     assignees: list[str] | None = None,
     pull_request: bool = False,
+    labels: list[str] | None = None,
 ) -> dict[str, Any]:
     """Build a minimal issue-comment event payload."""
 
@@ -56,6 +57,7 @@ def issue_comment_event(
         "number": 42,
         "state": state,
         "assignees": [{"login": assignee} for assignee in (assignees or [])],
+        "labels": [{"name": label} for label in (labels or [])],
     }
     if pull_request:
         issue["pull_request"] = {
@@ -257,3 +259,24 @@ def test_workflow_has_least_privilege_and_exact_command_gate():
     assert "pull-requests: read" in workflow
     assert "github.event.comment.body == '/assign'" in workflow
     assert "persist-credentials: false" in workflow
+
+
+def test_process_event_does_not_assign_reserved_issues_to_merged_contributors():
+    client = FakeClient(merged_count=4)
+    event = issue_comment_event(labels=["good first issue", "contributor-reserved"])
+
+    outcome = trusted_self_assign.process_event(event, "maziyarpanahi/openmed", client)
+
+    assert outcome == "reserved"
+    assert client.assignments == []
+    assert len(client.comments) == 1
+    assert "contributor-reserved" in client.comments[0][2]
+
+
+def test_process_event_still_assigns_unreserved_labelled_issues():
+    client = FakeClient(merged_count=4)
+    event = issue_comment_event(labels=["good first issue", "help wanted"])
+
+    outcome = trusted_self_assign.process_event(event, "maziyarpanahi/openmed", client)
+
+    assert outcome == "assigned"

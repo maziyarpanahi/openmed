@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import copy
 import hashlib
 import json
 import os
@@ -162,6 +163,7 @@ from .logging import (
     _service_log_config_from_env,
     current_request_id,
     request_scope_path,
+    service_log_config_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
     set_access_log_brief,
     set_access_log_grounding,
     set_access_log_model_name,
@@ -194,6 +196,16 @@ from .privacy_gateway import (
     PrivacyGatewayPolicy,
     PrivacyTransportError,
 )
+from .receipts import (
+    RECEIPT_MEMBER,
+    RECEIPT_PREFERENCE,
+    RECEIPT_QUERY_PARAMETER,
+    decision_receipt,
+    deidentification_receipt,
+    prefers_receipt,
+    receipt_issued_at,
+    receipt_signing_keyring_from_env,
+)
 from .replica_state import (
     ASYNC_JOBS,
     AUTH_FAILURE_LIMITER,
@@ -214,6 +226,8 @@ from .request_limits import (
     _request_body_read_limits_from_env,
     _request_limits_from_env,
     connection_rejection_count,
+    request_body_read_limits_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
+    request_limits_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
 )
 from .request_signing import install_request_signing
 from .resilience import CircuitBreakerOpenError, circuit_breaker_details
@@ -259,6 +273,7 @@ from .security_profile import (
     evaluate_service_security_profile,
     log_security_profile_report,
 )
+from .signing_keys import SigningKey, SigningKeyError, SigningKeyResolver
 from .smart_backend import (
     SMARTBackendConfig,
     SMARTBackendJobManager,
@@ -284,6 +299,7 @@ from .tracing import (
     _service_tracing_from_env,
     operational_trace_attributes,
     result_summary_attributes,
+    service_tracing_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
     set_current_span_attributes,
     trace_service_stage,
 )
@@ -371,22 +387,167 @@ _RECEIPT_MIGRATION_LINK = (
 )
 _RECEIPT_NOTICE_HEADERS = {
     "Deprecation": {
-        "description": "Announcement date for the legacy receipt-free representation.",
+        "description": (
+            "Announcement date for the legacy receipt-free representation. "
+            "Sent only when the request did not opt in to a receipt."
+        ),
         "schema": {"type": "string"},
         "example": _RECEIPT_DEPRECATION,
     },
     "Link": {
-        "description": "Migration guide for the receipt-free representation.",
+        "description": (
+            "Migration guide for the receipt-free representation. Sent only "
+            "when the request did not opt in to a receipt."
+        ),
         "schema": {"type": "string"},
         "example": _RECEIPT_MIGRATION_LINK,
     },
+    "Preference-Applied": {
+        "description": (
+            "`return=receipt` when the request sent `Prefer: return=receipt` "
+            "and the response carries a `receipt` member."
+        ),
+        "schema": {"type": "string"},
+        "example": RECEIPT_PREFERENCE,
+    },
+    "Vary": {
+        "description": "Always includes `Prefer`: the body depends on it.",
+        "schema": {"type": "string"},
+        "example": "Prefer",
+    },
 }
+_RECEIPT_REQUEST_DESCRIPTION = (
+    "Opt in to the OpenMed 5.0 response shape: add a `receipt` member holding a "
+    "policy receipt. Equivalent to the request header `Prefer: return=receipt`."
+)
 
 
-def _receipt_migration_notice(response: Response) -> None:
-    """Announce the legacy representation on successful responses."""
+def _response_receipt_requested(
+    request: Request,
+    response: Response,
+    include_receipt: bool = Query(
+        False,
+        alias=RECEIPT_QUERY_PARAMETER,
+        description=_RECEIPT_REQUEST_DESCRIPTION,
+    ),
+) -> bool:
+    """Resolve the receipt opt-in and set the matching response headers.
+
+    A request opts in with ``Prefer: return=receipt`` or
+    ``include_receipt=true``. Other successful responses keep the 4.x body and
+    announce the receipt-free representation with ``Deprecation`` and
+    ``Link``. Every response varies on ``Prefer``.
+    """
+    preferred = prefers_receipt(request.headers.getlist("prefer"))
+    response.headers.append("Vary", "Prefer")
+    if preferred:
+        response.headers["Preference-Applied"] = RECEIPT_PREFERENCE
+    if preferred or include_receipt:
+        return True
     response.headers["Deprecation"] = _RECEIPT_DEPRECATION
     response.headers.append("Link", _RECEIPT_MIGRATION_LINK)
+    return False
+
+
+def _with_deidentification_receipt(
+    app_state: Any,
+    payload: Any,
+    body: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """Return a copy of a de-identification body with its policy receipt."""
+    from openmed.core.policy import canonical_policy_name
+
+    method = body.get("method")
+    receipt = deidentification_receipt(
+        body,
+        input_text=payload.text,
+        method=method if isinstance(method, str) else str(payload.method),
+        policy=canonical_policy_name(payload.policy) if payload.policy else None,
+        issued_at=receipt_issued_at(time.time()),
+        signing_key=_receipt_signing_key(app_state),
+    )
+    # The body may be shared with coalesced requests and the shadow
+    # comparison, so it is copied rather than changed in place.
+    return {**body, RECEIPT_MEMBER: receipt.to_dict()}
+
+
+def _with_decision_receipt(
+    app_state: Any,
+    body: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """Return a copy of a decision body with its policy receipt."""
+    receipt = decision_receipt(
+        body,
+        issued_at=receipt_issued_at(time.time()),
+        signing_key=_receipt_signing_key(app_state),
+    )
+    return {**body, RECEIPT_MEMBER: receipt.to_dict()}
+
+
+def _deidentify_response_schema() -> Dict[str, Any]:
+    """OpenAPI schema of the de-identification body and its optional receipt."""
+    return {
+        "type": "object",
+        "description": (
+            "De-identification result. The `receipt` member is present only "
+            "when the request opted in with `Prefer: return=receipt` or "
+            "`include_receipt=true`; it becomes part of every response in 5.0."
+        ),
+        "properties": {
+            RECEIPT_MEMBER: _policy_receipt_schema_ref(),
+        },
+        "additionalProperties": True,
+    }
+
+
+def _policy_receipt_schema_ref() -> Dict[str, Any]:
+    """Inline the bundled policy receipt schema for the OpenAPI document."""
+    from openmed.core.schemas.span import load_schema
+
+    schema = load_schema("policy_receipt")
+    definitions = schema.pop("$defs", {})
+    for keyword in ("$id", "$schema", "schema_version", "title"):
+        schema.pop(keyword, None)
+
+    def inline(node: Any) -> Any:
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/$defs/"):
+                return inline(copy.deepcopy(definitions[ref[len("#/$defs/") :]]))
+            return {key: inline(value) for key, value in node.items()}
+        if isinstance(node, list):
+            return [inline(item) for item in node]
+        return node
+
+    schema = inline(schema)
+    schema["description"] = (
+        "Policy receipt (platform contract item P1), present only when the "
+        "request opted in. Signed with HMAC-SHA256 when the service has a "
+        "receipt signing key; otherwise `signature` is null."
+    )
+    return schema
+
+
+def _with_optional_receipt(schema: Mapping[str, Any]) -> Dict[str, Any]:
+    """Return ``schema`` with the optional opt-in ``receipt`` member."""
+    document = copy.deepcopy(dict(schema))
+    document.setdefault("properties", {})[RECEIPT_MEMBER] = _policy_receipt_schema_ref()
+    return document
+
+
+def _receipt_signing_key(app_state: Any) -> Optional[SigningKey]:
+    """Return the active receipt signing key, or ``None`` when unconfigured."""
+    resolver = getattr(app_state, "receipt_signing", None)
+    if resolver is None:
+        return None
+    try:
+        return resolver.current().signing_key()
+    except SigningKeyError as exc:
+        raise InternalError(
+            "The configured receipt signing key is unavailable. Restore the "
+            "receipt keyring before retrying.",
+            details={"reason": exc.code},
+        ) from None
 
 
 _MULTIMODAL_PREFLIGHT_PATH = "/experimental/multimodal/preflight"
@@ -1482,6 +1643,7 @@ def create_app(
     workflow_clock: Optional[Callable[[], int]] = None,
     journey_access_context_provider: Optional[JourneyAccessContextProvider] = None,
     job_payload_key_provider: Optional[KeyProvider] = None,
+    receipt_signing_keyring: Optional[SigningKeyResolver] = None,
 ) -> FastAPI:
     """Create the REST app, optionally enabling single-asset preflight.
 
@@ -1499,6 +1661,12 @@ def create_app(
         job_payload_key_provider: Caller-owned key provider that enables
             encrypted retention of async job payloads. Without it, job payloads
             stay in memory only.
+        receipt_signing_keyring: Caller-owned keyring whose active key signs
+            the opt-in policy receipts on de-identification and decision
+            responses. When omitted, read the
+            ``OPENMED_SERVICE_RECEIPT_SIGNING_*`` variables (see
+            :mod:`openmed.service.receipts`); without either, opt-in receipts
+            are unsigned.
 
     Returns:
         Configured application, without starting its lifespan or an effect executor.
@@ -1631,6 +1799,11 @@ def create_app(
         "OPENMED_SERVICE_SYSTEM_ONE", ""
     ).strip().lower() in {"true", "1", "yes"}
     app.state.system_one_audit_key = os.urandom(32)
+    app.state.receipt_signing = (
+        receipt_signing_keyring
+        if receipt_signing_keyring is not None
+        else receipt_signing_keyring_from_env()
+    )
     app.state.decision_backend = DETERMINISTIC_DECISION_BACKEND
     app.state.decision_access_policy = DecisionAccessPolicy()
     app.state.decision_calibration_profiles = None
@@ -2250,10 +2423,7 @@ def create_app(
         _DECISION_PATH,
         response_model=None,
         tags=["decision"],
-        dependencies=[
-            Depends(_negotiate_decision_body),
-            Depends(_receipt_migration_notice),
-        ],
+        dependencies=[Depends(_negotiate_decision_body)],
         responses={
             200: {
                 "description": (
@@ -2266,8 +2436,10 @@ def create_app(
                     "application/json": {
                         "schema": {
                             "oneOf": [
-                                decision_result_schema(),
-                                openai_decisions_response_schema(),
+                                _with_optional_receipt(decision_result_schema()),
+                                _with_optional_receipt(
+                                    openai_decisions_response_schema()
+                                ),
                             ]
                         }
                     }
@@ -2278,6 +2450,7 @@ def create_app(
     async def fixed_option_decision(
         payload: DecisionsRequestBody,
         request: Request,
+        receipt_requested: bool = Depends(_response_receipt_requested),
     ) -> Any:
         """Evaluate a bounded local decision and return a typed review result.
 
@@ -2286,7 +2459,10 @@ def create_app(
         """
 
         if isinstance(payload, OpenAIDecisionsRequest):
-            return await _openai_compatible_decision(payload, request)
+            answered = await _openai_compatible_decision(payload, request)
+            if receipt_requested and isinstance(answered, Mapping):
+                return _with_decision_receipt(request.app.state, answered)
+            return answered
         # Only caller-set fields reach the core contract, so a request without
         # extension fields still resolves to schema 1.0.0.
         body = (
@@ -2310,6 +2486,8 @@ def create_app(
             request.app.state,
             decision_request,
         )
+        if receipt_requested:
+            return _with_decision_receipt(request.app.state, result.to_dict())
         return result.to_dict()
 
     @app.post(
@@ -2640,14 +2818,25 @@ def create_app(
 
     @app.post(
         "/pii/deidentify",
-        dependencies=[Depends(_receipt_migration_notice)],
         responses={200: {"headers": _RECEIPT_NOTICE_HEADERS}},
+        openapi_extra={
+            "responses": {
+                "200": {
+                    "content": {
+                        "application/json": {
+                            "schema": _deidentify_response_schema(),
+                        }
+                    }
+                }
+            }
+        },
     )
     async def pii_deidentify(
         payload: PIIDeidentifyRequest,
         request: Request,
         background_tasks: BackgroundTasks,
         response: Response,
+        receipt_requested: bool = Depends(_response_receipt_requested),
     ) -> Dict[str, Any]:
         if payload.shift_dates is not None:
             response.headers["OpenMed-Deprecation"] = SHIFT_DATES_NOTICE
@@ -2701,6 +2890,8 @@ def create_app(
                 payload,
                 active,
             )
+        if receipt_requested:
+            return _with_deidentification_receipt(request.app.state, payload, active)
         return active
 
     @app.post("/pii/deidentify/stream")

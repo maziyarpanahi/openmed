@@ -1,9 +1,9 @@
 # Backports to the 4.3 LTS line
 
-The planned 4.3 Library/SDK support window runs for 12 months from the date
-of the first stable 4.3.0 release. The release notes for 4.3.0 record that
-date and the resulting end date. Python 3.11 remains supported throughout
-that window. Maintainers issue patch releases as eligible fixes become ready.
+The 4.3 Library/SDK support window starts with the first stable 4.3.0
+release and runs through February 29, 2028, at least 12 months. The release
+notes for 4.3.0 record the start date. Python 3.11 remains supported
+throughout that window. Maintainers issue patch releases as eligible fixes become ready.
 
 ## Maintenance branch
 

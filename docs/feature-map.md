@@ -3,10 +3,10 @@
 This page inventories the main surfaced capabilities in OpenMed and maps them
 back to source modules, docs, and runnable examples. For release-specific
 coverage, see the
+[OpenMed v4.3.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#430---2026-12-22), the
+[4.2-to-4.3 migration](migration/4.2-to-4.3.md), the
 [OpenMed 4.2.0 release-notes draft](release/v4.2.0.md) for the experimental
-`openmed[federated]` private-learning scope, the
-[OpenMed v4.2.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#420---2026-12-19), the
-[4.1-to-4.2 migration](migration/4.1-to-4.2.md) and the
+`openmed[federated]` private-learning scope and the
 [changelog](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md), the historical
 [OpenMed v2.5.0 Release Notes](./release/v2.5.0.md), the
 [OpenMed v1.9.1 Release Notes](./release/v1.9.1.md), the
@@ -162,7 +162,7 @@ separates the two levels and lists the GA criteria.
 ## Suggested Reading Order
 
 1. [Quick Start](./getting-started.md) - install plus first inference.
-2. [OpenMed 4.2.0 migration](migration/4.1-to-4.2.md) - review the experimental private-learning extras and warnings.
+2. [OpenMed 4.3.0 migration](migration/4.2-to-4.3.md) - review the deprecations scheduled for removal in 5.0.
 3. [Examples](./examples.md) - runnable notebooks and scripts.
 4. [PII Anonymization](./anonymization.md) - de-identification methods and policy workflows.
 5. [REST Service](./rest-service.md), [Swift Package](./swift-openmedkit.md), and [Transformers.js Export](./export-transformersjs.md) - deployment surfaces.
