@@ -704,6 +704,29 @@ def _mutable_prediction_result(result: Any) -> Any:
     )
 
 
+def _restore_stripped_edge_whitespace(result: Any, source_text: str) -> Any:
+    """Return ``result`` with spans relative to ``source_text``.
+
+    ``analyze_text`` strips edge whitespace before inference, so its result text
+    and spans refer to the stripped input. Shift them by the leading whitespace
+    that was removed. Results that already cover ``source_text``, or that come
+    from an analyzer returning some other text, are left unchanged.
+    """
+    if result.text == source_text or result.text != source_text.strip():
+        return result
+
+    leading = len(source_text) - len(source_text.lstrip())
+    entities = [
+        replace(
+            entity,
+            start=None if entity.start is None else entity.start + leading,
+            end=None if entity.end is None else entity.end + leading,
+        )
+        for entity in result.entities
+    ]
+    return _replace_analysis_result(result, text=source_text, entities=entities)
+
+
 def _remap_prepared_pii_result(result: Any, prepared: _PreparedPIIText) -> Any:
     """Map normalized inference spans back to the original input text."""
     normalization = prepared.detection_normalization
@@ -857,6 +880,7 @@ def _extract_india_clinical_via_script_windows(
             **pipeline_kwargs,
         )
         result = _mutable_prediction_result(result)
+        result = _restore_stripped_edge_whitespace(result, window_text)
         routed_results.append(result)
 
         # Tests and custom adapters sometimes return a full-note result even
@@ -1257,6 +1281,7 @@ def _extract_pii_batch(
             if budget_clock is not None:
                 budget_clock.check("extract_pii.batch_item_complete")
             result = _mutable_prediction_result(result)
+            result = _restore_stripped_edge_whitespace(result, item.inference_text)
             results.append(result)
 
     indian_multi_id_enabled = abdm_mode_enabled(
