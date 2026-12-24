@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Reject an invalid transport, port or HTTP path when `openmed-mcp` starts,
+  from a flag or an environment variable, instead of accepting it silently
+  (#6102).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
@@ -244,9 +250,6 @@ been recorded yet.
 
 ### Fixed
 
-- Reject an invalid transport, port or HTTP path when `openmed-mcp` starts,
-  from a flag or an environment variable, instead of accepting it silently
-  (#6102).
 - Keep `request_limits_from_env`, `request_body_read_limits_from_env`,
   `service_log_config_from_env` and `service_tracing_from_env` importable from
   `openmed.service.app`, as the 4.2-to-4.3 migration guide documents. The
