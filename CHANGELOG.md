@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Reject an invalid transport, port or HTTP path when `openmed-mcp` starts,
+  from a flag or an environment variable, instead of accepting it silently
+  (#6102).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
