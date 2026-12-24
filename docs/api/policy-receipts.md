@@ -117,6 +117,16 @@ Key rotation and revocation are the caller's policy: resolve the key from the
 receipt's `key_id` with your own key store before calling
 `verify_policy_receipt`.
 
+From the CLI, verify a signed receipt file offline using `--key-file`:
+
+```bash
+openmed receipt verify receipt.json --key-file site-hmac.key --key-id site-key-2026-11 --json
+```
+
+The command strips one trailing newline from `--key-file`, never prints the key
+or signature value, and exits `0` when valid, `1` when verification fails, or
+`2` if the receipt or key file is missing/empty.
+
 ## REST responses
 
 `POST /pii/deidentify` and `POST /v1/decisions` return a `receipt` member when
