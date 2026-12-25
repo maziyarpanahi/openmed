@@ -124,6 +124,129 @@ queries, headers, credentials, and payloads are never recorded.
 `EgressPolicy.to_safe_dict()` returns a posture summary for deployment checks.
 The summary holds the mode, digest, and rule counts per purpose.
 
+## Model-provider egress classes
+
+`openmed.service.model_router` declares each model provider with an API shape
+(`openmed_local`, `openai_chat` or `messages`), an endpoint, an optional
+credential-file path and a required egress class. The class says where data
+sent to the provider can go:
+
+| Class | Endpoint |
+| --- | --- |
+| `local_only` | None. An in-process runtime with no socket and no credential. |
+| `loopback` | `localhost` or a loopback IP literal. |
+| `private_network` | A private-range IP literal. |
+| `public_internet` | Any other endpoint, including every hostname except `localhost`. |
+
+The class is checked when the provider is declared, without DNS. A hostname is
+never resolved, so only `localhost` and IP literals can prove a narrower
+class. A provider may declare a wider class than its endpoint needs, but not a
+narrower one: a `loopback` provider pointing at a public hostname is refused
+with `egress_class_mismatch`. Link-local, cloud-metadata, multicast,
+unspecified and reserved literals are refused with
+`endpoint_address_not_permitted`.
+
+```python
+from openmed.service.model_router import ProviderRegistry
+
+registry = ProviderRegistry.from_declarations(
+    [
+        {
+            "provider_id": "local-deid",
+            "api_shape": "openmed_local",
+            "egress_class": "local_only",
+        },
+        {
+            "provider_id": "hosted-chat",
+            "api_shape": "openai_chat",
+            "egress_class": "public_internet",
+            "endpoint": "https://llm.example.com/v1/chat/completions",
+            "credential_file": "/run/secrets/hosted-chat-key",
+        },
+    ]
+)
+provider = registry.get("hosted-chat")
+request = provider.to_egress_request(operation_id="op-1")
+```
+
+`registry.get` refuses any undeclared id with `provider_not_declared`.
+`to_egress_request` returns the `privacy_gateway` request this policy
+authorizes for a call to the provider, with the `deidentified_text` data class
+and the credential class of its API shape (`bearer` for `openmed_local` and
+`openai_chat`, `header` for `messages`), or `None` for a `local_only`
+provider. `to_safe_dict()` shows the endpoint as an origin digest and the
+credential as `file` or `none`. The URL and the credential path never appear
+in it, in `repr` or in errors, and the credential file is never opened.
+
+## Model routes and route decisions
+
+A route table maps each model call to one declared provider and denies
+everything else. `RouteTable` holds the declared providers and an ordered list
+of routes. Each route names a surface (`proxy`, `gateway`, `mcp` or
+`decisions`), the tasks and model aliases it serves, an ordered provider list,
+and the most sensitive data class it accepts (`value_free`, `redacted_text` or
+`raw_text`). A `models` list of `["*"]` serves every model alias.
+
+```python
+from openmed.service.model_router import RouteContext, RouteTable
+
+table = RouteTable.from_mapping(
+    {
+        "providers": [
+            {
+                "provider_id": "local-summarizer",
+                "api_shape": "openmed_local",
+                "egress_class": "local_only",
+            }
+        ],
+        "routes": [
+            {
+                "route_id": "proxy-summaries",
+                "surface": "proxy",
+                "tasks": ["summarize"],
+                "models": ["summarizer"],
+                "providers": ["local-summarizer"],
+                "data_class": "redacted_text",
+            }
+        ],
+    }
+)
+decision = table.resolve(
+    RouteContext(
+        surface="proxy",
+        task="summarize",
+        model="summarizer",
+        data_class="redacted_text",
+    )
+)
+assert decision.allowed and decision.provider_id == "local-summarizer"
+```
+
+`resolve` checks routes in table order and the first route that applies wins:
+its surface, one of its tasks and one of its model aliases match the context,
+and the request's data class is no more sensitive than the route's. The first
+provider of that route serves the call. A context that leaves out its data
+class counts as `raw_text`. The same table and context always give the same
+decision.
+
+There is no implicit default route. `resolve` never raises; it returns a deny
+decision with one of these reason codes:
+
+| Reason code | Meaning |
+| --- | --- |
+| `route_matched` | Allowed: a route applies and its first provider serves the call. |
+| `no_route` | Denied: the table is empty or no route serves the surface, task and model alias. |
+| `data_class_not_allowed` | Denied: a route serves the call, but none accepts its data class. |
+| `invalid_context` | Denied: the surface, data class, task or model alias is malformed. |
+
+`RouteDecision.to_safe_dict()` holds the outcome, reason code, route id,
+provider id, egress class and the table digest. It never holds the model
+alias, the task string, the prompt or the response. A table that names an
+undeclared provider, repeats a route id or has an empty `tasks`, `models` or
+`providers` list is refused at load with a value-free `ModelRouteError`.
+Callers adopt route decisions surface by surface; until a surface does, its
+existing transport configuration applies.
+
 ## OS-enforced no-egress gate
 
 The policy runs inside the process, so it cannot stop a native library, a child
