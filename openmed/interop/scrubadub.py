@@ -15,6 +15,7 @@ from ._pii import (
     make_entity,
     merge_with_openmed_entities,
     surface_text,
+    validate_span,
     value,
 )
 
@@ -236,7 +237,7 @@ def _record_to_entity(
 ) -> PIIEntity:
     start = coerce_int(value(record, ("beg", "start")), field="beg")
     end = coerce_int(value(record, ("end", "stop")), field="end")
-    _validate_span(start, end, text=text)
+    validate_span(start, end, text=text, source="scrubadub")
     source_type = str(value(record, ("type",), "unknown"))
     confidence = coerce_confidence(
         value(record, ("prob", "score", "confidence")),
@@ -355,15 +356,6 @@ def _entity_to_record(
 def _canonical_label(source_type: str) -> str:
     mapped = _SCRUBADUB_TO_CANONICAL.get(source_type.strip().lower())
     return mapped or normalize_label(source_type)
-
-
-def _validate_span(start: int, end: int, *, text: str | None) -> None:
-    if start < 0 or end <= start:
-        raise ValueError(f"invalid scrubadub span [{start}, {end})")
-    if text is not None and end > len(text):
-        raise ValueError(
-            f"scrubadub span [{start}, {end}) exceeds source text length {len(text)}"
-        )
 
 
 def _as_sequence(result: Any) -> list[Any]:

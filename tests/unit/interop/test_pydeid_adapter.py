@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from openmed.core.pii import PIIEntity
 from openmed.interop import get_adapter, pydeid
 
@@ -98,3 +100,26 @@ def test_merge_with_openmed_routes_through_merger_and_adds_adapter_spans(monkeyp
         ("555-123-4567", "PHONE"),
     ]
     assert calls[0][2]["prefer_model_labels"] is True
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [(5, 2), (3, 3), (-1, 2), (0, len(GOLDEN_TEXT) + 1)],
+)
+def test_invalid_spans_are_rejected_without_source_text(start, end):
+    record = {"phi_start": start, "phi_end": end, "types": ["First Name"]}
+
+    with pytest.raises(ValueError) as exc_info:
+        pydeid.to_canonical([record], text=GOLDEN_TEXT)
+
+    message = str(exc_info.value)
+    assert f"pydeid span [{start}, {end})" in message
+    assert "John" not in message
+
+
+def test_offsets_are_accepted_without_source_text():
+    record = {"phi_start": 500, "phi_end": 508, "types": ["First Name"]}
+
+    (entity,) = pydeid.to_canonical([record])
+
+    assert (entity.start, entity.end) == (500, 508)

@@ -184,6 +184,8 @@ been recorded yet.
 
 - Require a reviewed capability and tier declaration for every catalog row
   (#5207).
+- Reject empty, inverted, negative and past-the-end spans in the Philter and
+  pyDeid adapters, as the scrubadub adapter already does (#6066).
 - Share the frozen-input and release-evidence validators between the Journey
   and capability gates (#5223).
 - Check 4.3 LTS patch readiness against the immediately preceding tag, with
