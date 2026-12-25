@@ -153,6 +153,7 @@ class Icd10cmLoader:
     """Load a user-supplied ICD-10-CM release for offline lexical grounding.
 
     Args:
+        version: Optional caller-supplied release identifier.
         path: Directory, archive, or projection containing a tabular release.
         release_path: Keyword alias for ``path``.
         source_path: Keyword alias for ``path``.
@@ -174,6 +175,7 @@ class Icd10cmLoader:
         self,
         path: str | Path | None = None,
         *,
+        version: str | None = None,
         release_path: str | Path | None = None,
         source_path: str | Path | None = None,
         tabular_path: str | Path | None = None,
@@ -201,6 +203,7 @@ class Icd10cmLoader:
                 "ICD-10-CM data is never downloaded or bundled"
             )
 
+        self.version = version
         self.path = Path(
             supplied[0]
             if supplied

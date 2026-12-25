@@ -118,6 +118,7 @@ class HPOVocabularyLoader:
     """Load and index a caller-supplied HPO OBO or JSON release.
 
     Args:
+        version: Optional caller-supplied release identifier.
         path: Local path to an HPO OBO or JSON release. The file is read only
             when :meth:`load` or another query method is first called.
         source: Keyword alias for ``path``.
@@ -137,6 +138,7 @@ class HPOVocabularyLoader:
         self,
         path: str | Path | None = None,
         *,
+        version: str | None = None,
         source: str | Path | None = None,
         include_obsolete: bool = False,
     ) -> None:
@@ -151,6 +153,7 @@ class HPOVocabularyLoader:
         if not isinstance(include_obsolete, bool):
             raise TypeError("include_obsolete must be a boolean")
 
+        self.version = version
         self.path = Path(path).expanduser()
         self.include_obsolete = include_obsolete
         self._concepts: dict[str, HPOConcept] | None = None
