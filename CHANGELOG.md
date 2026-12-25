@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add a secret-token detector to OpenMedKit Swift:
+  `OpenMedSecretTokenDetector.detect(in:)` ports the provider token shapes and
+  the private-key block rule of `openmed.core.secrets`, and returns
+  `OpenMedSecretTokenFinding` values that hold a category and Unicode scalar
+  offsets, never the matched text (#6100).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
