@@ -16,8 +16,10 @@ from typing import Any, Mapping, Sequence
 
 from openmed.core.decoding import snap_span_to_grapheme_boundaries
 from openmed.core.disclaimer import MAPLE_MEDICAL_DISCLAIMER
+from openmed.core.schemas.span import load_packaged_schema
 from openmed.mlx.lm import MAPLE_MLX_MODEL, OpenMedMLXLanguageModel
 
+_RESULT_SCHEMA = "openmed/core/schemas/json/maple_task_result.schema.json"
 _LABEL_RE = re.compile(r"^[A-Z][A-Z0-9_/-]{0,63}$")
 _ROLE_NAMES = frozenset({"system", "user", "assistant"})
 _PII_LABELS = frozenset(
@@ -267,6 +269,24 @@ class MapleTaskResult:
             "review_required": self.review_required,
             "disclaimer": self.disclaimer,
         }
+
+
+def validate_maple_task_result(payload: Mapping[str, Any]) -> None:
+    """Check saved ``MapleTaskResult.to_dict()`` output.
+
+    Applies ``maple_task_result.schema.json``, then requires ``end > start`` for
+    every span because JSON Schema cannot compare two fields.
+
+    Raises:
+        jsonschema.ValidationError: If the payload does not match the contract.
+    """
+
+    from jsonschema import Draft202012Validator, ValidationError
+
+    Draft202012Validator(load_packaged_schema(_RESULT_SCHEMA)).validate(payload)
+    for span in (*payload["entities"], *payload["evidence"]):
+        if span["end"] <= span["start"]:
+            raise ValidationError("span end must be greater than start")
 
 
 def build_maple_task_messages(
