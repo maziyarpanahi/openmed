@@ -267,6 +267,11 @@ checks the bundled tables against digests pinned in
   2062 and 2000 respectively, where the other two tables agree. Earlier years
   disagree across the tables and from 2084 BS their projections diverge.
 
+For a structural check in an editor or another language, export the Draft
+2020-12 JSON Schema from `openmed.core.calendar_tables.calendar_table_schema()`.
+Enable date format checking in your validator to catch impossible dates.
+Still use `load_calendar_table` to verify the digest and license policy.
+
 Load a table for another variant, or a longer range, from your own file. A
 table registered as `hijri` replaces the Umm al-Qura table for every Hijri
 date; a table registered under a new code, such as `hijri_pk`, applies only to
