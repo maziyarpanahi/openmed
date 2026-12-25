@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Convert stored Amazon Comprehend Medical `DetectEntitiesV2` and `DetectPHI`
+  responses to OpenMed spans and back with `openmed.interop.comprehend_medical`.
+  Traits map to assertion status, attributes keep links to their entities, and
+  unknown categories are kept with a typed note. The adapter uses no cloud SDK
+  and makes no network call (#5995).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
