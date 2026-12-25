@@ -20,6 +20,7 @@ try:  # Optional fast path; the decoder stays pure-Python without numpy.
 except ImportError:  # pragma: no cover - numpy ships with the MLX extra
     _np = None
 
+from ..errors import InputError
 from .spans import (
     CjkOffsetMap,
     assert_cjk_span_boundaries,
@@ -102,9 +103,58 @@ class IncrementalViterbiState:
 
 
 def build_label_info(id2label: dict[int, str]) -> TokenLabelInfo:
-    """Construct a ``TokenLabelInfo`` from a ``{id: label_string}`` map."""
-    class_names = [id2label[index] for index in sorted(id2label)]
+    """Construct a ``TokenLabelInfo`` from a ``{id: label_string}`` map.
+
+    The map must assign a string label to every model output index
+    ``0..n-1``. Labels are looked up by position, so a gap or an offset
+    start would silently shift every later label onto the wrong class.
+
+    Args:
+        id2label: Mapping of integer class ids ``0..n-1`` to label strings.
+
+    Returns:
+        The label tables used by the Viterbi decoder.
+
+    Raises:
+        InputError: If the map is empty (``reason="empty"``), has a key that is
+            not an integer or is a ``bool`` (``"non_integer_id"``), does not
+            cover every id from ``0`` to ``n-1`` (``"missing_id"``), or has a
+            label that is not a string (``"non_string_label"``). Messages never
+            include label text.
+    """
+    _validate_id2label(id2label)
+    class_names = [id2label[index] for index in range(len(id2label))]
     return TokenLabelInfo(class_names)
+
+
+def _validate_id2label(id2label: dict[int, str]) -> None:
+    if not id2label:
+        raise InputError(
+            "id2label is empty; pass one label for each model output index.",
+            details={"argument": "id2label", "reason": "empty"},
+        )
+    if any(isinstance(key, bool) or not isinstance(key, int) for key in id2label):
+        raise InputError(
+            "id2label keys must be integer class ids; convert them with int() "
+            "before decoding.",
+            details={"argument": "id2label", "reason": "non_integer_id"},
+        )
+    for index in range(len(id2label)):
+        if index not in id2label:
+            raise InputError(
+                f"id2label is missing label {index}; ids must run from 0 to "
+                f"{len(id2label) - 1} without gaps.",
+                details={
+                    "argument": "id2label",
+                    "reason": "missing_id",
+                    "missing_id": index,
+                },
+            )
+    if any(not isinstance(label, str) for label in id2label.values()):
+        raise InputError(
+            "id2label labels must be strings.",
+            details={"argument": "id2label", "reason": "non_string_label"},
+        )
 
 
 def zero_viterbi_biases() -> dict[str, float]:
