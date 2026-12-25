@@ -1082,14 +1082,17 @@ class TextProcessor:
             text = re.sub(r"\s+", " ", text.strip())
 
         # Handle medical abbreviations before other processing
-        protected_abbrevs = {}
+        protected_abbrevs: list[str] = []
+
+        def _protect(match: re.Match[str]) -> str:
+            protected_abbrevs.append(match.group())
+            return f"__ABBREV_{len(protected_abbrevs) - 1}__"
+
         if not self.remove_punctuation:
-            for i, abbrev in enumerate(self.medical_abbreviations):
-                placeholder = f"__ABBREV_{i}__"
+            for abbrev in self.medical_abbreviations:
                 text = re.sub(
-                    rf"\b{re.escape(abbrev)}\b", placeholder, text, flags=re.IGNORECASE
+                    rf"\b{re.escape(abbrev)}\b", _protect, text, flags=re.IGNORECASE
                 )
-                protected_abbrevs[placeholder] = abbrev
 
         # Remove or clean numbers
         if self.remove_numbers:
@@ -1101,13 +1104,13 @@ class TextProcessor:
             # Keep hyphens in compound medical terms
             text = re.sub(r"[^\w\s\-]", " ", text)
 
+        # Restore protected abbreviations before lowercasing mangles placeholders
+        for index, original in enumerate(protected_abbrevs):
+            text = text.replace(f"__ABBREV_{index}__", original)
+
         # Convert to lowercase
         if self.lowercase:
             text = text.lower()
-
-        # Restore protected abbreviations
-        for placeholder, abbrev in protected_abbrevs.items():
-            text = text.replace(placeholder, abbrev)
 
         # Final whitespace normalization
         if self.normalize_whitespace:
