@@ -259,6 +259,27 @@ _PARSER_CODE_CASES = [
     ("empty_response", "pii", "   ", "A"),
     ("unfinished_reasoning", "pii", "I should return a JSON object", "A"),
     ("invalid_json", "pii", "</think>{not json", "A"),
+    ("invalid_json", "pii", '{"spans":[{"label":"NAME","text":"A"}],"spans":[]}', "A"),
+    ("invalid_json", "pii", '{"spans":[{"label":"NAME","text":"A","text":"A"}]}', "A"),
+    (
+        "invalid_json",
+        "relations",
+        _ASPIRIN_ENTITIES
+        + '"relations":[{"source":0,"target":1,"label":"TREATS","label":"CAUSES"}]}',
+        "Aspirin treats pain.",
+    ),
+    (
+        "invalid_json",
+        "pii",
+        '{"spans":[{"label":"NAME","text":"A","start":NaN,"end":1}]}',
+        "A",
+    ),
+    (
+        "invalid_json",
+        "pii",
+        '{"spans":[{"label":"NAME","text":"A","start":0,"end":Infinity}]}',
+        "A",
+    ),
     ("trailing_text", "pii", '{"spans":[]} trailing words', "A"),
     ("non_object_json", "pii", "</think>[1]", "A"),
     ("invalid_keys", "pii", '{"spans":[],"' + _SENTINEL + '":1}', "A"),
@@ -422,6 +443,16 @@ def test_reason_codes_never_contain_model_output():
             parse_maple_task_response(task, response, source)
         assert _SENTINEL not in exc_info.value.code
         assert _SENTINEL.lower() not in exc_info.value.code
+
+
+def test_duplicate_key_error_does_not_repeat_the_key():
+    response = '{"spans":[],"' + _SENTINEL + '":1,"' + _SENTINEL + '":2}'
+
+    with pytest.raises(MapleResponseError) as exc_info:
+        parse_maple_task_response("pii", response, "A")
+
+    assert exc_info.value.code == "invalid_json"
+    assert _SENTINEL not in str(exc_info.value)
 
 
 def test_unknown_or_missing_code_falls_back_to_invalid_response():
