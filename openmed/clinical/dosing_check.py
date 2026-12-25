@@ -559,12 +559,14 @@ def _find_reference(
     route: str | None,
 ) -> _ReferenceRange | None:
     normalized_drug = _normalize_key(drug)
-    normalized_route = _normalize_key(route)
-    if not normalized_drug or not normalized_route:
+    if not normalized_drug:
         return None
-    return ranges.get((normalized_drug, normalized_route)) or ranges.get(
-        (normalized_drug, "*")
-    )
+    normalized_route = _normalize_key(route)
+    if normalized_route:
+        match = ranges.get((normalized_drug, normalized_route))
+        if match is not None:
+            return match
+    return ranges.get((normalized_drug, "*"))
 
 
 def _has_range_fields(value: Mapping[Any, Any]) -> bool:
