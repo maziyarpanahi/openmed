@@ -189,6 +189,67 @@ def test_reports_refuse_uncontrolled_content():
     }
 
 
+def quality(state, sample_count, dropout, saturation, flatline, motion, *codes):
+    return ChannelQuality(
+        ChannelKind.PPG,
+        QualityState(state),
+        sample_count,
+        dropout,
+        saturation,
+        flatline,
+        motion,
+        codes,
+    )
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        ("review", 10, 0, 0, 0, 0, "dropout", "dropout"),
+        ("review", 10, 1, 0, 0, 0, "dropout", "dropout"),
+        ("review", 10, 0, 0, 0, 0, "dropout"),
+        ("pass", 10, 1, 0, 0, 0),
+        ("review", 10, 1, 1, 0, 0, "saturation", "dropout"),
+        ("pass", 10, 0, 0, 5, 0),
+        ("review", 10, 500, 0, 0, 0, "dropout"),
+        ("review", 10, 11, 0, 0, 0, "dropout"),
+        ("review", 10, 0, 11, 0, 0, "saturation"),
+        ("review", 10, 0, 0, 11, 0, "flatline"),
+        ("review", 10, 0, 0, 0, 10, "motion_proxy"),
+        ("review", 0, 0, 0, 0, 1, "motion_proxy"),
+        ("pass", 10, 1, 0, 0, 0, "dropout"),
+        ("limited_use", 10, 0, 0, 0, 0),
+        ("review", 10, 0, 0, 0, 0),
+        ("limited_use", 10, 0, 0, 5, 0, "flatline"),
+    ],
+)
+def test_reports_refuse_inconsistent_combinations(report):
+    with pytest.raises(WaveformContractError, match="^invalid_quality_report$"):
+        quality(*report)
+
+
+def test_reports_accept_counts_at_their_limits():
+    codes = ("dropout", "saturation", "flatline", "motion_proxy")
+    quality("review", 10, 10, 10, 10, 9, *codes)
+    quality("pass", 0, 0, 0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    "row", FIXTURES, ids=lambda row: row["kind"] + ":" + row["fixture"]
+)
+def test_reports_accept_shared_fixture_rows(row):
+    expected = row["expected"]
+    report = ChannelQuality(
+        **expected
+        | {
+            "kind": ChannelKind(expected["kind"]),
+            "state": QualityState(expected["state"]),
+            "codes": tuple(expected["codes"]),
+        }
+    )
+    assert report.to_dict() == expected
+
+
 def test_recording_shape_and_resource_limits():
     item = channel(FIXTURES[0])
     for channels in ((), (item,) * 65, "synthetic-private-payload"):
