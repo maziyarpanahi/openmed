@@ -163,7 +163,7 @@ def validate_confidence_threshold(threshold: float) -> float:
             "Confidence threshold must be a number. Pass a value from 0.0 to 1.0."
         )
 
-    if threshold < 0.0 or threshold > 1.0:
+    if not 0.0 <= threshold <= 1.0:  # Also rejects NaN.
         raise InputError(
             "Confidence threshold must be between 0.0 and 1.0. Pass a value in "
             "that inclusive range."
