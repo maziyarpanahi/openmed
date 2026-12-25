@@ -293,6 +293,10 @@ remains a separate qualification check.
 
 ### Added
 
+- Add `crosswalk_resource_to_conceptmap` to export redistributable grounding
+  crosswalks as deterministic FHIR R4 `ConceptMap` resources using registry
+  system URIs where one exists, refusing unredistributable, UMLS-backed, or
+  restricted-system inputs (#4655).
 - Draft multilingual lexical injection cue packs for Spanish, French, German,
   Portuguese, Chinese and Hindi, with offset-only findings, synthetic coverage
   budgets and explicit pending fluent contributor review (#3782).
