@@ -113,6 +113,11 @@ reason code instead of raising for a bad receipt:
 | `signature_key_mismatch` | The receipt names a different `key_id` than the one expected. |
 | `signature_mismatch` | Any member changed after signing, or the key is wrong. |
 
+For a complete run, see the
+[policy receipt round-trip example](https://github.com/maziyarpanahi/openmed/blob/master/examples/policy_receipt_roundtrip.py).
+It signs a synthetic receipt with a throwaway key, verifies it, and shows the
+reason codes for a changed count, a different `key_id` and an unsigned copy.
+
 Key rotation and revocation are the caller's policy: resolve the key from the
 receipt's `key_id` with your own key store before calling
 `verify_policy_receipt`.
