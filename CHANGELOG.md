@@ -293,6 +293,8 @@ remains a separate qualification check.
 
 ### Added
 
+- Add an offline image classifier contract with quality abstention, per-label
+  thresholds and digest-bound reporting for human review (#4718).
 - Draft multilingual lexical injection cue packs for Spanish, French, German,
   Portuguese, Chinese and Hindi, with offset-only findings, synthetic coverage
   budgets and explicit pending fluent contributor review (#3782).

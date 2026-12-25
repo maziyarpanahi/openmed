@@ -491,6 +491,39 @@
       }
     },
     {
+      "id": "image_findings_v1",
+      "path": "tests/fixtures/parity/image_findings_v1.json",
+      "sha256": "38d17bbce351b7a4bc0b1a04764442ead305c2ed7028fe4b7587239438f60454",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "findings",
+          "id_field": "label"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/multimodal/vision/classification/test_contract.py"
+          ]
+        },
+        "swift": {
+          "status": "not_applicable",
+          "reason": "OpenMedKit has no image classifier contract."
+        },
+        "kotlin": {
+          "status": "not_applicable",
+          "reason": "Android has no image classifier contract."
+        },
+        "web": {
+          "status": "not_applicable",
+          "reason": "The web package has no image classifier contract."
+        }
+      }
+    },
+    {
       "id": "kit_parity_vectors",
       "path": "tests/fixtures/parity/kit_parity_vectors.json",
       "sha256": "fe8cb806f773f49c9c9df7302f154d43973a13899a00a8a1524a02303b01e99b",
