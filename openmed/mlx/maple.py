@@ -220,6 +220,32 @@ class MapleSpan:
             payload["text"] = self.surface(source_text)
         return payload
 
+    @classmethod
+    def from_dict(
+        cls,
+        payload: Mapping[str, Any],
+        *,
+        source_text: str | None = None,
+    ) -> MapleSpan:
+        """Rebuild a span from the mapping produced by :meth:`to_dict`.
+
+        Args:
+            payload: Mapping with exactly the ``start``, ``end`` and ``label``
+                keys that ``to_dict()`` emits by default.
+            source_text: Optional source document. When given, the span must
+                end inside it.
+
+        Returns:
+            The validated span.
+
+        Raises:
+            ValueError: If a key, type, offset or label is invalid. The message
+                names the failing field and never repeats a payload value.
+            TypeError: If ``source_text`` is not a string.
+        """
+
+        return _span_from_dict(payload, "span", _checked_source_text(source_text))
+
 
 @dataclass(frozen=True)
 class MapleRelation:
@@ -237,6 +263,28 @@ class MapleRelation:
             "target": self.target,
             "label": self.label,
         }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> MapleRelation:
+        """Rebuild a relation from the mapping produced by :meth:`to_dict`.
+
+        A standalone relation has no entity tuple, so only the index types,
+        signs and self-reference are checked here.
+        ``MapleTaskResult.from_dict`` also checks that both indexes fall inside
+        the result's entities.
+
+        Args:
+            payload: Mapping with exactly ``source``, ``target`` and ``label``.
+
+        Returns:
+            The validated relation.
+
+        Raises:
+            ValueError: If a key, type, index or label is invalid. The message
+                names the failing field and never repeats a payload value.
+        """
+
+        return _relation_from_dict(payload, "relation", entity_count=None)
 
 
 @dataclass(frozen=True)
@@ -267,6 +315,79 @@ class MapleTaskResult:
             "review_required": self.review_required,
             "disclaimer": self.disclaimer,
         }
+
+    @classmethod
+    def from_dict(
+        cls,
+        payload: Mapping[str, Any],
+        *,
+        source_text: str | None = None,
+    ) -> MapleTaskResult:
+        """Strictly reload a result saved with :meth:`to_dict`.
+
+        The payload must carry exactly the keys ``to_dict()`` emits. Spans must
+        satisfy ``0 <= start < end``, labels must match the Maple label format,
+        relation indexes must point at two different entries of ``entities``
+        and ``review_required`` must be a bool.
+
+        Args:
+            payload: Mapping produced by ``MapleTaskResult.to_dict()``, for
+                example after a JSON round trip.
+            source_text: Optional source document. When given, every entity
+                and evidence span must end inside it.
+
+        Returns:
+            The validated result.
+
+        Raises:
+            ValueError: If any field is missing, unexpected or invalid. The
+                message names the failing field, such as ``entities[2].end``,
+                and never repeats a payload value.
+            TypeError: If ``source_text`` is not a string.
+        """
+
+        checked_source = _checked_source_text(source_text)
+        data = _exact_mapping(payload, _RESULT_KEYS, "result", prefix="")
+
+        task_value = data["task"]
+        if not isinstance(task_value, str):
+            raise ValueError("task must be a string")
+        try:
+            task = MapleTask(task_value)
+        except ValueError:
+            raise ValueError("task is not a supported Maple task") from None
+
+        entities = tuple(
+            _span_from_dict(item, f"entities[{index}]", checked_source)
+            for index, item in enumerate(_array(data["entities"], "entities"))
+        )
+        relations = tuple(
+            _relation_from_dict(item, f"relations[{index}]", entity_count=len(entities))
+            for index, item in enumerate(_array(data["relations"], "relations"))
+        )
+        evidence = tuple(
+            _span_from_dict(item, f"evidence[{index}]", checked_source)
+            for index, item in enumerate(_array(data["evidence"], "evidence"))
+        )
+        uncertainties = tuple(
+            _string(item, f"uncertainties[{index}]")
+            for index, item in enumerate(_array(data["uncertainties"], "uncertainties"))
+        )
+        review_required = data["review_required"]
+        if not isinstance(review_required, bool):
+            raise ValueError("review_required must be a bool")
+
+        return cls(
+            task=task,
+            entities=entities,
+            relations=relations,
+            evidence=evidence,
+            answer=_optional_string(data["answer"], "answer"),
+            uncertainties=uncertainties,
+            redacted_text=_optional_string(data["redacted_text"], "redacted_text"),
+            review_required=review_required,
+            disclaimer=_string(data["disclaimer"], "disclaimer"),
+        )
 
 
 def build_maple_task_messages(
@@ -557,6 +678,112 @@ def _extract_json_object(response: str) -> dict[str, Any]:
             "Maple final JSON value must be an object", code="non_object_json"
         )
     return payload
+
+
+_SPAN_KEYS = frozenset({"start", "end", "label"})
+_RELATION_KEYS = frozenset({"source", "target", "label"})
+_RESULT_KEYS = frozenset(
+    {
+        "task",
+        "entities",
+        "relations",
+        "evidence",
+        "answer",
+        "uncertainties",
+        "redacted_text",
+        "review_required",
+        "disclaimer",
+    }
+)
+
+
+def _checked_source_text(source_text: Any) -> str | None:
+    if source_text is not None and not isinstance(source_text, str):
+        raise TypeError("source_text must be a string")
+    return source_text
+
+
+def _exact_mapping(
+    payload: Any,
+    expected: frozenset[str],
+    field_name: str,
+    *,
+    prefix: str,
+) -> Mapping[str, Any]:
+    # Messages name only the expected keys, so unexpected key text never leaks.
+    if not isinstance(payload, Mapping):
+        raise ValueError(f"{field_name} must be an object")
+    for key in sorted(expected):
+        if key not in payload:
+            raise ValueError(f"{prefix}{key} is missing")
+    if len(payload) != len(expected):
+        raise ValueError(f"{field_name} has unexpected keys")
+    return payload
+
+
+def _array(value: Any, field_name: str) -> list[Any] | tuple[Any, ...]:
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(f"{field_name} must be an array")
+    return value
+
+
+def _string(value: Any, field_name: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} must be a string")
+    return value
+
+
+def _optional_string(value: Any, field_name: str) -> str | None:
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"{field_name} must be a string or null")
+    return value
+
+
+def _non_negative_int(value: Any, field_name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{field_name} must be an integer")
+    if value < 0:
+        raise ValueError(f"{field_name} must not be negative")
+    return value
+
+
+def _saved_label(value: Any, field_name: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} must be a string")
+    if not _LABEL_RE.fullmatch(value):
+        raise ValueError(f"{field_name} is not a valid Maple label")
+    return value
+
+
+def _span_from_dict(
+    payload: Any, field_name: str, source_text: str | None
+) -> MapleSpan:
+    data = _exact_mapping(payload, _SPAN_KEYS, field_name, prefix=f"{field_name}.")
+    start = _non_negative_int(data["start"], f"{field_name}.start")
+    end = _non_negative_int(data["end"], f"{field_name}.end")
+    if end <= start:
+        raise ValueError(f"{field_name}.end must be greater than {field_name}.start")
+    if source_text is not None and end > len(source_text):
+        raise ValueError(f"{field_name}.end is past the end of source_text")
+    label = _saved_label(data["label"], f"{field_name}.label")
+    return MapleSpan(start, end, label)
+
+
+def _relation_from_dict(
+    payload: Any, field_name: str, *, entity_count: int | None
+) -> MapleRelation:
+    data = _exact_mapping(payload, _RELATION_KEYS, field_name, prefix=f"{field_name}.")
+    endpoints: list[int] = []
+    for endpoint in ("source", "target"):
+        index = _non_negative_int(data[endpoint], f"{field_name}.{endpoint}")
+        if entity_count is not None and index >= entity_count:
+            raise ValueError(f"{field_name}.{endpoint} is outside entities")
+        endpoints.append(index)
+    source, target = endpoints
+    if source == target:
+        raise ValueError(f"{field_name}.target must differ from {field_name}.source")
+    label = _saved_label(data["label"], f"{field_name}.label")
+    return MapleRelation(source, target, label)
 
 
 def _require_exact_keys(payload: Mapping[str, Any], expected: set[str]) -> None:
