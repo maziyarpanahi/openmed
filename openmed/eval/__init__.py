@@ -216,6 +216,7 @@ from openmed.eval.coverage import (
     fixture_coverage_report,
     golden_fixture_coverage_report,
     grounding_coverage_report,
+    naamapadam_language_coverage,
     update_manifest_script_coverage,
 )
 from openmed.eval.crosslingual_scorecard import (

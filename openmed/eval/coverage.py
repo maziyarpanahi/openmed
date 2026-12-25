@@ -862,5 +862,6 @@ __all__ = [
     "golden_fixture_coverage_report",
     "grounding_coverage_report",
     "load_transformers_tokenizer",
+    "naamapadam_language_coverage",
     "update_manifest_script_coverage",
 ]
