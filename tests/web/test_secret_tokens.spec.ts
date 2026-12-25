@@ -163,3 +163,11 @@ test("non-string input throws a TypeError that does not echo the value", () => {
     );
   }
 });
+
+test("a long run of unfinished JWT prefixes is scanned in linear time", () => {
+  const text = ("-" + "eyJ" + fill(8)).repeat(40_000);
+  const started = performance.now();
+  assert.deepEqual(detectSecretTokens(text), []);
+  // Rescanning the run from every prefix takes tens of seconds here.
+  assert.ok(performance.now() - started < 2_000);
+});

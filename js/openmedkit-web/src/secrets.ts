@@ -44,8 +44,10 @@ const TOKEN_PATTERNS = /* @__PURE__ */ [
   tokenPattern("xapp-[A-Za-z0-9-]{10,255}", "access_token", 80),
   tokenPattern("hf_[A-Za-z0-9]{20,255}", "access_token", 80),
   tokenPattern("ya29\\.[A-Za-z0-9_-]{20,255}", "access_token", 80),
+  // The optional group consumes an incomplete JWT too, so a long run holding
+  // many "eyJ" is scanned once and not again from each of them.
   tokenPattern(
-    "eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}",
+    "eyJ[A-Za-z0-9_-]{8,}(\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,})?",
     "access_token",
     82,
   ),
@@ -111,6 +113,7 @@ export function detectSecretTokens(text: string): SecretTokenFinding[] {
   const candidates = privateKeyCandidates(text);
   for (const { pattern, category, priority } of TOKEN_PATTERNS) {
     for (const match of text.matchAll(pattern)) {
+      if (match.length > 1 && match[1] === undefined) continue;
       const start = match.index;
       const end = start + match[0].length;
       if (end - start <= MAX_TOKEN_LENGTH) candidates.push({ category, start, end, priority });
