@@ -1,0 +1,153 @@
+{
+  "synthetic": true,
+  "version": 1,
+  "description": "Synthetic vectors for openmed.core.schemas.span.hmac_text_hash. Keys and surfaces are invented test-only values.",
+  "algorithm": {
+    "digest": "HMAC-SHA256(key=key bytes, message=surface bytes)",
+    "key": "a text key is encoded as UTF-8; a binary key is used as raw bytes; an empty key is rejected",
+    "surface": "a text surface is encoded as UTF-8 without Unicode normalization; a bytes surface is used as is; an empty surface is valid",
+    "text_hash": "hmac-sha256: followed by the digest as 64 lower-case hex characters",
+    "fields": "hex and surface_hex hold the exact bytes; utf8 and surface are present only for text input; non-ASCII text is written as JSON escapes so editors cannot normalize it"
+  },
+  "keys": [
+    {
+      "id": "text-ascii",
+      "test_only": true,
+      "utf8": "openmed-text-hash-test-only-v1",
+      "hex": "6f70656e6d65642d746578742d686173682d746573742d6f6e6c792d7631"
+    },
+    {
+      "id": "text-non-ascii",
+      "test_only": true,
+      "utf8": "openmed-test-only-cl\u00e9-\u5408\u6210-v1",
+      "hex": "6f70656e6d65642d746573742d6f6e6c792d636cc3a92de59088e688902d7631"
+    },
+    {
+      "id": "binary",
+      "test_only": true,
+      "hex": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+    },
+    {
+      "id": "binary-long",
+      "test_only": true,
+      "hex": "9f9e9d9c9b9a999897969594939291908f8e8d8c8b8a898887868584838281807f7e7d7c7b7a797877767574737271706f6e6d6c6b6a696867666564636261605f5e5d5c5b5a59585756555453525150"
+    }
+  ],
+  "vectors": [
+    {
+      "id": "ascii-text-key",
+      "test_only": true,
+      "key_id": "text-ascii",
+      "surface": "SYNTH-PATIENT-0001",
+      "surface_hex": "53594e54482d50415449454e542d30303031",
+      "text_hash": "hmac-sha256:5987b20c35f2bdd43f2c282d5469ff1f5c9aa4330c690267438955473cd02de3"
+    },
+    {
+      "id": "ascii-non-ascii-key",
+      "test_only": true,
+      "key_id": "text-non-ascii",
+      "surface": "SYNTH-PATIENT-0001",
+      "surface_hex": "53594e54482d50415449454e542d30303031",
+      "text_hash": "hmac-sha256:2c0cc86e8328472407a91bd0aa89bb3303b5db03735c72e2a4c2eba8f26f54d9"
+    },
+    {
+      "id": "ascii-binary-key",
+      "test_only": true,
+      "key_id": "binary",
+      "surface": "SYNTH-PATIENT-0001",
+      "surface_hex": "53594e54482d50415449454e542d30303031",
+      "text_hash": "hmac-sha256:afeb78bdd98160797e29502347b046629efd46ff14651449899edf838031a943"
+    },
+    {
+      "id": "ascii-key-over-block-size",
+      "test_only": true,
+      "key_id": "binary-long",
+      "surface": "SYNTH-PATIENT-0001",
+      "surface_hex": "53594e54482d50415449454e542d30303031",
+      "text_hash": "hmac-sha256:1a63fc0981d4f4193b3c5417dca98cdb622c77a6fffde53ca8de961c7a975376"
+    },
+    {
+      "id": "accented-nfc",
+      "test_only": true,
+      "key_id": "text-ascii",
+      "surface": "SYNTH Ren\u00e9e \u00dcn\u00efc\u00f8d\u00e9",
+      "surface_hex": "53594e54482052656ec3a96520c39c6ec3af63c3b864c3a9",
+      "text_hash": "hmac-sha256:688cb804cf41fb7a4d6775ac7004a22dd17054fa132b59c2a00d57722430859a"
+    },
+    {
+      "id": "accented-nfd",
+      "test_only": true,
+      "key_id": "text-ascii",
+      "surface": "SYNTH Rene\u0301e U\u0308ni\u0308c\u00f8de\u0301",
+      "surface_hex": "53594e54482052656e65cc81652055cc886e69cc8863c3b86465cc81",
+      "text_hash": "hmac-sha256:69534b442a9bd58687dafb41722622c69322580ef28f59af42e6dfe41b312a11"
+    },
+    {
+      "id": "emoji-sequence",
+      "test_only": true,
+      "key_id": "text-ascii",
+      "surface": "\ud83d\udc69\ud83c\udffd\u200d\u2695\ufe0f\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67",
+      "surface_hex": "f09f91a9f09f8fbde2808de29a95efb88ff09f91a8e2808df09f91a9e2808df09f91a7",
+      "text_hash": "hmac-sha256:ae2ffb3ef3a5128acc8e495d31c77336d091c30e55a46f3748e536a73b886ec3"
+    },
+    {
+      "id": "empty-text",
+      "test_only": true,
+      "key_id": "text-ascii",
+      "surface": "",
+      "surface_hex": "",
+      "text_hash": "hmac-sha256:2022fc6162f9c969e447a3a0599e4fbddeba0979b555fa0106d35c33add965e9"
+    },
+    {
+      "id": "bytes-not-utf8",
+      "test_only": true,
+      "key_id": "text-ascii",
+      "surface_hex": "00fffe53594e54488000",
+      "text_hash": "hmac-sha256:353b7b2b5b5a962d05247dba9039525a3137789fa1e28f372053a51fcefb096c"
+    },
+    {
+      "id": "bytes-binary-key",
+      "test_only": true,
+      "key_id": "binary",
+      "surface_hex": "00fffe53594e54488000",
+      "text_hash": "hmac-sha256:ee6259a5eecc8fb4734d166dce41ca2ad17b6de19e97d1b8ebc40b75cbc8bc33"
+    }
+  ],
+  "negative_vectors": [
+    {
+      "id": "empty-text-key",
+      "test_only": true,
+      "key": "",
+      "surface": "SYNTH-PATIENT-0001",
+      "error": "ConfigurationError"
+    },
+    {
+      "id": "empty-bytes-key",
+      "test_only": true,
+      "key_hex": "",
+      "surface": "SYNTH-PATIENT-0001",
+      "error": "ConfigurationError"
+    },
+    {
+      "id": "null-key",
+      "test_only": true,
+      "key": null,
+      "surface": "SYNTH-PATIENT-0001",
+      "error": "TypeError"
+    },
+    {
+      "id": "integer-key",
+      "test_only": true,
+      "key": 12345,
+      "surface": "SYNTH-PATIENT-0001",
+      "error": "TypeError"
+    },
+    {
+      "id": "integer-surface",
+      "test_only": true,
+      "key_id": "text-ascii",
+      "surface": 12345,
+      "error": "TypeError"
+    }
+  ]
+}
