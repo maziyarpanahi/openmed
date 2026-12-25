@@ -154,6 +154,7 @@
     "decodeWebGpuTokenSpans",
     "deidentify",
     "detectOrtWebCapabilities",
+    "detectSecretTokens",
     "deviceCapabilityProfileDigest",
     "disclaimerById",
     "disclaimerForCapability",
