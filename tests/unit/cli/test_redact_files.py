@@ -5,14 +5,18 @@ from __future__ import annotations
 import json
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from openmed.cli import main_module
+from openmed.cli.redact_files import redact_file
 from openmed.core.pii import DeidentificationResult, PIIEntity
 
 SYNTHETIC_NAME = "Synthetic Rowan"
 SYNTHETIC_PHONE = "555-0107"
+CALLER_LINE = f"Caller {SYNTHETIC_NAME} used {SYNTHETIC_PHONE}."
+REDACTED_LINE = "Caller [NAME] used [PHONE]."
 
 
 def test_current_deidentification_methods_are_accepted(subtests) -> None:
@@ -159,6 +163,141 @@ def test_file_redaction_errors_do_not_echo_raw_input(
     assert payload["error"]["code"] == "redaction_failed"
     assert SYNTHETIC_NAME not in captured.out
     assert captured.err == ""
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        pytest.param(CALLER_LINE, id="source-text"),
+        pytest.param(SYNTHETIC_NAME, id="spaces"),
+        pytest.param("Rowan." * 11, id="longer-than-64"),
+    ],
+)
+def test_unsafe_labels_are_reported_as_unknown(
+    label: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    summary = _redact_hostile(tmp_path, monkeypatch, capsys, _entity(label=label))
+
+    assert [item["label"] for item in summary["offsets"]] == ["UNKNOWN"]
+    assert summary["per_label_counts"] == {"UNKNOWN": 1}
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        pytest.param(True, 22, id="boolean-start"),
+        pytest.param(0, True, id="boolean-end"),
+        pytest.param(-1, 22, id="negative-start"),
+        pytest.param(7, -1, id="negative-end"),
+        pytest.param(22, 7, id="end-before-start"),
+        pytest.param(7, len(CALLER_LINE) + 2, id="end-past-text"),  # text ends in \n
+        pytest.param(SYNTHETIC_NAME, 22, id="source-text-start"),
+    ],
+)
+def test_entities_with_invalid_offsets_are_left_out(
+    start: object,
+    end: object,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    entity = _entity(start=start, end=end)
+
+    summary = _redact_hostile(tmp_path, monkeypatch, capsys, entity)
+
+    assert summary["offsets"] == []
+    assert summary["per_label_counts"] == {}
+    assert summary["total_spans"] == 0
+
+
+def test_non_string_replacement_is_reported_with_zero_length(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    entity = _entity(redacted_text=[SYNTHETIC_NAME])
+
+    summary = _redact_hostile(tmp_path, monkeypatch, capsys, entity)
+
+    assert [item["replacement_length"] for item in summary["offsets"]] == [0]
+
+
+def test_offsets_index_original_line_when_detector_strips_whitespace(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    line = f"  \t{CALLER_LINE}  "
+
+    summary = _redact_hostile(
+        tmp_path, monkeypatch, capsys, _entity(), line=line, input_format="lines"
+    )
+
+    [offset] = summary["offsets"]
+    assert line[offset["start"] : offset["end"]] == SYNTHETIC_NAME
+    assert (tmp_path / "output.txt").read_text(encoding="utf-8") == (
+        f"  \t{REDACTED_LINE}  \n"
+    )
+
+
+def _entity(**overrides: object) -> SimpleNamespace:
+    """Return a NAME entity for ``CALLER_LINE`` with hostile fields swapped in."""
+    fields = {"start": 7, "end": 22, "label": "NAME", "redacted_text": "[NAME]"}
+    return SimpleNamespace(**{**fields, **overrides})
+
+
+def _redact_hostile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+    entity: SimpleNamespace,
+    *,
+    line: str = CALLER_LINE,
+    input_format: str = "text",
+) -> dict:
+    """Run the API and the CLI on one entity and check every surface for leaks."""
+    input_path = tmp_path / "input.txt"
+    output_path = tmp_path / "output.txt"
+    report_path = tmp_path / "report.json"
+    input_path.write_text(f"{line}\n", encoding="utf-8")
+
+    def fake_deidentify(text: str, **_kwargs: object) -> SimpleNamespace:
+        # Like the real detector, report against the stripped input.
+        return SimpleNamespace(
+            original_text=text.strip(),
+            deidentified_text=REDACTED_LINE,
+            pii_entities=[entity],
+        )
+
+    summary = redact_file(
+        input_path, output_path, format=input_format, deidentify_fn=fake_deidentify
+    ).summary.to_dict()
+
+    monkeypatch.setattr("openmed.core.pii.deidentify", fake_deidentify)
+    exit_code = main_module.main(
+        [
+            "redact-files",
+            str(input_path),
+            str(output_path),
+            "--format",
+            input_format,
+            "--report",
+            str(report_path),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    report = report_path.read_text(encoding="utf-8")
+    assert exit_code == 0
+    assert json.loads(captured.out) == summary
+    assert json.loads(report) == summary
+    for surface in (json.dumps(summary), report, captured.out, captured.err):
+        assert "Rowan" not in surface
+        assert SYNTHETIC_PHONE not in surface
+    return summary
 
 
 def _fake_deidentify(text: str, **kwargs: object) -> DeidentificationResult:
