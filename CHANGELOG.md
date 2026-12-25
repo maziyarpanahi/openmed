@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Make `from openmed.eval import *` and
+  `from openmed.clinical.grounding import *` work again. Each package listed a
+  name in `__all__` that it never imported (`naamapadam_language_coverage` and
+  `Icd10cmCode`), so the star import raised `AttributeError`. Both names are
+  now importable from the package.
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
