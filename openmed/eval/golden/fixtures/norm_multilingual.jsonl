@@ -18,3 +18,13 @@
 {"id":"norm-zh-gl","language":"zh","task":"measurement","text":"１.５ 克/升","expected":{"canonical_magnitude":1.5,"canonical_unit":"g/L"},"provenance":"synthetic-permissive"}
 {"id":"norm-zh-bp","language":"zh","task":"vital","text":"血压: １２０/８０ 毫米汞柱","expected":{"kind":"blood_pressure","value":null,"unit":"mmHg","components":[{"kind":"systolic","value":120,"unit":"mmHg"},{"kind":"diastolic","value":80,"unit":"mmHg"}]},"provenance":"synthetic-permissive"}
 {"id":"norm-zh-bid","language":"zh","task":"frequency","text":"每日两次","expected":{"frequency_per_day":2.0,"as_needed":false},"provenance":"synthetic-permissive"}
+{"id":"norm-en-flag-high","language":"en","task":"lab_flag","value":"6.0","reference_range":"3.5-5.5 mmol/L","value_unit":"mmol/L","expected":{"flag":"high"},"provenance":"synthetic-permissive"}
+{"id":"norm-en-flag-normal","language":"en","task":"lab_flag","value":"4.2","reference_range":"3.5-5.5 mmol/L","value_unit":"mmol/L","expected":{"flag":"normal"},"provenance":"synthetic-permissive"}
+{"id":"norm-es-flag-low","language":"es","task":"lab_flag","value":"2,8","reference_range":"3,5-5,5 mmol/l","value_unit":"mmol/l","expected":{"flag":"low"},"provenance":"synthetic-permissive"}
+{"id":"norm-es-flag-normal","language":"es","task":"lab_flag","value":"4,5","reference_range":"3,5-5,5 mmol/l","value_unit":"mmol/l","expected":{"flag":"normal"},"provenance":"synthetic-permissive"}
+{"id":"norm-fr-flag-high","language":"fr","task":"lab_flag","value":"6,2","reference_range":"3,5-5,5 mmol/l","value_unit":"mmol/l","expected":{"flag":"high"},"provenance":"synthetic-permissive"}
+{"id":"norm-fr-flag-normal","language":"fr","task":"lab_flag","value":"4,4","reference_range":"3,5-5,5 mmol/l","value_unit":"mmol/l","expected":{"flag":"normal"},"provenance":"synthetic-permissive"}
+{"id":"norm-de-flag-high","language":"de","task":"lab_flag","value":"6,0","reference_range":"3,5-5,5 mmol/l","value_unit":"mmol/l","expected":{"flag":"high"},"provenance":"synthetic-permissive"}
+{"id":"norm-de-flag-normal","language":"de","task":"lab_flag","value":"4,0","reference_range":"3,5-5,5 mmol/l","value_unit":"mmol/l","expected":{"flag":"normal"},"provenance":"synthetic-permissive"}
+{"id":"norm-zh-flag-high","language":"zh","task":"lab_flag","value":"６.０","reference_range":"３.５-５.５ 毫摩尔/升","value_unit":"毫摩尔/升","expected":{"flag":"high"},"provenance":"synthetic-permissive"}
+{"id":"norm-zh-flag-normal","language":"zh","task":"lab_flag","value":"４.５","reference_range":"３.５-５.５ 毫摩尔/升","value_unit":"毫摩尔/升","expected":{"flag":"normal"},"provenance":"synthetic-permissive"}
