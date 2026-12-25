@@ -9,8 +9,10 @@ the classifier head required for token-label predictions.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -25,6 +27,8 @@ MANIFEST_FORMAT = "openmed-gguf"
 MANIFEST_VERSION = 1
 MANIFEST_FILENAME = "openmed-gguf.json"
 DEFAULT_TIMEOUT_SECONDS = 3600.0
+_DIGEST_CHUNK_BYTES = 1024 * 1024
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 _CONVERTER_FILENAMES = (
     "convert_hf_to_gguf.py",
@@ -68,16 +72,26 @@ class GgufArtifact:
     path: Path
     quantization: str
     precision: str
+    sha256: str | None = None
+    size_bytes: int | None = None
 
-    def to_manifest(self, root: Path) -> dict[str, str]:
-        """Return manifest metadata relative to *root*."""
+    def to_manifest(self, root: Path) -> dict[str, str | int]:
+        """Return manifest metadata relative to *root*.
 
-        return {
+        ``sha256`` and ``size_bytes`` are included when they are known.
+        """
+
+        entry: dict[str, str | int] = {
             "format": GGUF_FORMAT,
             "path": self.path.relative_to(root).as_posix(),
             "precision": self.precision,
             "quantization": self.quantization,
         }
+        if self.sha256 is not None:
+            entry["sha256"] = self.sha256
+        if self.size_bytes is not None:
+            entry["size_bytes"] = self.size_bytes
+        return entry
 
 
 @dataclass(frozen=True)
@@ -169,11 +183,14 @@ def convert(
                 outtype=outtype,
                 timeout_seconds=timeout_seconds,
             )
+            sha256, size_bytes = _file_digest(staged_path)
             artifacts.append(
                 GgufArtifact(
                     path=destination / filename,
                     quantization=quantization,
                     precision=precision,
+                    sha256=sha256,
+                    size_bytes=size_bytes,
                 )
             )
 
@@ -194,6 +211,61 @@ def convert(
     return GgufConversionResult(
         output_dir=destination,
         manifest_path=destination / MANIFEST_FILENAME,
+        artifacts=tuple(artifacts),
+    )
+
+
+def verify_gguf_export(output_dir: str | Path) -> GgufConversionResult:
+    """Check every GGUF artifact against the export manifest.
+
+    Loads ``openmed-gguf.json`` from *output_dir*, rejects artifact paths that
+    resolve outside the directory, and compares each file's size and SHA-256
+    digest with the values recorded at export time.
+
+    Args:
+        output_dir: Directory written by :func:`convert`.
+
+    Returns:
+        The export paths and the verified artifacts.
+
+    Raises:
+        GgufExportError: If the manifest is missing, unreadable or has no
+            digests, or if an artifact is missing, outside the directory, or
+            has a different size or digest. Messages are fixed and never
+            include file contents or absolute paths.
+    """
+
+    root = Path(output_dir).expanduser().resolve()
+    manifest_path = root / MANIFEST_FILENAME
+    if not manifest_path.is_file():
+        raise GgufExportError("GGUF manifest not found")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise GgufExportError("GGUF manifest is not valid JSON") from None
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("format") != MANIFEST_FORMAT
+        or manifest.get("format_version") != MANIFEST_VERSION
+    ):
+        raise GgufExportError("GGUF manifest format is not supported")
+
+    entries = manifest.get("artifacts")
+    if (
+        not isinstance(entries, list)
+        or not entries
+        or not all(isinstance(entry, dict) for entry in entries)
+    ):
+        raise GgufExportError("GGUF manifest artifacts are invalid")
+    if not any("sha256" in entry or "size_bytes" in entry for entry in entries):
+        raise GgufExportError("GGUF manifest has no artifact digests")
+
+    artifacts: list[GgufArtifact] = []
+    for index, entry in enumerate(entries):
+        artifacts.append(_verify_artifact(root, entry, f"artifacts[{index}]"))
+    return GgufConversionResult(
+        output_dir=root,
+        manifest_path=manifest_path,
         artifacts=tuple(artifacts),
     )
 
@@ -380,6 +452,68 @@ def _run_converter(
         raise GgufExportError(
             f"llama.cpp GGUF {outtype} conversion did not write {output_path.name}"
         )
+
+
+def _file_digest(path: Path) -> tuple[str, int]:
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as handle:
+        while chunk := handle.read(_DIGEST_CHUNK_BYTES):
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
+
+
+def _verify_artifact(root: Path, entry: Mapping[str, Any], field: str) -> GgufArtifact:
+    relative = entry.get("path")
+    if not isinstance(relative, str) or not relative:
+        raise GgufExportError(f"GGUF artifact path is invalid: {field}")
+    candidate = Path(relative)
+    if candidate.is_absolute():
+        raise GgufExportError(
+            f"GGUF artifact path leaves the export directory: {field}"
+        )
+    path = (root / candidate).resolve()
+    if not path.is_relative_to(root) or path == root:
+        raise GgufExportError(
+            f"GGUF artifact path leaves the export directory: {field}"
+        )
+
+    expected_sha256 = entry.get("sha256")
+    if not isinstance(expected_sha256, str) or not _SHA256_RE.fullmatch(
+        expected_sha256
+    ):
+        raise GgufExportError(f"GGUF artifact digest is invalid: {field}")
+    expected_size = entry.get("size_bytes")
+    if (
+        isinstance(expected_size, bool)
+        or not isinstance(expected_size, int)
+        or expected_size <= 0
+    ):
+        raise GgufExportError(f"GGUF artifact size is invalid: {field}")
+    quantization = entry.get("quantization")
+    precision = entry.get("precision")
+    if not isinstance(quantization, str) or not isinstance(precision, str):
+        raise GgufExportError(f"GGUF manifest artifacts are invalid: {field}")
+
+    if not path.is_file():
+        raise GgufExportError(f"GGUF artifact is missing: {field}")
+    if path.stat().st_size != expected_size:
+        raise GgufExportError(
+            f"GGUF artifact size does not match the manifest: {field}"
+        )
+    actual_sha256, _ = _file_digest(path)
+    if actual_sha256 != expected_sha256:
+        raise GgufExportError(
+            f"GGUF artifact digest does not match the manifest: {field}"
+        )
+    return GgufArtifact(
+        path=path,
+        quantization=quantization,
+        precision=precision,
+        sha256=expected_sha256,
+        size_bytes=expected_size,
+    )
 
 
 def _subprocess_error_detail(exc: subprocess.CalledProcessError) -> str:
