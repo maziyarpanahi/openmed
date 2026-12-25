@@ -1,0 +1,246 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Amazon Comprehend Medical DetectEntitiesV2 and DetectPHI response",
+  "description": "Hand-written from the public API reference, version 2018-10-30. Test use only.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "Entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entity"
+      }
+    },
+    "UnmappedAttributes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/unmappedAttribute"
+      }
+    },
+    "PaginationToken": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ModelVersion": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "Entities",
+    "ModelVersion"
+  ],
+  "$defs": {
+    "category": {
+      "enum": [
+        "MEDICATION",
+        "MEDICAL_CONDITION",
+        "PROTECTED_HEALTH_INFORMATION",
+        "TEST_TREATMENT_PROCEDURE",
+        "ANATOMY",
+        "TIME_EXPRESSION",
+        "BEHAVIORAL_ENVIRONMENTAL_SOCIAL"
+      ]
+    },
+    "type": {
+      "enum": [
+        "NAME",
+        "DX_NAME",
+        "DOSAGE",
+        "ROUTE_OR_MODE",
+        "FORM",
+        "FREQUENCY",
+        "DURATION",
+        "GENERIC_NAME",
+        "BRAND_NAME",
+        "STRENGTH",
+        "RATE",
+        "ACUITY",
+        "TEST_NAME",
+        "TEST_VALUE",
+        "TEST_UNITS",
+        "TEST_UNIT",
+        "PROCEDURE_NAME",
+        "TREATMENT_NAME",
+        "DATE",
+        "AGE",
+        "CONTACT_POINT",
+        "PHONE_OR_FAX",
+        "EMAIL",
+        "IDENTIFIER",
+        "ID",
+        "URL",
+        "ADDRESS",
+        "PROFESSION",
+        "SYSTEM_ORGAN_SITE",
+        "DIRECTION",
+        "QUALITY",
+        "QUANTITY",
+        "TIME_EXPRESSION",
+        "TIME_TO_MEDICATION_NAME",
+        "TIME_TO_DX_NAME",
+        "TIME_TO_TEST_NAME",
+        "TIME_TO_PROCEDURE_NAME",
+        "TIME_TO_TREATMENT_NAME",
+        "AMOUNT",
+        "GENDER",
+        "RACE_ETHNICITY",
+        "ALLERGIES",
+        "TOBACCO_USE",
+        "ALCOHOL_CONSUMPTION",
+        "REC_DRUG_USE"
+      ]
+    },
+    "trait": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "Name": {
+          "enum": [
+            "SIGN",
+            "SYMPTOM",
+            "DIAGNOSIS",
+            "NEGATION",
+            "PERTAINS_TO_FAMILY",
+            "HYPOTHETICAL",
+            "LOW_CONFIDENCE",
+            "PAST_HISTORY",
+            "FUTURE"
+          ]
+        },
+        "Score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "Id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "BeginOffset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "EndOffset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "Score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "Text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "Category": {
+          "$ref": "#/$defs/category"
+        },
+        "Type": {
+          "$ref": "#/$defs/type"
+        },
+        "Traits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/trait"
+          }
+        },
+        "Attributes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/attribute"
+          }
+        }
+      }
+    },
+    "attribute": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "Id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "BeginOffset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "EndOffset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "Score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "Text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "Category": {
+          "$ref": "#/$defs/category"
+        },
+        "Type": {
+          "$ref": "#/$defs/type"
+        },
+        "Traits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/trait"
+          }
+        },
+        "RelationshipType": {
+          "enum": [
+            "EVERY",
+            "WITH_DOSAGE",
+            "ADMINISTERED_VIA",
+            "FOR",
+            "NEGATIVE",
+            "OVERLAP",
+            "DOSAGE",
+            "ROUTE_OR_MODE",
+            "FORM",
+            "FREQUENCY",
+            "DURATION",
+            "STRENGTH",
+            "RATE",
+            "ACUITY",
+            "TEST_VALUE",
+            "TEST_UNITS",
+            "TEST_UNIT",
+            "DIRECTION",
+            "SYSTEM_ORGAN_SITE",
+            "AMOUNT",
+            "USAGE",
+            "QUALITY"
+          ]
+        },
+        "RelationshipScore": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "unmappedAttribute": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "Type": {
+          "$ref": "#/$defs/category"
+        },
+        "Attribute": {
+          "$ref": "#/$defs/attribute"
+        }
+      }
+    }
+  }
+}
