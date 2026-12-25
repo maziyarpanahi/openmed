@@ -203,6 +203,8 @@ export {
 } from "./date-shift";
 export type { DateShiftErrorCode, StableDateShiftOffsetOptions } from "./date-shift";
 export type { OpenMedOfflineErrorCode } from "./offline";
+export { detectSecretTokens } from "./secrets";
+export type { SecretTokenCategory, SecretTokenFinding } from "./secrets";
 export { OPENMED_ERROR_CODES, OPENMED_ERROR_CODE_RETRYABLE } from "./error-codes";
 export type { OpenMedErrorCode } from "./error-codes";
 export { OpenMedError, openMedErrorCode } from "./errors";
