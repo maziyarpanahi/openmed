@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Reject PCM WAV headers that declare more than 32 bits per sample with
+  `wav_pcm_bit_depth_invalid`, instead of accepting them in metadata preflight
+  and failing later in sample conversion (#6021).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

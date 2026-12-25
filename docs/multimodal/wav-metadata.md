@@ -35,6 +35,14 @@ before signature inspection. Tests pin those existing precedence rules as well.
 Short-read streams are supported; successful restoration preserves nonzero
 initial positions on seekable streams. Caller-owned streams are never closed.
 
+## PCM bit-depth limit
+
+PCM headers may declare 1 to 32 bits per sample, including packed depths such as
+12 bits in a 16-bit container. A larger depth is refused with
+`wav_pcm_bit_depth_invalid`, before the block-align and byte-rate consistency
+check. IEEE-float headers keep their own rule: 32 or 64 bits only, otherwise
+`wav_float_bit_depth_invalid`.
+
 ## Verification
 
 ```bash
