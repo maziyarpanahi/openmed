@@ -198,6 +198,23 @@ unknown relation endpoints, extra schema keys, and malformed JSON. See
 [Maple Preview on device](maple-on-device.md) for native iOS, Android, browser,
 and mixed-bit export workflows.
 
+Results serialize with `to_dict()`, which stores offsets and labels but no
+source surfaces. `MapleTaskResult.from_dict()` reloads that mapping strictly:
+it requires exactly the keys `to_dict()` emits, rechecks span order, labels and
+relation indexes, and with `source_text=` also checks that every span ends
+inside the document. Errors name the failing field, such as `entities[2].end`,
+and never repeat the stored value:
+
+```python
+import json
+
+from openmed.mlx.maple import MapleTaskResult
+
+saved = json.dumps(relations.to_dict())
+restored = MapleTaskResult.from_dict(json.loads(saved), source_text=note)
+assert restored == relations
+```
+
 ### Paged KV Cache for Long Notes
 
 Long clinical-note prompts can opt into OpenMed's paged KV-cache planning for

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `MapleTaskResult.from_dict`, `MapleSpan.from_dict` and
+  `MapleRelation.from_dict` to strictly reload results saved with `to_dict()`.
+  Loading rejects missing or extra keys, reversed or negative offsets, invalid
+  labels, out-of-range or self-referential relation indexes, a non-bool review
+  flag and, when `source_text` is given, spans that end past the document.
+  Errors name the failing field without repeating its value (#6078).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

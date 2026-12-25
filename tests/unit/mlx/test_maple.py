@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import re
 
 import pytest
 
@@ -16,6 +17,7 @@ from openmed.mlx.maple import (
     MapleResponseError,
     MapleSpan,
     MapleTask,
+    MapleTaskResult,
     build_maple_task_messages,
     parse_maple_task_response,
     redact_maple_spans,
@@ -447,3 +449,157 @@ def test_response_error_preserves_value_error_arguments(args):
 @pytest.mark.parametrize("code", [[], {}, 7])
 def test_non_string_reason_codes_fall_back(code):
     assert MapleResponseError("message", code=code).code == "invalid_response"
+
+
+_ROUND_TRIP_SOURCE = "Patient Ada takes aspirin daily for pain."
+
+
+def _round_trip_results() -> list[MapleTaskResult]:
+    source = _ROUND_TRIP_SOURCE
+    return [
+        parse_maple_task_response(
+            "pii",
+            '{"spans":[{"label":"NAME","text":"Ada"}]}',
+            source,
+        ),
+        parse_maple_task_response(
+            "entities",
+            '{"spans":[{"label":"MEDICATION","text":"aspirin"},'
+            '{"label":"CONDITION","text":"pain"}]}',
+            source,
+        ),
+        parse_maple_task_response(
+            "relations",
+            '{"entities":[{"label":"MEDICATION","text":"aspirin"},'
+            '{"label":"CONDITION","text":"pain"}],'
+            '"relations":[{"source":0,"target":1,"label":"TREATS"}]}',
+            source,
+        ),
+        parse_maple_task_response(
+            "reasoning",
+            '{"answer":"The note reports daily aspirin use.",'
+            '"uncertainties":["Dose is not documented."],'
+            '"evidence":[{"text":"aspirin daily"}]}',
+            source,
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "result", _round_trip_results(), ids=lambda result: result.task.value
+)
+def test_task_result_from_dict_round_trips(result):
+    payload = result.to_dict()
+
+    assert MapleTaskResult.from_dict(payload) == result
+    assert MapleTaskResult.from_dict(payload, source_text=_ROUND_TRIP_SOURCE) == result
+
+
+def test_span_and_relation_from_dict_round_trip():
+    span = MapleSpan(3, 9, "NAME")
+    relation = MapleRelation(0, 1, "TREATS")
+
+    assert MapleSpan.from_dict(span.to_dict()) == span
+    assert MapleSpan.from_dict(span.to_dict(), source_text="0123456789") == span
+    assert MapleRelation.from_dict(relation.to_dict()) == relation
+
+
+def _relation_payload() -> dict:
+    return _round_trip_results()[2].to_dict()
+
+
+def _mutate(path, value):
+    payload = _relation_payload()
+    target = payload
+    for key in path[:-1]:
+        target = target[key]
+    if value is _DELETE:
+        del target[path[-1]]
+    else:
+        target[path[-1]] = value
+    return payload
+
+
+_DELETE = object()
+_SECRET = "Ada-555-0100"
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "field"),
+    [
+        (("task",), _SECRET, "task"),
+        (("task",), 3, "task"),
+        (("entities",), _SECRET, "entities"),
+        (("entities", 1), _SECRET, "entities[1]"),
+        (("entities", 1, "start"), _SECRET, "entities[1].start"),
+        (("entities", 1, "start"), True, "entities[1].start"),
+        (("entities", 1, "start"), -1, "entities[1].start"),
+        (("entities", 1, "end"), 1, "entities[1].end"),
+        (("entities", 1, "end"), 99, "entities[1].end"),
+        (("entities", 1, "label"), 7, "entities[1].label"),
+        (("entities", 1, "label"), _SECRET, "entities[1].label"),
+        (("entities", 1, "label"), "pain", "entities[1].label"),
+        (("entities", 1, "label"), _SECRET + "\n", "entities[1].label"),
+        (("relations", 0, "source"), 1.0, "relations[0].source"),
+        (("relations", 0, "target"), 2, "relations[0].target"),
+        (("relations", 0, "target"), -1, "relations[0].target"),
+        (("relations", 0, "target"), 0, "relations[0].target"),
+        (("relations", 0, "label"), _SECRET, "relations[0].label"),
+        (("evidence",), None, "evidence"),
+        (("answer",), 5, "answer"),
+        (("uncertainties",), _SECRET, "uncertainties"),
+        (("uncertainties",), [_SECRET, 5], "uncertainties[1]"),
+        (("redacted_text",), 5, "redacted_text"),
+        (("review_required",), "yes", "review_required"),
+        (("review_required",), 1, "review_required"),
+        (("disclaimer",), None, "disclaimer"),
+        (("entities", 0, _SECRET), 1, "entities[0]"),
+        (("relations", 0, "label"), _DELETE, "relations[0].label"),
+        ((_SECRET,), _SECRET, "result"),
+        (("review_required",), _DELETE, "review_required"),
+    ],
+)
+def test_task_result_from_dict_rejects_invalid_field_without_echoing_value(
+    path, value, field
+):
+    payload = _mutate(path, value)
+
+    with pytest.raises(ValueError, match="^" + re.escape(field)) as caught:
+        MapleTaskResult.from_dict(payload, source_text=_ROUND_TRIP_SOURCE)
+
+    message = str(caught.value)
+    assert _SECRET not in message
+    assert "Ada" not in message
+
+
+def test_task_result_from_dict_rejects_span_past_source_text():
+    payload = _relation_payload()
+    short_source = _ROUND_TRIP_SOURCE[:30]
+
+    assert len(short_source) < payload["entities"][1]["end"]
+    assert MapleTaskResult.from_dict(payload) == _round_trip_results()[2]
+    with pytest.raises(ValueError, match=r"^entities\[1\]\.end "):
+        MapleTaskResult.from_dict(payload, source_text=short_source)
+
+    evidence = _round_trip_results()[3].to_dict()
+    with pytest.raises(ValueError, match=r"^evidence\[0\]\.end "):
+        MapleTaskResult.from_dict(evidence, source_text="tiny")
+
+
+def test_task_result_from_dict_rejects_non_mapping_and_bad_source_text():
+    with pytest.raises(ValueError, match="^result must be an object"):
+        MapleTaskResult.from_dict([_SECRET])
+    with pytest.raises(TypeError, match="source_text must be a string"):
+        MapleTaskResult.from_dict(_relation_payload(), source_text=b"bytes")
+
+
+def test_span_and_relation_from_dict_name_standalone_fields():
+    with pytest.raises(ValueError, match=r"^span\.end "):
+        MapleSpan.from_dict({"start": 4, "end": 4, "label": "NAME"})
+    with pytest.raises(ValueError, match=r"^span\.end "):
+        MapleSpan.from_dict({"start": 0, "end": 9, "label": "NAME"}, source_text="Ada")
+    with pytest.raises(ValueError, match=r"^span has unexpected keys") as caught:
+        MapleSpan.from_dict({"start": 0, "end": 3, "label": "NAME", _SECRET: "x"})
+    assert _SECRET not in str(caught.value)
+    with pytest.raises(ValueError, match=r"^relation\.target "):
+        MapleRelation.from_dict({"source": 1, "target": 1, "label": "TREATS"})
