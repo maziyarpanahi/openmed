@@ -68,6 +68,20 @@
     "required": [],
     "schema_version": null
   },
+  "openmed/core/schemas/json/abstention_record.schema.json": {
+    "fingerprint": "sha256:44b9ae22fd45d15ce9d0f43c464f5bcb2b12c88c09263ca928605369e0d3eaa9",
+    "properties": [
+      "reason",
+      "schema_version",
+      "stage"
+    ],
+    "required": [
+      "reason",
+      "schema_version",
+      "stage"
+    ],
+    "schema_version": null
+  },
   "openmed/core/schemas/json/action.schema.json": {
     "fingerprint": "sha256:77743f37088ea6fbbad3f9ebf8121243a27c4bd7a71507f9208f189715aa7796",
     "properties": [
