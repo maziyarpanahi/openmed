@@ -112,6 +112,46 @@ def test_partial_sig_flags_missing_dose():
     assert "dose" in sig["missing"]
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "take 0,5 mg PO BID",
+        "take 1,000 mg PO BID",
+        "take .5 mg PO BID",
+    ],
+)
+def test_unsupported_number_prefix_does_not_parse_a_numeric_suffix(text):
+    sig = parse_sig(text)
+
+    assert sig["dose"] is None
+    assert sig["unit"] is None
+    assert "dose" in sig["missing"]
+
+
+def test_comma_separated_export_keeps_supported_dose():
+    sig = parse_sig("metformin,500 mg PO BID")
+
+    assert sig["dose"] == 500.0
+    assert sig["unit"] == "mg"
+    assert "dose" not in sig["missing"]
+
+
+@pytest.mark.parametrize(
+    ("text", "dose"),
+    [
+        ("take Tab.500 mg PO BID", 500.0),
+        ("take Inj.4 mg PO BID", 4.0),
+        ("take approx.5 mg PO BID", 5.0),
+    ],
+)
+def test_compact_abbreviation_period_keeps_supported_dose(text, dose):
+    sig = parse_sig(text)
+
+    assert sig["dose"] == dose
+    assert sig["unit"] == "mg"
+    assert "dose" not in sig["missing"]
+
+
 def test_empty_sig_flags_everything_missing():
     sig = parse_sig("")
 

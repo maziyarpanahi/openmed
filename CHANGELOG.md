@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Fail closed in `parse_sig` for leading-decimal, decimal-comma, and grouped
+  quantities whose fractional or grouped tail could be reported as a
+  standalone dose (#5888).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
