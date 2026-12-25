@@ -27,6 +27,53 @@ def add_metadata_commands(subparsers: argparse._SubParsersAction) -> None:
     compare.add_argument("candidate", type=Path)
     compare.add_argument("--fail-on-regression", action="store_true")
     compare.set_defaults(handler=handle_compare)
+    check_fixtures = subparsers.add_parser(
+        "check-fixtures",
+        help="Validate local JSON/JSONL benchmark fixture files offline.",
+    )
+    check_fixtures.add_argument("path", type=Path)
+    check_fixtures.set_defaults(handler=handle_check_fixtures)
+
+
+def _format_fixture_finding(finding: Mapping) -> str:
+    parts = [f"row={finding['row']}"]
+    if finding.get("fixture_id") is not None:
+        parts.append(f"fixture_id={finding['fixture_id']}")
+    if finding.get("span_index") is not None:
+        parts.append(f"span_index={finding['span_index']}")
+    if "start" in finding and "end" in finding:
+        parts.append(f"offsets={finding['start']}:{finding['end']}")
+    parts.append(f"code={finding['code']}")
+    return " ".join(parts)
+
+
+def handle_check_fixtures(args: argparse.Namespace) -> int:
+    """Validate a JSON or JSONL fixture file without printing fixture text."""
+    from openmed.eval.fixture_check import check_fixture_rows, load_fixture_rows
+
+    try:
+        rows = load_fixture_rows(args.path)
+        findings = check_fixture_rows(rows)
+    except (OSError, UnicodeDecodeError, ValueError, TypeError) as exc:
+        raise CliError(
+            "Fixture file must be a readable JSON or JSONL benchmark fixture file.",
+            code="invalid_fixtures",
+            exit_code=EXIT_USAGE,
+        ) from exc
+
+    payload = {
+        "row_count": len(rows),
+        "finding_count": len(findings),
+        "findings": findings,
+    }
+    if findings:
+        human = "\n".join(_format_fixture_finding(item) for item in findings)
+        return emit(args, payload, human=human, outcome="check_failed")
+    return emit(
+        args,
+        payload,
+        human=f"OK: checked {len(rows)} fixture row(s), 0 findings.",
+    )
 
 
 def _describe_suite(suite: str) -> dict:
