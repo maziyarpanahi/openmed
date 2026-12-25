@@ -402,6 +402,7 @@ def test_import_interop_registry_does_not_import_optional_adapter_dependencies()
         "beam",
         "cda",
         "cdm_etl",
+        "comprehend_medical",
         "duckdb",
         "fhir_server",
         "function_tools",
