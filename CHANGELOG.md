@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Map Presidio's country-specific entity types, such as `UK_NHS` and
+  `IN_AADHAAR`, to canonical labels instead of `OTHER` in the Presidio adapter
+  (#6055).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
