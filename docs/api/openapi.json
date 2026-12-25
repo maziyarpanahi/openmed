@@ -568,6 +568,7 @@
                 "type": "null"
               }
             ],
+            "deprecated": true,
             "title": "Shift Dates"
           },
           "subject_ref_digest": {
@@ -2899,6 +2900,7 @@
                 "type": "null"
               }
             ],
+            "deprecated": true,
             "title": "Shift Dates"
           },
           "text": {
@@ -3077,6 +3079,7 @@
                 "type": "null"
               }
             ],
+            "deprecated": true,
             "title": "Shift Dates"
           },
           "text": {

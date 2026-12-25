@@ -19,6 +19,7 @@ from openmed.core.capabilities import capability_descriptor
 from openmed.core.labels import CANONICAL_LABELS, policy_label_for
 from openmed.core.policy import PolicyProfile, load_policy
 from openmed.risk import risk_report
+from openmed.utils import deprecation as _deprecation
 
 from .admission import (
     AUTH_SCOPE_KEY,
@@ -361,6 +362,13 @@ class AnalyzeInput:
         )
 
 
+@_deprecation.deprecated_parameter(
+    "shift_dates",
+    since="4.3",
+    remove_in="5.0",
+    replacement='method="shift_dates"',
+    ignore_default=True,
+)
 @strawberry.input
 class DeidentifyInput:
     """Inputs accepted by the ``deidentify`` query."""

@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any, Dict, Literal, NoReturn, Optional, Sequen
 
 from ..processing.outputs import EntityPrediction, PredictionResult
 from ..processing.text import validate_pii_input
-from ..utils.deprecation import deprecated_parameter
+from ..utils import deprecation as _deprecation
 from .budget import BudgetClock, RequestBudget, coerce_budget
 from .capabilities import MissingOptionalDependencyError
 from .capabilities import install_hint as _optional_dependency_install_instruction
@@ -2576,7 +2576,7 @@ def _deidentify_batch(
     return results
 
 
-@deprecated_parameter(
+@_deprecation.deprecated_parameter(
     "shift_dates", since="4.3", remove_in="5.0", replacement='method="shift_dates"'
 )
 def deidentify(
@@ -2838,7 +2838,9 @@ def deidentify(
         text,
         method=method,
         keep_year=keep_year,
-        shift_dates=shift_dates,
+        # Forward the deprecated alias only when set, so method-only calls
+        # stay free of Pipeline.run's deprecation warning.
+        **({} if shift_dates is None else {"shift_dates": shift_dates}),
         date_shift_days=date_shift_days,
         patient_key=patient_key,
         date_shift_max_days=date_shift_max_days,

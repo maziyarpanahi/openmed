@@ -295,10 +295,18 @@ from openmed.interop.fhir.bulk import deidentify_ndjson
 | --- | --- |
 | `deidentify(text, shift_dates=True)` | `deidentify(text, method="shift_dates")` |
 
-The boolean remains supported through 4.x. Python warns at the call site.
-REST exposes the fixed notice in the `OpenMed-Deprecation` response header
-and MCP in `metadata.deprecation_notice`. Use the existing method argument
-alone to select date shifting.
+The boolean remains supported through 4.x. Python warns at the call site of
+every public API that accepts it: `deidentify`, `adeidentify`, `Pipeline.run`,
+`StreamingDeidentifier`, `DocumentStreamDeidentifier`, `PrivacyGatewayConfig`,
+the REST client's `OpenMedClient.deidentify` and `PIIDeidentifyRequest`, the
+GraphQL `DeidentifyInput` and the `openmed_deidentify` MCP tool. When one of
+these forwards your argument to another, you see one warning, not one per
+layer. The data classes warn only when the field is set to a value.
+
+REST exposes the fixed notice in the `OpenMed-Deprecation` response header,
+and the OpenAPI document marks every `shift_dates` request field
+`deprecated`. MCP returns it in `metadata.deprecation_notice`. Use the existing
+method argument alone to select date shifting.
 
 `OpenMed-Deprecation` appears only when a request sends `shift_dates`. It is
 separate from the RFC 9745 `Deprecation` and `Link` headers that

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import inspect
 import sys
+import threading
 import warnings
 from types import ModuleType
 
@@ -99,6 +101,101 @@ def test_deprecated_parameter_preserves_async_methods():
     with pytest.warns(DeprecationWarning, match="'flag'") as caught:
         assert asyncio.run(query(True)) is True
     assert len(caught) == 1
+
+
+def _deprecations(call):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        value = call()
+    return value, [w for w in caught if issubclass(w.category, DeprecationWarning)]
+
+
+def test_deprecated_parameter_on_a_class_wraps_only_its_constructor():
+    @deprecated_parameter("old", since="4.3", remove_in="5.0", replacement="new")
+    @dataclasses.dataclass(frozen=True)
+    class Config:
+        new: int = 0
+        old: bool | None = None
+
+    config, caught = _deprecations(lambda: Config(old=True))
+    assert isinstance(config, Config) and config.old is True
+    assert len(caught) == 1 and caught[0].filename == __file__
+    assert "Parameter 'old' of " in str(caught[0].message)
+    assert "Use new instead." in str(caught[0].message)
+    assert list(inspect.signature(Config).parameters) == ["new", "old"]
+    assert [field.name for field in dataclasses.fields(Config)] == ["new", "old"]
+    # A strict constructor still warns for an explicit default.
+    assert len(_deprecations(lambda: Config(old=None))[1]) == 1
+    assert _deprecations(lambda: Config(new=1))[1] == []
+
+
+def test_ignore_default_stays_quiet_for_the_default_object():
+    @deprecated_parameter("old", since="4.3", remove_in="5.0", ignore_default=True)
+    @dataclasses.dataclass(frozen=True)
+    class Config:
+        new: int = 0
+        old: bool | None = None
+
+    config = Config()
+    for quiet in (
+        lambda: Config(old=None),
+        lambda: dataclasses.replace(config, new=2),
+    ):
+        assert _deprecations(quiet)[1] == []
+    for value in (True, False):
+        assert len(_deprecations(lambda: Config(old=value))[1]) == 1
+
+
+def test_forwarded_argument_warns_only_at_the_outermost_call():
+    @deprecated_parameter("old", since="4.3", remove_in="5.0")
+    def inner(*, old=None):
+        return old
+
+    @deprecated_parameter("old", since="4.3", remove_in="5.0")
+    def outer(*, old=None):
+        return inner(old=old)
+
+    value, caught = _deprecations(lambda: outer(old=True))
+    assert value is True
+    assert len(caught) == 1 and "outer" in str(caught[0].message)
+    assert caught[0].filename == __file__
+    # The forwarding marker ends with the call.
+    assert len(_deprecations(lambda: inner(old=True))[1]) == 1
+
+
+def test_forwarding_follows_the_context_into_worker_threads():
+    @deprecated_parameter("old", since="4.3", remove_in="5.0")
+    def inner(*, old=None):
+        return old
+
+    @deprecated_parameter("old", since="4.3", remove_in="5.0")
+    async def copied(*, old=None):
+        return await asyncio.to_thread(inner, old=old)
+
+    @deprecated_parameter("old", since="4.3", remove_in="5.0")
+    def fresh(*, old=None):
+        thread = threading.Thread(target=inner, kwargs={"old": old})
+        thread.start()
+        thread.join()
+
+    async def caller():
+        return await copied(old=True)
+
+    assert len(_deprecations(lambda: asyncio.run(caller()))[1]) == 1
+    # A thread without the caller's context does not know about the warning.
+    assert len(_deprecations(lambda: fresh(old=True))[1]) == 2
+
+
+def test_keyword_only_parameter_skips_binding_but_still_warns():
+    calls = []
+
+    @deprecated_parameter("old", since="4.3", remove_in="5.0")
+    def run(text, *, old=None, new=None):
+        calls.append((text, old, new))
+
+    assert _deprecations(lambda: run("a", new=1))[1] == []
+    assert len(_deprecations(lambda: run("b", old=True))[1]) == 1
+    assert calls == [("a", None, 1), ("b", True, None)]
 
 
 def test_deprecated_parameter_rejects_unknown_name():

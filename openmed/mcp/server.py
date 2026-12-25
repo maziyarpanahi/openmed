@@ -127,11 +127,8 @@ from openmed.structured.decision import (
     DecisionRequest,
     decide,
 )
-from openmed.utils.deprecation import (
-    SHIFT_DATES_NOTICE,
-    deprecated,
-    deprecated_parameter,
-)
+from openmed.utils import deprecation as _deprecation
+from openmed.utils.deprecation import deprecated
 from openmed.utils.gateway import normalize_text, validate_language
 from openmed.utils.validation import validate_model_name
 
@@ -750,6 +747,14 @@ def openmed_extract_pii(
     return validate_registered_tool_output("openmed_extract_pii", response)
 
 
+# MCP fills in every tool argument, so only a non-default value warns.
+@_deprecation.deprecated_parameter(
+    "shift_dates",
+    since="4.3",
+    remove_in="5.0",
+    replacement='method="shift_dates"',
+    ignore_default=True,
+)
 def openmed_deidentify(
     text: str,
     method: str = "mask",
@@ -824,7 +829,7 @@ def openmed_deidentify(
     if shift_dates is not None:
         response["metadata"] = {
             **response.get("metadata", {}),
-            "deprecation_notice": SHIFT_DATES_NOTICE,
+            "deprecation_notice": _deprecation.SHIFT_DATES_NOTICE,
         }
     return validate_registered_tool_output("openmed_deidentify", response)
 
@@ -2300,7 +2305,7 @@ def _register_prompts(server: Any) -> None:
         )
 
 
-@deprecated_parameter(
+@_deprecation.deprecated_parameter(
     "auth_config", since="4.3", remove_in="5.0", replacement="authorization_config"
 )
 def create_mcp_server(
