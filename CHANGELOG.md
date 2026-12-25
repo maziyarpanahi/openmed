@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Stop `normalize_number` and `parse_date` from reading superscripts and
+  circled numbers as decimal digits, so `1²` is refused instead of returning
+  `12` (#6036).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

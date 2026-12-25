@@ -611,6 +611,9 @@ def parse_date(text: str, lang: str | None = None) -> ParsedDate:
             parser returns ``ambiguous=True`` for cross-locale date traps rather
             than silently choosing a day/month order.
 
+    Only Unicode decimal digits (ASCII, Arabic-Indic, fullwidth and so on) count
+    as digits; superscripts, circled numbers and fractions do not.
+
     Returns:
         A :class:`ParsedDate` containing a normalized ``(year, month, day)``
         tuple when there is a single safe interpretation.
@@ -680,6 +683,9 @@ def normalize_number(text: str, lang: str | None = None) -> NormalizedNumber:
             table. Unknown or omitted locales use conservative inference and
             flag genuinely ambiguous cases instead of guessing.
 
+    Only Unicode decimal digits (ASCII, Arabic-Indic, fullwidth and so on) count
+    as digits; superscripts, circled numbers and fractions do not.
+
     Returns:
         A :class:`NormalizedNumber` whose ``value`` uses ASCII digits and ``.``
         as the decimal separator when a single interpretation is safe.
@@ -740,7 +746,7 @@ def _normalize_digits(text: str) -> str:
     normalized = []
     for char in text:
         try:
-            normalized.append(str(unicodedata.digit(char)))
+            normalized.append(str(unicodedata.decimal(char)))
         except (TypeError, ValueError):
             normalized.append(char)
     return "".join(normalized)
@@ -831,9 +837,9 @@ def _normalize_number_with_locale(
         fraction = value[position + len(decimal_separator) :]
 
     integer_clean = _remove_separators(integer, separators.thousands)
-    if not integer_clean or not integer_clean.isdigit():
+    if not integer_clean or not integer_clean.isdecimal():
         return _invalid_or_ambiguous_number(integer_clean)
-    if fraction is not None and (not fraction or not fraction.isdigit()):
+    if fraction is not None and (not fraction or not fraction.isdecimal()):
         return _invalid_or_ambiguous_number(fraction)
 
     return NormalizedNumber(
@@ -844,7 +850,7 @@ def _normalize_number_with_locale(
 
 
 def _normalize_number_without_locale(value: str, sign: str) -> NormalizedNumber:
-    if value.isdigit():
+    if value.isdecimal():
         return NormalizedNumber(_canonical_number(sign, value, None))
 
     non_space_positions = _separator_positions(
@@ -867,7 +873,11 @@ def _normalize_number_without_locale(value: str, sign: str) -> NormalizedNumber:
             if separator != decimal_separator
         )
         integer_clean = _remove_separators(integer, grouping)
-        if not integer_clean or not integer_clean.isdigit() or not fraction.isdigit():
+        if (
+            not integer_clean
+            or not integer_clean.isdecimal()
+            or not fraction.isdecimal()
+        ):
             return NormalizedNumber(None, reason="invalid_number")
         return NormalizedNumber(
             _canonical_number(sign, integer_clean, fraction),
@@ -889,7 +899,7 @@ def _normalize_number_without_locale(value: str, sign: str) -> NormalizedNumber:
     position = positions[0]
     digits_before = _clean_valid_space_grouping(value[:position])
     digits_after = value[position + len(separator) :]
-    if digits_before is None or not digits_after.isdigit():
+    if digits_before is None or not digits_after.isdecimal():
         return NormalizedNumber(None, reason="invalid_number")
     if len(digits_after) == 3 and 1 <= len(digits_before) <= 3:
         return NormalizedNumber(None, ambiguous=True, reason="ambiguous_number")
@@ -905,7 +915,7 @@ def _normalize_space_grouped_number(value: str, sign: str) -> NormalizedNumber:
             if not _has_valid_grouping(value, separator):
                 return NormalizedNumber(None, ambiguous=True, reason="ambiguous_number")
             clean = value.replace(separator, "")
-            if not clean.isdigit():
+            if not clean.isdecimal():
                 return NormalizedNumber(None, reason="invalid_number")
             return NormalizedNumber(
                 _canonical_number(sign, clean, None),
@@ -915,7 +925,7 @@ def _normalize_space_grouped_number(value: str, sign: str) -> NormalizedNumber:
 
 
 def _clean_valid_space_grouping(value: str) -> str | None:
-    if value.isdigit():
+    if value.isdecimal():
         return value
     for separator in _SPACE_GROUP_SEPARATORS:
         if separator in value:
@@ -958,7 +968,7 @@ def _has_valid_grouping(value: str, separator: str) -> bool:
     groups = value.split(separator)
     return (
         len(groups) > 1
-        and all(group.isdigit() for group in groups)
+        and all(group.isdecimal() for group in groups)
         and 1 <= len(groups[0]) <= 3
         and all(len(group) == 3 for group in groups[1:])
     )
