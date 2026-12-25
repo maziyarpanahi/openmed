@@ -12,10 +12,23 @@ from openmed.eval.generalization import cross_corpus_report
 
 from ._output import EXIT_ERROR, EXIT_USAGE, CliError, emit
 
+_ACCESS_CHOICES = (
+    "public-synthetic",
+    "local-dua-required",
+    "user-supplied",
+    "public-sample",
+)
+
 
 def add_metadata_commands(subparsers: argparse._SubParsersAction) -> None:
     """Register offline suite discovery and descriptive report comparison."""
     listing = subparsers.add_parser("list-suites", help="List registered eval suites.")
+    listing.add_argument(
+        "--access",
+        choices=_ACCESS_CHOICES,
+        help="Only list suites whose access policy starts with this value.",
+    )
+    listing.add_argument("--task", help="Only list suites with exactly this task name.")
     listing.set_defaults(handler=handle_list_suites)
     describe = subparsers.add_parser(
         "describe", help="Describe a suite's access policy."
@@ -80,16 +93,27 @@ def _describe_suite(suite: str) -> dict:
 
 
 def handle_list_suites(args: argparse.Namespace) -> int:
-    """List every registered suite without loading any corpus or model."""
+    """List matching suites without loading any corpus or model."""
     from openmed.eval.suites import REGISTERED_EVAL_SUITES
 
     rows = [_describe_suite(name) for name in REGISTERED_EVAL_SUITES]
+    filters = {}
+    if args.access is not None:
+        filters["access"] = args.access
+        # Access values can carry extra terms after the policy name.
+        rows = [row for row in rows if row["access"].startswith(args.access)]
+    if args.task is not None:
+        filters["task"] = args.task
+        rows = [row for row in rows if row["task"] == args.task]
     human = "\n".join(
         f"{row['suite']} | {row['task']} | {row['access']} | "
         f"{json.dumps(row['license'], sort_keys=True)}"
         for row in rows
     )
-    return emit(args, {"suites": rows}, human=human)
+    if not rows:
+        human = "No suites match the given filters."
+    payload = {"suites": rows, "count": len(rows), "filters": filters}
+    return emit(args, payload, human=human)
 
 
 def handle_describe(args: argparse.Namespace) -> int:
