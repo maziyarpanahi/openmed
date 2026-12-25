@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Report registered date-shift calendars and their supported year ranges in
+  `openmed doctor` as a `calendars` check. It is `PASS` when the six built-in
+  calendars are registered, and `WARN` with a hint when one is missing or the
+  registry cannot be read; it never reports `FAIL` and lists no file paths
+  (#6050).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
