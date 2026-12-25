@@ -44,6 +44,14 @@ LOW_RESOURCE_MIN_RAM_BYTES = 4 * 1024**3
 LOW_RESOURCE_SUGGEST_RAM_BYTES = 8 * 1024**3
 DEFAULT_HF_ENDPOINT = "https://huggingface.co"
 PROXY_ENV_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")
+BUILT_IN_CALENDARS = (
+    "bikram_sambat",
+    "ethiopian",
+    "gregorian",
+    "hijri",
+    "solar_hijri",
+    "thai_buddhist",
+)
 
 
 def _check(
@@ -100,6 +108,7 @@ def run_diagnostics() -> list[dict[str, Any]]:
     _check_persisted_credentials(checks)
     _check_network_environment(checks)
     _check_offline_mode(checks)
+    _check_calendars(checks)
     _check_manifest(checks)
     checks.extend(clinical_brief_readiness())
 
@@ -633,6 +642,52 @@ def _hf_cache_location() -> tuple[Path, str]:
         return Path(xdg_cache).expanduser() / "huggingface" / "hub", "XDG_CACHE_HOME"
 
     return Path.home() / ".cache" / "huggingface" / "hub", "default"
+
+
+def _check_calendars(checks: list[dict[str, Any]]) -> None:
+    """Report registered date-shift calendars and their supported year ranges.
+
+    The check is informational: a missing built-in calendar or an unreadable
+    registry is a ``WARN``, never a ``FAIL``. Details list only calendar codes
+    and years, never table file paths or error text.
+    """
+    try:
+        from . import calendars
+
+        codes = calendars.calendar_codes()
+        ranges: list[str] = []
+        for code in codes:
+            converter = calendars.get_calendar(code)
+            if converter is not None:
+                ranges.append(f"{code} {converter.min_year}-{converter.max_year}")
+    except Exception:
+        checks.append(
+            _check(
+                "calendars",
+                "WARN",
+                "calendar registry could not be read",
+                "Reinstall OpenMed so the calendar module and its tables load; "
+                "dates in native calendars may not be shifted.",
+            )
+        )
+        return
+
+    missing = [code for code in BUILT_IN_CALENDARS if code not in codes]
+    details = ", ".join(ranges) if ranges else "no calendars registered"
+    if missing:
+        checks.append(
+            _check(
+                "calendars",
+                "WARN",
+                details,
+                "Built-in calendar not registered: "
+                + ", ".join(missing)
+                + ". Dates in these calendars keep their placeholder; reinstall "
+                "OpenMed to restore the bundled calendar tables.",
+            )
+        )
+        return
+    checks.append(_check("calendars", "PASS", details))
 
 
 def _check_offline_mode(checks: list[dict[str, Any]]) -> None:

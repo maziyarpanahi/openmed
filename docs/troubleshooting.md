@@ -27,7 +27,15 @@ see the [Quick Start](getting-started.md) and
     WARN hf: transformers not installed
           Hint: Install with: pip install transformers
     PASS openmed_offline: 0
+    PASS calendars: bikram_sambat 2000-2083, ethiopian 1891-2114, gregorian 1-9999, hijri 1356-1450, solar_hijri 1277-1501, thai_buddhist 2484-2665
     ```
+
+    The `calendars` line lists every registered date-shift calendar with the
+    inclusive year range it supports, in the calendar's own era. A date outside
+    its calendar's range keeps its placeholder instead of being shifted. A
+    custom converter added with `register_calendar` appears in the same list.
+    If a built-in calendar is missing, the check reports `WARN` with a hint; it
+    never reports `FAIL`, so it does not change the exit status.
 
 ---
 
