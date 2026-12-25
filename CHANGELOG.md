@@ -179,6 +179,8 @@ been recorded yet.
   never commits. Health Samurai's results for the `:edge` image are recorded
   as vendor-reported and not reproduced; the Aidbox row stays pending a
   licensed maintainer run (#5942).
+- Add `openmed redact-files --no-offsets` for a counts-only summary and report.
+  The summary now has an `offsets_omitted` field (#6115).
 
 ### Changed
 
