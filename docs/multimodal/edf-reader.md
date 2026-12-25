@@ -111,7 +111,9 @@ decimal syntax without exponents or spaces. Rational arithmetic in Python and
 bounded decimal arithmetic in Swift validate continuity before returning
 floating-point offsets. Long precision fields fail with `edf_numeric_invalid`.
 
-Python accepts bytes and caller-owned binary streams. Seekable streams are
+Python accepts `bytes`, `bytearray`, `memoryview` and caller-owned binary
+streams. Any other object fails with `edf_source_invalid`, a Python-only code
+because the Swift reader's source is typed. Seekable streams are
 restored on success/failure; nonseekable streams are consumed. Swift accepts
 `Data` and caller-opened `InputStream`, consuming the stream without closing it.
 Reads never exceed 64 KiB; an extra one-byte probe validates EOF at the exact
@@ -124,7 +126,8 @@ Stable failures include `edf_header_invalid`, `edf_header_size_invalid`,
 `edf_annotation_header_invalid`, `edf_annotation_channel_missing`,
 `edf_annotation_invalid`, `edf_timekeeping_invalid`, `edf_record_timing_invalid`,
 `edf_duration_invalid`, `edf_window_invalid`, `edf_limits_invalid`,
-`edf_stream_read_error` and Python's `edf_stream_restore_error`. Budget failures
+`edf_stream_read_error` and Python's `edf_source_invalid` and
+`edf_stream_restore_error`. Budget failures
 use `edf_byte_limit`, `edf_signal_limit`, `edf_record_limit`,
 `edf_record_byte_limit`, `edf_duration_limit`, `edf_output_sample_limit` and
 `edf_annotation_limit`.

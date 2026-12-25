@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Accept `bytearray` and `memoryview` sources in `read_edf`,
+  `read_wfdb_record` and `read_wav_metadata`. `read_edf` now refuses an object
+  that is neither a byte buffer nor a stream with `edf_source_invalid` instead
+  of `edf_stream_read_error` (#6022).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
