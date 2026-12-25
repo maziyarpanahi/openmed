@@ -170,3 +170,41 @@ def test_unicode_whitespace_output_is_deterministic():
 
 def test_whitespace_only_unicode_input_is_unknown():
     assert structure_vital_sign("\u00a0\u202f\u2009") == empty_vital_sign_result()
+
+
+@pytest.mark.parametrize(
+    ("text", "value", "unit"),
+    [
+        ("Temp 38.5\u00b0C", 38.5, "\u00b0C"),
+        ("temp 101.3\u00b0F.", 101.3, "\u00b0F"),
+        ("T: 37\u00b0C", 37, "\u00b0C"),
+        ("T 38.5 \u00b0 C", 38.5, "\u00b0 C"),
+        ("temp 38.5\u00baC", 38.5, "\u00baC"),
+        ("temp 38.5\u2103", 38.5, "\u2103"),
+        ("temp 101.3 \u2109", 101.3, "\u2109"),
+        ("Temp: 99.1\u00b0", 99.1, "\u00b0"),
+        ("Temp 99.1\u00b0 oral", 99.1, "\u00b0"),
+    ],
+)
+def test_structure_temperature_with_degree_sign(text, value, unit):
+    result = structure_vital_sign(text)
+
+    assert result["kind"] == "body_temperature"
+    assert result["value"] == value
+    assert result["unit"] == unit
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "temp 38.5deg",
+        "temp 38,5",
+        "HR 72.5x",
+        "HR 72,5 bpm",
+        "pulse 88,5 bpm",
+        "RR 18.5x",
+        "SpO2 97.5pct",
+    ],
+)
+def test_structure_vital_sign_never_truncates_a_decimal_value(text):
+    assert structure_vital_sign(text) == empty_vital_sign_result()
