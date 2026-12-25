@@ -59,26 +59,61 @@ artifact records its precision and quantization explicitly:
 
 ```json
 {
-  "format": "openmed-gguf",
-  "format_version": 1,
-  "formats": ["gguf"],
-  "task": "feature-extraction",
+  "architecture": "BertModel",
   "artifacts": [
     {
       "format": "gguf",
       "path": "model-f16.gguf",
       "precision": "float16",
-      "quantization": "F16"
+      "quantization": "F16",
+      "sha256": "<64 lowercase hex characters>",
+      "size_bytes": 218910848
     },
     {
       "format": "gguf",
       "path": "model-q8_0.gguf",
       "precision": "q8_0",
-      "quantization": "Q8_0"
+      "quantization": "Q8_0",
+      "sha256": "<64 lowercase hex characters>",
+      "size_bytes": 116578432
     }
-  ]
+  ],
+  "config_path": "config.json",
+  "converter": {
+    "contract": "llama.cpp/convert_hf_to_gguf.py",
+    "outtypes": ["f16", "q8_0"]
+  },
+  "family": "bert",
+  "format": "openmed-gguf",
+  "format_version": 1,
+  "formats": ["gguf"],
+  "source_model_id": "cambridgeltl/SapBERT-from-PubMedBERT-fulltext",
+  "source_revision": "local",
+  "task": "feature-extraction"
 }
 ```
+
+Keys are written in sorted order. `source_revision` is the checkpoint's
+`_commit_hash` when `config.json` records one, otherwise `local`. Each artifact
+also records the `sha256` digest and `size_bytes` of the file, computed before
+it is moved into the output directory.
+
+## Verifying an export
+
+`verify_gguf_export` reloads the manifest and checks every artifact before the
+files are copied, published or loaded:
+
+```python
+from openmed.gguf import verify_gguf_export
+
+result = verify_gguf_export("./artifacts/sapbert-gguf")
+print([artifact.path.name for artifact in result.artifacts])
+```
+
+It raises `GgufExportError` when an artifact is missing, has a different size
+or digest, or has a manifest path that resolves outside the export directory,
+and when the manifest has no digests (for example one written before digests
+were recorded). Re-run the export to refresh such a manifest.
 
 Export only prepares local artifacts. It does not create or upload a model
 repository.

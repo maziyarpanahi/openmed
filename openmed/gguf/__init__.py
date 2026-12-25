@@ -10,6 +10,7 @@ __all__ = [
     "GgufExportError",
     "UnsupportedGgufModelError",
     "export_gguf",
+    "verify_gguf_export",
 ]
 
 

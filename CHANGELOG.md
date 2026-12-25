@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Record a `sha256` digest and `size_bytes` for each artifact in
+  `openmed-gguf.json`, and add `verify_gguf_export` to check an export
+  directory against its manifest. Verification rejects missing, truncated or
+  changed files, artifact paths that leave the export directory and manifests
+  without digests. The GGUF export guide now lists every manifest field
+  (#6079).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
