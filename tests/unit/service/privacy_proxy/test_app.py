@@ -193,6 +193,92 @@ def test_streaming_openai_chunks_restore_placeholder_split_across_events():
     assert "OPENMED_PHI" not in response.text
 
 
+def _tool_call_chunk(index: int, arguments: str, **choice: Any) -> dict[str, Any]:
+    call = {"index": index, "function": {"arguments": arguments}}
+    return {"choices": [{"index": 0, "delta": {"tool_calls": [call]}, **choice}]}
+
+
+def _tool_call_stream(chunks_for: Any) -> tuple[list[dict[str, Any]], str]:
+    def transport(payload: dict[str, Any], **_: Any):
+        yield from chunks_for(payload["messages"][0]["content"].split(" "))
+
+    message = {"role": "user", "content": f"{SYNTHETIC_NAME} {SYNTHETIC_PHONE}"}
+    with _client(transport) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={"model": "local-fixture", "stream": True, "messages": [message]},
+        )
+
+    assert response.status_code == 200
+    lines = response.text.splitlines()
+    events = [json.loads(line[6:]) for line in lines if line.startswith("data: {")]
+    return events, response.text
+
+
+def _arguments(events: list[dict[str, Any]], index: int = 0) -> str:
+    return "".join(
+        call["function"]["arguments"]
+        for event in events
+        for choice in event.get("choices", [])
+        for call in choice["delta"].get("tool_calls", [])
+        if call["index"] == index
+    )
+
+
+@pytest.mark.parametrize("cuts", [(20,), (5, 20)], ids=["two", "three"])
+def test_streaming_tool_call_arguments_restore_split_placeholder(cuts: tuple[int]):
+    def chunks(tokens: list[str]) -> list[dict[str, Any]]:
+        text = f'{{"name": "{tokens[0]}"}}'
+        start = text.index("<<")
+        bounds = [0, *(start + cut for cut in cuts), len(text)]
+        return [_tool_call_chunk(0, text[a:b]) for a, b in zip(bounds, bounds[1:])]
+
+    events, text = _tool_call_stream(chunks)
+
+    assert _arguments(events) == f'{{"name": "{SYNTHETIC_NAME}"}}'
+    assert "<<" not in text
+    assert "OPENMED" not in text
+    assert text.rstrip().endswith("data: [DONE]")
+
+
+def test_streaming_tool_call_arguments_keep_one_buffer_per_tool_call():
+    def chunks(tokens: list[str]) -> list[dict[str, Any]]:
+        halves = (slice(None, 10), slice(10, None))
+        return [_tool_call_chunk(i, tokens[i][part]) for part in halves for i in (0, 1)]
+
+    events, text = _tool_call_stream(chunks)
+
+    assert _arguments(events, 0) == SYNTHETIC_NAME
+    assert _arguments(events, 1) == SYNTHETIC_PHONE
+    assert "OPENMED" not in text
+
+
+def test_streaming_tool_call_arguments_flush_before_the_finish_chunk():
+    def chunks(_: list[str]) -> list[dict[str, Any]]:
+        return [
+            _tool_call_chunk(0, '{"expr": "1'),
+            _tool_call_chunk(0, " <", finish_reason="tool_calls"),
+        ]
+
+    events, _ = _tool_call_stream(chunks)
+    finishes = [i for i, e in enumerate(events) if e["choices"][0].get("finish_reason")]
+
+    assert finishes == [len(events) - 1]
+    assert _arguments(events) == '{"expr": "1 <'
+
+
+def test_streaming_tool_call_arguments_reject_unknown_placeholder():
+    def chunks(tokens: list[str]) -> list[dict[str, Any]]:
+        unknown = tokens[0][:-4] + "99>>"
+        return [_tool_call_chunk(0, unknown[:5]), _tool_call_chunk(0, unknown[5:])]
+
+    _, text = _tool_call_stream(chunks)
+
+    assert '"reason":"mangled_placeholder"' in text
+    assert "<<" not in text
+    assert "data: [DONE]" not in text
+
+
 def test_same_request_has_deterministic_redacted_payload_and_response_id():
     seen_payloads: list[dict[str, Any]] = []
 
