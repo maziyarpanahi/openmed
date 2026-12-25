@@ -924,6 +924,9 @@ export interface DeidentifyOptions extends ExtractPiiOptions {
 export function detectOrtWebCapabilities(options?: CapabilityDetectionOptions): OrtWebCapabilityProfile;
 
 // @public
+export function detectSecretTokens(text: string): SecretTokenFinding[];
+
+// @public
 export const DEVICE_CAPABILITIES_SCHEMA = "openmed.device_capabilities";
 
 // @public (undocumented)
@@ -2883,6 +2886,17 @@ export type SdkConfigOnnxVariant = (typeof SDK_CONFIG_ONNX_VARIANTS)[number];
 
 // @public (undocumented)
 export type SdkConfigPolicyProfile = (typeof SDK_CONFIG_POLICY_PROFILES)[number];
+
+// @public
+export type SecretTokenCategory = "access_key" | "access_token" | "api_key" | "private_key";
+
+// @public
+export interface SecretTokenFinding {
+    // (undocumented)
+    category: SecretTokenCategory;
+    end: number;
+    start: number;
+}
 
 // @public (undocumented)
 export function selectOrtWebBackend(profile: OrtWebCapabilityProfile): OrtWebBackendChoice;

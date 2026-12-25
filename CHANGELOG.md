@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `detectSecretTokens()` to the web package. It finds the provider tokens
+  and private-key blocks that the Python secret detector recognizes and returns
+  only their categories and UTF-16 offsets (#6099).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
