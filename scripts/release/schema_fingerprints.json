@@ -2973,6 +2973,22 @@
     ],
     "schema_version": 1
   },
+  "openmed/core/schemas/json/privacy_proxy_config.schema.json": {
+    "fingerprint": "sha256:4da16838e361a336aaead4e99573e255bdc3fb6c223cc90e24e8289900af6449",
+    "properties": [
+      "api",
+      "auth",
+      "conversation_vault",
+      "limits",
+      "listen",
+      "policy",
+      "redaction",
+      "routes",
+      "schema_version"
+    ],
+    "required": [],
+    "schema_version": 1
+  },
   "openmed/core/schemas/json/projection_audit_event.schema.json": {
     "fingerprint": "sha256:173f9af66a0405fd13da888499d5314e3a32bbfb3677e7326d14344a35d7494d",
     "properties": [

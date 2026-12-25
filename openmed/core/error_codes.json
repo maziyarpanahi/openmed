@@ -1827,6 +1827,21 @@
       "divergences": []
     },
     {
+      "code": "privacy_proxy_config_invalid",
+      "category": "invalid_argument",
+      "description": "A privacy-proxy configuration file, or a file it references, is refused.",
+      "portable": false,
+      "retryable": false,
+      "retryable_basis": "configuration_must_change",
+      "python": ["openmed.service.privacy_proxy.settings.PrivacyProxyConfigError"],
+      "http": [],
+      "grpc": [],
+      "graphql": [],
+      "mcp": [],
+      "cli": [],
+      "divergences": []
+    },
+    {
       "code": "privacy_proxy_error",
       "category": "internal",
       "description": "The privacy proxy request failed.",
