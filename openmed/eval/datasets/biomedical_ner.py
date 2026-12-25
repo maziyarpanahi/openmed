@@ -38,6 +38,7 @@ NCBI_DISEASE = "ncbi_disease"
 JNLPBA = "jnlpba"
 SPECIES_800 = "species_800"
 BC2GM = "bc2gm"
+BC4CHEMD = "bc4chemd"
 DEFAULT_SPLIT = "test"
 
 BIOMEDICAL_NER_CORPORA: tuple[str, ...] = (
@@ -46,6 +47,7 @@ BIOMEDICAL_NER_CORPORA: tuple[str, ...] = (
     JNLPBA,
     SPECIES_800,
     BC2GM,
+    BC4CHEMD,
 )
 
 RowsLoader = Callable[
@@ -170,9 +172,9 @@ class BiomedicalNerCorpus:
         return [record.to_benchmark_fixture() for record in self.records]
 
 
-# Commits on each repository's ``refs/convert/parquet`` branch. BC5CDR and NCBI
-# Disease have no Parquet export (only loading scripts), so they stay unpinned
-# and must be loaded from a local export.
+# Commits on each repository's ``refs/convert/parquet`` branch. BC5CDR, NCBI
+# Disease and BC4CHEMD have no Parquet export (only loading scripts), so they
+# stay unpinned and must be loaded from a local export.
 _JNLPBA_PARQUET_REVISION = "c4d4db8684c996b6257b5f10f8a8f5c6e47b4cb4"
 _SPECIES_800_PARQUET_REVISION = "095d7c7223e891ad110a14c4a538faa3f4f5d903"
 _BLURB_PARQUET_REVISION = "2588833475f354bc8a5bfaa93e6688671cdd68a8"
@@ -242,6 +244,15 @@ BIOMEDICAL_NER_SOURCES: Mapping[str, BiomedicalNerSource] = {
         loader_kind="token_tags",
         token_label="GENE",
         revision=_BLURB_PARQUET_REVISION,
+    ),
+    BC4CHEMD: BiomedicalNerSource(
+        corpus=BC4CHEMD,
+        display_name="BC4CHEMD",
+        repository="bigbio/chemdner",
+        config="chemdner_bigbio_kb",
+        label_mapping={
+            "chemical": MEDICATION,
+        },
     ),
 }
 
@@ -999,6 +1010,7 @@ def _int(value: Any) -> int:
 
 __all__ = [
     "BC2GM",
+    "BC4CHEMD",
     "BC5CDR",
     "BIOMEDICAL_NER",
     "BIOMEDICAL_NER_CORPORA",

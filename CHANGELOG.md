@@ -293,6 +293,14 @@ remains a separate qualification check.
 
 ### Added
 
+- Add BC4CHEMD to the biomedical NER suite as a `bc4chemd` source backed by
+  BigBIO `bigbio/chemdner` (`chemdner_bigbio_kb`), mapping `Chemical` mentions
+  to `MEDICATION`, with a license record whose upstream license is unknown.
+  BigBIO reads the BioCreative VII `BC7T2-CHEMDNER-corpus_v2` BioC release, so
+  scores may differ slightly from papers that use a sentence-level BC4CHEMD
+  split. The corpus is published only as a loading script, so it loads from a
+  local export or an injected `rows_loader`, and no corpus rows are committed
+  (#4971).
 - Draft multilingual lexical injection cue packs for Spanish, French, German,
   Portuguese, Chinese and Hindi, with offset-only findings, synthetic coverage
   budgets and explicit pending fluent contributor review (#3782).

@@ -12,6 +12,7 @@ import pytest
 
 from openmed.eval.datasets import (
     BC2GM,
+    BC4CHEMD,
     BC5CDR,
     BIOMEDICAL_NER_CORPORA,
     NCBI_DISEASE,
@@ -101,7 +102,7 @@ def test_data_dir_overrides_the_config_name(monkeypatch: pytest.MonkeyPatch) -> 
     }
 
 
-@pytest.mark.parametrize("corpus", [BC5CDR, NCBI_DISEASE])
+@pytest.mark.parametrize("corpus", [BC5CDR, NCBI_DISEASE, BC4CHEMD])
 def test_script_only_sources_require_a_local_export(
     corpus: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
