@@ -9508,6 +9508,7 @@ _CHINESE_PERSON_STOPWORDS = (
     "原因",
     "由于",
     "关于",
+    "银行卡",
 )
 _CHINESE_PERSON_STOPWORD_ALTERNATION = "|".join(
     re.escape(word) for word in _CHINESE_PERSON_STOPWORDS
