@@ -563,12 +563,13 @@ def _require_exact_keys(payload: Mapping[str, Any], expected: set[str]) -> None:
     keys = set(payload)
     if keys != expected:
         missing = sorted(expected - keys)
-        unexpected = sorted(keys - expected)
+        # Unexpected keys are model output and may copy text from the source note.
+        unexpected_count = len(keys - expected)
         details = []
         if missing:
             details.append("missing " + ", ".join(missing))
-        if unexpected:
-            details.append("unexpected " + ", ".join(unexpected))
+        if unexpected_count:
+            details.append(f"{unexpected_count} unexpected")
         raise MapleResponseError(
             "invalid Maple response keys: " + "; ".join(details), code="invalid_keys"
         )
