@@ -407,7 +407,12 @@ def test_restricted_user_namespaces_report_boundary_unavailable(
     plan = gate.select_boundary("auto", "linux", None, runner=runner)
 
     assert plan.skip_reason == "boundary_unavailable"
-    assert runner.calls[0][1:4] == ["--user", "--map-root-user", "--net"]
+    assert runner.calls[0][1:5] == [
+        "--user",
+        "--map-root-user",
+        "--net",
+        "--mount",
+    ]
 
 
 def test_linux_prefers_a_network_namespace(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -469,7 +474,9 @@ def test_inner_commands_enforce_the_boundary() -> None:
         container_name="openmed-no-egress-test",
     )
 
-    assert netns[:5] == ["/usr/bin/unshare", "--user", "--map-root-user", "--net", "--"]
+    assert " ".join(netns[:6]) == (
+        "/usr/bin/unshare --user --map-root-user --net --mount --"
+    )
     assert "--inside" in netns and netns[netns.index("--boundary-kind") + 1] == "netns"
     joined = " ".join(container)
     assert container[container.index("--network") + 1] == "none"
@@ -517,8 +524,10 @@ def test_boundary_command_wraps_other_workloads_with_the_same_hardening(
     assert container[container.index("img") + 2] == (
         "/workspace/scripts/airgap/rehearse_inside.py"
     )
-    assert netns[:5] == ["/usr/bin/unshare", "--user", "--map-root-user", "--net", "--"]
-    assert netns[5:] == [sys.executable, str(script), "--bundle", str(bundle)]
+    assert " ".join(netns[:6]) == (
+        "/usr/bin/unshare --user --map-root-user --net --mount --"
+    )
+    assert netns[6:] == [sys.executable, str(script), "--bundle", str(bundle)]
     with pytest.raises(ValueError, match="boundary_script_invalid"):
         gate.boundary_command(
             gate.BoundaryPlan("netns", executable="/usr/bin/unshare"),
@@ -526,6 +535,30 @@ def test_boundary_command_wraps_other_workloads_with_the_same_hardening(
             [],
             container_name="x",
         )
+
+
+def test_host_resolvers_are_hidden_only_inside_a_child_namespace(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    mounted: list[bytes] = []
+
+    class _Libc:
+        def mount(self, source: bytes, target: bytes, *_: Any) -> int:
+            mounted.append(target)
+            return 0
+
+    monkeypatch.setattr(gate.ctypes, "CDLL", lambda *_, **__: _Libc())
+    present, missing = tmp_path / "resolve", tmp_path / "nscd"
+    present.mkdir()
+    monkeypatch.setattr(gate, "_HOST_RESOLVER_DIRS", (str(present), str(missing)))
+
+    monkeypatch.setattr(gate, "_in_child_user_namespace", lambda: False)
+    assert gate.hide_host_resolvers() is False
+    assert mounted == []
+
+    monkeypatch.setattr(gate, "_in_child_user_namespace", lambda: True)
+    assert gate.hide_host_resolvers() is True
+    assert mounted == [str(present).encode()]
 
 
 def test_boundary_evidence_probes_before_any_workload(
@@ -538,6 +571,9 @@ def test_boundary_evidence_probes_before_any_workload(
             calls.append("close")
 
     monkeypatch.setattr(gate, "bring_loopback_up", lambda: calls.append("lo") or True)
+    monkeypatch.setattr(
+        gate, "hide_host_resolvers", lambda: calls.append("hide") or True
+    )
     monkeypatch.setattr(
         gate,
         "inspect_boundary",
@@ -558,7 +594,7 @@ def test_boundary_evidence_probes_before_any_workload(
     calls.clear()
     gate.collect_boundary_evidence("container")
 
-    assert calls_netns == ["lo", "inspect", "positive", "close", "negative"]
+    assert calls_netns == ["lo", "hide", "inspect", "positive", "close", "negative"]
     assert calls == ["inspect", "positive", "close", "negative"]
     assert set(netns) == {
         "kernel",

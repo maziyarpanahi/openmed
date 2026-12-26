@@ -278,6 +278,13 @@ def test_rest_client_readme_documents_the_published_hand_written_client():
     assert "replaces it in a later major release" in readme
 
 
+def _npm_pack_entry(output: str) -> dict:
+    """Return the only packed entry; npm 12 keys the entries by package name."""
+    payload = json.loads(output)
+    (entry,) = payload.values() if isinstance(payload, dict) else payload
+    return entry
+
+
 def _npm_pack_files(package_dir: Path) -> list[str]:
     npm = shutil.which("npm")
     assert npm is not None
@@ -290,7 +297,16 @@ def _npm_pack_files(package_dir: Path) -> list[str]:
         env={**os.environ, "npm_config_update_notifier": "false"},
     )
     assert result.returncode == 0, result.stderr
-    return sorted(entry["path"] for entry in json.loads(result.stdout)[0]["files"])
+    return sorted(entry["path"] for entry in _npm_pack_entry(result.stdout)["files"])
+
+
+def test_npm_pack_metadata_supports_list_and_keyed_output():
+    entry = {"filename": "synthetic.tgz"}
+    for payload in ([entry], {"synthetic": entry}):
+        assert _npm_pack_entry(json.dumps(payload)) == entry
+    workflow = (ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8")
+    assert workflow.count("Object.values(JSON.parse(") == 2
+    assert "'utf8'))[0].filename" not in workflow
 
 
 @pytest.mark.skipif(shutil.which("npm") is None, reason="npm is not installed")
@@ -683,7 +699,7 @@ def _run_rest_client_release_check(
             text=True,
             check=True,
         )
-        tarball = source / json.loads(packed.stdout)[0]["filename"]
+        tarball = source / _npm_pack_entry(packed.stdout)["filename"]
         shutil.copyfile(tarball, registry / "registry.tgz")
         digest = subprocess.run(
             [shutil.which("sha1sum"), str(registry / "registry.tgz")],

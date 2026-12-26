@@ -198,12 +198,19 @@ def _export_file_selectors() -> set[str]:
     }
 
 
+def _npm_pack_entry(output: str) -> dict:
+    """Return the only packed entry; npm 12 keys the entries by package name."""
+    payload = json.loads(output)
+    (entry,) = payload.values() if isinstance(payload, dict) else payload
+    return entry
+
+
 def test_npm_pack_contains_native_sources_and_autolinking_config() -> None:
     npm = _require_tool("npm")
 
     output = _run([npm, "pack", "--dry-run", "--json", "--offline", "--ignore-scripts"])
     packed = {
-        entry["path"].replace("\\", "/") for entry in json.loads(output)[0]["files"]
+        entry["path"].replace("\\", "/") for entry in _npm_pack_entry(output)["files"]
     }
 
     assert packed == EXPECTED_PACKED_FILES

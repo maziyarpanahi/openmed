@@ -129,8 +129,10 @@ The summary holds the mode, digest, and rule counts per purpose.
 The policy runs inside the process, so it cannot stop a native library, a child
 process, or a raw resolver call. `scripts/security/no_egress_gate.py` checks the
 boundary outside the process. It runs a synthetic service workflow inside a
-Linux network namespace (`unshare --user --map-root-user --net`) or a container
-started with `--network none`. Only loopback exists inside either one.
+Linux network namespace (`unshare --user --map-root-user --net --mount`) or a
+container started with `--network none`. Only loopback exists inside either one.
+In namespace mode the gate also hides host name-service sockets, such as
+`systemd-resolved`, because a network namespace does not confine Unix sockets.
 
 ```bash
 python scripts/security/no_egress_gate.py --output no-egress-attestation.json

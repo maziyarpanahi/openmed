@@ -2,8 +2,10 @@
 """Gate a synthetic OpenMed service workflow under an OS-enforced no-egress boundary.
 
 The gate runs everything below inside a Linux network namespace
-(``unshare --user --map-root-user --net``) or a container started with
-``--network none``. Only loopback exists inside the boundary.
+(``unshare --user --map-root-user --net --mount``) or a container started with
+``--network none``. Only loopback exists inside the boundary. Host name-service
+sockets are hidden there too, because a network namespace does not confine Unix
+sockets and a host resolver daemon would otherwise answer for the workload.
 
 * Workflow: the REST app (with GraphQL mounted) and the gRPC server start on
   loopback with a deterministic synthetic fixture loader in place of a cached
@@ -118,6 +120,17 @@ _SIOCGIFFLAGS = 0x8913
 _SIOCSIFFLAGS = 0x8914
 _IFF_UP = 0x1
 _IFF_LOOPBACK = 0x8
+
+# Directories whose Unix sockets let a host daemon resolve names for us.
+_HOST_RESOLVER_DIRS = (
+    "/run/systemd/resolve",
+    "/run/systemd/machine",
+    "/run/nscd",
+    "/run/dbus",
+    "/run/avahi-daemon",
+    "/var/lib/sss/pipes",
+)
+_MS_RDONLY_NOSUID_NODEV_NOEXEC = 0x1 | 0x2 | 0x4 | 0x8
 
 _BLOCKED_ERRNO_REASONS: Mapping[int, str] = {
     errno.ENETUNREACH: "network_unreachable",
@@ -667,6 +680,41 @@ def bring_loopback_up() -> bool:
     except OSError:
         return False
     return True
+
+
+def _in_child_user_namespace() -> bool:
+    try:
+        fields = Path("/proc/self/uid_map").read_text(encoding="ascii").split()
+    except OSError:
+        return False
+    return fields != ["0", "0", "4294967295"]
+
+
+def hide_host_resolvers() -> bool:
+    """Cover host name-service sockets with empty mounts; return success.
+
+    Runs only in a child user namespace, so it can never change the host's own
+    mounts. The resolver negative controls still decide whether the boundary
+    holds: a socket this misses fails the gate.
+    """
+
+    if not _in_child_user_namespace():
+        return False
+    libc = ctypes.CDLL(None, use_errno=True)
+    hidden = True
+    for directory in _HOST_RESOLVER_DIRS:
+        if os.path.isdir(directory):
+            hidden &= (
+                libc.mount(
+                    b"tmpfs",
+                    directory.encode("ascii"),
+                    b"tmpfs",
+                    ctypes.c_ulong(_MS_RDONLY_NOSUID_NODEV_NOEXEC),
+                    b"mode=755",
+                )
+                == 0
+            )
+    return hidden
 
 
 def _count_routes(path: str, device_index: int, loopback: set[str]) -> int:
@@ -1667,7 +1715,8 @@ def collect_boundary_evidence(boundary_kind: str) -> dict[str, Any]:
     the air-gap lifecycle rehearsal) reuse it instead of probing on their own.
 
     Args:
-        boundary_kind: ``netns`` brings loopback up first; ``container`` does not.
+        boundary_kind: ``netns`` first brings loopback up and hides host resolver
+            sockets; ``container`` needs neither.
 
     Returns:
         Value-free ``kernel``, ``interfaces``, ``routes``, ``negative_controls``,
@@ -1676,6 +1725,7 @@ def collect_boundary_evidence(boundary_kind: str) -> dict[str, Any]:
 
     if boundary_kind == "netns":
         bring_loopback_up()
+        hide_host_resolvers()
     interfaces, routes = inspect_boundary()
     with contextlib.closing(LoopbackResponders()) as responders:
         positives = run_probe_set(positive_probes(responders), classify_positive)
@@ -1743,7 +1793,7 @@ def host_kind() -> str:
 
 
 def netns_executable(runner: CommandRunner = run_quiet) -> str | None:
-    """Return ``unshare`` when it can create a user + network namespace."""
+    """Return ``unshare`` when it can create user, network and mount namespaces."""
 
     unshare = shutil.which("unshare")
     if unshare is None:
@@ -1753,6 +1803,7 @@ def netns_executable(runner: CommandRunner = run_quiet) -> str | None:
         "--user",
         "--map-root-user",
         "--net",
+        "--mount",
         "--",
         sys.executable,
         "-c",
@@ -1852,6 +1903,7 @@ def boundary_command(
             "--user",
             "--map-root-user",
             "--net",
+            "--mount",
             "--",
             sys.executable,
             str(script),

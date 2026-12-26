@@ -193,7 +193,7 @@ jobs:
           pack_metadata="$RUNNER_TEMP/npm-pack.json"
           npm pack --ignore-scripts --json > "$pack_metadata"
           tarball=$(PACK_METADATA="$pack_metadata" node -p \
-            "JSON.parse(require('fs').readFileSync(process.env.PACK_METADATA, 'utf8'))[0].filename")
+            "Object.values(JSON.parse(require('fs').readFileSync(process.env.PACK_METADATA, 'utf8')))[0].filename")
           registry_tarball="$RUNNER_TEMP/openmed-$npm_version-registry.tgz"
           curl --fail --silent --show-error --location \
             --output "$registry_tarball" "$registry_tarball_url"
@@ -418,7 +418,7 @@ jobs:
           pack_metadata="$RUNNER_TEMP/rest-client-pack.json"
           npm pack --ignore-scripts --json > "$pack_metadata"
           tarball=$(PACK_METADATA="$pack_metadata" node -p \
-            "JSON.parse(require('fs').readFileSync(process.env.PACK_METADATA, 'utf8'))[0].filename")
+            "Object.values(JSON.parse(require('fs').readFileSync(process.env.PACK_METADATA, 'utf8')))[0].filename")
           registry_tarball="$RUNNER_TEMP/rest-client-$npm_version-registry.tgz"
           curl --fail --silent --show-error --location \
             --output "$registry_tarball" "$registry_tarball_url"
