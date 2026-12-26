@@ -103,7 +103,8 @@ codes; underlying stream messages and Python exception chains are withheld.
 
 [`examples/multimodal/waveform_reports.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/multimodal/waveform_reports.py)
 reads tiny synthetic EDF, WFDB and aECG inputs built in memory, prints their
-reports and shows the EDF review step.
+reports and shows the EDF review step. `confirmed=True` records a person's
+review. It does not check the recording.
 
 ```bash
 python examples/multimodal/waveform_reports.py

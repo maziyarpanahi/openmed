@@ -94,6 +94,7 @@ def main() -> None:
     show("aECG", read_aecg(synthetic_aecg()).report())
 
     # Call this only after a person has reviewed the recording.
+    # confirmed=True records a person's review. It does not check the recording.
     show("EDF after review", recording.reviewed(confirmed=True).report())
     print(recording.notice)
 
