@@ -110,11 +110,15 @@ def test_bundled_cloud_price_table_is_cited_and_loadable():
         _hardware_cost_model(),
     )
 
-    assert len(report.comparisons) == 7
-    assert {row.provider for row in report.comparisons} == {"AWS", "Azure"}
+    assert len(report.comparisons) == 12
+    assert {row.provider for row in report.comparisons} == {
+        "AWS",
+        "Azure",
+        "Google Cloud",
+    }
     assert all(row.source_url.startswith("https://") for row in report.comparisons)
-    assert prices["captured_at"] == "2026-08-21"
-    aws = [row for row in report.comparisons if row.provider == "AWS"]
+    assert prices["captured_at"] == "2026-12-22"
+    aws = [row for row in report.comparisons if row.service.endswith("NERe")]
     assert [
         (
             row.minimum_monthly_characters,
@@ -140,6 +144,24 @@ def test_bundled_cloud_price_table_is_cited_and_loadable():
         (500_000_000, 2_500_000_000, 0.015),
         (2_500_000_000, 10_000_000_000, 0.006),
         (10_000_000_000, None, 0.005),
+    ]
+    phi = [row for row in report.comparisons if row.service.endswith("DetectPHI")]
+    assert [row.price_per_1000_characters_usd for row in phi] == [
+        0.014,
+        0.005,
+        0.0025,
+    ]
+    google = [row for row in report.comparisons if row.provider == "Google Cloud"]
+    assert [
+        (
+            row.minimum_monthly_characters,
+            row.maximum_monthly_characters,
+            row.price_per_1000_characters_usd,
+        )
+        for row in google
+    ] == [
+        (2**30, 2**40, pytest.approx(3000 / 2**30)),
+        (2**40, None, pytest.approx(2000 / 2**30)),
     ]
 
 
