@@ -167,3 +167,70 @@ def test_safe_finding_constructor_rejects_untrusted_report_fields():
 
     with pytest.raises(ValueError, match="sha256 format"):
         SecretFinding(API_KEY, (0, 1), "sha256:synthetic-secret-value")
+
+
+_VALUE = "Q7" + "synthetic" + "Z9" * 6
+
+
+@pytest.mark.parametrize(
+    ("template", "category"),
+    [
+        ('{{"api_key": "{0}"}}', ENVIRONMENT_SECRET),
+        ("{{'api_key': '{0}'}}", ENVIRONMENT_SECRET),
+        ('"db_password": {0}\n', ENVIRONMENT_SECRET),
+        ('{{"client_secret":"{0}","next":1}}', ENVIRONMENT_SECRET),
+        ('{{"config":{{"api_key":"{0}"}}}}', ENVIRONMENT_SECRET),
+        ('{{"secret": {{"api_key": "{0}"}}}}', ENVIRONMENT_SECRET),
+        ('{{"Authorization": "Bearer {0}"}}', AUTHORIZATION_HEADER),
+        ("{{'headers':{{'Authorization':'Basic {0}'}}}}", AUTHORIZATION_HEADER),
+        ('{{"x-api-key": "{0}"}}', AUTHORIZATION_HEADER),
+        (
+            'curl -H "Authorization: Bearer {0}" https://example.com',
+            AUTHORIZATION_HEADER,
+        ),
+        (
+            "curl -H 'Authorization: Bearer {0}' https://example.com",
+            AUTHORIZATION_HEADER,
+        ),
+        ('curl -H "X-Api-Key: {0}" https://example.com', AUTHORIZATION_HEADER),
+    ],
+)
+def test_quoting_does_not_hide_or_extend_the_value(template, category):
+    text = template.format(_VALUE)
+
+    (finding,) = detect_secrets(text)
+    (reference,) = detect_secrets("API_KEY=" + _VALUE)
+
+    start = text.index(_VALUE)
+    assert finding.category == category
+    assert finding.offset == (start, start + len(_VALUE))
+    assert finding.fingerprint == reference.fingerprint
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"api_key": "<TOKEN>"}',
+        '{"Authorization": "Bearer <TOKEN>"}',
+        'curl -H "Authorization: Bearer <TOKEN>" https://example.com',
+        '{"display_name": "' + _VALUE + '"}',
+        '{"token": {"type": "string"}}',
+        '{"x-api-key": {"type": "string"}}',
+    ],
+)
+def test_quoted_placeholders_and_non_secret_keys_are_not_reported(text):
+    assert detect_secrets(text) == []
+
+
+def test_non_secret_quoted_key_does_not_hide_an_assignment_in_its_value():
+    text = '{"command": "export API_KEY=' + _VALUE + ' && run"}'
+
+    (finding,) = detect_secrets(text)
+
+    assert text[finding.start : finding.end] == _VALUE
+
+
+def test_repeated_unterminated_quoted_keys_scan_in_linear_time():
+    text = '"token":x' * 50_000
+
+    assert len(detect_secrets(text)) <= 1

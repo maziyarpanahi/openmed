@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Detect secrets assigned to quoted JSON, Python and YAML keys, and end header
+  values at the closing quote of a quoted shell argument, so offsets and
+  fingerprints match the same value elsewhere (#6101).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

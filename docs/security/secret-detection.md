@@ -40,7 +40,15 @@ string passed to the scan.
 - parameterized AWS Signature Version 4, Digest, and Signature authorization
   values;
 - secret-looking values assigned to names such as `API_KEY`, `ACCESS_TOKEN`,
-  `PASSWORD`, `DATABASE_URL`, `PRIVATE_KEY`, and `CLIENT_SECRET`.
+  `PASSWORD`, `DATABASE_URL`, `PRIVATE_KEY`, and `CLIENT_SECRET`;
+- the same names and headers as quoted keys in JSON, Python dictionaries, and
+  YAML, such as `{"api_key": "..."}` and `{"Authorization": "Bearer ..."}`;
+- headers inside a quoted shell argument, such as
+  `curl -H "Authorization: Bearer ..."`.
+
+Offsets exclude the surrounding quotes and the authorization scheme, so the same
+value has the same fingerprint in a JSON body, a shell command, and an
+`API_KEY=...` assignment.
 
 Explicit placeholders such as `<TOKEN>`, `your-api-key`, `replace-me`, and
 runtime references such as `${TOKEN}` are ignored to keep documentation and
