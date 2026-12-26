@@ -427,6 +427,25 @@ def test_preexisting_quarantine_is_never_overwritten(tmp_path):
 
 
 @POSIX
+def test_late_entries_are_seen_when_the_held_listing_is_stale(tmp_path, monkeypatch):
+    # btrfs omits entries created after a directory descriptor was opened.
+    root, path = file_fixture(tmp_path)
+    target = session(expected(kind=ArtifactKind.FILE), directory=root)
+    target.enroll_file(FIRST)
+    listdir = os.listdir
+    monkeypatch.setattr(
+        os, "listdir", lambda fd: [] if fd == target._directory_fd else listdir(fd)
+    )
+    quarantine = root / (FIRST + ".retiring")
+    quarantine.write_bytes(b"unrelated")
+    report = target.finish()
+    assert not report.passed
+    assert "remaining_directory_entries" in report.blockers
+    assert path.exists() and quarantine.read_bytes() == b"unrelated"
+    target.close()
+
+
+@POSIX
 def test_insecure_symlinked_and_foreign_directories_rejected(tmp_path):
     root, _ = file_fixture(tmp_path)
     link = tmp_path / "linked"

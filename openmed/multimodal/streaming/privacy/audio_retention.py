@@ -512,6 +512,17 @@ class AudioRetentionSession:
             )
         )
 
+    def _directory_entries(self) -> list[str]:
+        # Some filesystems (btrfs) fix a listing's extent when the directory is
+        # opened, so the held descriptor can miss entries added since then.
+        descriptor = os.open(
+            ".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=self._directory_fd
+        )
+        try:
+            return os.listdir(descriptor)
+        finally:
+            os.close(descriptor)
+
     def _destroy_file(self, item: _Artifact) -> bool:
         if self._directory_fd is None or item.file_identity is None:
             return False
@@ -531,7 +542,7 @@ class AudioRetentionSession:
                 return False
             if not item.quarantined:
                 # Refuse a preexisting quarantine entry; never overwrite it.
-                if quarantine in os.listdir(self._directory_fd):
+                if quarantine in self._directory_entries():
                     return False
                 os.rename(
                     source,
@@ -545,7 +556,7 @@ class AudioRetentionSession:
                 return False
             os.unlink(quarantine, dir_fd=self._directory_fd)
             os.fsync(self._directory_fd)
-            names = os.listdir(self._directory_fd)
+            names = self._directory_entries()
             return source not in names and quarantine not in names
         except Exception:
             return False
@@ -618,7 +629,7 @@ class AudioRetentionSession:
                 blockers.add("unaccounted_artifacts")
             if self._directory_fd is not None:
                 try:
-                    if os.listdir(self._directory_fd):
+                    if self._directory_entries():
                         blockers.add("remaining_directory_entries")
                 except Exception:
                     blockers.add("directory_unavailable")

@@ -923,14 +923,15 @@ def test_every_phase_runs_inside_the_selected_boundary(
     (command,) = commands
     script = str(airgap_rehearsal.INNER_SCRIPT)
     if kind == "netns":
-        assert command[:5] == [
+        assert command[:6] == [
             "/usr/bin/unshare",
             "--user",
             "--map-root-user",
             "--net",
+            "--mount",
             "--",
         ]
-        assert command[6] == script
+        assert command[7] == script
         assert command[command.index("--bundle") + 1] == str(kit.resolve())
     else:
         assert command[command.index("--network") + 1] == "none"

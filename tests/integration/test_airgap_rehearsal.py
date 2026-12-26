@@ -1,7 +1,8 @@
 """Rehearse the air-gap lifecycle with real virtual environments and pip.
 
-The boundary test needs a Linux host that permits unprivileged user and network
-namespaces (``unshare --user --map-root-user --net``), or a Docker daemon plus a
+The boundary test needs a Linux host that permits unprivileged user, network and
+mount namespaces (``unshare --user --map-root-user --net --mount``), or a Docker
+daemon plus a
 local image named by ``OPENMED_NO_EGRESS_IMAGE`` with Python 3.11+, ``venv``,
 and OpenMed's core dependencies. Hosts without either report a controlled skip;
 that skip is never a pass.

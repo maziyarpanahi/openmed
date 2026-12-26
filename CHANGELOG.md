@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Audio retention no longer overwrites an existing quarantine file on btrfs. The
+  held directory handle could miss entries created after it was opened, both
+  before the rename and in the final audit.
+- The no-egress gate and air-gap rehearsal hide host name-service sockets such
+  as `systemd-resolved` inside the network namespace, so the host can no longer
+  resolve names for the isolated workload.
+- Release reruns read `npm pack --json` output from npm 12, which keys entries
+  by package name instead of returning a list.
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

@@ -1,7 +1,7 @@
 """Run the service workflow under a real OS-enforced no-egress boundary.
 
-The gate needs a Linux host that permits unprivileged user and network
-namespaces (``unshare --user --map-root-user --net``), or a Docker daemon plus
+The gate needs a Linux host that permits unprivileged user, network and mount
+namespaces (``unshare --user --map-root-user --net --mount``), or a Docker daemon plus
 a local image with the service extra named by ``OPENMED_NO_EGRESS_IMAGE``.
 Hosts without either report a controlled skip; that skip is never a pass.
 """
