@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Fold Gurmukhi, Gujarati, Odia, Tamil, Kannada and Malayalam digits in
+  `normalize_digits` and `normalize_for_detection` (#6035).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

@@ -18,22 +18,25 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
+# Code point of the digit zero in each supported decimal digit system.
+_DIGIT_ZEROS = (
+    0x0660,  # Arabic-Indic
+    0x06F0,  # Eastern Arabic-Indic (Persian)
+    0x0966,  # Devanagari
+    0x09E6,  # Bengali
+    0x0E50,  # Thai
+    0xFF10,  # Fullwidth
+    0x0C66,  # Telugu
+    0x0A66,  # Gurmukhi
+    0x0AE6,  # Gujarati
+    0x0B66,  # Odia
+    0x0BE6,  # Tamil
+    0x0CE6,  # Kannada
+    0x0D66,  # Malayalam
+)
+
 _DIGIT_TRANSLATION = str.maketrans(
-    {
-        **{
-            chr(base + digit): str(digit)
-            for base in (
-                0x0660,  # Arabic-Indic
-                0x06F0,  # Eastern Arabic-Indic (Persian)
-                0x0966,  # Devanagari
-                0x09E6,  # Bengali
-                0x0E50,  # Thai
-                0xFF10,  # Fullwidth
-                0x0C66,  # Telugu
-            )
-            for digit in range(10)
-        }
-    }
+    {chr(zero + digit): str(digit) for zero in _DIGIT_ZEROS for digit in range(10)}
 )
 
 
@@ -125,7 +128,8 @@ def normalize_digits(text: str) -> str:
     """Fold supported native decimal digits to ASCII.
 
     Arabic-Indic, Persian/Eastern Arabic-Indic, Devanagari, Telugu, Bengali,
-    Thai, and fullwidth decimal digits are mapped one code point at a time.
+    Thai, fullwidth, Gurmukhi, Gujarati, Odia, Tamil, Kannada, and Malayalam
+    decimal digits are mapped one code point at a time.
     Letters, punctuation, whitespace, and digits from other scripts are left
     unchanged.  The operation is length-preserving.
 

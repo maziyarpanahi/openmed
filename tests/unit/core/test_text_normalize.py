@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from openmed.core.anonymizer.digit_systems import fold_digits
 from openmed.core.pii_i18n import validate_egyptian_national_id
 from openmed.core.text_normalize import (
     normalize_digits,
@@ -11,6 +12,15 @@ from openmed.core.text_normalize import (
     normalize_unicode,
     normalize_unicode_with_offsets,
 )
+
+INDIC_NUMBERS = [
+    pytest.param("੧੨੩੪੫੬੭੮੯੦੧੨", id="gurmukhi"),
+    pytest.param("૧૨૩૪૫૬૭૮૯૦૧૨", id="gujarati"),
+    pytest.param("୧୨୩୪୫୬୭୮୯୦୧୨", id="odia"),
+    pytest.param("௧௨௩௪௫௬௭௮௯௦௧௨", id="tamil"),
+    pytest.param("೧೨೩೪೫೬೭೮೯೦೧೨", id="kannada"),
+    pytest.param("൧൨൩൪൫൬൭൮൯൦൧൨", id="malayalam"),
+]
 
 
 def test_normalize_digits_folds_requested_native_digit_sets(subtests):
@@ -25,6 +35,19 @@ def test_normalize_digits_folds_requested_native_digit_sets(subtests):
     ]:
         with subtests.test(native=native, ascii=ascii):
             assert normalize_digits(native) == ascii
+            assert normalize_digits(native) == fold_digits(native)
+
+
+@pytest.mark.parametrize("native", INDIC_NUMBERS)
+def test_normalize_digits_folds_indic_digits(native):
+    assert normalize_digits(native) == "123456789012"
+    assert normalize_digits(native) == fold_digits(native)
+
+
+def test_normalize_digits_leaves_unsupported_scripts_unchanged():
+    myanmar = "၀၁၂၃၄၅၆၇၈၉"
+
+    assert normalize_digits(myanmar) == myanmar
 
 
 def test_normalize_digits_leaves_letters_and_other_text_untouched():
@@ -84,6 +107,19 @@ def test_detection_normalization_folds_digits_and_preserves_their_offsets():
         original.index("۱"),
         len(original),
     )
+
+
+@pytest.mark.parametrize("native", INDIC_NUMBERS)
+def test_detection_normalization_keeps_offsets_for_indic_digits(native):
+    original = f"ID: {native}."
+
+    normalized, offset_map = normalize_for_detection(original)
+
+    assert normalized == "ID: 123456789012."
+    assert len(offset_map) == len(original)
+    start = normalized.index("123456789012")
+    end = start + len(native)
+    assert offset_map.to_original_span(start, end) == (start, end)
 
 
 def test_normalized_arabic_national_id_passes_existing_validator():
