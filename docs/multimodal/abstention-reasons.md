@@ -54,6 +54,11 @@ Unknown fields, unknown values, malformed JSON, unsupported schema versions,
 and invalid stage-reason pairs fail closed. Validation errors name the failed
 part of the contract but never echo the submitted value.
 
+Swift, Kotlin, web and service consumers can validate a decoded record with the
+packaged JSON Schema (draft 2020-12), saved from
+`export_multimodal_schema("abstention_record")`:
+[`openmed/core/schemas/json/abstention_record.schema.json`](https://github.com/maziyarpanahi/openmed/blob/master/openmed/core/schemas/json/abstention_record.schema.json).
+
 
 ## Consent, capture, language and policy vocabulary (v2)
 

@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openmed.life/schemas/abstention_record.schema.json",
+  "title": "OpenMed multimodal abstention record",
+  "description": "Content-free record of the stage and reason at which multimodal processing stopped.",
+  "$ref": "#/$defs/abstentionRecord",
+  "$defs": {
+    "abstentionRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason",
+        "schema_version",
+        "stage"
+      ],
+      "properties": {
+        "schema_version": {
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "stage": {
+          "enum": [
+            "preflight",
+            "decode",
+            "inference",
+            "post_process"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "unsupported_media",
+            "malformed_media",
+            "resource_limit",
+            "low_quality",
+            "phi_uncertainty",
+            "speaker_uncertainty",
+            "temporal_instability",
+            "provider_unavailable",
+            "consent_unavailable",
+            "consent_withdrawn",
+            "capture_interrupted",
+            "language_unsupported",
+            "language_uncertain",
+            "policy_refused"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "stage": {
+                "const": "preflight"
+              }
+            },
+            "required": [
+              "stage"
+            ]
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "enum": [
+                  "consent_unavailable",
+                  "consent_withdrawn",
+                  "language_unsupported",
+                  "policy_refused",
+                  "provider_unavailable",
+                  "resource_limit",
+                  "unsupported_media"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "stage": {
+                "const": "decode"
+              }
+            },
+            "required": [
+              "stage"
+            ]
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "enum": [
+                  "capture_interrupted",
+                  "consent_withdrawn",
+                  "low_quality",
+                  "malformed_media",
+                  "resource_limit"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "stage": {
+                "const": "inference"
+              }
+            },
+            "required": [
+              "stage"
+            ]
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "enum": [
+                  "capture_interrupted",
+                  "consent_withdrawn",
+                  "language_uncertain",
+                  "language_unsupported",
+                  "low_quality",
+                  "phi_uncertainty",
+                  "policy_refused",
+                  "provider_unavailable",
+                  "resource_limit",
+                  "speaker_uncertainty",
+                  "temporal_instability"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "stage": {
+                "const": "post_process"
+              }
+            },
+            "required": [
+              "stage"
+            ]
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "enum": [
+                  "capture_interrupted",
+                  "consent_withdrawn",
+                  "language_uncertain",
+                  "language_unsupported",
+                  "low_quality",
+                  "phi_uncertainty",
+                  "policy_refused",
+                  "resource_limit",
+                  "speaker_uncertainty",
+                  "temporal_instability"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "schema_version": {
+                "const": 1
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "enum": [
+                  "unsupported_media",
+                  "malformed_media",
+                  "resource_limit",
+                  "low_quality",
+                  "phi_uncertainty",
+                  "speaker_uncertainty",
+                  "temporal_instability",
+                  "provider_unavailable"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "schema_version": {
+                "const": 2
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "enum": [
+                  "consent_unavailable",
+                  "consent_withdrawn",
+                  "capture_interrupted",
+                  "language_unsupported",
+                  "language_uncertain",
+                  "policy_refused"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
