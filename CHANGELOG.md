@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add a deterministic, standard-library synthetic waist accelerometer fixture
+  with fall windows (including a low-impact fall), activity windows and
+  confounders (fast sit-down, lying down, stumble, jump, device drop), impact
+  onset, posture and stillness truth, and dropout gaps. Tests pin which
+  published threshold-detector stage each confounder defeats (#4761).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
