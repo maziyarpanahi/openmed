@@ -107,6 +107,7 @@ classification:
     - migration/4.0-to-4.1.md
     - migration/4.1-to-4.2.md
     - migration/4.2-to-4.3.md
+    - migration/5.0-removals.md
     - release/v2.5.0.md
     - release/v2.2.0.md
     - release/v2.2-standards-matrix.md
