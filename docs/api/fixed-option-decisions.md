@@ -572,6 +572,89 @@ floors on the supplied files. It is not clinical validation, the defaults are
 tooling defaults rather than clinical requirements, and every decision still
 requires human review.
 
+## Compare a challenger with the backend in use
+
+`openmed.eval.decision_promotion` decides whether a candidate backend (the
+challenger) is good enough to replace the one in use (the champion). It scores
+both on the same labelled cases, each at its own frozen calibration profile,
+and returns `PROMOTE`, `HOLD` or `REJECT` with a comparison record. It runs
+offline and never changes which backend is in use.
+
+```python
+from openmed.eval.decision_promotion import (
+    DecisionPromotionPolicy,
+    compare_decision_backends,
+    write_decision_comparison,
+)
+
+verdict = compare_decision_backends(
+    examples,  # DecisionCalibrationExample items, not used to fit a profile
+    champion=champion_backend,
+    challenger=challenger_backend,
+    champion_profiles=champion_report.profiles(),
+    challenger_profiles=challenger_report.profiles(),
+    policy=DecisionPromotionPolicy(selective_risk_tolerance=0.01),
+)
+write_decision_comparison(verdict, "/private/decisions/comparison.json")
+print(verdict.verdict, verdict.reasons)
+```
+
+Both profile mappings must contain the calibration ID of every example, so
+qualify both backends under the same `--calibration-id`. Like `decide`, the
+call needs an acknowledged clinician review scope. If both backends have
+already answered the same requests, for example in shadow operation, pass
+`LabelledDecisionPair` items to `compare_decision_pairs` instead. Give each
+pair a `case_digest` if you want duplicate cases refused, and the request's
+`options` when both backends failed on it, because failed results do not list
+them. `compare_decision_backends` does both. It treats two examples as the same
+case when their mode, input, instructions, options, option descriptions and
+media match.
+
+Metrics are computed per decision mode, so one mode cannot hide a regression
+in another. An answer is correct when the selected choices equal the expected
+choices.
+
+| Metric | Computed over | If the challenger is worse |
+|---|---|---|
+| Confident-error rate: wrong at a confidence of 0.9 or more | all cases | `REJECT` |
+| Selective risk: 1 minus the accuracy on answered cases | answered cases | `REJECT` |
+| Backend-error rate (no tolerance) | all cases | `REJECT` |
+| Abstention rate | all cases | `HOLD` |
+| Expected calibration error, 10 equal-width bins | answered cases | `HOLD` |
+| Brier score of the reported confidence | answered cases | `HOLD` |
+| Recall of each option; an abstention counts as a miss | cases expecting it | `HOLD` |
+
+"Worse" means worse by more than the tolerance declared in
+`DecisionPromotionPolicy`. Every tolerance defaults to 0. The rules apply in
+this order:
+
+1. `HOLD` when any declared option has fewer than `min_examples_per_option`
+   cases (default 20), with the reason `insufficient_option_support_<mode>`,
+   when either backend answered nothing (`no_answered_cases_<mode>`), or when
+   the options of a pair are unknown (`unknown_options_<mode>`).
+   Regressions are still listed among the reasons.
+2. `REJECT` on any regression marked `REJECT` above.
+3. `HOLD` on any other regression.
+4. `HOLD` with `no_improvement` when no metric in the table improved.
+5. `PROMOTE` otherwise.
+
+Overall accuracy is reported and never decides the verdict, so a more accurate
+challenger that makes more confident errors is rejected. Selective risk is
+compared at each backend's own coverage. A challenger that lowers its risk by
+answering fewer cases is held by the abstention rule.
+
+The record holds counts, metrics, reason codes and SHA-256 digests of the
+backends, profiles, options and evidence. It holds no input text, option
+values, model names or paths. The same results give the same bytes in any
+order. `DecisionPromotionVerdict.from_dict` checks the record digest when a
+stored record is read back. The digest reveals edits to a record, but it is not
+a keyed signature and does not prove who wrote it.
+
+A `PROMOTE` verdict covers only the supplied cases and tolerances. The
+differences are point estimates without confidence intervals, and small case
+sets make them noisy. The verdict is not clinical validation, and a person
+decides whether to change the backend.
+
 ## Limits and privacy
 
 - input text is capped at 8,192 characters and 32,768 UTF-8 bytes unless

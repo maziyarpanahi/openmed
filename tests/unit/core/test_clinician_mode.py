@@ -207,6 +207,44 @@ def test_calibration_and_qualification_refuse_instead_of_reporting_denials():
         fit_decision_thresholds([example], backend=DeterministicDecisionBackend())
 
 
+def test_decision_comparison_refuses_before_scoring_outside_the_scope():
+    from openmed.eval.decision_promotion import (
+        DecisionPromotionError,
+        compare_decision_backends,
+    )
+    from openmed.structured.decision import (
+        DEFAULT_CALIBRATION_PROFILE,
+        DecisionCalibrationExample,
+        DeterministicDecisionBackend,
+    )
+
+    example = DecisionCalibrationExample(
+        slice_name="synthetic",
+        request=DecisionRequest(
+            mode="fixed_choice",
+            input_text="Synthetic note is urgent.",
+            options=("urgent", "routine"),
+        ),
+        expected_choices=("urgent",),
+    )
+    profiles = {DEFAULT_CALIBRATION_PROFILE.calibration_id: DEFAULT_CALIBRATION_PROFILE}
+
+    class Unscored:
+        identity = DeterministicDecisionBackend().identity
+
+        def score(self, request):
+            pytest.fail("the backend must not run outside the scope")
+
+    with pytest.raises(DecisionPromotionError, match="^clinician_mode_required$"):
+        compare_decision_backends(
+            [example],
+            champion=Unscored(),
+            challenger=Unscored(),
+            champion_profiles=profiles,
+            challenger_profiles=profiles,
+        )
+
+
 def test_decision_qualify_command_names_the_missing_scope(capsys):
     import json
 
