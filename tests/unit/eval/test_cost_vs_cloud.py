@@ -111,12 +111,14 @@ def test_bundled_cloud_price_table_is_cited_and_loadable():
     )
 
     assert len(report.comparisons) == 12
-    assert {row.provider for row in report.comparisons} == {"AWS", "Azure", "Google Cloud"}
+    assert {row.provider for row in report.comparisons} == {
+        "AWS",
+        "Azure",
+        "Google Cloud",
+    }
     assert all(row.source_url.startswith("https://") for row in report.comparisons)
     assert prices["captured_at"] == "2026-12-22"
-    aws = [
-        row for row in report.comparisons if row.service.endswith("NERe")
-    ]
+    aws = [row for row in report.comparisons if row.service.endswith("NERe")]
     assert [
         (
             row.minimum_monthly_characters,
