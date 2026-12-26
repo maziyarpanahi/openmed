@@ -9,13 +9,23 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
 
 from openmed.core.labels import normalize_label
+
+if TYPE_CHECKING:
+    from openmed.eval.release_gates import GateCheck
+    from openmed.structured.decision import DecisionResult
 
 COREML_RECALL_DELTA_LIMIT = 0.003
 INT8_RECALL_DELTA_LIMIT = 0.005
 INT4_RECALL_DELTA_LIMIT = 0.010
+# Decision backends are gated on the largest absolute calibrated-score delta
+# (confidence or scalar score) between reference and quantized results. State
+# flips, choice changes and abstention changes are never tolerated.
+INT8_DECISION_SCORE_DELTA_LIMIT = 0.02
+INT4_DECISION_SCORE_DELTA_LIMIT = 0.05
+DECISION_QUANT_DELTA_GATE = "decision_quant_delta"
 DEFAULT_SPECULATIVE_KL_LIMIT = 0.01
 DEFAULT_SPECULATIVE_SPEEDUP_LIMIT = 1.6
 
@@ -776,6 +786,157 @@ def _export_runtime(format_name: str) -> str:
     return "unknown"
 
 
+def evaluate_decision_quant_delta(
+    *,
+    format_name: str,
+    reference: Mapping[str, "DecisionResult"],
+    quantized: Mapping[str, "DecisionResult"],
+) -> "GateCheck":
+    """Gate a quantized decision backend against its full-precision reference.
+
+    ``reference`` and ``quantized`` map the same opaque request references to
+    the ``DecisionResult`` each backend produced for that request. The gate
+    fails on any state flip, choice change or abstention change, and when the
+    largest absolute calibrated-score delta (``confidence`` and
+    ``scalar_score``) exceeds the per-format limit. Request sets that differ,
+    or are empty, are refused with ``request_set_mismatch``. Details hold only
+    counts and score deltas, never request text or option values.
+    """
+
+    from openmed.eval.release_gates import GateCheck
+
+    limit = decision_limit_for_format(format_name)
+    if limit is None:
+        return GateCheck(
+            DECISION_QUANT_DELTA_GATE,
+            True,
+            reason="not applicable",
+            details={"format": format_name, "quantized": False},
+        )
+
+    base_details: dict[str, Any] = {
+        "format": format_name,
+        "quantized": True,
+        "score_delta_limit": limit,
+    }
+    reference_keys = set(reference)
+    quantized_keys = set(quantized)
+    if not reference_keys or reference_keys != quantized_keys:
+        return GateCheck(
+            DECISION_QUANT_DELTA_GATE,
+            False,
+            reason="request_set_mismatch",
+            details={
+                **base_details,
+                "reference_requests": len(reference_keys),
+                "quantized_requests": len(quantized_keys),
+                "missing_from_quantized": len(reference_keys - quantized_keys),
+                "missing_from_reference": len(quantized_keys - reference_keys),
+            },
+            blocking_format=format_name,
+        )
+
+    state_flips = 0
+    choice_changes = 0
+    abstention_changes = 0
+    missing_scores = 0
+    max_score_delta = 0.0
+    compared = 0
+    for key in sorted(reference_keys):
+        ref_units = _decision_units(reference[key])
+        quant_units = _decision_units(quantized[key])
+        if set(ref_units) != set(quant_units):
+            return GateCheck(
+                DECISION_QUANT_DELTA_GATE,
+                False,
+                reason="request_set_mismatch",
+                details={**base_details, "question_set_mismatch": True},
+                blocking_format=format_name,
+            )
+        for unit_key, ref in ref_units.items():
+            quant = quant_units[unit_key]
+            compared += 1
+            ref_state, quant_state = ref["state"], quant["state"]
+            if ref_state != quant_state:
+                state_flips += 1
+                if "abstained" in (ref_state, quant_state):
+                    abstention_changes += 1
+                continue
+            if ref["choice"] != quant["choice"] or ref["choices"] != quant["choices"]:
+                choice_changes += 1
+            for name in ("confidence", "scalar_score"):
+                ref_score, quant_score = ref[name], quant[name]
+                if ref_score is None and quant_score is None:
+                    continue
+                if ref_score is None or quant_score is None:
+                    missing_scores += 1
+                    continue
+                max_score_delta = max(max_score_delta, abs(ref_score - quant_score))
+
+    details = {
+        **base_details,
+        "requests_compared": len(reference_keys),
+        "decisions_compared": compared,
+        "state_flips": state_flips,
+        "choice_changes": choice_changes,
+        "abstention_changes": abstention_changes,
+        "missing_scores": missing_scores,
+        "max_score_delta": max_score_delta,
+    }
+    failures = []
+    if state_flips:
+        failures.append("state_flip")
+    if choice_changes:
+        failures.append("choice_change")
+    if abstention_changes:
+        failures.append("abstention_change")
+    if missing_scores:
+        failures.append("score_missing")
+    if max_score_delta > limit:
+        failures.append("score_delta_exceeds_limit")
+    if failures:
+        return GateCheck(
+            DECISION_QUANT_DELTA_GATE,
+            False,
+            reason=",".join(failures),
+            details=details,
+            blocking_format=format_name,
+        )
+    return GateCheck(DECISION_QUANT_DELTA_GATE, True, details=details)
+
+
+def decision_limit_for_format(format_name: str) -> float | None:
+    """Return the calibrated-score delta limit for a quantized *format_name*."""
+
+    normalized = _normalise_dimension(format_name)
+    if "int8" in normalized or "8bit" in normalized or "8-bit" in normalized:
+        return INT8_DECISION_SCORE_DELTA_LIMIT
+    if "int4" in normalized or "4bit" in normalized or "4-bit" in normalized:
+        return INT4_DECISION_SCORE_DELTA_LIMIT
+    return None
+
+
+def _decision_units(result: "DecisionResult") -> dict[str, dict[str, Any]]:
+    """Flatten a decision result into comparable per-question units."""
+
+    if result.questions:
+        return {
+            question.question_id: _decision_unit(question)
+            for question in result.questions
+        }
+    return {"": _decision_unit(result)}
+
+
+def _decision_unit(item: Any) -> dict[str, Any]:
+    return {
+        "state": getattr(item.state, "value", item.state),
+        "choice": item.choice,
+        "choices": tuple(sorted(item.choices)),
+        "confidence": item.confidence,
+        "scalar_score": item.scalar_score,
+    }
+
+
 def _mapping_or_empty(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
@@ -1167,13 +1328,18 @@ __all__ = [
     "CoreMLSpanParityResult",
     "ExportVariantGateResult",
     "ExportVariantParityResult",
+    "DECISION_QUANT_DELTA_GATE",
     "G1_G2_LABELS",
+    "INT4_DECISION_SCORE_DELTA_LIMIT",
     "INT4_RECALL_DELTA_LIMIT",
+    "INT8_DECISION_SCORE_DELTA_LIMIT",
     "INT8_RECALL_DELTA_LIMIT",
     "OnnxLogitParityResult",
     "QuantRecallDeltaResult",
     "SpeculativeRedactionParityResult",
+    "decision_limit_for_format",
     "evaluate_coreml_span_parity",
+    "evaluate_decision_quant_delta",
     "evaluate_export_variant_gate",
     "evaluate_onnx_logit_parity",
     "evaluate_quant_recall_delta",

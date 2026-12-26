@@ -44,3 +44,26 @@ The artifact `config.json` and `openmed-mlx.json` mirror the certification
 fields under `quant_recall_delta`, `certified`, `recall_delta_path`, and
 `quantization`. An over-budget INT4 export still writes the artifact and report,
 but it records `certified: false` so the release gate can block the format.
+
+## Decision Backend Delta Gate
+
+Quantized decision backends are gated separately from recall.
+`openmed.eval.quant_delta.evaluate_decision_quant_delta(format_name=...,
+reference=..., quantized=...)` compares the full-precision and quantized
+`DecisionResult` objects produced for the same requests and returns a
+`GateCheck` named `decision_quant_delta` that release gates can consume.
+
+- `reference` and `quantized` map the same opaque request references to one
+  `DecisionResult` each. Question-set results are compared per question.
+- The gate fails on any state flip, any choice change, any abstention change
+  (abstained versus not abstained), a score present on only one side, or a
+  largest absolute calibrated-score delta (`confidence` and `scalar_score`)
+  above the format limit: `0.02` for INT8 and `0.05` for INT4
+  (`INT8_DECISION_SCORE_DELTA_LIMIT`, `INT4_DECISION_SCORE_DELTA_LIMIT`).
+  The failing reason lists the codes `state_flip`, `choice_change`,
+  `abstention_change`, `score_missing` and `score_delta_exceeds_limit`.
+- Request sets that differ, or are empty, are refused with the reason
+  `request_set_mismatch`; the gate does not compare a subset.
+- Formats other than INT8 and INT4 pass as `not applicable`.
+- `details` contain only counts and score deltas. Request text, option values
+  and request references never appear in the check.

@@ -1043,6 +1043,7 @@ remains a separate qualification check.
 
 ### Added
 
+- Add `evaluate_decision_quant_delta` in `openmed.eval.quant_delta`: it compares reference and quantized decision results on the same requests and returns a `GateCheck` that fails on any state flip, choice change or abstention change, or on a calibrated-score delta above the per-format INT8/INT4 limit, and refuses mismatched request sets (#5043).
 - Add synthetic cross-runtime date-shift vectors for the patient-keyed and
   seeded offset helpers, covering non-ASCII patient keys, raw-byte secrets,
   seeds beyond 64 bits, and leap-day, month-end and year-boundary shifted
