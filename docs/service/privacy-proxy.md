@@ -96,11 +96,11 @@ Authentication reuses the REST service settings and is off unless
 `OPENMED_SERVICE_AUTH_ENABLED=true`. API keys
 (`OPENMED_SERVICE_AUTH_API_KEYS`) and JWT bearer tokens
 (`OPENMED_SERVICE_AUTH_JWKS` or `OPENMED_SERVICE_AUTH_JWKS_FILE`) work as
-described in [REST authentication](../serving/authentication.md). Both
-completion routes require the `pii:write` scope, the same scope as
-`POST /privacy-gateway/complete`. They require credentials even when
+described in [REST authentication](../serving/authentication.md). The
+chat-completions and Messages routes require the `pii:write` scope, the same
+scope as `POST /privacy-gateway/complete`. They require credentials even when
 `OPENMED_SERVICE_AUTH_DENY_BY_DEFAULT=false`. To use other scopes, pass an
-`auth_config` whose `route_scopes` already lists the two routes.
+`auth_config` whose `route_scopes` already lists those routes.
 
 ```bash
 OPENMED_SERVICE_AUTH_ENABLED=true \
@@ -142,6 +142,86 @@ replacement map.
 
 These checks cover inbound requests only. The transport you inject still
 decides where redacted payloads go.
+
+## Messages-shaped requests
+
+Clients built on the Anthropic Messages API shape can point their base URL at
+the proxy and use `POST /v1/messages` (or `POST /messages` when the base URL
+already ends in `/v1`). The same content-type rules apply.
+
+```json
+{
+  "model": "local-fixture",
+  "max_tokens": 256,
+  "system": "The patient is Avery Example.",
+  "messages": [
+    {"role": "user", "content": [{"type": "text", "text": "Call 555-0100."}]}
+  ]
+}
+```
+
+The proxy requires `model`, a positive integer `max_tokens`, and a non-empty
+`messages` list with `user` and `assistant` roles. `content` and `system` may
+be a string or a list of `text` blocks. The `system` text and every text block
+go through the same detector, outbound tripwire and placeholder map as the
+chat route. Extra text-block fields such as `citations` are not forwarded
+verbatim: their string leaves are redacted, except under `model`, `role` and
+`type` keys. `model`, `role`, `type`, `stop_sequences` and numeric fields are
+forwarded unchanged. Other string fields, such as `metadata`, are redacted the
+same way as on the chat route. Transport metadata carries `"api": "messages"`.
+
+### Tool calls and tool results
+
+Message `content` lists may also carry the tool traffic of an agent loop.
+Tool results are where fetched records usually enter a conversation, so both
+block types are redacted before the transport is called:
+
+- `tool_use` blocks keep `type`, `id` and `name` byte for byte. Every string
+  leaf of `input` is redacted, whatever its key, including keys named
+  `type` or `role`. Numbers, booleans, `null` and object keys are unchanged.
+- `tool_result` blocks keep `type`, `tool_use_id` and `is_error` byte for
+  byte, so the link to the matching `tool_use` survives redaction. String
+  `content` and the `text` of each text block in a `content` list are
+  redacted. A `tool_result` without `content` is forwarded as is.
+- Other fields on a tool block follow the shared rule: string leaves are
+  redacted, except under `model`, `role` and `type` keys.
+
+```json
+[
+  {"role": "assistant", "content": [
+    {"type": "tool_use", "id": "toolu_01", "name": "lookup_chart",
+     "input": {"patient": "Avery Example"}}
+  ]},
+  {"role": "user", "content": [
+    {"type": "tool_result", "tool_use_id": "toolu_01",
+     "content": "Avery Example, record MRN-0042."}
+  ]}
+]
+```
+
+An image, document or any other non-text block inside a `tool_result` is
+refused with `content_block_unsupported`, the same reason as a top-level
+media block, before the extractor or transport runs. Tool blocks are not
+accepted in `system`. A `tool_use` without a non-empty `id` and `name` or an
+object `input` returns `tool_use_invalid`; a `tool_result` without a
+non-empty `tool_use_id`, with a non-boolean `is_error`, or with `content`
+that is neither a string nor a list returns `tool_result_invalid`. The
+text-length limit counts every string the proxy sends to the detector,
+including tool-input text under `type` keys.
+
+Invalid requests return HTTP 400 with a stable `reason` such as
+`max_tokens_invalid`, `messages_required` or `message_role_invalid`, and no
+request text. Until their redaction rules exist, the route fails closed on
+other non-text content blocks (`content_block_unsupported`), on
+`"stream": true` (`stream_unsupported`) and on top-level `tools` or
+`tool_choice` (`tools_unsupported`), so a tool schema is never rewritten by
+the detector. The message-count and text-length limits apply here too.
+Inbound `x-api-key` and `Authorization` headers are never passed to the
+transport.
+
+A transport may return a Messages-shaped mapping, which is restored and
+returned as-is, or plain text, which is wrapped in a minimal `message`
+response with one text block.
 
 This is a privacy boundary, not a compliance certification or a clinical
 decision system. Use synthetic fixtures in development and validate residual
