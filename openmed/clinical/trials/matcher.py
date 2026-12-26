@@ -687,7 +687,11 @@ def _evaluate_criterion(
             snapshot_digest,
             study,
         )
-    if criterion.operator is TrialCriterionOperator.EXISTS:
+    if criterion.operator in {
+        TrialCriterionOperator.EXISTS,
+        TrialCriterionOperator.ABSENT,
+    }:
+        expects_presence = criterion.operator is TrialCriterionOperator.EXISTS
         presence = {item.present for item in in_window}
         if None in presence:
             state = TrialCriterionState.UNKNOWN
@@ -696,10 +700,18 @@ def _evaluate_criterion(
             state = TrialCriterionState.CONFLICT
             reason = "assertion_state_conflict"
         elif presence == {True}:
-            state = TrialCriterionState.MET
+            state = (
+                TrialCriterionState.MET
+                if expects_presence
+                else TrialCriterionState.NOT_MET
+            )
             reason = "concept_evidence_present"
         else:
-            state = TrialCriterionState.NOT_MET
+            state = (
+                TrialCriterionState.NOT_MET
+                if expects_presence
+                else TrialCriterionState.MET
+            )
             reason = "concept_evidence_absent"
         return _result(
             criterion,

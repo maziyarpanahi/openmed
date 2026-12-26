@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Final
 
 from openmed.clinical.journey import JourneySnapshot
 from openmed.clinical.journey_contracts import canonical_digest
-from openmed.clinical.trials import TrialStudyRecord
+from openmed.clinical.trials import TrialStudyRecord, parse_trial_criteria
 from openmed.clinical.trials.matcher import (
     JourneySignal,
     TrialCriterionState,
@@ -18,7 +18,7 @@ from openmed.clinical.trials.matcher import (
     matcher_provenance,
 )
 
-TRIAL_ELIGIBILITY_SUITE_VERSION: Final = "1.0.0"
+TRIAL_ELIGIBILITY_SUITE_VERSION: Final = "1.1.0"
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +66,10 @@ class TrialEligibilityBenchmarkReport:
     policy_digest: str
     versions: Mapping[str, str]
     suite_version: str = TRIAL_ELIGIBILITY_SUITE_VERSION
+    unsupported_fragment_share: float = 0.0
+    unsupported_share_by_study_version: Mapping[str, float] = field(
+        default_factory=dict
+    )
 
     def __post_init__(self) -> None:
         for name in (
@@ -77,7 +81,11 @@ class TrialEligibilityBenchmarkReport:
             value = getattr(self, name)
             if type(value) is not int or value < 0:
                 raise ValueError(f"{name} must be a non-negative integer")
-        for name in ("retrieval_recall_at_k", "criterion_state_accuracy"):
+        for name in (
+            "retrieval_recall_at_k",
+            "criterion_state_accuracy",
+            "unsupported_fragment_share",
+        ):
             value = getattr(self, name)
             if not isinstance(value, (int, float)) or not 0 <= float(value) <= 1:
                 raise ValueError(f"{name} must be between zero and one")
@@ -87,6 +95,13 @@ class TrialEligibilityBenchmarkReport:
                 raise ValueError(f"{name} must be a normalized digest")
         object.__setattr__(
             self, "versions", MappingProxyType(dict(sorted(self.versions.items())))
+        )
+        object.__setattr__(
+            self,
+            "unsupported_share_by_study_version",
+            MappingProxyType(
+                dict(sorted(self.unsupported_share_by_study_version.items()))
+            ),
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -102,6 +117,10 @@ class TrialEligibilityBenchmarkReport:
             "policy_digest": self.policy_digest,
             "retrieval_recall_at_k": self.retrieval_recall_at_k,
             "suite_version": self.suite_version,
+            "unsupported_fragment_share": self.unsupported_fragment_share,
+            "unsupported_share_by_study_version": dict(
+                self.unsupported_share_by_study_version
+            ),
             "versions": dict(self.versions),
         }
 
@@ -174,6 +193,8 @@ def run_trial_eligibility_benchmark(
             }
         )
     versions = matcher_provenance()
+    parsed = [parse_trial_criteria(study) for study in study_values]
+    fragments = [item.supported for study in parsed for item in study.criteria]
     return TrialEligibilityBenchmarkReport(
         case_count=len(case_values),
         retrieval_recall_at_k=(
@@ -198,6 +219,12 @@ def run_trial_eligibility_benchmark(
         ),
         policy_digest=active_policy.digest,
         versions=versions,
+        unsupported_fragment_share=(
+            fragments.count(False) / len(fragments) if fragments else 0.0
+        ),
+        unsupported_share_by_study_version={
+            item.study_version_id: item.unsupported_share for item in parsed
+        },
     )
 
 
