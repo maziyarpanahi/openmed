@@ -181,8 +181,9 @@ _PREGNANCY_RE = re.compile(
 # A concept containing one of these is a compound or qualified statement that a
 # single criterion cannot represent.
 _CONCEPT_STOP_WORDS: Final = frozenset(
-    "and but except for from if in no not of or other than that to unless which "
-    "who with within without".split()
+    "after and at before but by despite due during except following for from if in "
+    "last no not of on or other past per requiring since than that to under unless "
+    "until using when which while who with within without".split()
 )
 
 

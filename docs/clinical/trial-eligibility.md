@@ -31,7 +31,8 @@ Months count as 30 days and years as 365. A signal is compared with a `uln`
 threshold only if its own unit is `uln`. An `absent` criterion is met only by
 explicit negative evidence. Absence wording in an exclusion section stays
 unsupported because its direction is ambiguous, and so do compound statements
-such as `ALT and AST <= 2.5 x ULN`.
+such as `ALT and AST <= 2.5 x ULN`
+and qualified ones such as `No history of stroke during pregnancy`.
 
 `part_offsets` gives the `[start, end)` range of each parsed part in the study's
 eligibility text. `unsupported_share` is the share of fragments left unsupported.

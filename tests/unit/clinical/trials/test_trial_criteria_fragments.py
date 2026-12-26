@@ -171,6 +171,18 @@ def test_windows_absence_sex_and_pregnancy(
         "No chemotherapy",
         "No history of stroke or seizure",
         "No history of cancer other than skin cancer",
+        # Qualifiers that change when or how the condition or value applies.
+        "No history of seizures since childhood",
+        "No history of stroke during pregnancy",
+        "No history of stroke last 5 years",
+        "No evidence of progression after chemotherapy",
+        "No evidence of infection requiring antibiotics",
+        "No active infection at screening",
+        "No known brain metastases by MRI",
+        "No history of stroke on anticoagulants",
+        "Hemoglobin after transfusion of at least 9 g/dL",
+        "ALT during treatment <= 3 x ULN",
+        "At least 4 weeks since treatment with aspirin during surgery",
         # Sex and pregnancy text without one single constraint.
         "Male or female",
         "Women of childbearing potential",
