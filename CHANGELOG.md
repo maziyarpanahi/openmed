@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Capture stated LI-RADS, PI-RADS, TI-RADS and O-RADS categories in
+  `parse_radiology_report`, next to BI-RADS and Lung-RADS: `LR-` and `TR`
+  code prefixes and edition or modality tags (`PI-RADS v2.1`, `O-RADS US`)
+  are accepted, while legends, edition numbers, counts and other societies'
+  thyroid systems are not captured (#4665).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
