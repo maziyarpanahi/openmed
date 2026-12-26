@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The `openmed.core.text_normalize` helpers raise `InputError` for a bad
+  argument. A non-string `text` reports `details={"argument": "text",
+  "expected": "str"}`, and a `form` other than `NFC`, `NFD`, `NFKC` or `NFKD`
+  (including lower case and `None`) reports `details={"argument": "form",
+  "allowed": [...]}`. `InputError` subclasses `TypeError` and `ValueError`, so
+  existing handlers still match, and neither the message nor the details
+  include the submitted text (#6039).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
