@@ -96,11 +96,11 @@ Authentication reuses the REST service settings and is off unless
 `OPENMED_SERVICE_AUTH_ENABLED=true`. API keys
 (`OPENMED_SERVICE_AUTH_API_KEYS`) and JWT bearer tokens
 (`OPENMED_SERVICE_AUTH_JWKS` or `OPENMED_SERVICE_AUTH_JWKS_FILE`) work as
-described in [REST authentication](../serving/authentication.md). Both
-completion routes require the `pii:write` scope, the same scope as
-`POST /privacy-gateway/complete`. They require credentials even when
+described in [REST authentication](../serving/authentication.md). The
+chat-completions and Messages routes require the `pii:write` scope, the same
+scope as `POST /privacy-gateway/complete`. They require credentials even when
 `OPENMED_SERVICE_AUTH_DENY_BY_DEFAULT=false`. To use other scopes, pass an
-`auth_config` whose `route_scopes` already lists the two routes.
+`auth_config` whose `route_scopes` already lists those routes.
 
 ```bash
 OPENMED_SERVICE_AUTH_ENABLED=true \
@@ -142,6 +142,45 @@ replacement map.
 
 These checks cover inbound requests only. The transport you inject still
 decides where redacted payloads go.
+
+## Messages-shaped requests
+
+Clients built on the Anthropic Messages API shape can point their base URL at
+the proxy and use `POST /v1/messages` (or `POST /messages` when the base URL
+already ends in `/v1`). The same content-type rules apply.
+
+```json
+{
+  "model": "local-fixture",
+  "max_tokens": 256,
+  "system": "The patient is Avery Example.",
+  "messages": [
+    {"role": "user", "content": [{"type": "text", "text": "Call 555-0100."}]}
+  ]
+}
+```
+
+The proxy requires `model`, a positive integer `max_tokens`, and a non-empty
+`messages` list with `user` and `assistant` roles. `content` and `system` may
+be a string or a list of `text` blocks. The `system` text and every text block
+go through the same detector, outbound tripwire and placeholder map as the
+chat route. `model`, `role`, `type`, `stop_sequences` and numeric fields are
+forwarded unchanged. Other string fields, such as `metadata`, are redacted the
+same way as on the chat route. Transport metadata carries `"api": "messages"`.
+
+Invalid requests return HTTP 400 with a stable `reason` such as
+`max_tokens_invalid`, `messages_required` or `message_role_invalid`, and no
+request text. Until their redaction rules exist, the route fails closed on
+non-text content blocks (`content_block_unsupported`), on
+`"stream": true` (`stream_unsupported`) and on top-level `tools` or
+`tool_choice` (`tools_unsupported`), so a tool schema is never rewritten by
+the detector. The message-count and text-length limits apply here too.
+Inbound `x-api-key` and `Authorization` headers are never passed to the
+transport.
+
+A transport may return a Messages-shaped mapping, which is restored and
+returned as-is, or plain text, which is wrapped in a minimal `message`
+response with one text block.
 
 This is a privacy boundary, not a compliance certification or a clinical
 decision system. Use synthetic fixtures in development and validate residual
