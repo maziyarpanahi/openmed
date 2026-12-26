@@ -511,7 +511,7 @@ def test_default_profile_removes_unseeded_descriptors_and_sr_bytes(tmp_path):
 def test_profile_options_have_matching_codes_and_methods(tmp_path, option, code):
     source = _write_synthetic_dicom(tmp_path / "option.dcm")
     result = deidentify_dicom_headers(
-        source, policy={option: True, "detector": lambda text: []}
+        source, policy={option: True, "detector": lambda text: [], "seed": 7}
     )
     cleaned = pydicom.dcmread(source)
     items = cleaned.DeidentificationMethodCodeSequence
@@ -520,6 +520,190 @@ def test_profile_options_have_matching_codes_and_methods(tmp_path, option, code)
     assert dicom_module._PROFILE_OPTIONS[option][1] in cleaned.DeidentificationMethod
     assert result.profile_options == (option,)
     assert result.to_audit_report()["profile_version"] == "2026d"
+
+
+PATIENT_A = "SYNTHETIC-PID-A"
+PATIENT_B = "SYNTHETIC-PID-B"
+SHIFT_SECRET = "synthetic-shift-secret"
+
+
+def _write_patient_study(path: Path, patient_id, study_date: str) -> Path:
+    source = _write_synthetic_dicom(path)
+    dataset = pydicom.dcmread(source)
+    if patient_id is None:
+        del dataset.PatientID
+    else:
+        dataset.PatientID = patient_id
+    dataset.StudyDate = study_date
+    dataset.save_as(source, enforce_file_format=True)
+    return source
+
+
+@pytest.mark.parametrize(
+    "shift",
+    [
+        {"patient_key": "patient-a", "date_shift_secret": SHIFT_SECRET},
+        {"date_shift_days": -40},
+        {"seed": 20},
+        {"seed": 20, "date_shift_max_days": 30},
+        {"derive_patient_key": True, "date_shift_secret": SHIFT_SECRET},
+    ],
+)
+def test_retained_intervals_survive_across_files_of_one_patient(tmp_path, shift):
+    first = _write_patient_study(tmp_path / "first.dcm", PATIENT_A, "20200101")
+    second = _write_patient_study(tmp_path / "second.dcm", PATIENT_A, "20200315")
+    policy = {"retain_longitudinal_temporal_information": True, **shift}
+
+    results = [
+        deidentify_dicom_headers(path, policy=policy) for path in (first, second)
+    ]
+
+    dates = [pydicom.dcmread(path).StudyDate for path in (first, second)]
+    assert results[0].date_shift_days == results[1].date_shift_days != 0
+    assert dates[0] != "20200101"
+    assert dates[1] != "20200315"
+    assert _interval_days(*dates) == _interval_days("20200101", "20200315")
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        {"retain_longitudinal_temporal_information": True},
+        DicomHeaderDeidPolicy(retain_longitudinal_temporal_information=True),
+        # These request retained dates implicitly but do not fix an offset.
+        {"date_shift_max_days": 30},
+        {"date_shift_secret": SHIFT_SECRET},
+    ],
+)
+def test_retained_dates_without_a_stable_shift_are_refused(tmp_path, policy):
+    source = _write_patient_study(tmp_path / "study.dcm", PATIENT_A, "20200101")
+    original = source.read_bytes()
+
+    with pytest.raises(dicom_module.DicomDeidentificationError) as exc:
+        deidentify_dicom_headers(source, policy=policy)
+
+    assert exc.value.reason_code == "temporal_shift_key_required"
+    message = str(exc.value)
+    for argument in ("patient_key", "date_shift_days", "seed", "derive_patient_key"):
+        assert argument in message
+    assert PATIENT_A not in message
+    assert SHIFT_SECRET not in message
+    assert source.read_bytes() == original
+
+
+def test_refused_temporal_retention_creates_no_output(tmp_path):
+    source = _write_patient_study(tmp_path / "study.dcm", PATIENT_A, "20200101")
+    output = tmp_path / "new-directory" / "deid.dcm"
+    policy = {
+        "output_path": output,
+        "retain_longitudinal_temporal_information": True,
+    }
+
+    with pytest.raises(
+        dicom_module.DicomDeidentificationError, match="temporal_shift_key_required"
+    ):
+        deidentify_dicom_headers(source, policy=policy)
+
+    assert not output.parent.exists()
+
+
+def test_derived_patient_key_separates_patients_and_matches_explicit_key(tmp_path):
+    derived = {"derive_patient_key": True, "date_shift_secret": SHIFT_SECRET}
+
+    def shift(name, patient_id, policy):
+        source = _write_patient_study(tmp_path / name, patient_id, "20200101")
+        result = deidentify_dicom_headers(source, policy=policy)
+        assert result.profile_options == ("retain_longitudinal_temporal_information",)
+        assert pydicom.dcmread(source).PatientID == ""
+        assert patient_id.strip().encode() not in source.read_bytes()
+        report = json.dumps(result.to_audit_report())
+        assert patient_id.strip() not in report
+        assert SHIFT_SECRET not in report
+        return result.date_shift_days
+
+    patient_a = shift("a.dcm", PATIENT_A, derived)
+    assert shift("a-padded.dcm", f" {PATIENT_A} ", derived) == patient_a
+    assert shift("b.dcm", PATIENT_B, derived) != patient_a
+    assert (
+        shift("other-secret.dcm", PATIENT_A, {**derived, "date_shift_secret": "other"})
+        != patient_a
+    )
+    # Clinical text shifted with patient_key=PatientID stays aligned with images.
+    explicit = {"patient_key": PATIENT_A, "date_shift_secret": SHIFT_SECRET}
+    assert shift("explicit.dcm", PATIENT_A, explicit) == patient_a
+
+
+@pytest.mark.parametrize(
+    "patient_id,policy,reason",
+    [
+        (PATIENT_A, {}, "temporal_shift_secret_required"),
+        (
+            PATIENT_A,
+            {"date_shift_secret": SHIFT_SECRET, "patient_key": "patient-a"},
+            "temporal_shift_key_conflict",
+        ),
+        (
+            None,
+            {"date_shift_secret": SHIFT_SECRET},
+            "temporal_shift_patient_id_required",
+        ),
+        (
+            "",
+            {"date_shift_secret": SHIFT_SECRET},
+            "temporal_shift_patient_id_required",
+        ),
+        (
+            [PATIENT_A, PATIENT_B],
+            {"date_shift_secret": SHIFT_SECRET},
+            "temporal_shift_patient_id_required",
+        ),
+    ],
+)
+def test_derived_patient_key_refusals_are_value_free(
+    tmp_path, patient_id, policy, reason
+):
+    source = _write_patient_study(tmp_path / "study.dcm", patient_id, "20200101")
+    original = source.read_bytes()
+
+    with pytest.raises(dicom_module.DicomDeidentificationError) as exc:
+        deidentify_dicom_headers(source, policy={"derive_patient_key": True, **policy})
+
+    assert exc.value.reason_code == reason
+    for value in (PATIENT_A, PATIENT_B, SHIFT_SECRET):
+        assert value not in str(exc.value)
+    assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize("value", ["false", 1, None])
+def test_derive_patient_key_requires_an_exact_boolean(tmp_path, value):
+    source = _write_synthetic_dicom(tmp_path / "invalid.dcm")
+    with pytest.raises(
+        dicom_module.DicomDeidentificationError, match="invalid_profile_option"
+    ):
+        deidentify_dicom_headers(source, policy={"derive_patient_key": value})
+
+
+def test_seed_alone_does_not_request_date_retention(tmp_path):
+    source = _write_patient_study(tmp_path / "study.dcm", PATIENT_A, "20200101")
+
+    result = deidentify_dicom_headers(source, policy={"seed": 20})
+
+    assert result.profile_options == ()
+    assert result.date_shift_days == 0
+    assert pydicom.dcmread(source).StudyDate == ""
+
+
+def test_combined_dispatch_derives_the_key_before_patient_id_is_cleared(tmp_path):
+    policy = {"derive_patient_key": True, "date_shift_secret": SHIFT_SECRET}
+    headers = _write_patient_study(tmp_path / "headers.dcm", PATIENT_A, "20200101")
+    combined = _write_patient_study(tmp_path / "combined.dcm", PATIENT_A, "20200101")
+
+    result = deidentify_dicom_headers(headers, policy=policy)
+    document = redact_document(combined, policy=policy)
+
+    report = document.metadata["dicom_header_deid"]
+    assert report["date_shift_days"] == result.date_shift_days
+    assert pydicom.dcmread(combined).PatientID == ""
 
 
 def _sentinel_detector(text):

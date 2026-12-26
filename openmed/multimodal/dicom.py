@@ -56,16 +56,30 @@ class DicomPixelStatus(str, Enum):
 
 
 class DicomDeidentificationError(ValueError, LegacyRootedError):
-    """Refuse an unsafe DICOM operation with a value-free reason code."""
+    """Refuse an unsafe DICOM operation with a value-free reason code.
 
-    def __init__(self, reason_code: str) -> None:
+    Args:
+        reason_code: Fixed machine-readable reason, also kept as an attribute.
+        hint: Optional fixed guidance appended to the message. It must never
+            contain a supplied or source value.
+    """
+
+    def __init__(self, reason_code: str, *, hint: str | None = None) -> None:
         self.reason_code = reason_code
-        super().__init__(reason_code)
+        super().__init__(reason_code if hint is None else f"{reason_code}: {hint}")
 
 
 @dataclass(frozen=True)
 class DicomHeaderDeidPolicy:
-    """Policy knobs for DICOM header de-identification."""
+    """Policy knobs for DICOM header de-identification.
+
+    Retaining modified dates needs a shift that is the same for every file of
+    a patient. Supply ``patient_key`` with ``date_shift_secret``, a fixed
+    ``date_shift_days``, or an integer ``seed``. Alternatively set
+    ``derive_patient_key`` with ``date_shift_secret`` to use each file's
+    PatientID as the patient key. ``seed`` applies only when dates are
+    retained; it does not request retention by itself.
+    """
 
     output_path: str | Path | None = None
     date_shift_days: int | None = None
@@ -87,6 +101,8 @@ class DicomHeaderDeidPolicy:
     detector: Any = None
     keep_slide_associated_images: bool = False
     reviewer_confirmed: bool = False
+    seed: int | None = None
+    derive_patient_key: bool = False
 
 
 @dataclass(frozen=True)
@@ -1671,6 +1687,11 @@ _PROFILE_OPTIONS = {
     "retain_uids": ("113110", "Retain UIDs Option"),
 }
 
+_RETAINED_DATES_HINT = (
+    "to retain dates, set patient_key with date_shift_secret, date_shift_days, "
+    "seed, or derive_patient_key with date_shift_secret"
+)
+
 _DT_DATE_RE = re.compile(r"^(?P<date>\d{8})(?P<rest>.*)$")
 _SEEDED_PHI_SCRUB_VRS = frozenset(
     {"AE", "AS", "CS", "LO", "LT", "SH", "ST", "UC", "UR", "UT"}
@@ -1689,6 +1710,12 @@ def deidentify_dicom_headers(
     ``policy`` may be a :class:`DicomHeaderDeidPolicy`, a mapping, or any object
     exposing equivalent attributes. When no ``output_path`` is supplied, the
     source file is rewritten in place.
+
+    Raises:
+        DicomDeidentificationError: If the file or policy cannot be processed
+            safely. ``temporal_shift_key_required`` means dates were to be
+            retained without a patient key, fixed offset or seed. Nothing is
+            written when an error is raised.
     """
     return _deidentify_headers(
         path, policy=policy, slide_pixel_redaction=slide_pixel_redaction
@@ -1712,11 +1739,13 @@ def _deidentify_headers(
         if resolved_policy.output_path is not None
         else source
     )
-    output_path.parent.mkdir(parents=True, exist_ok=True)
 
     profile_options = _enabled_profile_options(resolved_policy)
+    if dataset is None:
+        dataset = pydicom.dcmread(source, force=True)
+    # The shift can depend on PatientID, so resolve it before headers are cleared.
     shift_days = (
-        _resolve_shift_days(resolved_policy)
+        _resolve_shift_days(resolved_policy, dataset)
         if "retain_longitudinal_temporal_information" in profile_options
         else 0
     )
@@ -1743,8 +1772,6 @@ def _deidentify_headers(
         detector=detector,
     )
 
-    if dataset is None:
-        dataset = pydicom.dcmread(source, force=True)
     _guard_slide_headers(dataset, resolved_policy, slide_pixel_redaction)
     pixel_status = _pixel_coverage(dataset)
     if resolved_policy.fail_on_unclean_pixels and (
@@ -1766,6 +1793,7 @@ def _deidentify_headers(
     if hasattr(dataset, "preamble"):
         dataset.preamble = b"\0" * 128
 
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     _save_dataset(dataset, output_path)
     return DicomHeaderDeidResult(
         source_path=source,
@@ -2235,16 +2263,21 @@ def _profile_policy_fields(policy: Any) -> dict[str, Any]:
     )
     fields = {name: get(name, False) for name in _PROFILE_OPTIONS}
     fields["detector"] = get("detector", None)
+    fields["seed"] = get("seed", None)
+    fields["derive_patient_key"] = get("derive_patient_key", False)
     return fields
 
 
 def _enabled_profile_options(policy: DicomHeaderDeidPolicy) -> tuple[str, ...]:
-    if any(type(getattr(policy, name)) is not bool for name in _PROFILE_OPTIONS):
+    if any(
+        type(getattr(policy, name)) is not bool
+        for name in (*_PROFILE_OPTIONS, "derive_patient_key")
+    ):
         raise DicomDeidentificationError("invalid_profile_option")
     enabled = {name for name in _PROFILE_OPTIONS if getattr(policy, name)}
     # Explicit legacy shift parameters are an existing request to retain dates
     # with modification. Declare that option rather than silently losing them.
-    if any(
+    if policy.derive_patient_key or any(
         value is not None
         for value in (
             policy.date_shift_days,
@@ -2539,18 +2572,49 @@ def _optional_float(value: Any | None, *, default: float) -> float:
     return float(value)
 
 
-def _resolve_shift_days(policy: DicomHeaderDeidPolicy) -> int:
+def _resolve_shift_days(policy: DicomHeaderDeidPolicy, dataset: Any) -> int:
     from openmed.core.pii import _resolve_date_shift_days
 
+    patient_key = policy.patient_key
+    if policy.derive_patient_key:
+        patient_key = _patient_key_from_dataset(policy, dataset)
+    elif patient_key is None and policy.date_shift_days is None and policy.seed is None:
+        # A random fallback would give each file of a patient its own offset.
+        raise DicomDeidentificationError(
+            "temporal_shift_key_required", hint=_RETAINED_DATES_HINT
+        )
     shift_days = _resolve_date_shift_days(
         date_shift_days=policy.date_shift_days,
-        patient_key=policy.patient_key,
+        patient_key=patient_key,
         date_shift_max_days=policy.date_shift_max_days,
         date_shift_secret=policy.date_shift_secret,
+        seed=policy.seed,
     )
     if shift_days == 0:
         raise ValueError("date_shift_days must be non-zero for DICOM de-id")
     return shift_days
+
+
+def _patient_key_from_dataset(policy: DicomHeaderDeidPolicy, dataset: Any) -> str:
+    """Return PatientID as the shift key; it is only ever used as HMAC input."""
+    if policy.patient_key is not None:
+        raise DicomDeidentificationError(
+            "temporal_shift_key_conflict",
+            hint="set either patient_key or derive_patient_key, not both",
+        )
+    if policy.date_shift_secret is None:
+        raise DicomDeidentificationError(
+            "temporal_shift_secret_required",
+            hint="derive_patient_key needs date_shift_secret",
+        )
+    patient_id = dataset.get("PatientID")
+    # A blank or multi-valued ID would let unrelated patients share one key.
+    if not isinstance(patient_id, str) or not patient_id.strip():
+        raise DicomDeidentificationError(
+            "temporal_shift_patient_id_required",
+            hint="derive_patient_key needs one non-empty PatientID in every file",
+        )
+    return patient_id.strip()
 
 
 def _resolve_pixel_model_name(models: Any, policy_model_name: str | None) -> str | None:
