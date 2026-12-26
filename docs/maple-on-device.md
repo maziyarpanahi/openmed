@@ -61,24 +61,55 @@ Reasoning exposes a concise answer, uncertainty, and evidence offsets—not
 hidden chain-of-thought. Do not log or persist prompts when they may contain
 protected information.
 
+### Response error codes
+
 A response that fails validation raises `MapleResponseError`. Its `code`
 attribute is one of the stable values in
-`openmed.mlx.maple.MAPLE_RESPONSE_ERROR_CODES`, such as `invalid_json`,
-`invalid_span` or `label_not_allowed`, so callers can branch on the reason
-without parsing the message. The code never contains model output; anything
-unrecognised is reported as `invalid_response`.
+`openmed.mlx.maple.MAPLE_RESPONSE_ERROR_CODES`. Branch on `code`: the message
+text is not stable and may change in any release. The code never contains model
+output; anything unrecognised is reported as `invalid_response`.
 The exception keeps the positional argument behavior of `ValueError`, including
 zero or multiple arguments; `code` is an optional keyword-only argument.
+
+The last column says whether retrying with a larger `max_tokens` can help.
+Structured tasks run at temperature 0, so repeating a request unchanged is
+unlikely to give a different result.
+
+| Code | Raised when | Larger `max_tokens` can help |
+| --- | --- | --- |
+| `empty_response` | The response is empty or only whitespace. | No |
+| `non_text_response` | The runtime returned neither a string nor an object with a string `text` attribute. | No |
+| `unfinished_reasoning` | A structured response has no closing `</think>` tag and does not start with `{`, or a chat response has no visible text after its reasoning. | Yes |
+| `invalid_json` | The text after the reasoning does not start with a complete, valid JSON value. | Yes, if the JSON was cut off |
+| `trailing_text` | Extra text follows the JSON value. | No |
+| `non_object_json` | The JSON value is valid but is not an object. | No |
+| `invalid_keys` | The response object, a span or a relation has missing or unexpected keys. | No |
+| `invalid_answer` | The reasoning `answer` is not a string or is blank. | No |
+| `invalid_span` | The span list is not an array, a span is not an object, or its `text` is not a non-empty string. | No |
+| `unmatched_span` | A span's text has no unclaimed exact match in the source, or its offsets are wrong and the text does not have exactly one such match. | No |
+| `invalid_label` | A span or relation label is not a string or is not a well-formed label name. | No |
+| `label_not_allowed` | A span or relation label is well formed but outside the task's label set. | No |
+| `invalid_relation` | The relation list is not an array, a relation is not an object, or a relation links an entity to itself. | No |
+| `unknown_relation_endpoint` | A relation's source or target does not identify exactly one extracted entity. | No |
+| `invalid_uncertainty` | The `uncertainties` value is not an array or contains an item that is not a string. | No |
+| `invalid_response` | The error was created without a recognised code; the parser does not raise this fallback itself. | No |
+
+To hold a failed response for review, keep only the code. Do not log the
+exception, its message or its traceback, and do not log the response text:
 
 ```python
 from openmed import MapleResponseError
 
-try:
-    entities = maple.complete_task(MapleTask.ENTITIES, note)
-except MapleResponseError as error:
-    if error.code == "label_not_allowed":
-        ...  # the model used a label outside the task's label set
-    raise
+
+def complete_or_hold(task, source_text):
+    try:
+        result = maple.complete_task(task, source_text)
+    except MapleResponseError as error:
+        return {"status": "held_for_review", "code": error.code}
+    return {"status": "ready_for_review", "result": result}
+
+
+outcome = complete_or_hold(MapleTask.ENTITIES, note)
 ```
 
 ## Reproducible 4-bit and 8-bit MLX variants
