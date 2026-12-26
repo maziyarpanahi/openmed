@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import io
 import struct
+import uuid
 import wave
 
 import pytest
 
 from openmed.multimodal.wav_metadata import (
     DEFAULT_MAX_WAV_HEADER_BYTES,
+    WAVE_FORMAT_EXTENSIBLE,
     WAVE_FORMAT_IEEE_FLOAT,
     WAVE_FORMAT_PCM,
     WavMetadataError,
@@ -198,6 +200,179 @@ def test_malformed_or_unsupported_headers_fail_closed(subtests):
 
             assert raised.value.category == category
             assert str(raised.value) == category
+
+
+def _subformat_guid(format_code: int) -> bytes:
+    # KSDATAFORMAT_SUBTYPE_* GUIDs share this layout; only the first field
+    # carries the WAVE format code. ``bytes_le`` is the on-disk byte order.
+    return uuid.UUID(f"{format_code:08x}-0000-0010-8000-00aa00389b71").bytes_le
+
+
+def _extensible_fmt(
+    *,
+    sub_format: bytes | None = None,
+    sub_format_code: int = WAVE_FORMAT_PCM,
+    channels: int = 2,
+    sample_rate: int = 48000,
+    container_bits: int = 24,
+    valid_bits: int = 24,
+    channel_mask: int = 0x3,
+    cb_size: int = 22,
+) -> bytes:
+    guid = _subformat_guid(sub_format_code) if sub_format is None else sub_format
+    base = _fmt(
+        format_code=WAVE_FORMAT_EXTENSIBLE,
+        channels=channels,
+        sample_rate=sample_rate,
+        bit_depth=container_bits,
+    )
+    return base + struct.pack("<HHI", cb_size, valid_bits, channel_mask) + guid
+
+
+def test_reads_hand_checked_extensible_metadata(subtests) -> None:
+    for fmt, samples, expected in [
+        (
+            # 24-bit stereo PCM: 6-byte frames, 4 frames at 48 kHz.
+            _extensible_fmt(),
+            b"\x00" * 24,
+            (WAVE_FORMAT_PCM, 2, 48000, 24, 24, 4, 4 / 48000),
+        ),
+        (
+            # 20 valid bits in a 24-bit container: frames use the container.
+            _extensible_fmt(channels=1, sample_rate=8000, valid_bits=20),
+            b"\x00" * 9,
+            (WAVE_FORMAT_PCM, 1, 8000, 20, 9, 3, 3 / 8000),
+        ),
+        (
+            # Zero valid bits falls back to the container size.
+            _extensible_fmt(channels=1, sample_rate=8000, valid_bits=0),
+            b"\x00" * 6,
+            (WAVE_FORMAT_PCM, 1, 8000, 24, 6, 2, 2 / 8000),
+        ),
+        (
+            _extensible_fmt(
+                sub_format_code=WAVE_FORMAT_IEEE_FLOAT,
+                channels=2,
+                sample_rate=44100,
+                container_bits=32,
+                valid_bits=32,
+            ),
+            b"\x00" * 16,
+            (WAVE_FORMAT_IEEE_FLOAT, 2, 44100, 32, 16, 2, 2 / 44100),
+        ),
+    ]:
+        with subtests.test(expected=expected):
+            result = read_wav_metadata(
+                _wav(_chunk(b"fmt ", fmt), _chunk(b"data", samples))
+            )
+
+            assert (
+                result.format_code,
+                result.channels,
+                result.sample_rate_hz,
+                result.bit_depth,
+                result.data_byte_count,
+                result.frame_count,
+                result.duration_seconds,
+            ) == expected
+
+
+def test_extensible_fmt_chunk_with_trailing_bytes_is_skipped() -> None:
+    fmt = _extensible_fmt(channels=1, sample_rate=8000) + b"\x00\x00"
+    result = read_wav_metadata(_wav(_chunk(b"fmt ", fmt), _chunk(b"data", b"\x00" * 6)))
+
+    assert (result.format_code, result.bit_depth, result.frame_count) == (
+        WAVE_FORMAT_PCM,
+        24,
+        2,
+    )
+
+
+def test_extensible_parser_stops_at_data_header_without_reading_samples() -> None:
+    samples = b"do-not-read-these-audio-samples!"[:30]
+    payload = _wav(
+        _chunk(b"fmt ", _extensible_fmt(channels=1, sample_rate=8000)),
+        _chunk(b"data", samples),
+    )
+    stream = io.BytesIO(payload)
+
+    result = read_wav_metadata(stream)
+
+    assert result.data_byte_count == len(samples)
+    assert stream.tell() == 0
+
+
+def test_malformed_or_unsupported_extensible_headers_fail_closed(subtests) -> None:
+    unknown_guid = uuid.UUID("12345678-0000-0010-8000-00aa00389b71").bytes_le
+    pcm_code_other_tail = _subformat_guid(WAVE_FORMAT_PCM)[:2] + b"\x11" * 14
+    secret_mask = 0x5EC7E7
+    for name, fmt, category in [
+        (
+            "30-byte fmt chunk",
+            _extensible_fmt()[:30],
+            "wav_extensible_chunk_invalid",
+        ),
+        (
+            "base-only fmt chunk",
+            _extensible_fmt()[:16],
+            "wav_extensible_chunk_invalid",
+        ),
+        ("cbSize 0", _extensible_fmt(cb_size=0), "wav_extensible_chunk_invalid"),
+        ("cbSize 24", _extensible_fmt(cb_size=24), "wav_extensible_chunk_invalid"),
+        (
+            "valid bits above container",
+            _extensible_fmt(container_bits=16, valid_bits=24),
+            "wav_extensible_chunk_invalid",
+        ),
+        (
+            "unknown sub-format GUID",
+            _extensible_fmt(sub_format=unknown_guid, channel_mask=secret_mask),
+            "wav_extensible_subformat_unsupported",
+        ),
+        (
+            "PCM code with a non-standard GUID tail",
+            _extensible_fmt(sub_format=pcm_code_other_tail),
+            "wav_extensible_subformat_unsupported",
+        ),
+        (
+            "ADPCM sub-format",
+            _extensible_fmt(sub_format_code=0x0002),
+            "wav_extensible_subformat_unsupported",
+        ),
+        (
+            "float sub-format with 24 valid bits",
+            _extensible_fmt(
+                sub_format_code=WAVE_FORMAT_IEEE_FLOAT,
+                container_bits=32,
+                valid_bits=24,
+            ),
+            "wav_float_bit_depth_invalid",
+        ),
+        (
+            "zero channels",
+            _extensible_fmt(channels=0),
+            "wav_format_values_invalid",
+        ),
+    ]:
+        with subtests.test(name=name):
+            payload = _wav(_chunk(b"fmt ", fmt), _chunk(b"data", b""))
+            with pytest.raises(WavMetadataError) as raised:
+                read_wav_metadata(payload)
+
+            assert raised.value.category == category
+            assert str(raised.value) == category
+            assert unknown_guid.hex() not in str(raised.value)
+            assert f"{secret_mask:x}" not in str(raised.value).lower()
+
+
+def test_extensible_consistency_is_checked_on_the_container_size() -> None:
+    fmt = bytearray(_extensible_fmt(channels=2, container_bits=24, valid_bits=16))
+    # Block align written for the 16 valid bits instead of the 24-bit container.
+    struct.pack_into("<H", fmt, 12, 4)
+    payload = _wav(_chunk(b"fmt ", bytes(fmt)), _chunk(b"data", b""))
+
+    with pytest.raises(WavMetadataError, match="^wav_format_consistency_invalid$"):
+        read_wav_metadata(payload)
 
 
 def test_truncated_header_fails_closed() -> None:
