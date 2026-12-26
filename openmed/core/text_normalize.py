@@ -17,6 +17,9 @@ import unicodedata
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from typing import Final
+
+from .errors import InputError
 
 _DIGIT_TRANSLATION = str.maketrans(
     {
@@ -115,10 +118,28 @@ class OffsetMap(Sequence[int]):
     normalized_span_to_original_offsets = to_original_span
 
 
-def _require_text(text: str) -> str:
+_UNICODE_FORMS: Final[tuple[str, ...]] = ("NFC", "NFD", "NFKC", "NFKD")
+
+
+def _require_text(text: object) -> str:
     if not isinstance(text, str):
-        raise TypeError("text must be a string")
+        raise InputError(
+            "text must be a string. Pass the text to normalize as a str.",
+            details={"argument": "text", "expected": "str"},
+        )
     return text
+
+
+def _require_form(form: object) -> str:
+    # The rejected value is left out of the message and details: it comes from
+    # the caller and could hold anything, including the text itself.
+    if not isinstance(form, str) or form not in _UNICODE_FORMS:
+        raise InputError(
+            "form must be one of NFC, NFD, NFKC or NFKD. Pass the upper-case "
+            "name of a Unicode normalization form.",
+            details={"argument": "form", "allowed": list(_UNICODE_FORMS)},
+        )
+    return form
 
 
 def normalize_digits(text: str) -> str:
@@ -134,6 +155,9 @@ def normalize_digits(text: str) -> str:
 
     Returns:
         ``text`` with the supported digits rendered as ``0`` through ``9``.
+
+    Raises:
+        InputError: If ``text`` is not a string.
     """
 
     return _require_text(text).translate(_DIGIT_TRANSLATION)
@@ -147,9 +171,15 @@ def normalize_unicode(text: str, form: str = "NFKC") -> str:
     native decimal digits that are not affected by the selected Unicode form;
     use :func:`normalize_digits` or :func:`normalize_for_detection` for that
     opt-in detection behavior.
+
+    Raises:
+        InputError: If ``text`` is not a string, or ``form`` is not one of
+            ``"NFC"``, ``"NFD"``, ``"NFKC"`` or ``"NFKD"``.
     """
 
-    return unicodedata.normalize(form, _require_text(text))
+    text = _require_text(text)
+    form = _require_form(form)
+    return unicodedata.normalize(form, text)
 
 
 def _normalization_map(
@@ -232,9 +262,14 @@ def normalize_unicode_with_offsets(
     For a one-to-many expansion, every output index points to the source
     character that expanded.  For a many-to-one composition, the map's
     :meth:`OffsetMap.to_original_span` method covers all source characters.
+
+    Raises:
+        InputError: If ``text`` is not a string, or ``form`` is not one of
+            ``"NFC"``, ``"NFD"``, ``"NFKC"`` or ``"NFKD"``.
     """
 
     text = _require_text(text)
+    form = _require_form(form)
     normalized = normalize_unicode(text, form=form)
 
     per_character_parts: list[str] = []
@@ -264,8 +299,14 @@ def normalize_for_detection(
     ``offset_map.to_original_span(start, end)`` for every match.  Digit folding
     is length-preserving, so the Unicode map remains valid after that final
     stage.
+
+    Raises:
+        InputError: If ``text`` is not a string, or ``form`` is not one of
+            ``"NFC"``, ``"NFD"``, ``"NFKC"`` or ``"NFKD"``.
     """
 
+    text = _require_text(text)
+    form = _require_form(form)
     normalized, offset_map = normalize_unicode_with_offsets(text, form=form)
     return normalize_digits(normalized), offset_map
 
