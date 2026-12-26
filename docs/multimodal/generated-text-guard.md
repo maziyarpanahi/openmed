@@ -30,6 +30,16 @@ assert result.text == "Label: [REDACTED]"
 assert result.envelope.guard_metadata["decision"] == "redact"
 ```
 
+For a runnable version, see
+[`examples/multimodal/generated_text_guard_offline.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/multimodal/generated_text_guard_offline.py).
+It plugs in a small regex detector, compares the redact, withhold and abstain
+actions with a missing detector, and prints text only after redaction. From a
+source checkout, run:
+
+```bash
+python -m examples.multimodal.generated_text_guard_offline
+```
+
 The detector returns `PHISpan(start, end, label, resolved)` using Python Unicode
 code-point offsets. Labels are closed: name, MRN, date, identifier. Findings must
 be complete and bounded; unresolved critical findings, invalid spans, detector
