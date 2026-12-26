@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add a `RateLimitBackend` protocol for the service request throttle and a
+  `ReplicaDividedRateLimiter` that limits each replica to the cluster rate
+  and burst divided by an injected live-replica count, with a burst floor of
+  one token; the share is recomputed when the count changes without
+  resetting buckets. Requests are refused until the provider has returned a
+  valid count, and a later membership fault keeps the last share.
+  `ServiceThrottle` accepts a `rate_limit_backend` and still defaults to the
+  in-memory `TokenBucketRateLimiter`, so single-replica behaviour is
+  unchanged (#4508).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

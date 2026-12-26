@@ -11,7 +11,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Collection
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Optional, Protocol, runtime_checkable
 
 from fastapi import Request
 from starlette.responses import Response
@@ -29,10 +29,14 @@ PROBE_PATHS = frozenset({"/health", "/livez", "/readyz"})
 GLOBAL_THROTTLE_KEY = "global"
 # Idle buckets examined per admission once the key bound is reached.
 _EVICTION_SCAN_LIMIT = 32
+# Retry delay sent while no replica count has been read yet.
+_UNKNOWN_SHARE_RETRY_SECONDS = 1.0
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 ErrorResponseFactory = Callable[..., Response]
 CallNext = Callable[[Request], Awaitable[Response]]
 BackpressureCheck = Callable[[Request], Awaitable[Optional[BackpressureError]]]
+# Returns how many replicas currently share the cluster rate budget.
+ReplicaCountProvider = Callable[[], int]
 
 
 @dataclass
@@ -41,6 +45,21 @@ class RateLimitDecision:
 
     allowed: bool
     retry_after_seconds: float = 0.0
+
+
+@runtime_checkable
+class RateLimitBackend(Protocol):
+    """Admission decision for one request under a rate limit.
+
+    The throttle middleware depends on this method only, so it does not need
+    to know where the buckets live. :class:`TokenBucketRateLimiter` keeps them
+    in the process, and :class:`ReplicaDividedRateLimiter` gives each replica
+    a share of one cluster budget.
+    """
+
+    async def consume(self, key: str = GLOBAL_THROTTLE_KEY) -> RateLimitDecision:
+        """Consume one token for *key*, returning when to retry if rejected."""
+        ...
 
 
 @dataclass
@@ -120,12 +139,7 @@ class TokenBucketRateLimiter:
         with self._thread_lock:
             now = self._clock()
             bucket = self._bucket_for(key, now)
-            elapsed = max(0.0, now - bucket.updated_at)
-            bucket.tokens = min(
-                float(self.burst_size),
-                bucket.tokens + (elapsed * self.requests_per_second),
-            )
-            bucket.updated_at = now
+            self._refill(bucket, now)
 
             if bucket.tokens >= 1.0:
                 bucket.tokens -= 1.0
@@ -136,6 +150,42 @@ class TokenBucketRateLimiter:
                 allowed=False,
                 retry_after_seconds=max(0.0, retry_after),
             )
+
+    def reconfigure(self, *, requests_per_second: float, burst_size: int) -> None:
+        """Change the rate and burst without forgetting any bucket.
+
+        Every tracked bucket is first refilled up to now at the rate that was
+        in force, so tokens earned before the change are credited at the old
+        rate. Balances then carry over: a depleted bucket stays depleted, and a
+        balance above a smaller burst is capped at the next admission.
+
+        Args:
+            requests_per_second: New refill rate; ``0`` disables limiting.
+            burst_size: New bucket capacity; ``0`` disables limiting.
+        """
+        if requests_per_second < 0:
+            raise ValueError("requests_per_second must be greater than or equal to 0")
+        if burst_size < 0:
+            raise ValueError("burst_size must be greater than or equal to 0")
+
+        with self._thread_lock:
+            # A disabled limiter did no accounting, so there is nothing to settle.
+            if self.enabled:
+                now = self._clock()
+                for bucket in self._buckets.values():
+                    self._refill(bucket, now)
+                if self._overflow is not None:
+                    self._refill(self._overflow, now)
+            self.requests_per_second = float(requests_per_second)
+            self.burst_size = int(burst_size)
+
+    def _refill(self, bucket: _BucketState, now: float) -> None:
+        elapsed = max(0.0, now - bucket.updated_at)
+        bucket.tokens = min(
+            float(self.burst_size),
+            bucket.tokens + (elapsed * self.requests_per_second),
+        )
+        bucket.updated_at = now
 
     def _bucket_for(self, key: str, now: float) -> _BucketState:
         self._evict_idle_front(now)
@@ -179,6 +229,179 @@ class TokenBucketRateLimiter:
                 candidates.append(key)
         for key in candidates:
             del self._buckets[key]
+
+
+class ReplicaDividedRateLimiter:
+    """Rate limiter that gives each replica an equal share of a cluster budget.
+
+    ``cluster_requests_per_second`` and ``cluster_burst_size`` describe the
+    whole cluster. Every admission reads the live replica count from
+    ``replica_count`` and limits this process to the cluster value divided by
+    that count, so four replicas configured for 40 requests per second admit
+    about 10 each. The burst share never drops below one token, because a zero
+    burst would turn limiting off.
+
+    No request is admitted before the first valid count, which must be a
+    positive integer. A replica cannot know its share without one, and starting
+    from the whole budget would let every replica admit the full cluster rate.
+
+    The share is recomputed when the count changes, and buckets are kept across
+    the change. After the first valid count, a provider that raises or returns
+    anything else leaves the last share in force, so a membership fault never
+    disables limiting. :attr:`replica_count_failures` counts these reads.
+
+    The shares do not always add up to the cluster budget:
+
+    * A client pinned to one replica gets that replica's share, not the cluster
+      limit. Buckets in shared state remove that restriction.
+    * While the provider fails, the count can be stale. The cluster can then
+      admit more than its budget if replicas have joined, and less if replicas
+      have left.
+    * With more replicas than burst tokens, the floor of one token makes the
+      burst shares add up to more than the cluster burst.
+
+    ``replica_count`` runs on every admission and must return quickly without
+    blocking, for example by reading a cached membership view. An idle replica
+    therefore applies a new count at its next request; :meth:`refresh` applies
+    it at once.
+    """
+
+    def __init__(
+        self,
+        *,
+        cluster_requests_per_second: float,
+        cluster_burst_size: int,
+        replica_count: ReplicaCountProvider,
+        max_keys: int = DEFAULT_SERVICE_THROTTLE_MAX_TRACKED_KEYS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if cluster_requests_per_second < 0:
+            raise ValueError(
+                "cluster_requests_per_second must be greater than or equal to 0"
+            )
+        if cluster_burst_size < 0:
+            raise ValueError("cluster_burst_size must be greater than or equal to 0")
+
+        self.cluster_requests_per_second = float(cluster_requests_per_second)
+        self.cluster_burst_size = int(cluster_burst_size)
+        # Holds no share until refresh() has read a valid replica count.
+        self._limiter = TokenBucketRateLimiter(
+            requests_per_second=0.0,
+            burst_size=0,
+            max_keys=max_keys,
+            clock=clock,
+        )
+        self._replica_count = replica_count
+        self._share_lock = threading.Lock()
+        self._replicas: Optional[int] = None
+        self._replica_count_failures = 0
+        self.refresh()
+
+    @property
+    def enabled(self) -> bool:
+        """Return whether rate limiting is active."""
+        return self.cluster_requests_per_second > 0 and self.cluster_burst_size > 0
+
+    @property
+    def replicas(self) -> Optional[int]:
+        """Return the replica count of the current share.
+
+        ``None`` means that no valid count has been read yet.
+        """
+        return self._replicas
+
+    @property
+    def requests_per_second(self) -> float:
+        """Return this replica's share of the cluster rate, ``0`` before a count."""
+        return self._limiter.requests_per_second
+
+    @property
+    def burst_size(self) -> int:
+        """Return this replica's share of the cluster burst, ``0`` before a count."""
+        return self._limiter.burst_size
+
+    @property
+    def tracked_key_count(self) -> int:
+        """Return how many per-identity buckets are currently retained."""
+        return self._limiter.tracked_key_count
+
+    @property
+    def replica_count_failures(self) -> int:
+        """Return how many times the provider gave no valid replica count."""
+        return self._replica_count_failures
+
+    async def consume(self, key: str = GLOBAL_THROTTLE_KEY) -> RateLimitDecision:
+        """Consume one token for *key* from this replica's share.
+
+        The request is refused while no valid replica count has been read.
+        """
+        self.refresh()
+        if self._share_is_unknown():
+            return _unknown_share_refusal()
+        return await self._limiter.consume(key)
+
+    def try_consume(self, key: str = GLOBAL_THROTTLE_KEY) -> RateLimitDecision:
+        """Consume one token for *key* without awaiting.
+
+        This is the thread-safe entry point for synchronous servers such as
+        the gRPC service, whose handlers run on worker threads. The request is
+        refused while no valid replica count has been read.
+        """
+        self.refresh()
+        if self._share_is_unknown():
+            return _unknown_share_refusal()
+        return self._limiter.try_consume(key)
+
+    def refresh(self) -> None:
+        """Read the replica count and recompute this replica's share.
+
+        Called on every admission. A membership loop can also call it when the
+        count changes, so an idle replica does not wait for its next request.
+        """
+        # The provider runs outside the lock. If two threads read different
+        # counts and the older one is applied last, the next admission reads
+        # the count again and corrects the share.
+        try:
+            replicas = _valid_replica_count(self._replica_count())
+        except Exception:
+            replicas = None
+        with self._share_lock:
+            if replicas is None:
+                # Keep what is in force: the last share, or no share at all
+                # before the first valid count. Neither removes the limit.
+                self._replica_count_failures += 1
+                return
+            if replicas == self._replicas:
+                return
+            self._limiter.reconfigure(
+                requests_per_second=self.cluster_requests_per_second / replicas,
+                burst_size=self._burst_share(replicas),
+            )
+            # Set last, so nothing is admitted before the share is in place.
+            self._replicas = replicas
+
+    def _share_is_unknown(self) -> bool:
+        # A disabled cluster budget has nothing to divide, so it needs no count.
+        return self.enabled and self._replicas is None
+
+    def _burst_share(self, replicas: int) -> int:
+        if self.cluster_burst_size == 0:
+            return 0
+        return max(1, self.cluster_burst_size // replicas)
+
+
+def _valid_replica_count(value: Any) -> Optional[int]:
+    """Return *value* if it is a positive integer, else ``None``."""
+    # bool is a subclass of int, but a flag is not a count.
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return None
+    return value
+
+
+def _unknown_share_refusal() -> RateLimitDecision:
+    return RateLimitDecision(
+        allowed=False, retry_after_seconds=_UNKNOWN_SHARE_RETRY_SECONDS
+    )
 
 
 @dataclass
@@ -584,12 +807,18 @@ class ServiceThrottle:
         backpressure_check: Optional[BackpressureCheck] = None,
         limited_paths: Optional[Collection[str]] = None,
         exempt_paths: Collection[str] = PROBE_PATHS,
+        rate_limit_backend: Optional[RateLimitBackend] = None,
     ) -> None:
         self.config = config
-        self.rate_limiter = TokenBucketRateLimiter(
-            requests_per_second=config.rate_limit_rps,
-            burst_size=config.rate_limit_burst,
-            max_keys=config.max_tracked_keys,
+        # Per-process buckets unless the caller supplies another backend.
+        self.rate_limiter: RateLimitBackend = (
+            rate_limit_backend
+            if rate_limit_backend is not None
+            else TokenBucketRateLimiter(
+                requests_per_second=config.rate_limit_rps,
+                burst_size=config.rate_limit_burst,
+                max_keys=config.max_tracked_keys,
+            )
         )
         self.concurrency_gate = ConcurrencyGate(
             max_concurrency=config.max_concurrency,
