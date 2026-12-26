@@ -52,6 +52,13 @@ _CLASSES = (
 )
 _METRICS = ("omission", "unsupported", "contradiction", "misattribution", "negation")
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
+_SLICE_CODES = (
+    "overall",
+    *(f"section:{c}" for c in _SECTIONS),
+    *(f"class:{c}" for c in _CLASSES),
+    *(f"speaker:{c}" for c in _ROLES),
+    *(f"experiencer:{c}" for c in _ROLES),
+)
 
 
 def _digest(value: Any) -> str:
@@ -318,13 +325,7 @@ def evaluate_ambient_drafts(
             )
     if not seen:
         raise ValueError("empty_encounter_collection")
-    codes = (
-        "overall",
-        *(f"section:{c}" for c in _SECTIONS),
-        *(f"class:{c}" for c in _CLASSES),
-        *(f"speaker:{c}" for c in _ROLES),
-        *(f"experiencer:{c}" for c in _ROLES),
-    )
+    codes = _SLICE_CODES
     slices = {
         code: {
             metric: _rate(
@@ -350,6 +351,90 @@ def evaluate_ambient_drafts(
         "reviewer_confirmation_required": True,
         "slices": slices,
     }
+
+
+def _markdown_cell(cell: Any) -> str:
+    if not isinstance(cell, Mapping) or set(cell) != {
+        "numerator",
+        "denominator",
+        "rate",
+        "ci95",
+        "suppressed",
+    }:
+        raise ValueError("invalid_report_cell")
+    if cell["suppressed"] is True:
+        # A suppressed cell carries no count, rate or interval to print.
+        if any(cell[key] is not None for key in ("numerator", "denominator", "rate")):
+            raise ValueError("invalid_report_cell")
+        if cell["ci95"] is not None:
+            raise ValueError("invalid_report_cell")
+        return "suppressed"
+    numerator, denominator = cell["numerator"], cell["denominator"]
+    rate, ci95 = cell["rate"], cell["ci95"]
+    if (
+        cell["suppressed"] is not False
+        or type(numerator) is not int
+        or type(denominator) is not int
+        or not 0 <= numerator <= denominator
+        or denominator == 0
+        or type(ci95) is not list
+        or len(ci95) != 2
+        or any(type(value) not in (int, float) for value in (rate, *ci95))
+        or not all(math.isfinite(value) for value in (rate, *ci95))
+    ):
+        raise ValueError("invalid_report_cell")
+    low, high = ci95
+    return f"{numerator}/{denominator} ({rate:.2%}, 95% CI {low:.2%} to {high:.2%})"
+
+
+def render_ambient_drafts_markdown(report: Mapping[str, Any]) -> str:
+    """Render an ``evaluate_ambient_drafts`` report as a Markdown table.
+
+    The output starts with the evaluation-only notice, followed by one row per
+    slice in the report's fixed order and one column per metric. A published
+    cell reads ``numerator/denominator (rate, 95% CI low to high)``. A suppressed
+    cell reads ``suppressed`` and shows no count, rate or interval, so it can
+    never be mistaken for zero. Only controlled slice and metric codes, counts,
+    rates and intervals are printed, and the same report always renders to the
+    same text.
+
+    Args:
+        report: A report returned by :func:`evaluate_ambient_drafts`.
+
+    Returns:
+        The Markdown text, ending with a newline.
+
+    Raises:
+        ValueError: ``invalid_report_schema`` when the payload is not an ambient
+            draft report of the current schema version, ``invalid_report_cell``
+            when a metric cell is malformed. Messages never echo payload values.
+    """
+    if (
+        not isinstance(report, Mapping)
+        or report.get("schema_version") != SCHEMA_VERSION
+        or report.get("notice") != NOTICE
+        or report.get("reviewer_confirmation_required") is not True
+        or type(report.get("minimum_cell_size")) is not int
+        or not isinstance(report.get("slices"), Mapping)
+        or set(report["slices"]) != set(_SLICE_CODES)
+    ):
+        raise ValueError("invalid_report_schema")
+    lines = [
+        NOTICE,
+        "",
+        f"Minimum cell size: {_minimum(report['minimum_cell_size'])}. Suppressed "
+        "cells hide their counts, rates and intervals.",
+        "",
+        "| Slice | " + " | ".join(metric.capitalize() for metric in _METRICS) + " |",
+        "|---|" + "---:|" * len(_METRICS),
+    ]
+    for code in _SLICE_CODES:
+        metrics = report["slices"][code]
+        if not isinstance(metrics, Mapping) or set(metrics) != set(_METRICS):
+            raise ValueError("invalid_report_schema")
+        cells = " | ".join(_markdown_cell(metrics[metric]) for metric in _METRICS)
+        lines.append(f"| `{code}` | {cells} |")
+    return "\n".join(lines) + "\n"
 
 
 def import_ambient_reviews(
@@ -461,4 +546,5 @@ __all__ = [
     "AmbientFact",
     "evaluate_ambient_drafts",
     "import_ambient_reviews",
+    "render_ambient_drafts_markdown",
 ]

@@ -100,6 +100,47 @@ payloads out of application logs and retain any private review mapping locally.
 Repeated releases over overlapping cohorts need caller-managed privacy controls;
 this suppression policy is not differential privacy.
 
+## Markdown report
+
+`render_ambient_drafts_markdown(report)` turns a report from
+`evaluate_ambient_drafts` into one Markdown table for reviewers. The notice comes
+first, then one row per slice in the fixed report order and one column per
+metric. A published cell reads `numerator/denominator (rate, 95% CI low to high)`.
+A suppressed cell reads `suppressed` and shows no count, rate or interval, so a
+hidden cell is never printed as zero. The same report always renders to the same
+text, and only controlled codes, counts, rates and intervals appear in it.
+
+```python
+from openmed.eval.ambient_drafts import (
+    evaluate_ambient_drafts,
+    render_ambient_drafts_markdown,
+)
+
+print(render_ambient_drafts_markdown(evaluate_ambient_drafts(drafts)))
+```
+
+For five replicated copies of the synthetic `negation_flip` fixture, the table
+starts like this:
+
+```text
+Evaluation only; non-diagnostic. Explicit clinician review is required.
+
+Minimum cell size: 5. Suppressed cells hide their counts, rates and intervals.
+
+| Slice | Omission | Unsupported | Contradiction | Misattribution | Negation |
+|---|---:|---:|---:|---:|---:|
+| `overall` | 5/10 (50.00%, 95% CI 23.66% to 76.34%) | 5/10 (50.00%, 95% CI 23.66% to 76.34%) | 5/10 (50.00%, 95% CI 23.66% to 76.34%) | 0/10 (0.00%, 95% CI 0.00% to 27.75%) | 5/10 (50.00%, 95% CI 23.66% to 76.34%) |
+| `section:subjective` | 5/10 (50.00%, 95% CI 23.66% to 76.34%) | 5/10 (50.00%, 95% CI 23.66% to 76.34%) | 5/10 (50.00%, 95% CI 23.66% to 76.34%) | 0/10 (0.00%, 95% CI 0.00% to 27.75%) | 5/10 (50.00%, 95% CI 23.66% to 76.34%) |
+| `section:objective` | suppressed | suppressed | suppressed | suppressed | suppressed |
+```
+
+Replicated fixtures check the arithmetic and suppression only; they are not a
+clinical sample.
+
+A payload of another schema version, or one changed by hand so that a cell is
+inconsistent, raises `ValueError` with the fixed code `invalid_report_schema` or
+`invalid_report_cell`. The renderer does not change metrics or suppression.
+
 ## Blinded clinician review return format
 
 The importer accepts a mapping with **exactly** `schema_version` and `rows`.
