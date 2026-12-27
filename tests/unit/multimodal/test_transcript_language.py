@@ -307,6 +307,93 @@ def test_local_identifier_invalid_confidence_and_tag_fail_closed():
     assert route(instance, "Hello").reason_code == "text_identifier_failed"
 
 
+def refused(code, action):
+    with pytest.raises(TranscriptLanguageError) as error:
+        action()
+    assert str(error.value) == code
+    assert error.value.__context__ is None
+    assert "synthetic-private-payload" not in repr(error.value)
+
+
+@pytest.mark.parametrize(
+    "start,end",
+    [
+        (True, 2),
+        (0, True),
+        (0.0, 1),
+        (0, "synthetic-private-payload"),
+        (-1, 2),
+        (3, 1),
+        (1, 1),
+    ],
+)
+def test_invalid_detector_spans_are_refused_at_construction(start, end):
+    refused("invalid_detector_span", lambda: TranscriptPHISpan(start, end))
+
+
+@pytest.mark.parametrize(
+    "identifier,candidates",
+    [
+        (SyntheticIdentifier(), ()),
+        (object(), ("en",)),
+        (True, ("en",)),
+        ("synthetic-private-payload", ("en",)),
+    ],
+)
+def test_invalid_text_identifier_or_no_candidates_is_refused(identifier, candidates):
+    refused(
+        "invalid_text_identifier",
+        lambda: TranscriptLanguageRouter(
+            installed_packs=[LANGUAGE_PACK_ADAPTERS.registry.get("en")],
+            detectors={"en": lambda _: ()},
+            text_identifier=identifier,
+            candidate_languages=candidates,
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "code,override",
+    [
+        ("invalid_segment_index", {"segment_index": -1}),
+        ("invalid_segment_index", {"segment_index": True}),
+        ("invalid_segment_index", {"segment_index": "synthetic-private-payload"}),
+        ("invalid_provider_language", {"provider_language": False}),
+        (
+            "invalid_provider_language",
+            {"provider_language": "synthetic-private-payload"},
+        ),
+    ],
+)
+def test_refused_route_arguments_never_reach_local_backends(code, override):
+    calls = []
+
+    class RecordingIdentifier(SyntheticIdentifier):
+        def identify(self, text, candidates):
+            calls.append("identifier")
+            return LanguagePrediction("en", 0.99)
+
+    def detector(text):
+        calls.append("detector")
+        return ()
+
+    instance = router({}, installed=("en",), detectors={"en": detector})
+    instance._identifier = RecordingIdentifier()
+    before = dict(vars(instance))
+    valid = {
+        "segment_index": 0,
+        "text": "synthetic-private-payload",
+        "provider_language": LanguagePrediction("en", 0.99),
+    }
+    refused(code, lambda: instance.route(**{**valid, **override}))
+    assert calls == []
+    assert vars(instance) == before
+    assert "synthetic-private-payload" not in repr(instance) + repr(vars(instance))
+    # Positive control: the same router reaches both backends once arguments pass.
+    assert instance.route(**valid).status == "supported"
+    assert set(calls) == {"identifier", "detector"}
+
+
 def test_pack_catalog_does_not_mean_detector_is_installed():
     with pytest.raises(TranscriptLanguageError, match="^invalid_installed_detectors$"):
         TranscriptLanguageRouter(
