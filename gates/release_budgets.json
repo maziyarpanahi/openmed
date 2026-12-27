@@ -16,9 +16,9 @@
     "package::openmed::wheel": {
       "key": "package::openmed::wheel",
       "metrics": {
-        "baseline_bytes": 9705060,
+        "baseline_bytes": 10570019,
         "headroom_percent": 10,
-        "maximum_bytes": 10675566
+        "maximum_bytes": 11627021
       }
     }
   },

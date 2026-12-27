@@ -226,13 +226,14 @@ def test_restore_rolls_back_to_the_state_the_previous_binary_reads(
 def test_previous_release_binary_behaves_as_declared(
     full_report: RehearsalReport,
 ) -> None:
-    sqlite = _row(full_report, JOURNEY_SQLITE, Scenario.PREVIOUS_BINARY, 4)
+    sqlite = _row(full_report, JOURNEY_SQLITE, Scenario.PREVIOUS_BINARY, 5)
     assert sqlite.outcome is ScenarioOutcome.PASSED
     assert sqlite.evidence == "previous_release_chain"
     assert sqlite.code == "schema_unsupported"
-    postgres = _row(full_report, "journey_postgres", Scenario.PREVIOUS_BINARY, 3)
-    assert postgres.outcome is ScenarioOutcome.PASSED
-    assert postgres.code == "previous_release_reads"
+    # Postgres schema 4 (subject withdrawal) is newer than the previous engine reads.
+    postgres = _row(full_report, "journey_postgres", Scenario.PREVIOUS_BINARY, 4)
+    assert postgres.outcome is ScenarioOutcome.DECLARED
+    assert postgres.code == "schema_unsupported"
     marker = _row(full_report, "journey_artifact_marker", Scenario.PREVIOUS_BINARY, 1)
     assert marker.outcome is ScenarioOutcome.DECLARED
     assert marker.code == "artifact_integrity_failed"
@@ -302,11 +303,11 @@ def test_rehearsal_catches_an_activation_check_that_migrates_restored_state(
     report = rehearse_service_migrations(tmp_path / "ws", components=[JOURNEY_SQLITE])
 
     assert report.gate_state == "blocked"
-    for source in (1, 2, 3):
+    for source in (1, 2, 3, 4):
         row = _row(report, JOURNEY_SQLITE, Scenario.RESTORE_ROLLBACK, source)
         assert row.outcome is ScenarioOutcome.FAILED
         assert row.checks["restored_state_identical"] is False
-    assert _row(report, JOURNEY_SQLITE, Scenario.RESTORE_ROLLBACK, 4).outcome is (
+    assert _row(report, JOURNEY_SQLITE, Scenario.RESTORE_ROLLBACK, 5).outcome is (
         ScenarioOutcome.PASSED
     )
 

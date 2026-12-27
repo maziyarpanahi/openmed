@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
+import logging
 import os
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
@@ -125,6 +127,8 @@ from openmed.structured.decision import (
     DecisionRequest,
     decide,
 )
+from openmed.utils import deprecation as _deprecation
+from openmed.utils.deprecation import deprecated
 from openmed.utils.gateway import normalize_text, validate_language
 from openmed.utils.validation import validate_model_name
 
@@ -522,6 +526,30 @@ def _current_mcp_access_token() -> Any:
     return get_access_token()
 
 
+_BIND_MIGRATION = "a loopback bind behind an authenticated reverse proxy, or stdio"
+
+
+def _is_loopback_bind(host: str) -> bool:
+    if host.lower().rstrip(".") == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        return address.ipv4_mapped.is_loopback
+    return address.is_loopback
+
+
+@deprecated(since="4.3", remove_in="5.0", replacement=_BIND_MIGRATION)
+def _allow_non_loopback_bind() -> None:
+    """Announce the legacy bind behavior once per HTTP server startup."""
+    logging.getLogger(__name__).warning(
+        "mcp_bind_class=non_loopback OpenMed 5.0 will refuse this bind. Use %s.",
+        _BIND_MIGRATION,
+    )
+
+
 def _structured_fastmcp(
     base_class: Any,
     injection_guard: Optional[InjectionGuard] = None,
@@ -539,6 +567,16 @@ def _structured_fastmcp(
     )
 
     class _OpenMedFastMCP(base_class):
+        async def run_streamable_http_async(self) -> None:
+            if not _is_loopback_bind(self.settings.host):
+                _allow_non_loopback_bind()
+            await super().run_streamable_http_async()
+
+        async def run_sse_async(self, mount_path: str | None = None) -> None:
+            if not _is_loopback_bind(self.settings.host):
+                _allow_non_loopback_bind()
+            await super().run_sse_async(mount_path)
+
         async def call_tool(
             self,
             name: str,
@@ -709,6 +747,14 @@ def openmed_extract_pii(
     return validate_registered_tool_output("openmed_extract_pii", response)
 
 
+# MCP fills in every tool argument, so only a non-default value warns.
+@_deprecation.deprecated_parameter(
+    "shift_dates",
+    since="4.3",
+    remove_in="5.0",
+    replacement='method="shift_dates"',
+    ignore_default=True,
+)
 def openmed_deidentify(
     text: str,
     method: str = "mask",
@@ -756,7 +802,11 @@ def openmed_deidentify(
             model_name=payload.model_name,
             confidence_threshold=payload.confidence_threshold,
             keep_year=payload.keep_year,
-            shift_dates=payload.shift_dates,
+            **(
+                {"shift_dates": payload.shift_dates}
+                if payload.shift_dates is not None
+                else {}
+            ),
             date_shift_days=payload.date_shift_days,
             keep_mapping=payload.keep_mapping,
             config=runtime.config,
@@ -776,6 +826,11 @@ def openmed_deidentify(
         payload.keep_alive,
         operation,
     )
+    if shift_dates is not None:
+        response["metadata"] = {
+            **response.get("metadata", {}),
+            "deprecation_notice": _deprecation.SHIFT_DATES_NOTICE,
+        }
     return validate_registered_tool_output("openmed_deidentify", response)
 
 
@@ -2250,6 +2305,9 @@ def _register_prompts(server: Any) -> None:
         )
 
 
+@_deprecation.deprecated_parameter(
+    "auth_config", since="4.3", remove_in="5.0", replacement="authorization_config"
+)
 def create_mcp_server(
     *,
     runtime_provider: Optional[RuntimeProvider] = None,
