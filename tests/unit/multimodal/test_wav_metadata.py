@@ -344,3 +344,70 @@ def test_stdlib_generated_riff_wave_still_works_end_to_end(tmp_path) -> None:
     assert (result.channels, result.sample_rate_hz, result.frame_count) == expected
     assert result.data_byte_count == 0
     assert result.duration_seconds == 0.0
+
+
+@pytest.mark.parametrize(
+    ("formats", "category"),
+    [
+        ([_fmt(), _fmt()], "wav_fmt_chunk_duplicate"),
+        ([_fmt(channels=0)], "wav_format_values_invalid"),
+        ([_fmt(sample_rate=0)], "wav_format_values_invalid"),
+        ([_fmt(block_align=0)], "wav_format_values_invalid"),
+        ([_fmt(bit_depth=0)], "wav_format_values_invalid"),
+    ],
+)
+def test_invalid_format_chunks_have_stable_categories(formats, category):
+    payload = _wav(*(_chunk(b"fmt ", fmt) for fmt in formats), _chunk(b"data", b""))
+    with pytest.raises(WavMetadataError) as raised:
+        read_wav_metadata(payload)
+    assert raised.value.category == str(raised.value) == category
+
+
+@pytest.mark.parametrize("as_text", [True, False], ids=["text", "excess-bytes"])
+def test_invalid_read_contract_is_value_free(as_text):
+    class InvalidReader:
+        def read(self, size):
+            return "unexpected text" if as_text else bytes(size + 1)
+
+    with pytest.raises(WavMetadataError) as raised:
+        read_wav_metadata(InvalidReader())
+    assert raised.value.category == str(raised.value) == "wav_stream_contract_error"
+
+
+@pytest.mark.parametrize("raises", [True, False], ids=["exception", "negative"])
+def test_invalid_stream_position_is_value_free(raises):
+    class InvalidPosition(io.BytesIO):
+        def tell(self):
+            if raises:
+                raise OSError("private position detail")
+            return -1
+
+    with pytest.raises(WavMetadataError) as raised:
+        read_wav_metadata(InvalidPosition())
+    assert raised.value.category == str(raised.value) == "wav_stream_position_error"
+
+
+def test_restore_failure_leaves_stream_open():
+    class RestoreFailure(io.BytesIO):
+        def seek(self, *args):
+            raise OSError("private seek detail")
+
+    payload = _wav(_chunk(b"fmt ", _fmt()), _chunk(b"data", bytes(2)))
+    stream = RestoreFailure(payload)
+    with pytest.raises(WavMetadataError) as raised:
+        read_wav_metadata(stream)
+    assert raised.value.category == str(raised.value) == "wav_stream_restore_error"
+    assert not stream.closed
+    assert stream.read() == bytes(2)
+
+
+def test_read_only_stream_starts_at_current_position():
+    payload = _wav(_chunk(b"fmt ", _fmt()), _chunk(b"data", bytes(2)))
+    stream = io.BytesIO(b"prefix" + payload)
+    stream.seek(len(b"prefix"))
+
+    class ReadOnly:
+        read = stream.read
+
+    assert read_wav_metadata(ReadOnly()).frame_count == 1
+    assert stream.read() == bytes(2)
