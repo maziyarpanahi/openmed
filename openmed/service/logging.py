@@ -14,6 +14,8 @@ from typing import Any, Mapping, Optional, Sequence
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from openmed.utils.deprecation import deprecated
+
 from .request_id import REQUEST_ID_HEADER, request_id_or_generated
 
 ACCESS_LOGGER_NAME = "openmed.service.access"
@@ -62,12 +64,23 @@ class StructuredJsonLogFormatter(logging.Formatter):
         )
 
 
-def service_log_config_from_env() -> ServiceLogConfig:
-    """Return service logging settings from environment variables."""
+def _service_log_config_from_env() -> ServiceLogConfig:
+    """Implement ``service_log_config_from_env`` without the deprecation warning."""
     return ServiceLogConfig(
         level=_parse_log_level(os.getenv(SERVICE_LOG_LEVEL_ENV_VAR)),
         fmt=_parse_log_format(os.getenv(SERVICE_LOG_FORMAT_ENV_VAR)),
     )
+
+
+@deprecated(
+    since="4.3",
+    remove_in="5.0",
+    replacement="openmed.core.settings_registry.setting_declarations and openmed config service-check",
+    once=True,
+)
+def service_log_config_from_env() -> ServiceLogConfig:
+    """Return service logging settings from environment variables."""
+    return _service_log_config_from_env()
 
 
 def current_request_id() -> Optional[str]:
@@ -155,7 +168,7 @@ class CorrelationIdMiddleware:
         minimal_log_paths: Sequence[str] = (),
     ) -> None:
         self.app = app
-        self.log_config = log_config or service_log_config_from_env()
+        self.log_config = log_config or _service_log_config_from_env()
         self.logger = logging.getLogger(ACCESS_LOGGER_NAME)
         self.logger.setLevel(self.log_config.level)
         self.minimal_log_paths = frozenset(minimal_log_paths)
@@ -407,12 +420,12 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
 
     from .request_limits import (
         ServerConnectionLimits,
-        server_connection_limits_from_env,
+        _server_connection_limits_from_env,
     )
 
     parser = argparse.ArgumentParser(description=__doc__)
     try:
-        defaults = server_connection_limits_from_env()
+        defaults = _server_connection_limits_from_env()
     except ValueError as exc:
         parser.error(str(exc))
     parser.add_argument("app", nargs="?", default="openmed.service.app:app")

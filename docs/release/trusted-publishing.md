@@ -69,7 +69,10 @@ under the existing unscoped npm name `openmed`.
 - `js/openmedkit-web/package.json`, `openmed/__about__.py`, and the `v*` tag must
   contain the same semantic version.
 - The `npm-verify` job uses Node.js 24, installs only from the committed lockfile,
-  rejects any npm audit finding, builds both ESM and CommonJS distributions,
+  rejects any npm audit finding in the shipped dependency tree
+  (`npm audit --omit=dev --audit-level=low`), rejects high or critical findings
+  in the build-only tooling that never enters the tarball
+  (`npm audit --audit-level=high`), builds both ESM and CommonJS distributions,
   typechecks the public API, runs the Web runtime tests, and inspects the package
   tarball.
 - PyPI and npm publication both depend on the Python provenance job and the npm
@@ -82,6 +85,11 @@ under the existing unscoped npm name `openmed`.
   `npm publish --ignore-scripts --access public --provenance` uploads the package
   without running lifecycle hooks in the credential-bearing step. Provenance
   links the package to the tag workflow and source commit.
+- Before the upload, the job reads the package's current `latest` dist-tag and
+  passes `--tag` from `scripts/release/npm_dist_tag.py`. A version at or above
+  `latest` keeps `latest`. A patch for an older line, such as 4.3.5 after
+  4.4.0, publishes under `maintenance-4.3` so `latest` stays on the newest
+  line. The REST client job applies the same rule.
 - Recovery dispatches query an existing npm version before publishing.
   An existing package is skipped only when its registry `gitHead` matches the
   immutable tag and its downloaded tarball contents match a fresh tag build;

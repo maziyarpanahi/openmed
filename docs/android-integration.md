@@ -322,11 +322,12 @@ replacements, and the store gains format-aware entry points that delegate to
 | `OpenMedModelStore.mlxModelCacheState(repoID, revision, cacheDirectory)` | `OpenMedModelStore.artifactCacheState(ref, cacheDirectory)` |
 | `OpenMedMLXModelCacheState` | `ArtifactCacheState` |
 
-The deprecated members keep compiling. `downloadMLXModel` still returns a
-directory that already carries the legacy ready marker and otherwise throws
-`UnsupportedOperationException`. Legacy scaffold directories that would resolve
-outside the cache root, including through a symlink, now raise
-`IllegalArgumentException`, and the state queries report them as `missing`.
+Removal is scheduled for 5.0. The deprecated members compile with warnings in
+4.x. `downloadMLXModel` still returns a directory that already carries the
+legacy ready marker and otherwise throws `UnsupportedOperationException`.
+Legacy scaffold directories that would resolve outside the cache root,
+including through a symlink, now raise `IllegalArgumentException`, and the
+state queries report them as `missing`.
 
 ## Task packs
 
@@ -969,3 +970,12 @@ KVM-accelerated `ubuntu-latest` runners:
 - [Export Toolchains, Artifact Licenses and Redistribution](security/export-redistribution.md)
   lists the runtime libraries the AAR brings into an app, their licenses, and
   the ML Kit posture.
+
+### Display crisis guidance offline
+
+Pass the configured locale and an explicit host signal to
+`CrisisRouting().route(locale, signal)`. When it returns a notice, show
+`text` before results and render the resource labels as optional links.
+An unknown locale still returns emergency guidance. The library returns data
+without starting an Android intent. To replace entries for selected locales,
+pass a local JSON string in the Python resource-table format as `overrideJson`.
