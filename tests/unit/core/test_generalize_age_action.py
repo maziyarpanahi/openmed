@@ -28,26 +28,25 @@ from openmed.core.policy_diff import diff_policies
 from openmed.core.policy_lint import lint_policy
 from openmed.core.redaction_strength import action_strength
 from openmed.core.schemas.span import ACTION_GENERALIZE, ACTION_VALUES
+from openmed.core.streaming import StreamingDeidentifier
 from openmed.processing.outputs import EntityPrediction, PredictionResult
 from openmed.structured.hierarchies import functions as hierarchy_functions
 
 SAFE_HARBOR = "hipaa_safe_harbor"
 
 
-def _run(
-    text: str,
-    surfaces: list[tuple[str, str]],
-    *,
-    policy: object = SAFE_HARBOR,
-    **run_kwargs: object,
-):
-    """Run the pipeline with a stub detector returning ``(surface, label)``."""
+def _pipeline(
+    surfaces: list[tuple[str, str]], *, policy: object = SAFE_HARBOR
+) -> Pipeline:
+    """Return a pipeline whose stub detector finds each ``(surface, label)``."""
 
     def detector(text: str, **kwargs: object) -> PredictionResult:
         entities = []
         cursor = 0
         for surface, label in surfaces:
-            start = text.index(surface, cursor)
+            start = text.find(surface, cursor)
+            if start < 0:
+                continue
             cursor = start + len(surface)
             entities.append(
                 EntityPrediction(
@@ -69,7 +68,18 @@ def _run(
         model_detector=detector,
         policy=policy,
         use_safety_sweep=False,
-    ).run(text, method="mask", **run_kwargs)
+    )
+
+
+def _run(
+    text: str,
+    surfaces: list[tuple[str, str]],
+    *,
+    policy: object = SAFE_HARBOR,
+    **run_kwargs: object,
+):
+    """Run the stub pipeline over ``text`` with the ``mask`` method."""
+    return _pipeline(surfaces, policy=policy).run(text, method="mask", **run_kwargs)
 
 
 def _actions(result) -> dict[str, str | None]:
@@ -100,6 +110,14 @@ def _actions(result) -> dict[str, str | None]:
         ("65-70", AGE_OUTCOME_UNPARSEABLE, None),
         ("92.5", AGE_OUTCOME_UNPARSEABLE, None),
         ("3 years 2 months", AGE_OUTCOME_UNPARSEABLE, None),
+        ("18 months", AGE_OUTCOME_KEPT, "18 months"),
+        ("1100 months", AGE_OUTCOME_UNPARSEABLE, None),
+        ("ninety", AGE_OUTCOME_UNPARSEABLE, None),
+        ("one hundred and 3", AGE_OUTCOME_UNPARSEABLE, None),
+        ("9 decades", AGE_OUTCOME_UNPARSEABLE, None),
+        ("93 (ninety-three)", AGE_OUTCOME_UNPARSEABLE, None),
+        ("九十3岁", AGE_OUTCOME_UNPARSEABLE, None),
+        ("90+", AGE_OUTCOME_TOP_BAND, "90+"),
         ("", AGE_OUTCOME_UNPARSEABLE, None),
     ],
 )
@@ -108,6 +126,23 @@ def test_generalize_age_span(surface: str, outcome: str, rendered: str | None) -
 
     assert result.outcome == outcome
     assert result.text == rendered
+
+
+@pytest.mark.parametrize(
+    ("surface", "before", "after"),
+    [
+        ("9", " ", "6"),
+        ("6-year-old", "9", " "),
+        ("10", " ", "3"),
+        (" 9", "a", "6"),
+        ("3岁", "十", " "),
+    ],
+)
+def test_partial_number_is_unparseable(surface: str, before: str, after: str) -> None:
+    result = generalize_age_span(surface, before=before, after=after)
+
+    assert result.outcome == AGE_OUTCOME_UNPARSEABLE
+    assert result.text is None
 
 
 def test_text_and_structured_layers_share_one_top_band() -> None:
@@ -236,6 +271,31 @@ def test_unparseable_age_falls_back_to_mask() -> None:
         assert leaked not in result.redacted_text
 
 
+@pytest.mark.parametrize(
+    ("text", "surfaces", "expected"),
+    [
+        ("A 96-year-old man.", ["9"], "A [AGE]6-year-old man."),
+        ("A 96-year-old man.", ["6-year-old"], "A 9[AGE] man."),
+        ("Aged 103 today.", ["10", "3"], "Aged [AGE][AGE] today."),
+    ],
+)
+def test_partly_detected_age_falls_back_to_mask(
+    text: str, surfaces: list[str], expected: str
+) -> None:
+    result = _run(text, [(surface, "AGE") for surface in surfaces])
+
+    assert result.redacted_text == expected
+    assert set(_actions(result).values()) == {"mask"}
+
+
+def test_generalized_text_does_not_change_on_a_second_run() -> None:
+    first = _run("A 93-year-old woman.", [("93", "AGE")]).redacted_text
+
+    assert first == "A 90+-year-old woman."
+    assert _run(first, [("90", "AGE")]).redacted_text == first
+    assert _run(first, [("90+-year-old", "AGE")]).redacted_text == first
+
+
 def test_generalize_on_an_unsupported_label_falls_back_to_mask() -> None:
     payload = {
         "schema_version": 1,
@@ -294,3 +354,19 @@ def test_generalized_ages_never_enter_the_reidentification_mapping() -> None:
     assert sorted(mapping.values()) == ["ninety-one", "ninety-two"]
     # Masked fallbacks stay unique so the mapping remains reversible.
     assert len(mapping) == 2
+
+
+def test_streaming_applies_the_rule_and_keeps_ages_out_of_the_mapping() -> None:
+    streamer = StreamingDeidentifier(
+        pipeline=_pipeline([("93", "AGE"), ("54", "AGE"), ("ninety-one", "AGE")]),
+        keep_mapping=True,
+    )
+
+    events = []
+    for chunk in ("Ages 9", "3, 54", " and ninety-one."):
+        events.extend(streamer.feed(chunk))
+    events.extend(streamer.flush())
+
+    output = "".join(event.redacted_text for event in events)
+    assert output.startswith("Ages 90+, 54 and [AGE")
+    assert list((events[-1].mapping or {}).values()) == ["ninety-one"]

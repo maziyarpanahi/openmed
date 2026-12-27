@@ -2229,10 +2229,6 @@ def _build_deidentification_result(
                     entity_method == "format_preserve"
                     and _format_preserve_uses_mask_fallback(entity, anonymizer, lang)
                 )
-                or (
-                    _entity_policy_action(entity) == ACTION_GENERALIZE
-                    and _generalize_entity(entity) is None
-                )
             ):
                 entity_type_counts[entity.entity_type] = (
                     entity_type_counts.get(entity.entity_type, 0) + 1
@@ -2243,7 +2239,7 @@ def _build_deidentification_result(
 
     for entity in redaction_entities:
         if _entity_policy_action(entity) == ACTION_GENERALIZE:
-            generalized = _generalize_entity(entity)
+            generalized = _generalize_entity(entity, text)
             if generalized is not None:
                 # Generalization is one-way by design: the span keeps its
                 # offsets and action record but never enters the
@@ -2397,13 +2393,14 @@ def _entity_redaction_method(
     return fallback
 
 
-def _generalize_entity(entity: PIIEntity) -> Optional[tuple[str, str]]:
+def _generalize_entity(entity: PIIEntity, document: str) -> Optional[tuple[str, str]]:
     """Return ``(applied_action, text)`` for a ``generalize`` policy action.
 
     Only ``AGE`` spans are supported. Ages 89 and below are kept, ages 90 and
     above render the Safe Harbor top band. ``None`` means the span cannot be
     generalized (another label, a mixed-label union, or an age that cannot be
-    read) and the caller must mask it.
+    read, including a span that covers only part of a number in ``document``)
+    and the caller must mask it.
     """
     if _is_mixed_label_union(entity):
         return None
@@ -2411,7 +2408,11 @@ def _generalize_entity(entity: PIIEntity) -> Optional[tuple[str, str]]:
 
     if (entity.canonical_label or normalize_label(entity.entity_type)) != AGE:
         return None
-    result = generalize_age_span(entity.original_text or entity.text)
+    result = generalize_age_span(
+        entity.original_text or entity.text,
+        before=document[max(entity.start - 1, 0) : entity.start],
+        after=document[entity.end : entity.end + 1],
+    )
     if result.text is None:
         return None
     if result.outcome == AGE_OUTCOME_KEPT:

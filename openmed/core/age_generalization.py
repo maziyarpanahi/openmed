@@ -11,6 +11,7 @@ fall back to a stronger action.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Final
 
@@ -26,6 +27,9 @@ AGE_OUTCOME_TOP_BAND: Final = "top_band"
 AGE_OUTCOME_UNPARSEABLE: Final = "unparseable"
 
 _NUMBER_RE: Final = re.compile(r"\d+")
+#: English words that change the value of a digit next to them, as in
+#: ``"one hundred and 3"`` or ``"9 decades"``.
+_NUMBER_WORD_RE: Final = re.compile(r"ninety|hundred|decade|score", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -41,15 +45,27 @@ class AgeGeneralization:
     text: str | None
 
 
-def generalize_age_span(text: str) -> AgeGeneralization:
+def _is_numeric(char: str) -> bool:
+    """Return whether ``char`` has a numeric value in any script."""
+    return unicodedata.numeric(char, None) is not None
+
+
+def generalize_age_span(
+    text: str, *, before: str = "", after: str = ""
+) -> AgeGeneralization:
     """Apply the Safe Harbor age rule to the surface text of an ``AGE`` span.
 
     The span must contain exactly one number in ``0..AGE_MAX``. Spans with no
-    digits (``"ninety-three"``), several numbers (``"65-70"``, ``"2.5"``), or
-    an implausible value are unparseable; the rule never guesses.
+    digits (``"ninety-three"``), several numbers (``"65-70"``, ``"2.5"``),
+    another numeral or number word next to the digits (``"one hundred and
+    3"``), or an implausible value are unparseable; the rule never guesses. A
+    span that covers only part of a number (``"9"`` in ``"96-year-old"``) is
+    unparseable too, because the visible digits are not the age.
 
     Args:
         text: Surface text of the detected span, such as ``"93-year-old"``.
+        before: Document character directly before the span, if any.
+        after: Document character directly after the span, if any.
 
     Returns:
         The outcome and the replacement text. Ages 89 and below return the
@@ -62,6 +78,15 @@ def generalize_age_span(text: str) -> AgeGeneralization:
     if len(matches) != 1:
         return AgeGeneralization(AGE_OUTCOME_UNPARSEABLE, None)
     match = matches[0]
+    prefix, suffix = text[: match.start()], text[match.end() :]
+    if any(_is_numeric(char) for char in prefix + suffix):
+        return AgeGeneralization(AGE_OUTCOME_UNPARSEABLE, None)
+    if _NUMBER_WORD_RE.search(text):
+        return AgeGeneralization(AGE_OUTCOME_UNPARSEABLE, None)
+    if (not prefix and before and _is_numeric(before)) or (
+        not suffix and after and _is_numeric(after)
+    ):
+        return AgeGeneralization(AGE_OUTCOME_UNPARSEABLE, None)
     try:
         age = int(match.group())
     except ValueError:
@@ -70,10 +95,12 @@ def generalize_age_span(text: str) -> AgeGeneralization:
         return AgeGeneralization(AGE_OUTCOME_UNPARSEABLE, None)
     if age < AGE_TOP_THRESHOLD:
         return AgeGeneralization(AGE_OUTCOME_KEPT, text)
-    return AgeGeneralization(
-        AGE_OUTCOME_TOP_BAND,
-        text[: match.start()] + AGE_TOP_BAND + text[match.end() :],
-    )
+    # Text that already carries the band (``"90+"``) must not gain a second
+    # plus sign when it is de-identified again.
+    band = AGE_TOP_BAND
+    if (suffix or after).startswith("+"):
+        band = band.removesuffix("+")
+    return AgeGeneralization(AGE_OUTCOME_TOP_BAND, prefix + band + suffix)
 
 
 __all__ = [

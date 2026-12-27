@@ -62,9 +62,10 @@ HIPAA Safe Harbor age rule, 45 CFR 164.514(b)(2)(i)(C): an age of 89 or below
 stays in the text, and an age of 90 or above is rendered as the `90+` top band
 shared with the structured age hierarchy (`93-year-old` becomes
 `90+-year-old`). A span is generalized only when it contains exactly one
-number in `0..150`. Any other span, and any other label configured with
-`generalize`, is masked, so the action never keeps text it cannot read. The
-span record reports the applied action: `keep`, `generalize`, or `mask`.
+number in `0..150`. Any other span is masked, including a spelled-out age, a
+range, and a span that covers only part of a number. Any other label configured
+with `generalize` is masked too, so the action never keeps text it cannot read.
+The span record reports the applied action: `keep`, `generalize`, or `mask`.
 Generalized ages are never written to the re-identification mapping. The
 bundled `hipaa_safe_harbor` profile uses `generalize` for `AGE`.
 
