@@ -5,6 +5,12 @@ for local image understanding. It loads no models, decodes no images, downloads
 nothing and adds no dependencies. Backend implementations belong in `mlx`,
 `coreml`, `onnx` or `torch`, rather than vision orchestration.
 
+Run the [synthetic provider example](https://github.com/maziyarpanahi/openmed/blob/master/examples/multimodal/edge_vlm_synthetic_provider.py)
+with `python examples/multimodal/edge_vlm_synthetic_provider.py` from the
+repository root with Pillow installed. It creates a tiny PNG in memory,
+demonstrates the review gate and a low-quality abstention, and prints only
+the two metadata reports.
+
 This is a non-diagnostic draft contract. Every result binds the mandatory notice
 and `review_required: true`; `reviewed_text(reviewer_confirmed=True)` requires
 explicit human confirmation. Outputs must never automatically trigger clinical
