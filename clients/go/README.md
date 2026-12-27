@@ -1,5 +1,10 @@
 # OpenMed Go REST Client
 
+The hand-written REST client is deprecated in 4.3. For the 5.0 migration,
+use a client generated from the OpenAPI contract for your service version.
+The migration guide describes which application settings to carry over.
+[Generated client migration](https://github.com/maziyarpanahi/openmed/blob/master/docs/migration.md#generated-clients)
+
 Dependency-light Go client for the OpenMed REST service. It is built entirely on
 the standard library (`net/http`) with **no third-party dependencies**, and it
 tracks the operations and request schemas published in the committed OpenAPI
@@ -62,7 +67,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("service:", health.Service, "version:", health.Version)
+	fmt.Println("service:", health.Service, "status:", health.Status)
 
 	// Analyze clinical text.
 	strategy := openmed.AggregationSimple
@@ -125,6 +130,20 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Println("decision state:", decision.State, "choice:", decision.Choice)
+
+	// The same route accepts an OpenAI-compatible Decisions body and answers
+	// in that shape. Model must name the model the service decides with.
+	answers, err := client.OpenAIDecisions(ctx, openmed.OpenAIDecisionsRequest{
+		Model: "openmed/deterministic-fixed-option",
+		Input: "Synthetic review priority is urgent.",
+		Questions: []openmed.JSONObject{
+			{"type": "predicate", "name": "urgent"},
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("answers:", len(answers.Answers), "review:", answers.OpenMed["review"])
 
 	// Inspect loaded models and unload one.
 	loaded, err := client.LoadedModels(ctx)
@@ -275,6 +294,7 @@ non-nil redirect policy when that forwarding behavior is deliberate.
 | `CreateJob` | `POST /jobs` |
 | `GetJob` | `GET /jobs/{job_id}` |
 | `StartSMARTBackendIngestion` | `POST /fhir/smart-backend/ingestions` |
+| `StartSMARTBackendIngestionWithIdempotencyKey` | `POST /fhir/smart-backend/ingestions` with `Idempotency-Key` |
 | `SMARTBackendIngestionStatus` | `GET /fhir/smart-backend/ingestions/{job_id}` |
 | `SMARTBackendIngestionSummary` | `GET /fhir/smart-backend/ingestions/{job_id}/summary` |
 
@@ -291,6 +311,12 @@ go vet ./...
 go test ./...
 gofmt -l .   # must print nothing
 ```
+
+Runnable examples for `New`, `Client.Deidentify`, `Client.DeidentifyStream`
+and `AsAPIError` live in `example_test.go`. They call an in-process
+`httptest` server that returns synthetic JSON, so they need no running service.
+They appear in the rendered package documentation (pkg.go.dev or `pkgsite`) and
+are checked by `go test` against their `// Output:` blocks.
 
 The module is pure Go with no cgo. On toolchains where the host linker rejects
 the default external link (for example a Homebrew Go build paired with a newer

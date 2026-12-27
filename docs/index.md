@@ -7,14 +7,13 @@ infrastructure. This documentation keeps copied snippets and workflows close
 at hand: each section is Markdown-first, searchable, and optimized for quick
 scanning or copy/paste into notebooks.
 
-The OpenMed `3.3.0` candidate keeps multilingual privacy patterns, native
-calendars and surrogates, synthetic clinical dataset tooling, and optional
-local GLiFormer, GLiNER2.5, GLiClass and decision-server backends. These
-runtime and data-generation capabilities are primarily Python APIs; existing
-Swift, Kotlin/Android, JavaScript and service contracts retain their documented
-platform coverage. Review the [3.1-to-3.2 migration guide](migration/3.1-to-3.2.md)
-for the Python 3.11 minimum, rendering requirements and decision schema
-compatibility. Low-resource cohort languages remain experimental until their
+OpenMed 4.3.0 is the long-term-support line for regulated deployments. Every
+capability declares its intended use and regulatory tier, evidence packs bind it
+to signed validation evidence that verifies offline, and restricted capabilities
+need an explicit clinician scope on every runtime. See the
+[4.2-to-4.3 migration guide](migration/4.2-to-4.3.md) for the deprecations that
+announce each planned 5.0 change.
+Low-resource cohort languages remain experimental until their
 independent review and graduation gates pass.
 New-model training and checkpoint publication are optional research, not feature
 or SDK-release prerequisites. The candidate combines policy-aware de-identification,
@@ -95,11 +94,12 @@ configuration, zero-shot GLiNER workflows, and advanced processing helpers.
 
 ## Latest release highlights
 
-OpenMed 3.3.0 adds bounded local media intake, source-linked multimodal evidence, offline streaming speech, consent-bound ambient drafts, and non-diagnostic waveform review. The [multimodal overview](multimodal/index.md) shows where each Python, Apple, Android and service workflow applies.
-
-- [OpenMed 3.3.0 Release Notes](./release/v3.3.0.md) – local multimodal workflows, platform scope and intended installation coordinates.
-- [OpenMed 3.3.0 Migration Guide](./migration/3.2-to-3.3.md) – versioned media contracts, local providers and review boundaries.
-- [OpenMed 3.2.0 Release Notes](./release/v3.2.0.md) – the previous stable release.
+- [OpenMed 4.3.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#430---2026-12-22) – intended-use declarations, validation evidence packs and the 4.3 LTS line.
+- [OpenMed 4.2.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#420---2026-12-19) – experimental private learning, FHIR reference-server suite and injection cue packs.
+- [OpenMed 4.1.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#410---2026-12-06) – task packs, capability discovery and cross-runtime contracts.
+- [OpenMed 4.0.0 Release Notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#400---2026-11-25) – service job recovery, portable runtimes, and installation coordinates.
+- [OpenMed 4.0.0 Migration Guide](./migration/3.3-to-4.0.md) – breaking changes for service clients and native applications.
+- [OpenMed 3.3.0 Release Notes](./release/v3.3.0.md) – previous stable release with local multimodal workflows.
 - [OpenMed 2.5.0 Release Notes](./release/v2.5.0.md) – historical coverage and installation coordinates.
 - [OpenMed 2.0.0 Release Notes](./release/v2.0.0.md) – historical major-version contract and v2 baseline.
 - [OpenMed 1.9.1 Release Notes](./release/v1.9.1.md) – historical Swift packaging, Android release hardening, and dependency-security fixes for the final 1.9 patch.
@@ -115,7 +115,7 @@ OpenMed 3.3.0 adds bounded local media intake, source-linked multimodal evidence
 
 1. [Quick Start](./getting-started.md) – fastest path to a working environment plus a copy/paste script.
 2. [Feature Map](./feature-map.md) – see how every capability maps back to the code.
-3. [OpenMed 3.3.0 Migration Guide](./migration/3.2-to-3.3.md) – review contract changes and validation requirements before upgrading.
+3. [OpenMed 4.3.0 Migration Guide](./migration/4.2-to-4.3.md) – review contract changes and validation requirements before upgrading.
 4. Core guides:
     - [Analyze Text Helper](./analyze-text.md) for single-call inference.
     - [REST Service (MVP)](./rest-service.md) for Dockerized HTTP endpoints.

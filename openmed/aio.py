@@ -25,6 +25,8 @@ from typing import (
     cast,
 )
 
+from .utils import deprecation as _deprecation
+
 if TYPE_CHECKING:
     from .core import ModelLoader, OpenMedConfig
     from .core.audit import AuditReport
@@ -80,6 +82,7 @@ async def aextract_pii(
     lid_model: Optional["TokenLIDHook"] = None,
     transliterated_name_config: Any = None,
     budget: Optional[RequestBudget] = None,
+    subject_scope_fingerprint: Optional[str] = None,
 ) -> PredictionResult:
     """Extract PII without blocking the current event loop."""
     return await _run_sync(
@@ -105,9 +108,16 @@ async def aextract_pii(
         lid_model=lid_model,
         transliterated_name_config=transliterated_name_config,
         budget=budget,
+        subject_scope_fingerprint=subject_scope_fingerprint,
     )
 
 
+@_deprecation.deprecated_parameter(
+    "shift_dates",
+    since="4.3",
+    remove_in="5.0",
+    replacement='method="shift_dates"',
+)
 async def adeidentify(
     text: str | bytes | bytearray | memoryview,
     method: DeidentificationMethod = "mask",
@@ -143,8 +153,12 @@ async def adeidentify(
     cache_results: bool = False,
     max_cache_entries: int = 128,
     budget: Optional[RequestBudget] = None,
+    subject_scope_fingerprint: Optional[str] = None,
 ) -> DeidentificationResult | "AuditReport":
     """De-identify text without blocking the current event loop."""
+    # Forward the deprecated ``shift_dates`` alias only when the caller set it,
+    # so method-only calls stay free of its deprecation warning.
+    alias = {} if shift_dates is None else {"shift_dates": shift_dates}
     return await _run_sync(
         "deidentify",
         text,
@@ -152,17 +166,17 @@ async def adeidentify(
         model_name,
         confidence_threshold,
         keep_year,
-        shift_dates,
-        date_shift_days,
-        patient_key,
-        date_shift_max_days,
-        date_shift_secret,
-        keep_mapping,
-        config,
-        use_smart_merging,
-        lang,
-        normalize_accents,
-        use_safety_sweep,
+        **alias,
+        date_shift_days=date_shift_days,
+        patient_key=patient_key,
+        date_shift_max_days=date_shift_max_days,
+        date_shift_secret=date_shift_secret,
+        keep_mapping=keep_mapping,
+        config=config,
+        use_smart_merging=use_smart_merging,
+        lang=lang,
+        normalize_accents=normalize_accents,
+        use_safety_sweep=use_safety_sweep,
         consistent=consistent,
         seed=seed,
         locale=locale,
@@ -180,6 +194,7 @@ async def adeidentify(
         cache_results=cache_results,
         max_cache_entries=max_cache_entries,
         budget=budget,
+        subject_scope_fingerprint=subject_scope_fingerprint,
     )
 
 
@@ -209,6 +224,7 @@ async def aanalyze_text(
     assert_context: bool = False,
     cache_results: bool = False,
     max_cache_entries: int = 128,
+    subject_scope_fingerprint: Optional[str] = None,
     **pipeline_kwargs: Any,
 ) -> Union[AnalyzeResult, str, List[Dict[str, Any]]]:
     """Analyze text without blocking the current event loop."""
@@ -238,6 +254,7 @@ async def aanalyze_text(
         assert_context=assert_context,
         cache_results=cache_results,
         max_cache_entries=max_cache_entries,
+        subject_scope_fingerprint=subject_scope_fingerprint,
         **pipeline_kwargs,
     )
 

@@ -99,3 +99,55 @@ vault store under its own key-custody and governance controls.
 
 - Identity verification of the requester is out of scope.
 - Automated cross-system data discovery outside OpenMed is out of scope.
+
+## Coordinating local withdrawal
+
+An application can register its local store adapters with
+`openmed.compliance.withdrawal.WithdrawalCoordinator`. Supply a keyed subject
+reference digest. Calling `withdraw(subject_ref_digest)` previews the counts
+and computes a confirmation token. After reviewing the preview, pass the same
+digest and `confirmation=plan.confirmation_token` to apply and verify the
+selected records. A change in membership or revision requires a fresh plan.
+
+Adapters bind their selection digest to the affected records and check it again
+under the store's mutation lock before erasure. Receipts identify the stores
+by code and report counts, including unattributable holdings. A partial receipt
+identifies which stores still need verification. Training and private-round
+withdrawal use their own workflows.
+
+For the in-memory result cache, pass the same `subject_scope_fingerprint` to
+cached extraction, redaction or analysis calls. Use a caller-derived opaque
+SHA-256 or HMAC-SHA-256 digest. Register
+`openmed.core.result_cache.SharedResultCacheParticipant()` with
+`WithdrawalCoordinator({ParticipantCode.RESULT_CACHE: participant})`. It
+follows the shared cache even when a call with a different `max_cache_entries`
+replaces it, and verification always checks the cache SDK calls currently use.
+Register a `ResultCache` instance directly only for a cache your code owns.
+Untagged entries contribute to the unattributable count.
+The confirmed operation removes only that subject's entries. Writes started
+before a withdrawal cannot reinsert an old result through the SDK.
+
+
+Register `VaultWithdrawalParticipant(vault, identifiers)` from
+`openmed.compliance.dsar` under `ParticipantCode.SURROGATE_VAULT`. Use the
+DSAR package's `subject_ref` for preview and confirmation. Selection matches
+the full label, language and keyed identifier used by the export. The adapter
+persists a file-backed vault even when automatic saves are disabled.
+Verification also requires the vault lookup to find no surrogate for each
+identifier. A holding stored under an older key derivation, which the export
+does not list, therefore keeps the receipt partial instead of reporting success.
+
+For an associated AES-SIV reversible mapping, pass
+`encrypted_mapping=(path, crypto)` with the controller's `SurrogateVaultCrypto`
+instance. Only exact surrogate/source pairs belonging to selected vault
+holdings are removed. Mirrored copies count once with their vault holdings.
+Keep the file-backed vault under a single writer during withdrawal, as for
+other mutations of a live vault object.
+
+For live ambient capture, register an `AmbientWithdrawalParticipant` under
+`ParticipantCode.AMBIENT_SESSIONS`. Register a separate instance under
+`VOICE_EMBEDDINGS` for embedding owners. Call `participant.register(subject_digest, owner)`
+when creating each session. A confirmed withdrawal closes every matching owner,
+releases the registry's references and prevents new registrations for that
+withdrawn digest. `participant.receipts(subject_digest)` exposes controlled
+states and counts. Declared external copies keep the coordinator receipt partial.

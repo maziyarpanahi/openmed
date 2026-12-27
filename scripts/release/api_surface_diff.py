@@ -54,12 +54,22 @@ class Symbol:
     deprecated: bool = False
     fingerprint: str = ""
     source_target: str | None = None
+    deprecated_parameters: tuple[str, ...] = ()
+    since: str | None = None
+    remove_in: str | None = None
+    replacement: str | None = None
 
     def public_dict(self) -> dict[str, object]:
         """Return the stable JSON representation without matching internals."""
 
         payload = asdict(self)
         payload.pop("fingerprint")
+        if not self.deprecated_parameters:
+            payload.pop("deprecated_parameters")
+        if not self.deprecated:
+            payload.pop("since", None)
+            payload.pop("remove_in", None)
+            payload.pop("replacement", None)
         return payload
 
 
@@ -407,14 +417,80 @@ def _render_signature(
     return signature
 
 
+def _callee_name(expression: ast.expr | None) -> str | None:
+    target = expression.func if isinstance(expression, ast.Call) else expression
+    if isinstance(target, ast.Name):
+        return target.id
+    if isinstance(target, ast.Attribute):
+        return target.attr
+    return None
+
+
 def _is_deprecated(decorators: Iterable[ast.expr]) -> bool:
+    return any(_callee_name(decorator) == "deprecated" for decorator in decorators)
+
+
+def _deprecated_parameters(
+    decorators: Iterable[ast.expr], parameters: Sequence[Parameter]
+) -> tuple[str, ...]:
+    marked = {
+        decorator.args[0].value
+        for decorator in decorators
+        if isinstance(decorator, ast.Call)
+        and _callee_name(decorator) == "deprecated_parameter"
+        and decorator.args
+        and isinstance(decorator.args[0], ast.Constant)
+        and isinstance(decorator.args[0].value, str)
+    }
+    return tuple(parameter.name for parameter in parameters if parameter.name in marked)
+
+
+def _deprecated_module_target(expression: ast.expr | None) -> str | None:
+    if (
+        not isinstance(expression, ast.Call)
+        or _callee_name(expression) != "deprecated_module"
+    ):
+        return None
+    for keyword in expression.keywords:
+        if (
+            keyword.arg == "replacement"
+            and isinstance(keyword.value, ast.Constant)
+            and isinstance(keyword.value.value, str)
+        ):
+            return keyword.value.value
+    return None
+
+
+def _extract_deprecation(
+    decorators: Iterable[ast.expr],
+) -> tuple[bool, str | None, str | None, str | None]:
     for decorator in decorators:
-        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        is_call = isinstance(decorator, ast.Call)
+        target = decorator.func if is_call else decorator
+        is_deprecated_target = False
         if isinstance(target, ast.Name) and target.id == "deprecated":
-            return True
-        if isinstance(target, ast.Attribute) and target.attr == "deprecated":
-            return True
-    return False
+            is_deprecated_target = True
+        elif isinstance(target, ast.Attribute) and target.attr == "deprecated":
+            is_deprecated_target = True
+
+        if is_deprecated_target:
+            since: str | None = None
+            remove_in: str | None = None
+            replacement: str | None = None
+            if is_call:
+                for kw in decorator.keywords:
+                    if kw.arg in ("since", "remove_in", "replacement"):
+                        if isinstance(kw.value, ast.Constant) and isinstance(
+                            kw.value.value, str
+                        ):
+                            if kw.arg == "since":
+                                since = kw.value.value
+                            elif kw.arg == "remove_in":
+                                remove_in = kw.value.value
+                            elif kw.arg == "replacement":
+                                replacement = kw.value.value
+            return True, since, remove_in, replacement
+    return False, None, None, None
 
 
 def _fingerprint(node: ast.AST, kind: str) -> str:
@@ -456,6 +532,9 @@ def _function_symbol(
 ) -> Symbol:
     parameters = _parameters(node.args, drop_first=drop_first)
     kind = "async_function" if isinstance(node, ast.AsyncFunctionDef) else "function"
+    deprecated, since, remove_in, replacement = _extract_deprecation(
+        node.decorator_list
+    )
     return Symbol(
         name=f"{module}.{qualname}",
         module=module,
@@ -463,8 +542,12 @@ def _function_symbol(
         kind=kind,
         signature=_render_signature(parameters, node.returns),
         parameters=parameters,
-        deprecated=_is_deprecated(node.decorator_list),
+        deprecated=deprecated,
         fingerprint=_fingerprint(node, kind),
+        deprecated_parameters=_deprecated_parameters(node.decorator_list, parameters),
+        since=since,
+        remove_in=remove_in,
+        replacement=replacement,
     )
 
 
@@ -502,11 +585,45 @@ def _self_attributes(node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
     return attributes
 
 
-def _class_symbols(node: ast.ClassDef, module: str) -> dict[str, Symbol]:
+def _same_module_bases(
+    node: ast.ClassDef, classes: Mapping[str, ast.ClassDef]
+) -> tuple[ast.ClassDef, ...]:
+    """Return base classes defined in the same module, nearest first.
+
+    A public class keeps the public members it inherits, even when they live on
+    a private helper base. Bases are walked depth-first, left to right, which
+    matches the method resolution order for the single-inheritance chains the
+    package uses. Bases imported from other modules stay opaque.
+    """
+
+    order: list[ast.ClassDef] = []
+    seen = {node.name}
+
+    def visit(current: ast.ClassDef) -> None:
+        for base in current.bases:
+            if (
+                isinstance(base, ast.Name)
+                and base.id in classes
+                and base.id not in seen
+            ):
+                seen.add(base.id)
+                order.append(classes[base.id])
+                visit(classes[base.id])
+
+    visit(node)
+    return tuple(order)
+
+
+def _class_symbols(
+    node: ast.ClassDef,
+    module: str,
+    bases: Sequence[ast.ClassDef] = (),
+) -> dict[str, Symbol]:
     constructor = next(
         (
             statement
-            for statement in node.body
+            for owner in (node, *bases)
+            for statement in owner.body
             if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef))
             and statement.name == "__init__"
         ),
@@ -517,6 +634,9 @@ def _class_symbols(node: ast.ClassDef, module: str) -> dict[str, Symbol]:
     if constructor is not None:
         parameters = _parameters(constructor.args, drop_first=True)
         signature = _render_signature(parameters, constructor.returns)
+    deprecated, since, remove_in, replacement = _extract_deprecation(
+        node.decorator_list
+    )
     class_name = f"{module}.{node.name}"
     symbols = {
         class_name: Symbol(
@@ -526,8 +646,16 @@ def _class_symbols(node: ast.ClassDef, module: str) -> dict[str, Symbol]:
             kind="class",
             signature=signature,
             parameters=parameters,
-            deprecated=_is_deprecated(node.decorator_list),
+            deprecated=deprecated,
             fingerprint=_fingerprint(node, "class"),
+            deprecated_parameters=(
+                _deprecated_parameters(constructor.decorator_list, parameters)
+                if constructor is not None and parameters is not None
+                else ()
+            ),
+            since=since,
+            remove_in=remove_in,
+            replacement=replacement,
         )
     }
     instance_attributes: set[str] = set()
@@ -560,6 +688,8 @@ def _class_symbols(node: ast.ClassDef, module: str) -> dict[str, Symbol]:
                         module=module,
                         qualname=f"{node.name}.{name}",
                         kind="attribute",
+                        deprecated=isinstance(statement.value, ast.Call)
+                        and _callee_name(statement.value) == "deprecated_attribute",
                         fingerprint=_fingerprint(statement, "attribute"),
                     )
     for name in sorted(instance_attributes):
@@ -576,6 +706,20 @@ def _class_symbols(node: ast.ClassDef, module: str) -> dict[str, Symbol]:
                 ).hexdigest(),
             ),
         )
+    for base in bases:
+        base_prefix = f"{module}.{base.name}."
+        for full_name, member in _class_symbols(base, module).items():
+            if not full_name.startswith(base_prefix):
+                continue
+            suffix = full_name[len(base_prefix) :]
+            symbols.setdefault(
+                f"{class_name}.{suffix}",
+                replace(
+                    member,
+                    name=f"{class_name}.{suffix}",
+                    qualname=f"{node.name}.{suffix}",
+                ),
+            )
     return symbols
 
 
@@ -633,6 +777,12 @@ def _module_symbols(
         )
 
     local: dict[str, Symbol] = {}
+    deprecated_module_target: str | None = None
+    classes = {
+        statement.name: statement
+        for statement in tree.body
+        if isinstance(statement, ast.ClassDef)
+    }
     for statement in tree.body:
         if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
             if not selected_root(statement.name):
@@ -641,7 +791,9 @@ def _module_symbols(
         elif isinstance(statement, ast.ClassDef):
             if not selected_root(statement.name):
                 continue
-            class_symbols = _class_symbols(statement, module)
+            class_symbols = _class_symbols(
+                statement, module, _same_module_bases(statement, classes)
+            )
             local[statement.name] = class_symbols[f"{module}.{statement.name}"]
             for full_name, symbol in class_symbols.items():
                 if full_name != f"{module}.{statement.name}":
@@ -685,6 +837,10 @@ def _module_symbols(
             )
             for target in targets:
                 for name in _assigned_names(target):
+                    if name == "__getattr__":
+                        deprecated_module_target = _deprecated_module_target(
+                            statement.value
+                        )
                     if name == "__all__" or not selected_root(name):
                         continue
                     if fingerprint is None:
@@ -714,6 +870,21 @@ def _module_symbols(
             fingerprint=hashlib.sha256(f"import:{target}".encode()).hexdigest(),
             source_target=target,
         )
+
+    if deprecated_module_target is not None:
+        for name in exports or ():
+            if name.startswith("_") or name in local:
+                continue
+            target = f"{deprecated_module_target}.{name}"
+            local[name] = Symbol(
+                name=f"{module}.{name}",
+                module=module,
+                qualname=name,
+                kind="import",
+                deprecated=True,
+                fingerprint=hashlib.sha256(f"import:{target}".encode()).hexdigest(),
+                source_target=target,
+            )
 
     selected: dict[str, Symbol] = {}
     names = (
@@ -791,16 +962,16 @@ def _resolve_imported_symbols(surface: Mapping[str, Symbol]) -> dict[str, Symbol
             target = resolved.get(symbol.source_target)
             if target is None or target.kind == "import":
                 continue
-            enriched = Symbol(
+            enriched = replace(
+                target,
                 name=symbol.name,
                 module=symbol.module,
                 qualname=symbol.qualname,
-                kind=target.kind,
-                signature=target.signature,
-                parameters=target.parameters,
-                deprecated=target.deprecated,
-                fingerprint=target.fingerprint,
+                deprecated=symbol.deprecated or target.deprecated,
                 source_target=symbol.source_target,
+                since=target.since,
+                remove_in=target.remove_in,
+                replacement=target.replacement,
             )
             if enriched != symbol:
                 updates[enriched.name] = enriched
@@ -813,16 +984,16 @@ def _resolve_imported_symbols(surface: Mapping[str, Symbol]) -> dict[str, Symbol
                 alias_name = alias_prefix + suffix
                 updates.setdefault(
                     alias_name,
-                    Symbol(
+                    replace(
+                        member,
                         name=alias_name,
                         module=symbol.module,
                         qualname=f"{symbol.qualname}.{suffix}",
-                        kind=member.kind,
-                        signature=member.signature,
-                        parameters=member.parameters,
-                        deprecated=member.deprecated,
-                        fingerprint=member.fingerprint,
+                        deprecated=symbol.deprecated or member.deprecated,
                         source_target=member.name,
+                        since=member.since,
+                        remove_in=member.remove_in,
+                        replacement=member.replacement,
                     ),
                 )
         if not updates:
@@ -967,11 +1138,22 @@ def diff_surfaces(
     for name in sorted(before_names & after_names):
         old = before[name]
         new = after[name]
-        if new.deprecated and not old.deprecated:
+        announced_parameters = tuple(
+            f"parameter {parameter!r} was deprecated"
+            for parameter in new.deprecated_parameters
+            if parameter not in old.deprecated_parameters
+        )
+        if (new.deprecated and not old.deprecated) or announced_parameters:
             deprecated.append(
-                Change(change="deprecated", symbol=name, before=old, after=new)
+                Change(
+                    change="deprecated",
+                    symbol=name,
+                    before=old,
+                    after=new,
+                    details=announced_parameters,
+                    replacement=new.replacement,
+                )
             )
-            continue
         reasons = _narrowing_reasons(old, new)
         if reasons:
             breaking.append(
@@ -988,9 +1170,20 @@ def diff_surfaces(
     for name in sorted(added.keys() - renamed_new):
         symbol = added[name]
         if symbol.deprecated:
-            deprecated.append(Change(change="deprecated", symbol=name, after=symbol))
+            deprecated.append(
+                Change(
+                    change="deprecated",
+                    symbol=name,
+                    after=symbol,
+                    replacement=symbol.replacement,
+                )
+            )
         else:
             added_changes.append(Change(change="added", symbol=name, after=symbol))
+            if symbol.deprecated_parameters:
+                deprecated.append(
+                    Change(change="deprecated", symbol=name, after=symbol)
+                )
 
     return ApiSurfaceDiff(
         before_ref=before_ref,

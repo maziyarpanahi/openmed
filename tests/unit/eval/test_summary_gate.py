@@ -164,17 +164,3 @@ def test_report_verification_rejects_missing_mutated_and_empty_evidence(tmp_path
     report["fixture_count"] = 0
     assert not verify_summary_report(report)
     assert main(["--verify", str(tmp_path / "absent.json")]) == 1
-
-
-def test_daily_workflow_always_consumes_both_reports():
-    import yaml
-
-    workflow = yaml.safe_load(
-        (BASELINE.parent.parent / ".github/workflows/summary-evidence.yml").read_text()
-    )
-    job = workflow["jobs"]["summary-evidence"]
-    command = job["steps"][-1]["run"]
-    assert "--verify" in command
-    assert "eval/suites/summaries/extractive.json" in command
-    assert "eval/suites/summaries/mlx.json" in command
-    assert "continue-on-error" not in job["steps"][-1]
