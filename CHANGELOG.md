@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [4.3.0] - 2026-12-22
+## [4.3.0] - 2026-12-28
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
 4.x. Every capability now carries a reviewed intended-use declaration and

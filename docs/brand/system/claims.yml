@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "generated_at": "2026-12-22",
+  "generated_at": "2026-12-28",
   "generation": {
     "command": "python scripts/brand/update_claims.py --write",
     "network": "forbidden",
@@ -16,11 +16,11 @@
       "display": "OpenMed SDK 4.3.0",
       "definition": "Version declared by openmed/__about__.py.",
       "source": "openmed/__about__.py",
-      "as_of": "2026-12-22",
+      "as_of": "2026-12-28",
       "owner": "repository-owner",
       "public_wording": "OpenMed SDK 4.3.0",
       "qualification": "Package version, not proof of PyPI publication.",
-      "review_by": "2027-03-24",
+      "review_by": "2027-03-30",
       "follow_up_by": null
     },
     "github_stars_snapshot": {
