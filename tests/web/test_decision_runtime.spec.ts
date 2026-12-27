@@ -247,3 +247,60 @@ test("configuration, identity, policy and profiles are validated", () => {
     "<<LABEL>>a<<LABEL>>b<<SEP>>Classify.Text.",
   );
 });
+
+test("calibration profiles round-trip and reject invalid fields without echoing values", () => {
+  const profile = {
+    calibration_id: "openmed.tests.roundtrip",
+    version: "2.3.4",
+    method: "deterministic_margin",
+    minimum_confidence: 0.78,
+    minimum_margin: 0.12,
+    multi_label_threshold: 0.49,
+    in_domain_digest: `sha256:${"ab".repeat(32)}`,
+    out_of_domain_digest: `sha256:${"cd".repeat(32)}`,
+  };
+  const validated = validateDecisionCalibrationProfile(profile);
+  assert.deepEqual(validated, profile);
+  assert.notEqual(validated, profile);
+
+  function rejects(value: unknown, description: string) {
+    assert.throws(
+      () => validateDecisionCalibrationProfile(value),
+      (error: unknown) => {
+        assert.ok(error instanceof DecisionRuntimeError);
+        assert.equal(error.kind, "invalid_configuration");
+        assert.equal(error.reason, "calibration_profile_invalid");
+        assert.equal(error.message, "invalid_configuration:calibration_profile_invalid");
+        const fields = value && typeof value === "object" ? Object.values(value) : [value];
+        const stack = error.stack ?? "";
+        for (const field of fields) {
+          assert.ok(!stack.includes(String(field)), description);
+        }
+        return true;
+      },
+      description,
+    );
+  }
+
+  const { method, ...missing } = profile;
+  rejects(missing, "missing method");
+  rejects({ ...profile, extra: "unexpected-field" }, "extra key");
+  for (const value of [null, [method], "profile-string"]) {
+    rejects(value, "non-record");
+  }
+  for (const field of ["calibration_id", "method"]) {
+    rejects({ ...profile, [field]: "uncontrolled identifier!" }, field);
+  }
+  rejects({ ...profile, version: "bad.42" }, "invalid version");
+  rejects({ ...profile, version: "87.91" }, "two-part version");
+  for (const field of ["minimum_confidence", "minimum_margin", "multi_label_threshold"]) {
+    for (const value of [NaN, Infinity, -0.1, 1.1, "0.45"]) {
+      rejects({ ...profile, [field]: value }, `${field}: ${value}`);
+    }
+  }
+  for (const field of ["in_domain_digest", "out_of_domain_digest"]) {
+    for (const value of ["ab".repeat(32), `sha256:${"AB".repeat(32)}`, "sha256:abc", null]) {
+      rejects({ ...profile, [field]: value }, field);
+    }
+  }
+});
