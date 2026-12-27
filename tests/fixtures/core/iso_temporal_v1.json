@@ -1,0 +1,172 @@
+{
+  "date": {
+    "valid": [
+      {
+        "input": "2040-02-29",
+        "expected": {
+          "year": 2040,
+          "month": 2,
+          "day": 29
+        }
+      },
+      {
+        "input": "0001-01-01",
+        "expected": {
+          "year": 1,
+          "month": 1,
+          "day": 1
+        }
+      }
+    ],
+    "invalid": [
+      "２０４０-02-29",
+      "2041-02-29",
+      "2040-02-29\n",
+      "2040-2-29",
+      "2040-02-29T00",
+      "11111111111111111111111111111111111111111",
+      123,
+      null
+    ]
+  },
+  "datetime": {
+    "valid": [
+      {
+        "input": "2040-02-29",
+        "expected": {
+          "year": 2040,
+          "month": 2,
+          "day": 29,
+          "hour": 0,
+          "minute": 0,
+          "second": 0,
+          "microsecond": 0,
+          "offset_minutes": null
+        }
+      },
+      {
+        "input": "2040-02-29T09Z",
+        "expected": {
+          "year": 2040,
+          "month": 2,
+          "day": 29,
+          "hour": 9,
+          "minute": 0,
+          "second": 0,
+          "microsecond": 0,
+          "offset_minutes": 0
+        }
+      },
+      {
+        "input": "2040-02-29t10:11:12.3-03:30",
+        "expected": {
+          "year": 2040,
+          "month": 2,
+          "day": 29,
+          "hour": 10,
+          "minute": 11,
+          "second": 12,
+          "microsecond": 300000,
+          "offset_minutes": -210
+        }
+      },
+      {
+        "input": "2040-02-29 23:59:59.000001+05:45",
+        "expected": {
+          "year": 2040,
+          "month": 2,
+          "day": 29,
+          "hour": 23,
+          "minute": 59,
+          "second": 59,
+          "microsecond": 1,
+          "offset_minutes": 345
+        }
+      }
+    ],
+    "invalid": [
+      "2041-02-29T07",
+      "2040-02-29X01",
+      "2040-02-29T２１:00",
+      "2040-02-29T24:00",
+      "2040-02-29T23:59:60",
+      "2040-02-29T12:30+24:00",
+      "2040-02-29T12:00-05:60",
+      "2040-02-29T12:00:01.1234567",
+      "2040-02-29T12:00\n",
+      "2040-02-29T09:01+0100",
+      "2040-02-29T10:30:00.",
+      "11111111111111111111111111111111111111111",
+      123,
+      null
+    ]
+  },
+  "time": {
+    "valid": [
+      {
+        "input": "00",
+        "expected": {
+          "hour": 0,
+          "minute": 0,
+          "second": 0,
+          "microsecond": 0,
+          "offset_minutes": null
+        }
+      },
+      {
+        "input": "09:25z",
+        "expected": {
+          "hour": 9,
+          "minute": 25,
+          "second": 0,
+          "microsecond": 0,
+          "offset_minutes": 0
+        }
+      },
+      {
+        "input": "23:59:59.999999",
+        "expected": {
+          "hour": 23,
+          "minute": 59,
+          "second": 59,
+          "microsecond": 999999,
+          "offset_minutes": null
+        }
+      },
+      {
+        "input": "01:02:03.4-00:30",
+        "expected": {
+          "hour": 1,
+          "minute": 2,
+          "second": 3,
+          "microsecond": 400000,
+          "offset_minutes": -30
+        }
+      },
+      {
+        "input": "12+05:30",
+        "expected": {
+          "hour": 12,
+          "minute": 0,
+          "second": 0,
+          "microsecond": 0,
+          "offset_minutes": 330
+        }
+      }
+    ],
+    "invalid": [
+      "２１:00",
+      "24:00",
+      "23:59:60",
+      "12:30+24:00",
+      "12:00-05:60",
+      "12:00:01.1234567",
+      "12:00\n",
+      "09:01+0100",
+      "10:30:00.",
+      "11111111111111111111111111111111111111111",
+      123,
+      null
+    ]
+  }
+}
