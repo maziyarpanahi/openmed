@@ -37,7 +37,7 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Any, Final
 
-from openmed.compliance.audit_chain import AuditRecord, HashChainAuditLog
+from openmed.compliance.audit_chain import AuditRecord, _ComplianceRecordLog
 from openmed.core.audit import stable_hash
 from openmed.core.errors import LegacyRootedError
 from openmed.training.federated_update_metadata import FederatedUpdateMetadata
@@ -1037,7 +1037,7 @@ def verify_disclosure(
 # ---------------------------------------------------------------------------
 
 
-class _ContributionChain(HashChainAuditLog):
+class _ContributionChain(_ComplianceRecordLog):
     """Hash-chained audit log anchored at a ledger-specific genesis digest."""
 
     def __init__(self, genesis_digest: str) -> None:

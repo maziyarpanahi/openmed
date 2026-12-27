@@ -300,3 +300,84 @@ When adding new features, consider tests for:
 - Zero-shot adapters (BIO/BILOU conversions).
 
 Following this checklist keeps the docs accurate and the automation pipelines green.
+
+### Offline credentialed de-identification evaluation
+
+The user guide for this runner is
+[Run the credentialed i2b2 de-identification benchmark](evaluation/credentialed-i2b2.md). This section
+covers the contributor workflow.
+
+Point `OPENMED_I2B2_PATH` at your authorized local i2b2 de-identification XML
+directory (2006 or 2014). Pre-cache the fast tokenizer, configuration and
+safetensors weights for the token classifier before entering the offline
+environment. Run the command with a new filename outside Git worktrees.
+
+```sh
+openmed eval credentialed --suite i2b2 --year 2014 --model org/model \
+  --revision main --output /private/results/report.json
+```
+
+The command resolves the revision from the local model cache and scores long
+records in overlapping windows on CPU. The output includes the DUA name,
+corpus edition, dataset digest, model ID, SHA-256 of the resolved commit ID
+and suppressed per-label aggregate metrics. Predictions stay in memory. A
+cache miss returns exit code 2 with `model_not_cached`. Keep real results
+under the applicable data-use agreement.
+
+Sign the observed G1a recall decision with a locally held raw 32-byte Ed25519
+seed. The model identifier must match the aggregate. The command compares
+each assessed label's observed recall with the release floor and reports its
+descriptive 95% Wilson lower bound. Suppressed and absent labels appear under
+`not_assessed`. Certification requires every G1a label to be assessed: a
+failing label, any unassessed label or an empty assessment returns a signed
+`NOT_CERTIFIED` decision and exit code 1. Invalid inputs return exit code 2.
+
+```sh
+openmed eval certify-g1a --aggregate /private/results/report.json --model org/model \
+  --private-key-file /private/keys/reviewer.seed > /private/results/certification.json
+```
+
+To check a received certification offline, obtain the trusted signer's raw
+32-byte public key separately. Run `openmed eval verify-g1a certification.json
+--public-key-file reviewer.pub`. The verifier checks the bundled JSON schema,
+SHA-256 digest, Ed25519 signature, per-label arithmetic and overall decision.
+A verified `NOT_CERTIFIED` result is a valid signed failure. The verifier
+returns exit code 0 for either valid decision and 2 on invalid input.
+
+The status generator reads signed certification JSON files from
+`docs/leaderboard/credentialed/`. Set `OPENMED_G1A_PUBLIC_KEY_FILE` to the
+separately trusted raw reviewer public key before regeneration and docs builds.
+Only place results there when authorized to publish them. Every row reports
+the minimum observed recall across assessed labels and lists unassessed labels.
+
+Version 2 certifications include false-positive counts and precision for each
+assessed G1a label. Precision is null when the model returned zero predictions
+for that label. The recall floor alone determines the certification decision.
+The offline runner records `transformers-simple-v1` for its token aggregation
+profile. Older aggregates without profile metadata use `unspecified`. Signed
+version 1 recall-only reports remain verifiable.
+
+For a locally authorized CEGS N-GRID 2016 de-identification export, set
+`OPENMED_CEGS_NGRID_PATH` to its JSON/JSONL, XML, or paired BRAT source and
+select `--suite cegs-ngrid-2016`. The suite fixes the edition to 2016. Its
+aggregate identifies the corpus as `cegs-n-grid` and records the DBMI /
+CEGS N-GRID access terms.
+
+
+For a paired comparison, repeat `--format` with `onnx-fp32`, `onnx-fp16`,
+`onnx-int8`, `mlx-fp`, `mlx-4bit`, or `mlx-8bit`. A bare format selects
+the cached reference snapshot. For a separate cached export, specify
+`--format onnx-int8=org/model-onnx@<40-character-commit>`. The export
+manifest must identify the same source repository and resolved reference
+commit. Pre-cache the appropriate tokenizer, weights, and runtime.
+
+The runner scores each variant on the same records and reports candidate
+recall minus reference recall for each unsuppressed label. A negative
+delta means measured recall loss. The reference uses the transformers
+`simple` aggregation, while ONNX and MLX variants use OpenMed's runtime
+decoders, so a delta covers the whole runtime path, not numeric precision
+alone. To isolate quantization, compare a quantized variant with its
+full-precision export, such as `onnx-int8` with `onnx-fp32`. A skipped
+variant carries a reason (e.g. `model_not_cached`,
+`source_revision_unverified`, or `runtime_unavailable`), with no inferred
+delta. This command neither downloads nor exports models.

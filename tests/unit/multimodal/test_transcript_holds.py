@@ -23,6 +23,8 @@ from openmed.multimodal.transcript_holds import (
     classify_critical_token,
 )
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 FIXTURE = Path(__file__).parents[2] / "fixtures/multimodal/transcript_hold_cases.json"
 CASES = json.loads(FIXTURE.read_text())["cases"]
 REF = TokenIdentity(1, 0)

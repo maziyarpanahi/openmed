@@ -42,6 +42,7 @@ _DISCLAIMER_MODULE = Path("openmed/clinical/__init__.py")
 _DISCLAIMER_CONSTANT = "OPENMED_CLINICAL_DISCLAIMER"
 _DEFAULT_GATE_SIGNING_KEY = "openmed-release-gate-local-key"
 _DEFAULT_READINESS_SIGNING_KEY = "openmed-release-readiness-local-key"
+_LTS_PATCH_VERSION = re.compile(r"4\.3\.([1-9][0-9]*)")
 _V31_SECURITY_REMOVALS = frozenset(
     f"{namespace}.{field}"
     for namespaces, fields in (
@@ -238,6 +239,7 @@ def _check_api_compat(
     *,
     version: str,
     migration_guide: Path,
+    lts_baseline: str | None = None,
 ) -> GateCheck:
     path = _resolve_path(repo_root, report_path)
     if not path.is_file():
@@ -254,6 +256,8 @@ def _check_api_compat(
         breaking = summary.get("breaking")
         if type(breaking) is not int or breaking < 0:
             raise ValueError("missing breaking-change count")
+        if lts_baseline is not None:
+            return _check_lts_api_compat(path, data, summary, lts_baseline, breaking)
         reviewed_breaking: list[str] = []
         reviewed_security: list[str] = []
         if breaking:
@@ -351,6 +355,89 @@ def _check_api_compat(
         )
 
 
+def _check_lts_api_compat(
+    path: Path,
+    data: Mapping[str, Any],
+    summary: Mapping[str, Any],
+    baseline: str,
+    breaking: int,
+) -> GateCheck:
+    evidence = {"report_hash": _file_hash(path), "breaking": breaking}
+    if data.get("before_ref") != baseline:
+        return GateCheck(
+            "api_compat",
+            False,
+            reason="LTS API evidence must compare against the SDK baseline tag",
+            details={**evidence, "reason_code": "lts_api_baseline_mismatch"},
+        )
+    added = summary.get("added")
+    before = summary.get("before_symbols")
+    after = summary.get("after_symbols")
+    if any(type(count) is not int or count < 0 for count in (added, before, after)):
+        raise ValueError("missing LTS API addition or symbol counts")
+    # Newly exported symbols that are already deprecated may only appear in
+    # the deprecations list. The symbol totals still record those additions.
+    added = max(added, after - before)
+    evidence.update(added=added)
+    if added or breaking:
+        return GateCheck(
+            "api_compat",
+            False,
+            reason="LTS patches require zero API additions and breaking changes",
+            details={
+                **evidence,
+                "reason_code": "lts_api_break" if breaking else "lts_api_addition",
+            },
+        )
+    return GateCheck("api_compat", True, details=evidence)
+
+
+def _check_lts_patch(repo_root: Path, version: str, baseline: str | None) -> GateCheck:
+    gate = "lts_patch"
+    match = _LTS_PATCH_VERSION.fullmatch(version)
+    if match is None:
+        return GateCheck(
+            gate,
+            False,
+            reason="LTS readiness requires a 4.3 patch version after 4.3.0",
+            details={"reason_code": "lts_invalid_version"},
+        )
+    expected = f"v4.3.{int(match[1]) - 1}"
+    if baseline != expected:
+        return GateCheck(
+            gate,
+            False,
+            reason=f"LTS readiness requires baseline {expected}",
+            details={"reason_code": "lts_baseline_mismatch", "expected": expected},
+        )
+    changelog = repo_root / "CHANGELOG.md"
+    try:
+        text = changelog.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        text = ""
+    sections = [
+        section
+        for section in re.split(r"^##[ \t]+", text, flags=re.MULTILINE)[1:]
+        if section.startswith(f"[{version}]")
+    ]
+    if len(sections) != 1:
+        return GateCheck(
+            gate,
+            False,
+            reason="CHANGELOG.md needs exactly one entry for the LTS patch candidate",
+            details={"reason_code": "lts_invalid_changelog_section"},
+        )
+    # Any heading that starts with "Added", such as "Added (SDK)", is a feature.
+    if re.search(r"^###[ \t]+Added\b", sections[0], re.M | re.I):
+        return GateCheck(
+            gate,
+            False,
+            reason="LTS patch changelog contains an Added section",
+            details={"reason_code": "lts_changelog_added"},
+        )
+    return GateCheck(gate, True, details={"baseline": expected})
+
+
 def _check_disclaimer(repo_root: Path) -> GateCheck:
     path = repo_root / _DISCLAIMER_MODULE
     if not path.is_file():
@@ -369,6 +456,34 @@ def _check_disclaimer(repo_root: Path) -> GateCheck:
         )
 
     value = _literal_assignment(tree, _DISCLAIMER_CONSTANT)
+    # Follow the known catalog re-export in the candidate checkout without
+    # importing candidate code. Older releases define the literal in place.
+    if (
+        value is None
+        and any(
+            isinstance(node, ast.ImportFrom)
+            and node.level == 0
+            and node.module == "openmed.core.disclaimer"
+            and any(
+                alias.name == _DISCLAIMER_CONSTANT and alias.asname is None
+                for alias in node.names
+            )
+            for node in tree.body
+        )
+        and not any(
+            isinstance(node, ast.Name)
+            and node.id == _DISCLAIMER_CONSTANT
+            and isinstance(node.ctx, (ast.Store, ast.Del))
+            for node in ast.walk(tree)
+        )
+    ):
+        catalog = repo_root / "openmed" / "core" / "disclaimer.py"
+        try:
+            value = _literal_assignment(
+                ast.parse(catalog.read_text(encoding="utf-8")), _DISCLAIMER_CONSTANT
+            )
+        except (OSError, UnicodeError, SyntaxError):
+            value = None
     if not isinstance(value, str) or not value.strip():
         return GateCheck(
             "clinical_disclaimer",
@@ -449,7 +564,7 @@ def _catalog_metadata_changes(previous: bytes, current: bytes) -> dict[str, list
     if before.keys() != after.keys():
         raise ValueError("model inventory changed")
     metadata: dict[str, list[str]] = {}
-    allowed = {"languages", "script_coverage"}
+    allowed = {"languages", "script_coverage", *_INTENDED_USE_KEYS}
     for model_id, row in before.items():
         updated = after[model_id]
         if _canonical_json(
@@ -491,11 +606,38 @@ def _catalog_metadata_changes(previous: bytes, current: bytes) -> dict[str, list
                     not in {"supported", "unsupported", "unclaimed"}
                 ):
                     raise ValueError("script metrics changed")
+        if changed & _INTENDED_USE_KEYS:
+            _check_intended_use_backfill(row, updated)
         if changed:
             metadata[model_id] = sorted(changed)
     if not metadata:
         raise ValueError("unexplained model evidence rewrite")
     return metadata
+
+
+_INTENDED_USE_KEYS = frozenset({"capability", "regulatory_tier"})
+
+
+def _check_intended_use_backfill(
+    row: Mapping[str, Any], updated: Mapping[str, Any]
+) -> None:
+    """Allow a first intended-use declaration, never a reclassification.
+
+    An SDK release may record what an unchanged model is for: a registered
+    capability code and the regulatory tier that code declares. Changing a
+    classification a row already carries is a model-governance decision and
+    needs the signed model gates instead.
+    """
+
+    from openmed.core.intended_use import load_intended_use_registry
+
+    if any(row.get(key) is not None for key in _INTENDED_USE_KEYS):
+        raise ValueError("intended-use classification changed")
+    capability, tier = updated.get("capability"), updated.get("regulatory_tier")
+    declarations = load_intended_use_registry().declarations
+    declaration = declarations.get(capability) if isinstance(capability, str) else None
+    if declaration is None or tier != declaration.regulatory_tier.value:
+        raise ValueError("unregistered or inconsistent intended-use declaration")
 
 
 def _summary_policy_added(previous: bytes, current: bytes) -> bool:
@@ -656,6 +798,7 @@ def evaluate_readiness(
     signing_key: bytes | str | None = None,
     key_id: str | None = None,
     sdk_baseline: str | None = None,
+    lts: bool = False,
 ) -> ReadinessReport:
     """Evaluate all release requirements and return a signed report.
 
@@ -671,6 +814,7 @@ def evaluate_readiness(
         key_id: Identifier recorded with the readiness signature.
         sdk_baseline: Stable tag for an SDK-only release with unchanged model artifacts,
             pointer targets, and retained evidence. Omit for model release gates.
+        lts: Enforce patch-only release rules for the 4.3 SDK line.
 
     Returns:
         A signed, PHI-free readiness report.
@@ -699,10 +843,14 @@ def evaluate_readiness(
             Path(api_compat_report),
             version=version,
             migration_guide=Path(migration_guide),
+            lts_baseline=sdk_baseline if lts else None,
         ),
         _check_disclaimer(root),
         _check_e2e_golden(root, Path(e2e_report)),
     )
+    if lts:
+        baseline = sdk_baseline if gate_report is None else None
+        checks += (_check_lts_patch(root, version, baseline),)
     report = ReadinessReport(
         version=version,
         decision=READY if all(check.passed for check in checks) else NOT_READY,
@@ -723,6 +871,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--sdk-baseline",
         help="Stable baseline tag for SDK-only model continuity checks.",
+    )
+    parser.add_argument(
+        "--lts",
+        action="store_true",
+        help="Apply the 4.3 LTS patch release policy.",
     )
     parser.add_argument(
         "--migration-guide",
@@ -771,6 +924,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         signing_key=args.signing_key,
         key_id=args.key_id,
         sdk_baseline=args.sdk_baseline,
+        lts=args.lts,
     )
     rendered = json.dumps(report.to_dict(), indent=2, sort_keys=True) + "\n"
     if args.output is not None:
