@@ -179,6 +179,7 @@
   "default_action": "mask",
   "default_action_bias": "mask",
   "excluded_features": [
+    "age_generalization",
     "forced_cascade_execution",
     "language_specific_thresholds",
     "safety_sweep",
@@ -214,7 +215,7 @@
   "reversible_id": false,
   "safety_sweep_mandatory": true,
   "schema_version": 1,
-  "source_sha256": "f2c1f69408e93e8ebeabc3d314a6e35c0c8c4e7e86897d09ac8a0771bcec356d",
+  "source_sha256": "459648cb8eb8a9b4b636c4fc7c224287e835ac4887132a8e9527694dfc9a205e",
   "strict_no_leak": false,
   "surrogate": {
     "algorithm": "openmed.portable_surrogate.hmac_sha256",

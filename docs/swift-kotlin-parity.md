@@ -398,7 +398,8 @@ Projection notes:
 
 - Python projects `DeidentificationResult` through
   `from_deidentification_result`. Methods outside the profile, such as
-  `shift_dates` and `format_preserve`, are rejected rather than mapped.
+  `shift_dates`, `format_preserve`, and `generalize`, are rejected rather than
+  mapped.
   Python mask placeholders name the canonical label (`[PERSON]`), matching the
   kits; the portable policy vectors below compare the shared decision engine
   byte for byte.
@@ -461,6 +462,11 @@ algorithm versions, its required capabilities, and the Python-only features it
 omits (`excluded_features`, for example `safety_sweep`,
 `forced_cascade_execution`, `language_specific_thresholds`, and
 `realistic_surrogates`).
+
+The Python `generalize` action is one of these features
+(`age_generalization`). The kits do not implement the Safe Harbor age rule, so
+`generalize` is lowered to `mask`: under `hipaa_safe_harbor`, Python keeps an age
+of 89 or below and writes older ages as `90+`, and every kit masks all ages.
 
 `--check` (the default) fails when any kit copy is missing, stale, or
 unexpected, or when a vector expectation drifts. It runs in the `lint` job of

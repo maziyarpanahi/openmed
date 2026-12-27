@@ -183,7 +183,8 @@ def test_shared_enums_use_schema_values() -> None:
 
     for name in ("CanonicalLabel", "PolicyLabel", "SpanAction"):
         assert f"enum class OpenMedContract{name}(val value: String) {{" in source
-    assert '    FORMAT_PRESERVE("format_preserve");' in source
+    assert '    FORMAT_PRESERVE("format_preserve"),' in source
+    assert '    GENERALIZE("generalize");' in source
     assert '    CONFIG_ENVIRONMENT("config+environment");' in source
     assert "val defaultAction: OpenMedContractSpanAction," in source
 

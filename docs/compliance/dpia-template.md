@@ -111,7 +111,7 @@ report. A profile is a technical control, not a legal conclusion.
 
 | Exact policy literal | OpenMed posture | Deployment decision |
 |---|---|---|
-| `hipaa_safe_harbor` | Masks configured identifier and clinical labels; `keep_mapping=False` and `reversible_id=False`. It does not establish GDPR anonymization. | [Used / not used; why] |
+| `hipaa_safe_harbor` | Masks configured identifier and clinical labels, keeps ages of 89 and below, and writes older ages as `90+`; `keep_mapping=False` and `reversible_id=False`. It does not establish GDPR anonymization. | [Used / not used; why] |
 | `gdpr_pseudonymization` | Replaces identifiers with reversible pseudonyms; `keep_mapping=True` and `reversible_id=True`. Pseudonymized data remains personal data. | [Used / not used; why] |
 
 - Selected literal: `[hipaa_safe_harbor or gdpr_pseudonymization]`

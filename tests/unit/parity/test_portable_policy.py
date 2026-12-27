@@ -132,7 +132,14 @@ def test_ir_preserves_python_actions_thresholds_and_metadata(name: str) -> None:
     policy = portable.load_portable_policy(name)
     document = json.loads(RESOURCES[f"{name}.json"])
 
-    assert dict(policy.actions) == dict(profile.actions)
+    # The kits do not implement ``generalize``; it is lowered to ``mask``.
+    assert dict(policy.actions) == {
+        label: "mask" if action == "generalize" else action
+        for label, action in profile.actions.items()
+    }
+    assert ("age_generalization" in policy.excluded_features) is (
+        "generalize" in profile.actions.values()
+    )
     assert set(policy.actions) == set(CANONICAL_LABELS)
     assert policy.strict_no_leak is profile.strict_no_leak
     assert policy.arbitration_mode == profile.arbitration_mode
@@ -161,6 +168,18 @@ def test_ir_preserves_python_actions_thresholds_and_metadata(name: str) -> None:
     if profile.safety_sweep_mandatory:
         assert "safety_sweep" in policy.excluded_features
     assert set(policy.required_capabilities) <= set(portable.SUPPORTED_CAPABILITIES)
+
+
+@pytest.mark.parametrize("age", ["54", "89", "90", "93", "ninety-three"])
+def test_portable_safe_harbor_masks_every_age(age: str) -> None:
+    policy = portable.load_portable_policy("hipaa_safe_harbor")
+    detection = portable.PortableDetection(
+        label="AGE", start=5, end=5 + len(age), confidence_ppm=990_000
+    )
+
+    outcome = portable.decide(policy, f"Aged {age}.", [detection])
+
+    assert outcome.result.deidentified_text == "Aged [AGE]."
 
 
 def test_taxonomy_normalization_equals_python_normalize_label() -> None:

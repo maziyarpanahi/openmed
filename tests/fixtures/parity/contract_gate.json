@@ -734,7 +734,7 @@
     {
       "id": "portable_policy_vectors",
       "path": "tests/fixtures/parity/portable_policy_vectors.json",
-      "sha256": "2206f78a3473d454399bc98a3d36285f7b77c63c8d0ec0cfefc3a50ac944414a",
+      "sha256": "232bbe42c55f208548737fc2b9c2a314b8b202ab4535e901bac663e9f5924902",
       "version": 1,
       "case_groups": [
         {

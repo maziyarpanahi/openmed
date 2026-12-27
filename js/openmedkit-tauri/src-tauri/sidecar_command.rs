@@ -996,7 +996,7 @@ fn validate_span(span: &OpenMedSpan, source_chars: usize) -> bool {
         && span.evidence.is_object()
         && matches!(
             span.action.as_str(),
-            "keep" | "redact" | "replace" | "mask" | "hash" | "format_preserve"
+            "keep" | "redact" | "replace" | "mask" | "hash" | "format_preserve" | "generalize"
         )
         && valid_optional_string_or_empty(&span.replacement, 4_096)
         && valid_optional_string(&span.reversible_id, 512)
