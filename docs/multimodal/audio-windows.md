@@ -14,6 +14,12 @@ for window in plan.windows:
     print(window.window_id, window.start_ms, window.end_ms, window.overlap_ms)
 ```
 
+Run the [offline audio planning example](https://github.com/maziyarpanahi/openmed/blob/master/examples/multimodal/audio_planning.py)
+with `python examples/multimodal/audio_planning.py` from the repository root.
+It generates a one-second 8 kHz tone in memory, checks a 16 kHz input profile,
+and plans 16,000 target frames and three overlapping windows. The JSON includes
+only metadata, plans and the refusal category for a truncated header.
+
 ## Window arithmetic
 
 Every offset is a whole millisecond and every window is half-open,
