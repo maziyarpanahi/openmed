@@ -157,6 +157,12 @@ zero padding, era marker and month-name form:
 | `am` | `05/13/2016` (5 Pagume 2016)     | `01/01/2017`                  |
 | `am` | `ጳጉሜ 5 ቀን 2016 ዓ.ም`              | `መስከረም 1 ቀን 2017 ዓ.ም`        |
 
+Run the [offline calendar example](https://github.com/maziyarpanahi/openmed/blob/master/examples/calendar_date_shift.py)
+with `python examples/calendar_date_shift.py` from the repository root.
+It reuses one offset across five calendars and reports converter ranges
+and the reasons for refusing invalid and out-of-range dates. All dates,
+keys and secrets in the example are invented.
+
 The calendar of a date span is chosen in this order:
 
 1. An era marker inside the span, such as `ه.ش` or `هجری شمسی` (Solar
