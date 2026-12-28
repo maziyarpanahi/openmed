@@ -25,6 +25,8 @@ from typing import (
     cast,
 )
 
+from .utils import deprecation as _deprecation
+
 if TYPE_CHECKING:
     from .core import ModelLoader, OpenMedConfig
     from .core.audit import AuditReport
@@ -110,6 +112,12 @@ async def aextract_pii(
     )
 
 
+@_deprecation.deprecated_parameter(
+    "shift_dates",
+    since="4.3",
+    remove_in="5.0",
+    replacement='method="shift_dates"',
+)
 async def adeidentify(
     text: str | bytes | bytearray | memoryview,
     method: DeidentificationMethod = "mask",
