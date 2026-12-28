@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Count EDF signals by kind in the content-free Python and OpenMedKit EDF
+  reports through `signal_kinds`. `SaO2` and uncontrolled labels count as
+  `withheld` (#4765).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

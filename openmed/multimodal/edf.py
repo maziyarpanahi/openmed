@@ -38,6 +38,21 @@ _LABELS = frozenset(
     ]
     + ["EEG Fpz-Cz", "EEG Pz-Oz"]
 )
+# Report-only grouping of controlled labels. SaO2 is deliberately unmapped: the
+# report has no distinct SaO2 kind, so it counts as withheld rather than SpO2.
+_SIGNAL_KINDS = ("ECG", "EEG", "EOG", "EMG", "SpO2", "temperature", "withheld")
+_KIND_BY_LABEL = {
+    "ECG": "ECG",
+    **{label: "ECG" for label in _LABELS if label.startswith("ECG ")},
+    "EEG": "EEG",
+    "EEG Fpz-Cz": "EEG",
+    "EEG Pz-Oz": "EEG",
+    "EOG": "EOG",
+    "EMG": "EMG",
+    "SpO2": "SpO2",
+    "Temp rectal": "temperature",
+    "Body temp": "temperature",
+}
 _UNITS = frozenset(("V", "mV", "uV", "nV", "degreeC", "%", "Ohm", "mmHg"))
 _NUMBER = re.compile(rb"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?")
 _OFFSET = re.compile(rb"[+-][0-9]+(?:\.[0-9]+)?")
@@ -156,9 +171,13 @@ class EdfRecording:
 
     def report(self) -> dict[str, object]:
         """Return codes/counts only; omit samples, labels and source headers."""
+        signal_kinds = dict.fromkeys(_SIGNAL_KINDS, 0)
+        for signal in self.signals:
+            signal_kinds[_KIND_BY_LABEL.get(signal.label, "withheld")] += 1
         return {
             "format": self.format,
             "signal_count": len(self.signals),
+            "signal_kinds": signal_kinds,
             "record_count": self.record_count,
             "window_record_count": len(self.records),
             "annotation_count": sum(a.count for a in self.annotations),

@@ -6,8 +6,49 @@ from dataclasses import replace
 
 import pytest
 
-from openmed.multimodal.edf import EDF_NOTICE, EdfError, EdfLimits, read_edf
+from openmed.multimodal.edf import (
+    _LABELS,
+    EDF_NOTICE,
+    EdfError,
+    EdfLimits,
+    read_edf,
+)
 from tests.fixtures.multimodal.edf import replace_field, synthetic_edf
+
+# Keep identical to EDFReaderTests.kindByLabel in OpenMedKit.
+KIND_BY_LABEL = {
+    "ECG": "ECG",
+    "ECG I": "ECG",
+    "ECG II": "ECG",
+    "ECG III": "ECG",
+    "ECG aVR": "ECG",
+    "ECG aVL": "ECG",
+    "ECG aVF": "ECG",
+    "ECG V1": "ECG",
+    "ECG V2": "ECG",
+    "ECG V3": "ECG",
+    "ECG V4": "ECG",
+    "ECG V5": "ECG",
+    "ECG V6": "ECG",
+    "EEG": "EEG",
+    "EEG Fpz-Cz": "EEG",
+    "EEG Pz-Oz": "EEG",
+    "EOG": "EOG",
+    "EMG": "EMG",
+    "SpO2": "SpO2",
+    "Temp rectal": "temperature",
+    "Body temp": "temperature",
+    "SaO2": "withheld",
+    "ecg II": "withheld",
+    "ECG SECRET": "withheld",
+    "SpO2 SECRET": "withheld",
+    "SECRET": "withheld",
+}
+
+
+def _kinds(**counts):
+    kinds = ("ECG", "EEG", "EOG", "EMG", "SpO2", "temperature", "withheld")
+    return {**dict.fromkeys(kinds, 0), **counts}
 
 
 @pytest.mark.parametrize("kind", ["EDF", "EDF+C", "EDF+D"])
@@ -370,3 +411,29 @@ def test_non_header_free_text_is_withheld_and_bad_stream_contract_is_safe():
     with pytest.raises(EdfError, match="^edf_stream_read_error$") as caught:
         read_edf(BadStream())
     assert caught.value.__context__ is None
+
+
+@pytest.mark.parametrize("kind", ["EDF", "EDF+C", "EDF+D"])
+def test_report_counts_signals_by_kind(kind):
+    result = read_edf(synthetic_edf(kind=kind, other_samples=((-2, 2), (0, 1))))
+    report = result.report()
+    assert report["signal_kinds"] == _kinds(ECG=1, EMG=1)
+    assert sum(report["signal_kinds"].values()) == report["signal_count"] == 2
+
+
+@pytest.mark.parametrize("label,kind", KIND_BY_LABEL.items())
+def test_report_signal_kind_mapping(label, kind):
+    report = read_edf(synthetic_edf(label=label)).report()
+    assert report["signal_kinds"] == _kinds(**{kind: 1})
+    assert "SECRET" not in json.dumps(report)
+
+
+def test_every_controlled_label_has_a_pinned_kind():
+    assert _LABELS <= KIND_BY_LABEL.keys()
+
+
+def test_report_signal_kinds_accumulate_and_ignore_annotation_channels():
+    source = synthetic_edf(label="EMG", other_samples=((-2, 2), (0, 1)))
+    assert read_edf(source).report()["signal_kinds"] == _kinds(EMG=2)
+    source = synthetic_edf(kind="EDF+C", annotation_only=True)
+    assert read_edf(source).report()["signal_kinds"] == _kinds()

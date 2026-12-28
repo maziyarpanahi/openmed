@@ -99,8 +99,13 @@ public struct EDFRecording: Sendable {
 
     /// Report controlled counts and statuses, omitting headers, samples and labels.
     public func report() -> [String: Any] {
-        [
-            "format": format, "signal_count": signals.count, "record_count": recordCount,
+        var signalKinds = Dictionary(uniqueKeysWithValues: EDFReader.signalKinds.map { ($0, 0) })
+        for signal in signals {
+            signalKinds[EDFReader.kindByLabel[signal.label] ?? "withheld", default: 0] += 1
+        }
+        return [
+            "format": format, "signal_count": signals.count, "signal_kinds": signalKinds,
+            "record_count": recordCount,
             "window_record_count": records.count,
             "annotation_count": annotations.reduce(0) { $0 + $1.count },
             "gap_count": gaps.count,
@@ -117,6 +122,18 @@ public enum EDFReader {
         ["ECG", "EEG", "EMG", "EOG", "Temp rectal", "Body temp", "SaO2", "SpO2", "EEG Fpz-Cz", "EEG Pz-Oz"]
             + ["I", "II", "III", "aVR", "aVL", "aVF", "V1", "V2", "V3", "V4", "V5", "V6"].map { "ECG \($0)" }
     )
+    // Report-only grouping of controlled labels. SaO2 is deliberately unmapped: the
+    // report has no distinct SaO2 kind, so it counts as withheld rather than SpO2.
+    fileprivate static let signalKinds = ["ECG", "EEG", "EOG", "EMG", "SpO2", "temperature", "withheld"]
+    fileprivate static let kindByLabel: [String: String] = {
+        var kinds = [
+            "ECG": "ECG", "EEG": "EEG", "EEG Fpz-Cz": "EEG", "EEG Pz-Oz": "EEG",
+            "EOG": "EOG", "EMG": "EMG", "SpO2": "SpO2",
+            "Temp rectal": "temperature", "Body temp": "temperature",
+        ]
+        for label in labels where label.hasPrefix("ECG ") { kinds[label] = "ECG" }
+        return kinds
+    }()
     private static let units: Set<String> = ["V", "mV", "uV", "nV", "degreeC", "%", "Ohm", "mmHg"]
 
     /// Read bounded in-memory bytes, retaining only the requested half-open sample window.

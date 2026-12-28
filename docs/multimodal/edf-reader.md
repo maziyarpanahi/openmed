@@ -95,6 +95,26 @@ Every result and report carries a non-diagnostic notice. `reviewed(confirmed=Tru
 false confirmation fails with `edf_review_required`. Downstream consequential
 consumers must enforce that state. This reader makes no clinical decision.
 Waveform samples remain sensitive, even though these headers are withheld.
+
+Reports include `signal_kinds`, a count of ordinary signals per kind derived only
+from the controlled labels. All seven keys are always present, including zeros,
+and the counts sum to `signal_count`. Annotation channels are not counted. Python
+and Swift use the same mapping:
+
+| `signal_kinds` key | Controlled labels |
+| --- | --- |
+| `ECG` | `ECG`, `ECG I/II/III/aVR/aVL/aVF/V1–V6` |
+| `EEG` | `EEG`, `EEG Fpz-Cz`, `EEG Pz-Oz` |
+| `EOG` | `EOG` |
+| `EMG` | `EMG` |
+| `SpO2` | `SpO2` |
+| `temperature` | `Temp rectal`, `Body temp` |
+| `withheld` | `SaO2` and every uncontrolled label |
+
+`SaO2` remains available as a signal label, but the report has no distinct `SaO2`
+key, so it counts as `withheld` instead of being merged into `SpO2`. Uncontrolled
+labels are counted without exposing their text.
+
 Reports contain controlled counts/statuses and the notice, omitting samples,
 labels, absolute dates and annotation text. Error messages contain only reason
 codes; underlying stream messages and Python exception chains are withheld.
