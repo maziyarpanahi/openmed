@@ -155,6 +155,15 @@ def test_captures_stated_category(subtests):
         ("IMPRESSION: The BI-RADS category is 4.", "BI-RADS", "4"),
         ("IMPRESSION: BI-RADS final assessment category is 5.", "BI-RADS", "5"),
         ("IMPRESSION: Lung-RADS assessment category is 4A.", "Lung-RADS", "4A"),
+        ("IMPRESSION: Hypervascular liver lesion, LI-RADS 4.", "LI-RADS", "4"),
+        ("IMPRESSION: Hepatocellular carcinoma, LI-RADS LR-5.", "LI-RADS", "LR-5"),
+        ("IMPRESSION: LI-RADS category LR-M.", "LI-RADS", "LR-M"),
+        ("IMPRESSION: Equivocal prostate lesion, PI-RADS 3.", "PI-RADS", "3"),
+        ("IMPRESSION: PI-RADS assessment category is 5.", "PI-RADS", "5"),
+        ("IMPRESSION: Thyroid nodule, TI-RADS TR4.", "TI-RADS", "TR4"),
+        ("IMPRESSION: TI-RADS category 3.", "TI-RADS", "3"),
+        ("IMPRESSION: Ovarian cyst, O-RADS 2.", "O-RADS", "2"),
+        ("IMPRESSION: O-RADS category 4.", "O-RADS", "4"),
     ]:
         with subtests.test(text=text, system=system, category=category):
             parsed = parse_radiology_report(text)
@@ -180,7 +189,11 @@ def test_does_not_capture_non_stated_or_invalid_category(subtests):
         "BI-RADS 6 categories exist in the lexicon.",  # count
         "Lung-RADS 3 nodules noted in both lobes.",  # count
         "Legend: BI-RADS 0: incomplete, 1: negative.",  # legend entry
-        "Legend: BI-RADS category 0 means incomplete.",  # qualified legend
+        "Legend: BI-RADS category 0 means incomplete.",
+        "Legend: LI-RADS 1 = benign, 5 = definitely HCC.",
+        "The PI-RADS 1-5 scale was used.",
+        "TI-RADS 6.",
+        "O-RADS 7.",
     ]:
         with subtests.test(text=text):
             parsed = parse_radiology_report(text)

@@ -31,7 +31,14 @@ IMPRESSION = "impression"
 RECOMMENDATION = "recommendation"
 SECTION_KEYS: tuple[str, str, str] = (FINDINGS, IMPRESSION, RECOMMENDATION)
 
-AssessmentSystem = Literal["BI-RADS", "Lung-RADS"]
+AssessmentSystem = Literal[
+    "BI-RADS",
+    "Lung-RADS",
+    "LI-RADS",
+    "PI-RADS",
+    "TI-RADS",
+    "O-RADS",
+]
 
 #: Documented heading lexicon: canonical section -> recognised heading phrases.
 #: Matched case-insensitively at the start of a line, optionally followed by a
@@ -233,19 +240,23 @@ def _span_text(text: str, span: Optional[SpanOffset]) -> str:
 _TERMINAL = r"(?=\s*(?:[.,;)\]]|\r?\n|$))"
 _QUALIFIER = r"(?:(?:final\s+)?assessment(?:\s+category)?|category|score)"
 _ASSIGNMENT = r"\s*(?:is\s*)?[:=]?\s*"
-_BIRADS_RE = re.compile(
-    r"(?i)\bBI[- ]?RADS\b[\s:]*"
-    r"(?:"
-    rf"{_QUALIFIER}{_ASSIGNMENT}(?P<q>[0-6])\b"
-    rf"|(?P<t>[0-6]){_TERMINAL}"
-    r")"
-)
-_LUNGRADS_RE = re.compile(
-    r"(?i)\bLung[- ]?RADS\b[\s:]*"
-    r"(?:"
-    rf"{_QUALIFIER}{_ASSIGNMENT}(?P<q>4A|4B|4X|[0-3])\b"
-    rf"|(?P<t>4A|4B|4X|[0-3]){_TERMINAL}"
-    r")"
+def _rads_pattern(token: str, category: str) -> re.Pattern[str]:
+    return re.compile(
+        rf"(?i)\b{token}\b[\s:]*"
+        r"(?:"
+        rf"{_QUALIFIER}{_ASSIGNMENT}(?P<q>{category})\b"
+        rf"|(?P<t>{category}){_TERMINAL}"
+        r")"
+    )
+
+
+_ASSESSMENT_SYSTEMS: tuple[tuple[AssessmentSystem, re.Pattern[str], bool], ...] = (
+    ("BI-RADS", _rads_pattern(r"BI[- ]?RADS", r"[0-6]"), False),
+    ("Lung-RADS", _rads_pattern(r"Lung[- ]?RADS", r"4A|4B|4X|[0-3]"), True),
+    ("LI-RADS", _rads_pattern(r"LI[- ]?RADS", r"LR-(?:[1-5]|M|TIV|NC)|[1-5]"), True),
+    ("PI-RADS", _rads_pattern(r"PI[- ]?RADS", r"[1-5]"), False),
+    ("TI-RADS", _rads_pattern(r"TI[- ]?RADS", r"TR-?[1-5]|[1-5]"), True),
+    ("O-RADS", _rads_pattern(r"O[- ]?RADS", r"[0-5]"), False),
 )
 _REFERENCE_CONTEXT_RE = re.compile(
     r"(?i)\b(?:atlas|categories|guideline|legend|lexicon|scale)\b"
@@ -265,35 +276,26 @@ def _is_reference_context(text: str, match_start: int) -> bool:
 
 
 def _capture_assessment(text: str) -> tuple[Optional[str], Optional[str]]:
-    """Capture a stated BI-RADS/Lung-RADS category; never infer one.
+    """Capture a stated RADS category; never infer one.
 
     Returns the earliest explicitly-stated ``(system, category)`` pair, or
     ``(None, None)`` when no category is written in the report.
     """
     candidates: list[tuple[int, str, str]] = []
-    birads = next(
-        (
-            match
-            for match in _BIRADS_RE.finditer(text)
-            if not _is_reference_context(text, match.start())
-        ),
-        None,
-    )
-    if birads is not None:
-        candidates.append(
-            (birads.start(), "BI-RADS", birads.group("q") or birads.group("t"))
+    for system, pattern, uppercase in _ASSESSMENT_SYSTEMS:
+        match = next(
+            (
+                m
+                for m in pattern.finditer(text)
+                if not _is_reference_context(text, m.start())
+            ),
+            None,
         )
-    lungrads = next(
-        (
-            match
-            for match in _LUNGRADS_RE.finditer(text)
-            if not _is_reference_context(text, match.start())
-        ),
-        None,
-    )
-    if lungrads is not None:
-        category = (lungrads.group("q") or lungrads.group("t")).upper()
-        candidates.append((lungrads.start(), "Lung-RADS", category))
+        if match is not None:
+            category = match.group("q") or match.group("t")
+            candidates.append(
+                (match.start(), system, category.upper() if uppercase else category)
+            )
     if not candidates:
         return (None, None)
     candidates.sort(key=lambda item: item[0])
