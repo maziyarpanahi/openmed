@@ -540,6 +540,7 @@ classification:
     - evaluation/citation-support-metrics.md
     - evaluation/comparator-reports.md
     - evaluation/comparator-harness.md
+    - evaluation/false-negative-explorer.md
     - evaluation/nli-error-slices.md
     - evaluation/nli-negation-challenge.md
     - evaluation/agent-run-summary-fixtures.md

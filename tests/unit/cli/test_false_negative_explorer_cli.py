@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import argparse
 import json
+import re
+import shlex
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -16,6 +19,9 @@ from openmed.eval.false_negatives import (
     load_fixture_texts,
 )
 from openmed.eval.harness import BenchmarkFixture
+
+DOCS_ROOT = Path(__file__).resolve().parents[3] / "docs"
+DOCS_PAGE = DOCS_ROOT / "evaluation" / "false-negative-explorer.md"
 
 # Synthetic document with planted misses. All identifiers are fabricated.
 FIXTURE_TEXT = "Patient John Doe called 555-0100 on 2026-01-02 from Room 5."
@@ -477,3 +483,82 @@ def test_error_analysis_report_round_trips_missed_examples(tmp_path: Path) -> No
     ]
     assert len(missed) == 3
     assert report.to_dict() == json.loads(report_path.read_text(encoding="utf-8"))
+
+
+def _docs_blocks(language: str) -> list[str]:
+    """Return the fenced code blocks of one language from the explorer page."""
+    page = DOCS_PAGE.read_text(encoding="utf-8")
+    return re.findall(rf"^```{language}\n(.*?)^```$", page, re.MULTILINE | re.DOTALL)
+
+
+def _false_negatives_parser() -> argparse.ArgumentParser:
+    parser = main_module.build_parser()
+    for name in ("benchmark", "false-negatives"):
+        subcommands = next(
+            action
+            for action in parser._actions
+            if isinstance(action, argparse._SubParsersAction)
+        )
+        parser = subcommands.choices[name]
+    return parser
+
+
+def test_docs_page_documents_exactly_the_parser_options() -> None:
+    page = DOCS_PAGE.read_text(encoding="utf-8")
+    options = page.split("## Options\n", 1)[1].split("\n## ", 1)[0]
+    first_cells = re.findall(r"^\| (`.*?) \|", options, re.MULTILINE)
+    documented = {
+        name.split()[0] for cell in first_cells for name in re.findall(r"`(.+?)`", cell)
+    }
+    defined = {
+        name
+        for action in _false_negatives_parser()._actions
+        for name in (action.option_strings or [action.dest])
+    }
+
+    assert documented == defined
+
+
+def test_docs_page_samples_match_command_output(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def run(command: str) -> str:
+        assert main_module.main(shlex.split(command)[1:]) == 0
+        return capsys.readouterr().out
+
+    monkeypatch.chdir(tmp_path)
+    (recipe,) = _docs_blocks("python")
+    exec(compile(recipe, str(DOCS_PAGE), "exec"), {})
+    without_text, with_text, json_command = _docs_blocks("bash")
+    table_without_text, table_with_text = _docs_blocks("text")
+    envelope, added_fields = _docs_blocks("json")
+
+    assert run(without_text) == table_without_text
+    assert run(with_text) == table_with_text
+    assert run(json_command) == envelope
+
+    payload = json.loads(run(f"{json_command.strip()} --fixtures fixtures.json"))
+    assert payload["data"]["has_text"] is True
+    (record,) = payload["data"]["groups"][0]["records"]
+    (record_without_text,) = json.loads(envelope)["data"]["groups"][0]["records"]
+    assert record == record_without_text | json.loads(added_fields)
+
+    trimmed = run(f"{with_text.strip()} --context-chars 4")
+    assert "context: '5-01'" in trimmed
+
+
+def test_docs_page_warns_about_patient_text_before_using_fixtures() -> None:
+    page = DOCS_PAGE.read_text(encoding="utf-8")
+
+    warning = page.index("Never pass real patient text")
+    assert warning < page.index("report.json --fixtures")
+
+
+def test_eval_harness_docs_link_to_the_explorer_page() -> None:
+    harness = (DOCS_ROOT / "eval-harness.md").read_text(encoding="utf-8")
+    section = harness.split("## Inspect suites and compare reports\n", 1)[1]
+    section = section.split("\n## ", 1)[0]
+
+    assert "(evaluation/false-negative-explorer.md)" in section
