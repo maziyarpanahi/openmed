@@ -57,6 +57,27 @@ doc = nlp(note)
 assert "clinical_pii" in doc.spans
 ```
 
+## Find detections that did not align to tokens
+
+`alignment_mode` controls what happens when a detection starts or ends inside a
+token. The default, `"expand"`, grows the span to whole tokens. With `"strict"`,
+spaCy cannot build a span for such a detection, and with `"contract"` it cannot
+build one when no whole token fits inside. In every mode, a detection whose
+offsets fall outside the text has no span either. Those detections are missing
+from `doc.spans` and, with `merge_ents=True`, from `doc.ents`.
+
+They are kept on `Doc._.openmed_pii_unaligned`, with the same `label`, `start`,
+`end`, and `score` fields as `Doc._.openmed_pii` and no source text. Check it
+before you treat a document as fully covered:
+
+```python
+nlp.add_pipe("openmed_deid", config={"alignment_mode": "strict"})
+
+doc = nlp(note)
+for span in doc._.openmed_pii_unaligned:
+    print(span.label, span.start, span.end)
+```
+
 ## Merge detections into `doc.ents`
 
 Set `merge_ents=True` when later spaCy components expect PII detections in

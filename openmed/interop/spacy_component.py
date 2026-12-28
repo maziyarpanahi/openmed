@@ -22,7 +22,7 @@ _ALIGNMENT_MODES = {"strict", "contract", "expand"}
 
 @dataclass(frozen=True)
 class OpenMedPiiSpan:
-    """Dependency-light PII span stored on ``Doc._.openmed_pii``."""
+    """Dependency-light PII span stored on the OpenMed ``Doc`` extensions."""
 
     label: str
     start: int
@@ -84,11 +84,12 @@ class OpenMedDeidComponent:
         raw_spans = _raw_spans_from_result(result)
         doc._.openmed_pii = raw_spans
 
-        projected = _project_spans(
+        projected, unaligned = _project_spans(
             doc,
             raw_spans,
             alignment_mode=self.config.alignment_mode,
         )
+        doc._.openmed_pii_unaligned = unaligned
         doc.spans[self.config.target] = projected
         if self.config.merge_ents:
             doc.ents = _resolve_entity_overlaps((*doc.ents, *projected))
@@ -137,6 +138,8 @@ def make_openmed_deid(
 def _ensure_doc_extension() -> None:
     if not Doc.has_extension("openmed_pii"):
         Doc.set_extension("openmed_pii", default=())
+    if not Doc.has_extension("openmed_pii_unaligned"):
+        Doc.set_extension("openmed_pii_unaligned", default=())
 
 
 def _load_extract_pii() -> Extractor:
@@ -175,8 +178,11 @@ def _project_spans(
     raw_spans: Sequence[OpenMedPiiSpan],
     *,
     alignment_mode: AlignmentMode,
-) -> list[Span]:
+) -> tuple[list[Span], tuple[OpenMedPiiSpan, ...]]:
+    """Return the token-aligned spans and the detections that did not align."""
+
     spans: list[Span] = []
+    unaligned: list[OpenMedPiiSpan] = []
     for raw_span in raw_spans:
         span = doc.char_span(
             raw_span.start,
@@ -184,9 +190,11 @@ def _project_spans(
             label=raw_span.label,
             alignment_mode=alignment_mode,
         )
-        if span is not None:
+        if span is None:
+            unaligned.append(raw_span)
+        else:
             spans.append(span)
-    return spans
+    return spans, tuple(unaligned)
 
 
 def _resolve_entity_overlaps(spans: Sequence[Span]) -> tuple[Span, ...]:

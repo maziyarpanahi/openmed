@@ -117,3 +117,52 @@ def test_spacy_component_resolves_overlaps_when_merging_doc_ents(monkeypatch):
     assert [span.text for span in doc.spans["openmed_pii"]] == ["Jane", "Jane Roe"]
     assert [ent.text for ent in doc.ents] == ["Jane Roe"]
     assert [ent.label_ for ent in doc.ents] == ["PERSON"]
+
+
+@pytest.mark.parametrize("alignment_mode", ["strict", "contract"])
+def test_spacy_component_records_detections_that_do_not_align(
+    monkeypatch, alignment_mode
+):
+    spacy = pytest.importorskip("spacy", exc_type=ImportError)
+    from openmed.interop import spacy as spacy_adapter
+
+    entities = [EntityLike("PERSON", 0, 4, 0.98), EntityLike("ID_NUM", 7, 9, 0.91)]
+    monkeypatch.setattr(
+        spacy_adapter,
+        "_load_extract_pii",
+        lambda: lambda text, **kwargs: SimpleNamespace(entities=entities),
+    )
+
+    nlp = spacy.blank("en")
+    nlp.add_pipe(
+        "openmed_deid",
+        config={"alignment_mode": alignment_mode, "merge_ents": True},
+    )
+
+    doc = nlp("Jane AB1234 called.")
+
+    assert [span.text for span in doc.spans["openmed_pii"]] == ["Jane"]
+    assert [ent.text for ent in doc.ents] == ["Jane"]
+    assert len(doc._.openmed_pii) == 2
+    assert [vars(span) for span in doc._.openmed_pii_unaligned] == [
+        {"label": "ID_NUM", "start": 7, "end": 9, "score": 0.91}
+    ]
+
+
+def test_spacy_component_has_no_unaligned_spans_in_expand_mode(monkeypatch):
+    spacy = pytest.importorskip("spacy", exc_type=ImportError)
+    from openmed.interop import spacy as spacy_adapter
+
+    monkeypatch.setattr(
+        spacy_adapter,
+        "_load_extract_pii",
+        lambda: lambda text, **kwargs: [EntityLike("ID_NUM", 7, 9, 0.91)],
+    )
+
+    nlp = spacy.blank("en")
+    nlp.add_pipe("openmed_deid")
+
+    doc = nlp("Jane AB1234 called.")
+
+    assert [span.text for span in doc.spans["openmed_pii"]] == ["AB1234"]
+    assert doc._.openmed_pii_unaligned == ()
