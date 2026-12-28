@@ -4,6 +4,41 @@ import XCTest
 @testable import OpenMedKit
 
 final class EDFReaderTests: XCTestCase {
+    // Keep identical to KIND_BY_LABEL in tests/unit/multimodal/test_edf.py.
+    private static let kindByLabel = [
+        "ECG": "ECG",
+        "ECG I": "ECG",
+        "ECG II": "ECG",
+        "ECG III": "ECG",
+        "ECG aVR": "ECG",
+        "ECG aVL": "ECG",
+        "ECG aVF": "ECG",
+        "ECG V1": "ECG",
+        "ECG V2": "ECG",
+        "ECG V3": "ECG",
+        "ECG V4": "ECG",
+        "ECG V5": "ECG",
+        "ECG V6": "ECG",
+        "EEG": "EEG",
+        "EEG Fpz-Cz": "EEG",
+        "EEG Pz-Oz": "EEG",
+        "EOG": "EOG",
+        "EMG": "EMG",
+        "SpO2": "SpO2",
+        "Temp rectal": "temperature",
+        "Body temp": "temperature",
+        "SaO2": "withheld",
+        "ecg II": "withheld",
+        "ECG SECRET": "withheld",
+        "SpO2 SECRET": "withheld",
+        "SECRET": "withheld",
+    ]
+
+    private func kinds(_ counts: [String: Int] = [:]) -> [String: Int] {
+        ["ECG": 0, "EEG": 0, "EOG": 0, "EMG": 0, "SpO2": 0, "temperature": 0, "withheld": 0]
+            .merging(counts) { $1 }
+    }
+
     private func field(_ value: String, _ size: Int) -> [UInt8] {
         Array(value.utf8) + [UInt8](repeating: 32, count: size - value.utf8.count)
     }
@@ -228,6 +263,27 @@ final class EDFReaderTests: XCTestCase {
         XCTAssertEqual(selected.annotations[0].count, 1)
         assertCode("edf_annotation_channel_missing") { try EDFReader.read(replaced(source, at: 272, size: 16, value: "ECG I")) }
         assertCode("edf_record_timing_invalid") { try EDFReader.read(synthetic(kind: "EDF+C", onsets: ["+0", "+2"]), startSeconds: 0, endSeconds: 0.5) }
+    }
+
+    func testReportCountsSignalsByKind() throws {
+        for kind in ["EDF", "EDF+C", "EDF+D"] {
+            let report = try EDFReader.read(synthetic(kind: kind, other: true)).report()
+            XCTAssertEqual(report["signal_kinds"] as? [String: Int], kinds(["ECG": 1, "EMG": 1]))
+            XCTAssertEqual(report["signal_count"] as? Int, 2)
+        }
+        let repeated = try EDFReader.read(synthetic(label: "EMG", other: true)).report()
+        XCTAssertEqual(repeated["signal_kinds"] as? [String: Int], kinds(["EMG": 2]))
+        let annotations = try EDFReader.read(synthetic(kind: "EDF+C", annotationOnly: true)).report()
+        XCTAssertEqual(annotations["signal_kinds"] as? [String: Int], kinds())
+    }
+
+    func testReportSignalKindMapping() throws {
+        for (label, kind) in Self.kindByLabel {
+            let report = try EDFReader.read(synthetic(label: label)).report()
+            XCTAssertEqual(report["signal_kinds"] as? [String: Int], kinds([kind: 1]), label)
+            let output = String(data: try JSONSerialization.data(withJSONObject: report), encoding: .utf8)!
+            XCTAssertFalse(output.contains("SECRET"))
+        }
     }
 
     func testCallerOwnedStream() throws {
