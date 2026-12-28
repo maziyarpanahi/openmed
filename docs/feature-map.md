@@ -3,7 +3,7 @@
 This page inventories the main surfaced capabilities in OpenMed and maps them
 back to source modules, docs, and runnable examples. For release-specific
 coverage, see the
-[OpenMed v4.3.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#430---2026-12-28), the
+[OpenMed v4.3.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#430---2026-12-29), the
 [4.2-to-4.3 migration](migration/4.2-to-4.3.md), the
 [OpenMed 4.2.0 release scope](release/v4.2.0.md) for the experimental
 `openmed[federated]` private-learning scope and the
