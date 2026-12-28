@@ -1,9 +1,9 @@
 # Multimodal preflight JSON Schemas
 
 The multimodal preflight artifacts are metadata-only records: asset manifests,
-asset batches, abstention records, processing summaries, and provider result
-envelopes. Each one has a Python loader that fails closed on malformed input, and
-`openmed.multimodal.schemas` exports the same contract as a self-contained
+asset batches, abstention records, processing summaries, provider result
+envelopes, and review results. Each Python loader rejects malformed input.
+`openmed.multimodal.schemas` exports each contract as a self-contained
 [JSON Schema draft 2020-12](https://json-schema.org/draft/2020-12/schema)
 document for tools that never import OpenMed.
 
@@ -40,6 +40,7 @@ assert set(catalog) == {
     "abstention_record",
     "processing_summary",
     "provider_result",
+    "review_result",
 }
 ```
 
@@ -52,6 +53,13 @@ assert set(catalog) == {
 | `abstention_record` | `https://openmed.ai/schemas/multimodal/abstention-record-v1.schema.json` | `AbstentionRecord` |
 | `processing_summary` | `https://openmed.ai/schemas/multimodal/processing-summary-v1.schema.json` | `ProcessingSummary` |
 | `provider_result` | `https://openmed.ai/schemas/multimodal/provider-result-v1.schema.json` | `ProviderResultEnvelope` |
+| `review_result` | `https://openmed.ai/schemas/multimodal/review-result-v1.schema.json` | `NoticeBoundOutput` review results |
+
+The review result schema requires reviewer confirmation, fixes `is_diagnostic`
+to `false`, and accepts only exact identifier and text pairs from the
+[notice catalog](notices.md). The result itself has no separate kind field.
+If your application expects a particular kind, also check that the notice
+identifier belongs to that kind.
 
 The abstention and provider documents validate both supported wire versions.
 Version 2 is required for the consent, capture, language and policy reasons.

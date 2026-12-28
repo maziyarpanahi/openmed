@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import fields
+from pathlib import Path
 from typing import Any, NoReturn
 
 import pytest
@@ -40,6 +41,12 @@ from openmed.multimodal.asset_manifest import (
     AssetManifestError,
 )
 from openmed.multimodal.digest import AssetDigest
+from openmed.multimodal.notices import (
+    NOTICE_CATALOG,
+    NOTICE_RESULT_TYPES,
+    MultimodalNoticeError,
+    NoticeBoundOutput,
+)
 from openmed.multimodal.processing_summary import (
     _SUMMARY_ORDERED_FIELDS,
     PROCESSING_SUMMARY_SCHEMA_VERSION,
@@ -67,8 +74,9 @@ _RENDERED_SCHEMA_DIGESTS = {
     "abstention_record": "359f03f98bd66188afb0516294a424e4b4434945ab045fd6b6eeed944591566d",
     "processing_summary": "7899719cafce0521c0c29c05a9e49627e538cd9c1c55f67732b93be276749168",
     "provider_result": "aa0189b46e498b6b4c1ff67bd481ecd696e24b5651428c6b0f68da347db6e6fd",
+    "review_result": "6e64df817ed342ad4374205c89ff6011a68dd1e60bfcfde82756efa0d0fedf39",
 }
-_CATALOG_DIGEST = "74d2f2e3eb76ed87c521eeecc6f11597548c15ea2908418cfd8f6f7b6fae0d9e"
+_CATALOG_DIGEST = "a946f58a2dec42ce86bfe6d655170d72a47300cbaf6a0e93dffbecbb7885f846"
 
 
 def _validator(name: str) -> Draft202012Validator:
@@ -217,7 +225,7 @@ def test_schema_catalog_matches_the_exported_names() -> None:
     catalog = schemas.build_multimodal_schemas()
 
     assert tuple(catalog) == schemas.MULTIMODAL_SCHEMA_NAMES
-    assert len(catalog) == len(set(catalog)) == 5
+    assert len(catalog) == len(set(catalog)) == 6
 
 
 def test_schemas_are_valid_draft_2020_12_and_resolve_locally() -> None:
@@ -227,6 +235,7 @@ def test_schemas_are_valid_draft_2020_12_and_resolve_locally() -> None:
         "abstention_record": _abstention_payload(),
         "processing_summary": _processing_summary_payload(),
         "provider_result": _provider_payload(),
+        "review_result": _review_cases()[0]["result"],
     }
 
     for name in schemas.MULTIMODAL_SCHEMA_NAMES:
@@ -250,8 +259,9 @@ def test_schema_identifiers_are_unique_and_versioned() -> None:
         "abstention_record": schemas.ABSTENTION_SCHEMA_ID,
         "processing_summary": schemas.PROCESSING_SUMMARY_SCHEMA_ID,
         "provider_result": schemas.PROVIDER_RESULT_SCHEMA_ID,
+        "review_result": schemas.REVIEW_RESULT_SCHEMA_ID,
     }
-    assert len(set(identifiers.values())) == 5
+    assert len(set(identifiers.values())) == 6
     assert all(value.endswith("-v1.schema.json") for value in identifiers.values())
 
 
@@ -1061,3 +1071,52 @@ def test_manifest_schema_rejects_trailing_newlines(field: str) -> None:
     assert not _validator("asset_manifest").is_valid(payload)
     with pytest.raises(AssetManifestError):
         AssetManifest.from_dict(payload)
+
+
+def _review_cases() -> list[dict[str, Any]]:
+    fixture = Path(__file__).parents[2] / "fixtures/multimodal/notices_v1.json"
+    return [
+        case
+        for case in json.loads(fixture.read_text(encoding="utf-8"))
+        if case["result"]["schema_version"] == NoticeBoundOutput.SCHEMA_VERSION
+    ]
+
+
+def test_review_result_schema_accepts_all_review_fixtures() -> None:
+    validator = _validator("review_result")
+    cases = _review_cases()
+    assert {case["kind"] for case in cases} == set(NOTICE_RESULT_TYPES)
+    for case in cases:
+        result_type = NOTICE_RESULT_TYPES[case["kind"]]
+        validator.validate(case["result"])
+        assert result_type.from_dict(case["result"]).to_dict() == case["result"]
+
+
+@pytest.mark.parametrize("case", _review_cases(), ids=lambda case: case["kind"])
+def test_review_result_schema_rejects_malformed_payloads(case: dict[str, Any]) -> None:
+    validator = _validator("review_result")
+    result_type = NOTICE_RESULT_TYPES[case["kind"]]
+    payload = case["result"]
+    notice = payload["notice"]
+    other = next(
+        n for n in NOTICE_CATALOG.values() if n.identifier != notice["identifier"]
+    )
+    for invalid in [
+        *(_without(payload, key) for key in payload),
+        dict(payload, extra=True),
+        dict(payload, schema_version="unknown"),
+        dict(payload, requires_reviewer_confirmation=False),
+        dict(payload, is_diagnostic=True),
+        dict(payload, output_digest="A" * 64),
+        dict(payload, output_digest="a" * 63),
+        dict(payload, output_digest="a" * 64 + "\n"),
+        dict(payload, notice=_without(notice, "identifier")),
+        dict(payload, notice=_without(notice, "text")),
+        dict(payload, notice=dict(notice, identifier="unknown")),
+        dict(payload, notice=dict(notice, text=notice["text"] + " ")),
+        dict(payload, notice=dict(notice, text=other.text)),
+        dict(payload, notice=dict(notice, extra=True)),
+    ]:
+        assert not validator.is_valid(invalid)
+        with pytest.raises(MultimodalNoticeError):
+            result_type.from_dict(invalid)
