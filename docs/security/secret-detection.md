@@ -32,7 +32,8 @@ string passed to the scan.
 
 ## Covered high-confidence shapes
 
-- `authorization`, `proxy-authorization`, and common API/auth headers;
+- `authorization`, `proxy-authorization`, and common API/auth headers
+  (including JSON/YAML quoted keys and shell-quoted `curl -H` headers);
 - JWT-like values and recognizable GitHub, Slack, Hugging Face, npm, PyPI,
   Google, Stripe, and cloud access-key prefixes;
 - PEM and PGP private-key blocks; an unmatched `BEGIN` marker fails closed by
@@ -40,7 +41,8 @@ string passed to the scan.
 - parameterized AWS Signature Version 4, Digest, and Signature authorization
   values;
 - secret-looking values assigned to names such as `API_KEY`, `ACCESS_TOKEN`,
-  `PASSWORD`, `DATABASE_URL`, `PRIVATE_KEY`, and `CLIENT_SECRET`.
+  `PASSWORD`, `DATABASE_URL`, `PRIVATE_KEY`, and `CLIENT_SECRET` (unquoted or
+  quoted in JSON, Python dicts, or YAML).
 
 Explicit placeholders such as `<TOKEN>`, `your-api-key`, `replace-me`, and
 runtime references such as `${TOKEN}` are ignored to keep documentation and

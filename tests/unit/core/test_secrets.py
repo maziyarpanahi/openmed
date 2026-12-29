@@ -167,3 +167,34 @@ def test_safe_finding_constructor_rejects_untrusted_report_fields():
 
     with pytest.raises(ValueError, match="sha256 format"):
         SecretFinding(API_KEY, (0, 1), "sha256:synthetic-secret-value")
+
+
+def test_detects_quoted_keys_and_stops_header_spans_at_closing_quote():
+    value = "synthetic-quoted-" + "Q" * 16
+    baseline_env = detect_secrets(f"api_key={value}")
+    baseline_hdr = detect_secrets(f"Authorization: Bearer {value}")
+    assert len(baseline_env) == 1
+    assert len(baseline_hdr) == 1
+
+    for text in (
+        f'{{"api_key": "{value}"}}',
+        f"{{'api_key': '{value}'}}",
+    ):
+        findings = detect_secrets(text)
+        assert len(findings) == 1
+        assert text[findings[0].offset[0] : findings[0].offset[1]] == value
+        assert findings[0].fingerprint == baseline_env[0].fingerprint
+
+    for text in (
+        f'{{"Authorization": "Bearer {value}"}}',
+        f'curl -H "Authorization: Bearer {value}" https://example.com',
+        f"curl -H 'Authorization: Bearer {value}' https://example.com",
+    ):
+        findings = detect_secrets(text)
+        assert len(findings) == 1
+        assert findings[0].category == AUTHORIZATION_HEADER
+        assert text[findings[0].offset[0] : findings[0].offset[1]] == value
+        assert findings[0].fingerprint == baseline_hdr[0].fingerprint
+
+    assert detect_secrets('{"api_key": "<TOKEN>"}') == []
+    assert detect_secrets('{"user_name": "synthetic-nonsecret-123456"}') == []
