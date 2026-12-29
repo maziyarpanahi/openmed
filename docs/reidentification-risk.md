@@ -135,6 +135,11 @@ size in both releases. Higher-order intersections can shrink classes further. Us
 expert-review report. Missing keys or an empty common cohort yield an
 unassessed result.
 
+k-anonymity-family guarantees do not compose across releases. k-anonymity,
+l-diversity and t-closeness results describe one release, and releases that
+each pass can still expose people when they are combined
+([Ganta et al., 2008](#ref-composition)). Assess successive releases together.
+
 ### l-diversity
 
 OpenMed supports two variants:
@@ -192,6 +197,14 @@ For a sample profile with frequency \(f\) and reference-population frequency
 - **Delta-presence** is \(f/F\), also reported as maximum and mean. The
   configured maximum must be between `0` and `1`.
 
+The assessment also reports **exact population uniqueness** as
+`population_singleton_rate`: the fraction of sample analysis units whose
+profile has \(F = 1\). `population_singleton_count` is the numerator, and the
+denominator is every sample unit, including unmatched ones. The figure is
+counted over the supplied reference table, not estimated by a statistical
+model, so it is only as good as that table. Unmatched units are not counted as
+singletons, so read the rate together with `unmatched_sample_unit_count`.
+
 Both thresholds are mandatory in the Python API and CLI. OpenMed does not
 silently treat `k-map = 1` or `delta-presence = 1` as an acceptable policy.
 
@@ -213,6 +226,24 @@ and separate sample, reference, schema, policy, and integrity digests. It does
 not serialize profile keys, cell values, privacy-unit identifiers, or source
 paths. The integrity digest detects mutation; use an external signature when
 authenticity or provenance matters.
+
+### Thresholds
+
+HIPAA's Expert Determination route sets no numeric threshold. The regulation
+asks for a determination that the risk is "very small"
+([45 CFR 164.514(b)(1)](https://www.law.cornell.edu/cfr/text/45/164.514)).
+The commonly used 0.09 re-identification risk threshold appears in Health
+Canada's
+[Public Release of Clinical Information: guidance document](#ref-health-canada)
+(2019), which encourages adopting it and states that it aligns with the
+threshold cited in the European Medicines Agency's Policy 0070 external
+guidance. The Health Canada document equates 0.09 to a target cell size of 11
+patients, where cell size is the number of patients with the same
+indirectly identifying values. Since 1/11 is about 0.0909, treat 0.09 as a
+rounded figure when configuring exact limits. The threshold is advisory: the
+guidance was written for public release of clinical information, says it does
+not have the force of law, and is not a HIPAA standard. OpenMed does not apply
+it by default.
 
 ### Comparing non-DP count releases
 
@@ -953,6 +984,48 @@ detect that.
 
 For the broader legal and operational boundary, see
 [Compliance Posture](compliance.md).
+
+## References
+
+Papers that introduced the privacy models:
+
+- <a id="ref-k-anonymity"></a>L. Sweeney. "k-anonymity: a model for protecting
+  privacy." *International Journal of Uncertainty, Fuzziness and
+  Knowledge-Based Systems* 10(5), 2002.
+  [doi:10.1142/S0218488502001648](https://doi.org/10.1142/S0218488502001648)
+- <a id="ref-l-diversity"></a>A. Machanavajjhala, D. Kifer, J. Gehrke and
+  M. Venkitasubramaniam. "L-diversity: Privacy beyond k-anonymity." *ACM
+  Transactions on Knowledge Discovery from Data* 1(1), 2007.
+  [doi:10.1145/1217299.1217302](https://doi.org/10.1145/1217299.1217302)
+- <a id="ref-t-closeness"></a>N. Li, T. Li and S. Venkatasubramanian.
+  "t-Closeness: Privacy Beyond k-Anonymity and l-Diversity." *IEEE 23rd
+  International Conference on Data Engineering*, 2007.
+  [doi:10.1109/ICDE.2007.367856](https://doi.org/10.1109/ICDE.2007.367856)
+- <a id="ref-delta-presence"></a>M. E. Nergiz, M. Atzori and C. Clifton.
+  "Hiding the presence of individuals from shared databases." *ACM SIGMOD
+  International Conference on Management of Data*, 2007.
+  [doi:10.1145/1247480.1247554](https://doi.org/10.1145/1247480.1247554)
+
+Composition across releases:
+
+- <a id="ref-composition"></a>S. R. Ganta, S. P. Kasiviswanathan and A. Smith.
+  "Composition attacks and auxiliary information in data privacy." *ACM SIGKDD
+  International Conference on Knowledge Discovery and Data Mining*, 2008.
+  [doi:10.1145/1401890.1401926](https://doi.org/10.1145/1401890.1401926)
+
+Standards and guidance:
+
+- S. L. Garfinkel. *De-Identification of Personal Information*, NISTIR 8053,
+  2015. [doi:10.6028/NIST.IR.8053](https://doi.org/10.6028/NIST.IR.8053)
+- S. L. Garfinkel et al. *De-Identifying Government Datasets: Techniques and
+  Governance*, NIST SP 800-188, 2023.
+  [doi:10.6028/NIST.SP.800-188](https://doi.org/10.6028/NIST.SP.800-188)
+- ISO/IEC 20889:2018. *Privacy enhancing data de-identification terminology
+  and classification of techniques*, 2018.
+  [IEC Webstore](https://webstore.iec.ch/en/publication/64189)
+- <a id="ref-health-canada"></a>Health Canada. *Public Release of Clinical
+  Information: guidance document*, version 1.0, 2019.
+  [canada.ca](https://www.canada.ca/en/health-canada/services/drug-health-product-review-approval/profile-public-release-clinical-information-guidance/document.html)
 
 ## Generalizing quasi-identifiers from free text
 
