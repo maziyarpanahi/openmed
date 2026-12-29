@@ -27,6 +27,8 @@ from openmed.eval.suites.multimodal_clinical import (
 )
 from tests.fixtures.eval.multimodal_clinical import development_pack
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 KEY = b"synthetic-evaluator-key-never-production"
 PRIVATE = "SYNTHETIC-PRIVATE-SOURCE-3207"
 

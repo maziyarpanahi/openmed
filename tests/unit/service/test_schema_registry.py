@@ -111,13 +111,16 @@ def test_released_migrations_are_immutable_and_new_steps_are_classified() -> Non
         assert MIGRATIONS[version - 1].checksum == checksum
     for version, checksum in RELEASED_CHECKSUMS[JOURNEY_POSTGRES].items():
         assert POSTGRES_MIGRATIONS[version - 1].checksum == checksum
-    assert [step.version for step in sqlite.new_steps] == [4]
-    assert sqlite.new_steps[0].rollback_class is RollbackClass.RESTORE_REQUIRED
-    assert sqlite.rollback_class is RollbackClass.RESTORE_REQUIRED
-    assert get_schema(JOURNEY_POSTGRES).new_steps == ()
-    assert get_schema(JOURNEY_POSTGRES).rollback_class is (
-        RollbackClass.BACKWARD_COMPATIBLE
+    assert [step.version for step in sqlite.new_steps] == [4, 5]
+    assert all(
+        step.rollback_class is RollbackClass.RESTORE_REQUIRED
+        for step in sqlite.new_steps
     )
+    assert sqlite.rollback_class is RollbackClass.RESTORE_REQUIRED
+    # Subject withdrawal adds Postgres schema 4, which the previous engine refuses.
+    postgres = get_schema(JOURNEY_POSTGRES)
+    assert [step.version for step in postgres.new_steps] == [4]
+    assert postgres.rollback_class is RollbackClass.RESTORE_REQUIRED
 
 
 def test_registry_document_is_value_free_and_stable() -> None:

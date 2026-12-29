@@ -324,6 +324,31 @@ counts, offsets, hashes, and its patterns version. Raw identifiers, source
 records, restricted dataset payloads, and signing secrets are never copied into
 the release package.
 
+## i2b2/VA 2010 concepts, assertions and relations
+
+`load_i2b2_2010(path=None)` reads a user-supplied, credentialed copy of the
+2010 i2b2/VA corpus. Pass the directory, or set `OPENMED_I2B2_2010_PATH`; the
+path must be outside the repository. The loader fetches nothing and writes no
+cache, and a path does not establish authorization: the caller must already
+hold DBMI access.
+
+Each `<stem>.txt` is paired by stem, anywhere below the root, with
+`<stem>.con` and, when present, `<stem>.ast` and `<stem>.rel`. The loader
+converts `line:token` offsets (1-based line, 0-based whitespace token) to
+character spans and returns one `RelationTaskFixture` per note:
+
+| Source | Fixture field |
+| --- | --- |
+| `problem`, `test` and `treatment` concepts | entities labelled `PROBLEM`, `LAB_TEST` and `OTHER`, with `metadata["source_label"]` |
+| `.ast` classes: present, absent, possible, conditional, hypothetical, associated_with_someone_else | `metadata["assertion"]` on problem concepts |
+| `.rel` types: TrIP, TrWP, TrCP, TrAP, TrNAP, TeRP, TeCP, PIP | `gold_relations`, upper-cased like the relation scorer (`TRAP`), with the file's spelling in `metadata["source_relation_type"]` |
+| line bounds | `metadata["sentence_offsets"]` |
+
+A malformed line, a `c="..."` value that does not match its tokens, or an
+assertion on a non-problem concept raises `I2B22010FormatError`. The error
+carries the annotation file's path hash and line number but no note text.
+Scoring assertions and relations is outside the loader.
+
 ## Metric Bundle
 
 | Metric | Path | Gating? | Description |
@@ -554,3 +579,35 @@ fallback; remote model identifiers are rejected rather than downloaded.
     UMLS, SNOMED CT, MIMIC, i2b2, n2c2, CPT, and other restricted or DUA-bound
     assets must stay user supplied and out of process; do not copy their text
     into alias tables, fixtures, logs, or gate diagnostics.
+
+## Projecting a credentialed span benchmark
+
+`openmed.eval.aggregate_report.project_aggregate_report(report, fixtures,
+corpus="i2b2", year=2014)` takes a local span benchmark and the ordered fixture
+set used in that run. It returns the corpus edition, a whole-set digest and
+per-label metrics. The source benchmark can contain findings and document IDs.
+Save the projection when only aggregate evidence is required.
+
+Cells with fewer than five gold spans contain only the suppression status.
+Set `minimum_gold_spans` to configure the floor. Reported cells include exact
+span TP, FN and FP counts, precision, recall and grapheme leakage. Each rate
+has a descriptive 95% Wilson interval. An empty denominator yields JSON null.
+
+To evaluate the local temporal and context rules, set `OPENMED_I2B2_2012_PATH`
+to an authorized i2b2 2012 XML directory outside the checkout, then run
+`openmed eval credentialed --suite i2b2-2012-temporal --output /private/results/temporal.json`.
+The destination directory must already exist. This deterministic suite needs
+no model download. It uses human-annotated spans, the admission reference time
+when present, and the three-class TLINK evaluation. Each view retains its gold
+support and suppresses cells below five. Sources, offsets and row identifiers
+stay in the evaluator process. See the [original shared-task relation mapping](https://pubmed.ncbi.nlm.nih.gov/23564629/).
+
+For i2b2 2010 assertion scoring, point `OPENMED_I2B2_2010_PATH` at the authorized
+local corpus and run `openmed eval credentialed --suite i2b2-2010-assertion --output /private/results/assertion.json`.
+The rules use English cues and the corpus line boundaries. Mapping v1 gives
+family/other experiencer precedence, followed by hypothetical temporality,
+negation and uncertainty. Other spans, including affirmed historical problems,
+map to present. The report flags conditional as a class these rules cannot emit.
+Macro F1 averages the six classes with zero for an undefined class F1. Confusion
+cells and class rows below their declared support are suppressed. The report
+includes the OpenMed version, cue lexicon digest and mapping version.

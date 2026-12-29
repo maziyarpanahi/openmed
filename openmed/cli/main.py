@@ -603,6 +603,63 @@ def build_parser() -> argparse.ArgumentParser:
     add_redact_files_command(subparsers)
     _add_pii_command(subparsers)
     _add_tui_command(subparsers)
+    evidence = subparsers.add_parser(
+        "evidence", help="Inspect local validation evidence."
+    )
+    evidence_sub = evidence.add_subparsers(dest="evidence_command", required=True)
+    build = evidence_sub.add_parser(
+        "build", help="Build an unsigned pack from local reports."
+    )
+    build.add_argument("--capability", required=True)
+    build.add_argument("--inputs", type=Path, required=True)
+    build.add_argument("--output", type=Path, required=True)
+    build.add_argument("--overwrite", action="store_true")
+    build.add_argument(
+        "--site-validation-key-file",
+        type=Path,
+        help="Trusted local site study HMAC key.",
+    )
+    build.set_defaults(handler=_handle_evidence_build)
+    verify = evidence_sub.add_parser(
+        "verify", help="Verify a signed capability pack offline."
+    )
+    verify.add_argument("pack", type=Path)
+    verification_key = verify.add_mutually_exclusive_group(required=True)
+    verification_key.add_argument("--key-file", type=Path, help="Trusted HMAC secret.")
+    verification_key.add_argument(
+        "--public-key-file", type=Path, help="Trusted raw Ed25519 public key."
+    )
+    verify.add_argument("--key-id", required=True)
+    verify.add_argument(
+        "--as-of", required=True, help="Timezone-aware evaluation timestamp."
+    )
+    verify.add_argument("--max-age-days", type=int, required=True)
+    verify.add_argument(
+        "--corrective-action-ledger",
+        type=Path,
+        help="Local corrective-action ledger snapshot.",
+    )
+    verify.add_argument(
+        "--profile", choices=("capability", "journey"), default="capability"
+    )
+    add_json_flag(verify)
+    verify.set_defaults(handler=_handle_evidence_verify)
+    sign = evidence_sub.add_parser(
+        "sign", help="Sign a capability pack with a caller-supplied Ed25519 seed."
+    )
+    sign.add_argument("pack", type=Path)
+    sign.add_argument("--key-id", required=True)
+    source = sign.add_mutually_exclusive_group(required=True)
+    source.add_argument(
+        "--private-key-file",
+        type=Path,
+        help="Local file containing the raw 32-byte seed.",
+    )
+    source.add_argument(
+        "--private-key-env",
+        help="Name of an environment variable containing the hex seed.",
+    )
+    sign.set_defaults(handler=_handle_evidence_sign)
     _add_audit_command(subparsers)
     _add_compliance_command(subparsers)
     _add_risk_command(subparsers)
@@ -634,6 +691,9 @@ def build_parser() -> argparse.ArgumentParser:
     _add_benchmark_command(subparsers)
     _add_profile_command(subparsers)
     _add_eval_command(subparsers)
+    from .intended_use import add_intended_use_command
+
+    add_intended_use_command(subparsers)
     _add_models_command(subparsers)
     add_registry_command(subparsers)
     _add_release_command(subparsers)
@@ -1356,6 +1416,88 @@ def _add_compliance_command(subparsers: argparse._SubParsersAction) -> None:
         help="Generate local compliance evidence from OpenMed run artifacts.",
     )
     compliance_sub = compliance_parser.add_subparsers(dest="compliance_command")
+
+    ehds = compliance_sub.add_parser(
+        "ehds-spe", help="Check secure processing environment controls."
+    )
+    ehds_check = ehds.add_subparsers(dest="ehds_spe_command", required=True).add_parser(
+        "check", help="Check the controls declared in a local deployment profile."
+    )
+    ehds_check.add_argument(
+        "--profile",
+        required=True,
+        type=Path,
+        dest="deployment_profile",
+        help="Local JSON deployment profile.",
+    )
+    ehds_check.set_defaults(handler=_handle_ehds_spe_check)
+
+    ai_docs = compliance_sub.add_parser(
+        "ai-act-docs", help="Render a local technical-documentation draft for review."
+    )
+    ai_docs.add_argument("--capability", required=True)
+    ai_docs.add_argument(
+        "--model", help="Select an exact model manifest repository ID."
+    )
+    ai_docs.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    for option in (
+        "manifest",
+        "benchmark",
+        "gate",
+        "evidence-pack",
+        "capa",
+        "audit",
+        "pack-key",
+        "gate-key",
+        "audit-key",
+    ):
+        ai_docs.add_argument("--" + option, type=Path)
+    ai_docs.set_defaults(handler=_handle_ai_act_docs)
+
+    capa = compliance_sub.add_parser(
+        "capa", help="Manage a local corrective-action ledger."
+    )
+    actions = capa.add_subparsers(dest="capa_action", required=True)
+    for action, help_text in (
+        ("new", "Open a corrective action."),
+        ("transition", "Advance an existing corrective action."),
+        ("list", "List current corrective actions."),
+        ("verify", "Verify the audit chain and replay its transitions."),
+    ):
+        command = actions.add_parser(action, help=help_text)
+        command.add_argument(
+            "--directory", type=Path, required=True, help="Local ledger directory."
+        )
+        command.add_argument(
+            "--allow-repo",
+            action="store_true",
+            help="Allow a synthetic ledger inside a Git checkout.",
+        )
+        command.set_defaults(handler=_handle_capa)
+        if action in {"new", "transition"}:
+            command.add_argument("--id", dest="record_id", required=True)
+            command.add_argument(
+                "--artifact-digest", dest="artifact_digests", action="append"
+            )
+            command.add_argument("--before-evidence-digest")
+        if action == "new":
+            command.add_argument("--severity", required=True)
+            command.add_argument("--source", required=True)
+            command.add_argument(
+                "--capability", action="append", dest="capabilities", required=True
+            )
+            command.add_argument(
+                "--version", action="append", dest="versions", required=True
+            )
+        if action == "transition":
+            command.add_argument("--state", required=True)
+            command.add_argument("--root-cause")
+            command.add_argument("--correction", action="append", dest="corrections")
+            command.add_argument(
+                "--preventive-action", action="append", dest="preventive_actions"
+            )
+            command.add_argument("--release-tag", action="append", dest="release_tags")
+            command.add_argument("--after-evidence-digest")
 
     safe_harbor_parser = compliance_sub.add_parser(
         "safe-harbor",
@@ -2715,6 +2857,12 @@ def _add_config_command(subparsers: argparse._SubParsersAction) -> None:
     )
     config_sub = config_parser.add_subparsers(dest="config_command")
 
+    service_check = config_sub.add_parser(
+        "service-check",
+        help="Check service environment names and declared value constraints.",
+    )
+    service_check.set_defaults(handler=_handle_service_settings_check)
+
     config_show = config_sub.add_parser("show", help="Display active configuration.")
     config_show.add_argument(
         "--profile",
@@ -3306,6 +3454,51 @@ def _add_eval_command(subparsers: argparse._SubParsersAction) -> None:
     eval_parser = subparsers.add_parser("eval", help="Run evaluation tools.")
     eval_sub = eval_parser.add_subparsers(dest="eval_command")
 
+    verify = eval_sub.add_parser(
+        "verify-g1a", help="Verify a signed G1a decision offline."
+    )
+    verify.add_argument("report", type=Path)
+    verify.add_argument("--public-key-file", required=True, type=Path)
+    verify.set_defaults(handler=_handle_eval_verify_g1a)
+
+    certify = eval_sub.add_parser(
+        "certify-g1a", help="Sign a G1a recall floor decision."
+    )
+    certify.add_argument("--aggregate", required=True, type=Path)
+    certify.add_argument("--model", required=True)
+    certify.add_argument("--private-key-file", required=True, type=Path)
+    certify.set_defaults(handler=_handle_eval_certify_g1a)
+
+    credentialed = eval_sub.add_parser(
+        "credentialed", help="Evaluate a cached model on a local credentialed corpus."
+    )
+    credentialed.add_argument(
+        "--suite",
+        required=True,
+        choices=[
+            "i2b2",
+            "cegs-ngrid-2016",
+            "i2b2-2012-temporal",
+            "i2b2-2010-assertion",
+        ],
+    )
+    credentialed.add_argument(
+        "--year", type=int, choices=[2006, 2010, 2012, 2014, 2016]
+    )
+    credentialed.add_argument(
+        "--model", help="Cached classifier for de-identification suites."
+    )
+    credentialed.add_argument("--revision", default="main")
+    credentialed.add_argument(
+        "--format",
+        dest="formats",
+        action="append",
+        default=[],
+        help="Additional cached FORMAT or FORMAT=REPOSITORY@COMMIT (repeatable).",
+    )
+    credentialed.add_argument("--output", required=True)
+    credentialed.set_defaults(handler=_handle_eval_credentialed)
+
     load_parser = eval_sub.add_parser(
         "load-test", help="Load test the ASGI app in-process."
     )
@@ -3323,8 +3516,10 @@ def _add_eval_command(subparsers: argparse._SubParsersAction) -> None:
     )
     load_parser.set_defaults(handler=_handle_eval_load_test)
 
+    from .eval_study import add_eval_study_command
     from .sealed_eval import add_sealed_eval_command
 
+    add_eval_study_command(eval_sub)
     add_sealed_eval_command(eval_sub)
 
 
@@ -3609,6 +3804,113 @@ def _handle_redact_dataset(args: argparse.Namespace) -> int:
 
     config = _load_and_apply_config(args)
     return run_from_args(args, config=config)
+
+
+def _handle_evidence_build(args: argparse.Namespace) -> int:
+    from openmed.eval.evidence_pack import EvidencePackError
+    from openmed.eval.evidence_pack.build import (
+        build_evidence_pack,
+        write_evidence_pack,
+    )
+
+    try:
+        try:
+            site_key = (
+                args.site_validation_key_file.read_bytes()
+                if args.site_validation_key_file
+                else None
+            )
+        except OSError:
+            raise EvidencePackError("site_validation_key_required") from None
+        pack = build_evidence_pack(
+            args.capability,
+            args.inputs,
+            generated_at=datetime.now(timezone.utc),
+            site_validation_key=site_key,
+        )
+        write_evidence_pack(pack, args.output, overwrite=args.overwrite)
+    except EvidencePackError as exc:
+        raise CliError(str(exc), code=str(exc), exit_code=EXIT_USAGE) from None
+    blockers = pack.lane_blockers()
+    status = "NOT_READY" if blockers else "UNSIGNED"
+    return emit(
+        args,
+        {"status": status, "blockers": list(blockers), "digest": pack.digest()},
+        human=" ".join([status, *blockers]),
+        outcome="check_failed" if blockers else "completed",
+    )
+
+
+def _handle_evidence_sign(args: argparse.Namespace) -> int:
+    from openmed.eval.evidence_pack import EvidencePackError, ValidationEvidencePack
+    from openmed.eval.evidence_pack.verify import sign_evidence_pack
+
+    try:
+        seed = (
+            args.private_key_file.read_bytes()
+            if args.private_key_file is not None
+            else bytes.fromhex(os.environ[args.private_key_env])
+        )
+        signed = sign_evidence_pack(
+            ValidationEvidencePack.from_json(args.pack.read_bytes()),
+            key_id=args.key_id,
+            key=seed,
+            algorithm="Ed25519",
+        )
+    except EvidencePackError as exc:
+        raise CliError(str(exc), code=str(exc), exit_code=EXIT_USAGE) from None
+    except (KeyError, ValueError, OSError):
+        raise CliError(
+            "Invalid signing input.", code="invalid_input", exit_code=EXIT_USAGE
+        ) from None
+    sys.stdout.write(signed.to_json())
+    return 0
+
+
+def _handle_evidence_verify(args: argparse.Namespace) -> int:
+    from datetime import timedelta
+
+    from openmed.eval.evidence_pack.verify import verify_evidence_pack
+
+    try:
+        raw = args.pack.read_bytes()
+        ledger = (
+            args.corrective_action_ledger.read_bytes()
+            if args.corrective_action_ledger is not None
+            else None
+        )
+        key = None if args.key_file is None else args.key_file.read_bytes()
+        public_key = (
+            None if args.public_key_file is None else args.public_key_file.read_bytes()
+        )
+        as_of = datetime.fromisoformat(args.as_of.replace("Z", "+00:00"))
+        max_age = timedelta(days=args.max_age_days)
+    except (OSError, ValueError, OverflowError):
+        raise CliError(
+            "Invalid verification input.", code="invalid_input", exit_code=EXIT_USAGE
+        ) from None
+    result = verify_evidence_pack(
+        raw,
+        key_id=args.key_id,
+        key=key,
+        public_key=public_key,
+        as_of=as_of,
+        max_age=max_age,
+        corrective_action_ledger=ledger,
+        profile=args.profile,
+    )
+    payload = {"ready": result.exit_code == 0, "reasons": list(result.reasons)}
+    if result.corrective_action_ids:
+        payload["corrective_action_ids"] = list(result.corrective_action_ids)
+    if result.exit_code == EXIT_USAGE:
+        reason = result.reasons[0]
+        raise CliError(reason, code=reason, exit_code=EXIT_USAGE)
+    return emit(
+        args,
+        payload,
+        human=" ".join((*result.reasons, *result.corrective_action_ids)) or "ready",
+        outcome="check_failed" if result.reasons else "completed",
+    )
 
 
 def _handle_audit_verify(args: argparse.Namespace) -> int:
@@ -4133,6 +4435,202 @@ def _audit_summary_payload(report: Any) -> dict[str, Any]:
         "action_counts": dict(sorted(action_counts.items())),
         "residual_risk": dict(report.residual_risk) if report.residual_risk else {},
     }
+
+
+def _handle_ehds_spe_check(args: argparse.Namespace) -> int:
+    from ..compliance.ehds_spe import check_ehds_spe, load_deployment_profile
+
+    try:
+        report = check_ehds_spe(load_deployment_profile(args.deployment_profile))
+    except ValueError:
+        raise CliError(
+            "Unable to read the deployment profile.",
+            code="invalid_deployment_profile",
+            exit_code=EXIT_ERROR,
+        ) from None
+    return emit(
+        args,
+        report,
+        human=json.dumps(report, indent=2),
+        outcome="completed" if report["status"] == "pass" else "check_failed",
+    )
+
+
+def _handle_ai_act_docs(args: argparse.Namespace) -> int:
+    from openmed.compliance.ai_act_docs import build_draft, render_markdown
+
+    try:
+        draft = build_draft(
+            args.capability,
+            model=args.model,
+            manifest=args.manifest,
+            benchmark=args.benchmark,
+            gate=args.gate,
+            evidence_pack=args.evidence_pack,
+            capa=args.capa,
+            audit=args.audit,
+            pack_key=args.pack_key,
+            gate_key=args.gate_key,
+            audit_key=args.audit_key,
+        )
+        result = (
+            json.dumps(draft, ensure_ascii=False, indent=2, allow_nan=False)
+            if args.format == "json"
+            else render_markdown(draft)
+        )
+    except (
+        ValueError,
+        KeyError,
+        OSError,
+        TypeError,
+        RuntimeError,
+        AttributeError,
+        OverflowError,
+    ):
+        raise CliError(
+            "The capability or one of its evidence sources is invalid.",
+            code="invalid_documentation_evidence",
+            exit_code=EXIT_USAGE,
+        ) from None
+    print(result.rstrip())
+    return 0
+
+
+def _handle_capa(args: argparse.Namespace) -> int:
+    """Read or atomically update the explicitly selected local action ledger."""
+    from ..compliance.corrective_action import CorrectiveAction, CorrectiveActionLedger
+    from ..core.audit_chain import _atomic_write_text
+
+    root = args.directory.resolve()
+    if not args.allow_repo and any(
+        (p / ".git").exists() for p in (root, *root.parents)
+    ):
+        raise CliError(
+            "Repository storage requires --allow-repo.",
+            code="capa_repository_path",
+            exit_code=EXIT_USAGE,
+        )
+    path = root / "corrective-actions.json"
+    lock_path = root / ".corrective-actions.lock"
+    if path.is_symlink() or lock_path.is_symlink():
+        raise CliError(
+            "Invalid ledger location.",
+            code="invalid_capa_location",
+            exit_code=EXIT_USAGE,
+        )
+
+    def load():
+        try:
+            return CorrectiveActionLedger.from_dict(
+                json.loads(path.read_text(encoding="utf-8"))
+            )
+        except (ValueError, OSError, RecursionError):
+            raise CliError(
+                "Corrective-action ledger could not be verified.",
+                code="invalid_corrective_action_ledger",
+                exit_code=EXIT_ERROR,
+            ) from None
+
+    if args.capa_action in {"list", "verify"}:
+        ledger = load()
+        if args.capa_action == "list":
+            data = {"records": [record.to_dict() for record in ledger.records()]}
+        else:
+            data = {"verified": True, "record_count": len(ledger.records())}
+    else:
+        root.mkdir(parents=True, exist_ok=True)
+        with _capa_ledger_lock(lock_path):
+            ledger = (
+                CorrectiveActionLedger()
+                if args.capa_action == "new" and not path.exists()
+                else load()
+            )
+            updates = {
+                name: getattr(args, name)
+                for name in (
+                    "artifact_digests",
+                    "before_evidence_digest",
+                    "root_cause",
+                    "corrections",
+                    "preventive_actions",
+                    "release_tags",
+                    "after_evidence_digest",
+                )
+                if getattr(args, name, None) is not None
+            }
+            try:
+                if args.capa_action == "new":
+                    record = ledger.open(
+                        CorrectiveAction(
+                            record_id=args.record_id,
+                            source=args.source,
+                            severity=args.severity,
+                            capabilities=args.capabilities,
+                            versions=args.versions,
+                            **updates,
+                        )
+                    )
+                else:
+                    record = ledger.transition(args.record_id, args.state, **updates)
+            except ValueError as exc:
+                code = (
+                    "invalid_corrective_action_transition"
+                    if str(exc) == "invalid_corrective_action_transition"
+                    else "invalid_corrective_action"
+                )
+                raise CliError(
+                    "Corrective-action request rejected.",
+                    code=code,
+                    exit_code=EXIT_USAGE,
+                ) from None
+            _atomic_write_text(
+                path, json.dumps(ledger.to_dict(), sort_keys=True) + "\n"
+            )
+            data = record.to_dict()
+    return emit(args, data, human=json.dumps(data, indent=2))
+
+
+def _capa_ledger_lock(lock_path: Path):
+    """Return a stdlib-only exclusive lock that serializes ledger writers."""
+    import contextlib
+
+    @contextlib.contextmanager
+    def lock():
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            descriptor = os.open(lock_path, flags, 0o600)
+        except OSError:
+            raise CliError(
+                "Invalid ledger location.",
+                code="invalid_capa_location",
+                exit_code=EXIT_USAGE,
+            ) from None
+        try:
+            try:
+                if sys.platform == "win32":
+                    import msvcrt
+
+                    if os.fstat(descriptor).st_size == 0:
+                        os.write(descriptor, b"0")
+                    os.lseek(descriptor, 0, os.SEEK_SET)
+                    msvcrt.locking(descriptor, msvcrt.LK_LOCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(descriptor, fcntl.LOCK_EX)
+            except OSError:
+                raise CliError(
+                    "Corrective-action ledger is unavailable.",
+                    code="capa_lock_failed",
+                    exit_code=EXIT_ERROR,
+                ) from None
+            yield
+        finally:
+            # Closing the descriptor releases the lock; the file is kept so
+            # every writer shares one lock domain.
+            os.close(descriptor)
+
+    return lock()
 
 
 def _handle_compliance_safe_harbor(args: argparse.Namespace) -> int:
@@ -6311,6 +6809,58 @@ def _handle_policy_diff(args: argparse.Namespace) -> int:
     return emit(args, payload, human=human)
 
 
+def _handle_eval_verify_g1a(args: argparse.Namespace) -> int:
+    from openmed.eval.g1a_certification import verify_g1a
+
+    try:
+        payload = verify_g1a(
+            json.loads(args.report.read_bytes()),
+            public_key=args.public_key_file.read_bytes(),
+        )
+    except (ValueError, OSError, TypeError, OverflowError, ImportError):
+        raise CliError(
+            "G1a verification failed.", code="invalid_certification", exit_code=2
+        ) from None
+    print(json.dumps({"verified": True, "state": payload["state"]}))
+    return 0
+
+
+def _handle_eval_certify_g1a(args: argparse.Namespace) -> int:
+    from openmed.eval.g1a_certification import certify_g1a
+
+    try:
+        report = certify_g1a(
+            json.loads(args.aggregate.read_bytes()),
+            model_id=args.model,
+            private_key=args.private_key_file.read_bytes(),
+        )
+    except (AttributeError, ValueError, OSError, TypeError, ImportError):
+        raise CliError(
+            "Invalid certification input or signing key.",
+            code="certification_failed",
+            exit_code=2,
+        ) from None
+    print(json.dumps(report, sort_keys=True, allow_nan=False))
+    return 0 if report["certification"]["state"] == "CERTIFIED" else 1
+
+
+def _handle_eval_credentialed(args: argparse.Namespace) -> int:
+    from openmed.eval.credentialed import CredentialedEvalError, run_credentialed
+
+    try:
+        run_credentialed(
+            suite=args.suite,
+            year=args.year,
+            model_id=args.model,
+            output=args.output,
+            revision=args.revision,
+            formats=args.formats,
+        )
+    except CredentialedEvalError as exc:
+        raise CliError(str(exc), code=str(exc), exit_code=2) from None
+    return 0
+
+
 def _handle_eval_load_test(args: argparse.Namespace) -> int:
     """Run the in-process ASGI load test and print its report."""
     from openmed.eval.load_test import run_load_test
@@ -7790,6 +8340,9 @@ def _handle_models_info(args: argparse.Namespace) -> int:
         "entity_types": info.entity_types,
         "size_category": info.size_category,
         "recommended_confidence": info.recommended_confidence,
+        "regulatory_tier": info.regulatory_tier,
+        "capability": info.capability,
+        "regulatory_obligations": sorted(info.regulatory_obligations),
         "size_mb": info.size_mb,
     }
     if max_length is not None:
@@ -8049,6 +8602,14 @@ def _handle_config_provenance(args: argparse.Namespace) -> int:
         for key, entry in report["keys"].items()
     )
     return emit(args, report, human=human)
+
+
+def _handle_service_settings_check(args: argparse.Namespace) -> int:
+    from openmed.core.settings_registry import service_setting_findings
+
+    findings = service_setting_findings(os.environ)
+    print(json.dumps({"findings": findings}))
+    return int(bool(findings))
 
 
 def _handle_config_show(args: argparse.Namespace) -> int:
@@ -8445,7 +9006,7 @@ def _handle_pii_deidentify(args: argparse.Namespace) -> int:
         model_name=args.model,
         confidence_threshold=args.confidence_threshold,
         keep_year=args.keep_year,
-        shift_dates=args.shift_dates,
+        **({"shift_dates": args.shift_dates} if args.shift_dates else {}),
         keep_mapping=args.keep_mapping,
         config=config,
     )
