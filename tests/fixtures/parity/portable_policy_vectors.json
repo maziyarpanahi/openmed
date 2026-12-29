@@ -70,7 +70,7 @@
           }
         ],
         "deidentified_text": "Seen [DATE] and again 2026-04-09.",
-        "policy_digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "policy_digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "result_json": "{\"deidentified_text\":\"Seen [DATE] and again 2026-04-09.\",\"offset_unit\":\"unicode_scalar\",\"profile\":\"openmed.kit_parity_result\",\"profile_version\":1,\"spans\":[{\"action\":\"mask\",\"canonical_label\":\"DATE\",\"confidence_ppm\":550000,\"end\":15,\"label\":\"date\",\"replacement\":\"[DATE]\",\"start\":5}]}",
         "result_sha256": "ac917ffa86690c0ed9ed568c0eb24fe12d5254d9c7567678ff6236e930cb01cb"
       }
@@ -136,7 +136,7 @@
           }
         ],
         "deidentified_text": "Mail [EMAIL] or call 555-014-7721.",
-        "policy_digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "policy_digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "result_json": "{\"deidentified_text\":\"Mail [EMAIL] or call 555-014-7721.\",\"offset_unit\":\"unicode_scalar\",\"profile\":\"openmed.kit_parity_result\",\"profile_version\":1,\"spans\":[{\"action\":\"mask\",\"canonical_label\":\"EMAIL\",\"confidence_ppm\":500000,\"end\":27,\"label\":\"email\",\"replacement\":\"[EMAIL]\",\"start\":5}]}",
         "result_sha256": "f1bc12157319d1fe56be759b222a4850abae4c67779301ee9165a4b6fecaa3a4"
       }
@@ -543,7 +543,7 @@
           }
         ],
         "deidentified_text": "[OTHER] visit; diet [DIET_TYPE] via oral route.",
-        "policy_digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "policy_digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "result_json": "{\"deidentified_text\":\"[OTHER] visit; diet [DIET_TYPE] via oral route.\",\"offset_unit\":\"unicode_scalar\",\"profile\":\"openmed.kit_parity_result\",\"profile_version\":1,\"spans\":[{\"action\":\"mask\",\"canonical_label\":\"OTHER\",\"confidence_ppm\":900000,\"end\":6,\"label\":\"season_hint\",\"replacement\":\"[OTHER]\",\"start\":0},{\"action\":\"mask\",\"canonical_label\":\"DIET_TYPE\",\"confidence_ppm\":900000,\"end\":29,\"label\":\"diet_type\",\"replacement\":\"[DIET_TYPE]\",\"start\":19}]}",
         "result_sha256": "99e06a4be02b057d737a751af1e5327b87196945327b5820f224b5e32f5bc174"
       }
@@ -821,7 +821,7 @@
           }
         ],
         "deidentified_text": " seen 2026-03-02 for asthma.",
-        "policy_digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "policy_digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "result_json": "{\"deidentified_text\":\" seen 2026-03-02 for asthma.\",\"offset_unit\":\"unicode_scalar\",\"profile\":\"openmed.kit_parity_result\",\"profile_version\":1,\"spans\":[{\"action\":\"remove\",\"canonical_label\":\"PERSON\",\"confidence_ppm\":990000,\"end\":9,\"label\":\"name\",\"replacement\":\"\",\"start\":0},{\"action\":\"keep\",\"canonical_label\":\"DATE\",\"confidence_ppm\":990000,\"end\":25,\"label\":\"date\",\"start\":15},{\"action\":\"keep\",\"canonical_label\":\"CONDITION\",\"confidence_ppm\":990000,\"end\":36,\"label\":\"condition\",\"start\":30}]}",
         "result_sha256": "2720b667bf1cfde5be0a19d7ad2fd4a60cd428d8097f922aa238ec6af36a2594"
       }
@@ -1052,7 +1052,7 @@
           }
         ],
         "deidentified_text": "[FIRST_NAME] called.",
-        "policy_digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "policy_digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "result_json": "{\"deidentified_text\":\"[FIRST_NAME] called.\",\"offset_unit\":\"unicode_scalar\",\"profile\":\"openmed.kit_parity_result\",\"profile_version\":1,\"spans\":[{\"action\":\"mask\",\"canonical_label\":\"FIRST_NAME\",\"confidence_ppm\":600000,\"end\":9,\"label\":\"first_name\",\"replacement\":\"[FIRST_NAME]\",\"start\":0}]}",
         "result_sha256": "724a5bbc728d27771ef3791d38eec8c8f731cd0ed421d675eb74c10e3ef61b26"
       }
@@ -1119,7 +1119,7 @@
           }
         ],
         "deidentified_text": "Lives [ORGANIZATION].",
-        "policy_digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "policy_digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "result_json": "{\"deidentified_text\":\"Lives [ORGANIZATION].\",\"offset_unit\":\"unicode_scalar\",\"profile\":\"openmed.kit_parity_result\",\"profile_version\":1,\"spans\":[{\"action\":\"mask\",\"canonical_label\":\"ORGANIZATION\",\"confidence_ppm\":700000,\"end\":27,\"label\":\"organization\",\"replacement\":\"[ORGANIZATION]\",\"start\":6}]}",
         "result_sha256": "f683530fe0bf33bb7b0b0d161d5129dd7d9ffabfdfb0474d14f763b0ad3c24b9"
       }
@@ -1186,7 +1186,7 @@
           }
         ],
         "deidentified_text": "Code [ID_NUM] noted.",
-        "policy_digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "policy_digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "result_json": "{\"deidentified_text\":\"Code [ID_NUM] noted.\",\"offset_unit\":\"unicode_scalar\",\"profile\":\"openmed.kit_parity_result\",\"profile_version\":1,\"spans\":[{\"action\":\"mask\",\"canonical_label\":\"ID_NUM\",\"confidence_ppm\":800000,\"end\":12,\"label\":\"id\",\"replacement\":\"[ID_NUM]\",\"start\":5}]}",
         "result_sha256": "78c2eb898413f27e3c051ca0ce64f819a377925d6256692e64f8d4c565f2d81e"
       }
@@ -1253,7 +1253,7 @@
           }
         ],
         "deidentified_text": "Code [ID_NUM] noted.",
-        "policy_digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "policy_digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "result_json": "{\"deidentified_text\":\"Code [ID_NUM] noted.\",\"offset_unit\":\"unicode_scalar\",\"profile\":\"openmed.kit_parity_result\",\"profile_version\":1,\"spans\":[{\"action\":\"mask\",\"canonical_label\":\"ID_NUM\",\"confidence_ppm\":800000,\"end\":12,\"label\":\"id\",\"replacement\":\"[ID_NUM]\",\"start\":5}]}",
         "result_sha256": "78c2eb898413f27e3c051ca0ce64f819a377925d6256692e64f8d4c565f2d81e"
       }
@@ -1320,7 +1320,7 @@
           }
         ],
         "deidentified_text": "Call [PHONE] now.",
-        "policy_digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "policy_digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "result_json": "{\"deidentified_text\":\"Call [PHONE] now.\",\"offset_unit\":\"unicode_scalar\",\"profile\":\"openmed.kit_parity_result\",\"profile_version\":1,\"spans\":[{\"action\":\"mask\",\"canonical_label\":\"PHONE\",\"confidence_ppm\":900000,\"end\":17,\"label\":\"phone_number\",\"replacement\":\"[PHONE]\",\"start\":5}]}",
         "result_sha256": "473d6533263ed6d7fbadca242be3411105cdb3f35be9972a8087b1a6485901f0"
       }
@@ -1478,7 +1478,7 @@
           }
         ],
         "deidentified_text": "Ids [ID_NUM] end.",
-        "policy_digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "policy_digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "result_json": "{\"deidentified_text\":\"Ids [ID_NUM] end.\",\"offset_unit\":\"unicode_scalar\",\"profile\":\"openmed.kit_parity_result\",\"profile_version\":1,\"spans\":[{\"action\":\"mask\",\"canonical_label\":\"ID_NUM\",\"confidence_ppm\":900000,\"end\":17,\"label\":\"id\",\"replacement\":\"[ID_NUM]\",\"start\":4}]}",
         "result_sha256": "51367c0b04b9f7431de28e2ad600b0d03b49ab60c13698960b9c62b49a9f49d0"
       }
@@ -1545,7 +1545,7 @@
           }
         ],
         "deidentified_text": "[DATE][PHONE]",
-        "policy_digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "policy_digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "result_json": "{\"deidentified_text\":\"[DATE][PHONE]\",\"offset_unit\":\"unicode_scalar\",\"profile\":\"openmed.kit_parity_result\",\"profile_version\":1,\"spans\":[{\"action\":\"mask\",\"canonical_label\":\"DATE\",\"confidence_ppm\":1000000,\"end\":10,\"label\":\"date\",\"replacement\":\"[DATE]\",\"start\":0},{\"action\":\"mask\",\"canonical_label\":\"PHONE\",\"confidence_ppm\":1000000,\"end\":22,\"label\":\"phone_number\",\"replacement\":\"[PHONE]\",\"start\":10}]}",
         "result_sha256": "e2b23749a14fed8cc35f5ebe1d8653536333691823cf56a2cf7c9f7b79fa0ae4"
       }
@@ -1739,7 +1739,7 @@
           }
         ],
         "deidentified_text": "DOB: [DATE_OF_BIRTH] recorded.",
-        "policy_digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "policy_digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "result_json": "{\"deidentified_text\":\"DOB: [DATE_OF_BIRTH] recorded.\",\"offset_unit\":\"unicode_scalar\",\"profile\":\"openmed.kit_parity_result\",\"profile_version\":1,\"spans\":[{\"action\":\"mask\",\"canonical_label\":\"DATE_OF_BIRTH\",\"confidence_ppm\":860000,\"end\":15,\"label\":\"date_of_birth\",\"replacement\":\"[DATE_OF_BIRTH]\",\"start\":5}]}",
         "result_sha256": "199604ec6fd212c986391d4adc4dc05787bdc27a3ffda55eea45a830e221d687"
       }
@@ -1798,7 +1798,7 @@
           }
         ],
         "deidentified_text": "DOB: [DATE_OF_BIRTH] recorded.",
-        "policy_digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "policy_digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "result_json": "{\"deidentified_text\":\"DOB: [DATE_OF_BIRTH] recorded.\",\"offset_unit\":\"unicode_scalar\",\"profile\":\"openmed.kit_parity_result\",\"profile_version\":1,\"spans\":[{\"action\":\"mask\",\"canonical_label\":\"DATE_OF_BIRTH\",\"confidence_ppm\":750000,\"end\":15,\"label\":\"date_of_birth\",\"replacement\":\"[DATE_OF_BIRTH]\",\"start\":5}]}",
         "result_sha256": "fd39f662737fa34704aa34beff81fc204348b07ef11466055e118daee790d198"
       }
@@ -1867,7 +1867,7 @@
           }
         ],
         "deidentified_text": "Reach [PHONE] or 555-014-7722.",
-        "policy_digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "policy_digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "result_json": "{\"deidentified_text\":\"Reach [PHONE] or 555-014-7722.\",\"offset_unit\":\"unicode_scalar\",\"profile\":\"openmed.kit_parity_result\",\"profile_version\":1,\"spans\":[{\"action\":\"mask\",\"canonical_label\":\"PHONE\",\"confidence_ppm\":800000,\"end\":18,\"label\":\"phone_number\",\"replacement\":\"[PHONE]\",\"start\":6}]}",
         "result_sha256": "1be71d61aa07ec86d615b67979d71f0543191c8e00d8a08471c5c519874486b7"
       }
@@ -2274,7 +2274,7 @@
       "expected": {
         "decisions": [],
         "deidentified_text": "",
-        "policy_digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "policy_digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "result_json": "{\"deidentified_text\":\"\",\"offset_unit\":\"unicode_scalar\",\"profile\":\"openmed.kit_parity_result\",\"profile_version\":1,\"spans\":[]}",
         "result_sha256": "a10eb1d4f87a27d090e78fbebdddeac92a67fa9a36232d5caabfd2fdafb20f39"
       }
@@ -2614,7 +2614,7 @@
       "id": "load_hipaa_safe_harbor",
       "profile": "hipaa_safe_harbor",
       "expected": {
-        "digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "name": "hipaa_safe_harbor",
         "required_capabilities": [
           "actions.v1",
@@ -2676,7 +2676,7 @@
       "id": "name_normalizes_case_and_dashes",
       "profile": " HIPAA-Safe-Harbor ",
       "expected": {
-        "digest": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+        "digest": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
         "name": "hipaa_safe_harbor",
         "required_capabilities": [
           "actions.v1",
@@ -2908,7 +2908,7 @@
     "schema": "openmed.portable_policy",
     "version": 1
   },
-  "manifest_sha256": "8d37f62a79cb9a1026866945b8a2fd5734b945d0a57b2812e1f170ef24c466a9",
+  "manifest_sha256": "4609263dd5f999b9c45c4e15c4c374d817b33e821a882cf279169cf00f138964",
   "profiles": {
     "australia_privacy_act": "sha256:0c8ea782e8373cd7a60224d62d363da63d46ab622c3a47623454cb5bbc8bb401",
     "canada_pipeda": "sha256:2200b8748f6b862cbe214acd2ce7b521c9b81aead714e78e2f151bbe03210f8a",
@@ -2916,7 +2916,7 @@
     "gdpr_art9_health": "sha256:ab685660368099b681a018b500b7f5b1f1c02d95563fbdc95359519c8aa452a4",
     "gdpr_pseudonymization": "sha256:1ef398103a78adac0a50645f2dd030afb36c8c87ca31e7e2364031e556eb766f",
     "hipaa_expert_review_assist": "sha256:88c165343f70ea5510717d7c9a105553b805169c267edc14ac8d00cea23ee595",
-    "hipaa_safe_harbor": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+    "hipaa_safe_harbor": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
     "research_limited_dataset": "sha256:e75acd6219a206fe77e2cb74b3d1904aa8972182fc38377de0884a4d5db9e5c4",
     "strict_no_leak": "sha256:bdb2ab49833cea834dc3f63bd056b51975d84510752b8dd5de37fa96bd0a394c"
   },

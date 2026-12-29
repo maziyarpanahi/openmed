@@ -25,6 +25,7 @@ const SPAN_ACTIONS = new Set<SpanAction>([
   "mask",
   "hash",
   "format_preserve",
+  "generalize",
 ]);
 const OPTION_KEYS = new Set([
   "policy",
@@ -43,7 +44,8 @@ export type SpanAction =
   | "replace"
   | "mask"
   | "hash"
-  | "format_preserve";
+  | "format_preserve"
+  | "generalize";
 export type PolicyLabel =
   | "DIRECT_IDENTIFIER"
   | "QUASI_IDENTIFIER"

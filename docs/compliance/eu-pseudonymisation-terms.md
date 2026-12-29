@@ -74,7 +74,8 @@ for a later final version before relying on paragraph numbers.
 ## OpenMed actions and their default category
 
 The policy actions come from [privacy policy as data](../security/policy-as-data.md)
-(`keep`, `redact`, `replace`, `mask`, `hash`, `format_preserve`). The
+(`keep`, `generalize`, `redact`, `replace`, `mask`, `hash`,
+`format_preserve`). The
 `deidentify()` methods come from [PII Anonymization](../anonymization.md)
 (`mask`, `remove`, `replace`, `hash`, `shift_dates`) and the `deidentify()`
 docstring, which also lists `aadhaar_mask` and `format_preserve`. The
@@ -90,6 +91,7 @@ additional information. It is not a legal conclusion about a dataset.
 | OpenMed action | What the output keeps | Default category | Evidence an anonymisation claim would need |
 | --- | --- | --- | --- |
 | `keep` | The original value. | Personal data (GDPR Article 4(1)). | None can support it: the identifier is still present. |
+| `generalize` | An age of 89 or below unchanged, and `90+` in place of an older age. An age that cannot be read is masked. | Personal data (GDPR Article 4(1)): most ages are still present, and age is a quasi-identifier. | The assessment for `mask`, including whether a kept age singles out or links a person together with the remaining text (WP216). |
 | `mask` and `redact` | A typed placeholder such as `[NAME]`. With `keep_mapping=True`, a mapping that restores the original. | Personal data; pseudonymised data where the mapping or source records are kept separately and protected (GDPR Article 4(5), Recital 26). | An assessment of the remaining text against singling out, linkability and inference (WP216), covering quasi-identifiers that the placeholders leave in place, and the deletion or isolation of any mapping (EDPB Guidelines 01/2025, paragraph 22). |
 | `aadhaar_mask` | For a valid Aadhaar number, the masked form `XXXX XXXX NNNN` with only the last four digits; other entities get placeholders as with `mask`. | Personal data; pseudonymised data where the source records are kept separately (GDPR Article 4(5), Recital 26). | The assessment for `mask`, including whether the last four digits can be linked with other data (WP216). |
 | `remove` | Nothing in place of the span. | Personal data; pseudonymised data where the source records are kept separately (GDPR Article 4(5), Recital 26). | The same assessment as for `mask`. |

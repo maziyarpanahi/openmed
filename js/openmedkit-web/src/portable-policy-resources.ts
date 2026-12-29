@@ -1704,6 +1704,7 @@ export const PORTABLE_POLICY_RESOURCES: Readonly<Record<string, string>> =
   "default_action": "mask",
   "default_action_bias": "mask",
   "excluded_features": [
+    "age_generalization",
     "forced_cascade_execution",
     "language_specific_thresholds",
     "safety_sweep",
@@ -1739,7 +1740,7 @@ export const PORTABLE_POLICY_RESOURCES: Readonly<Record<string, string>> =
   "reversible_id": false,
   "safety_sweep_mandatory": true,
   "schema_version": 1,
-  "source_sha256": "f2c1f69408e93e8ebeabc3d314a6e35c0c8c4e7e86897d09ac8a0771bcec356d",
+  "source_sha256": "459648cb8eb8a9b4b636c4fc7c224287e835ac4887132a8e9527694dfc9a205e",
   "strict_no_leak": false,
   "surrogate": {
     "algorithm": "openmed.portable_surrogate.hmac_sha256",
@@ -1812,7 +1813,7 @@ export const PORTABLE_POLICY_RESOURCES: Readonly<Record<string, string>> =
     "gdpr_art9_health": "sha256:ab685660368099b681a018b500b7f5b1f1c02d95563fbdc95359519c8aa452a4",
     "gdpr_pseudonymization": "sha256:1ef398103a78adac0a50645f2dd030afb36c8c87ca31e7e2364031e556eb766f",
     "hipaa_expert_review_assist": "sha256:88c165343f70ea5510717d7c9a105553b805169c267edc14ac8d00cea23ee595",
-    "hipaa_safe_harbor": "sha256:c4e9434f56f389c7a72111157ba1046d728782f018784bfa1bcce1e10d648e04",
+    "hipaa_safe_harbor": "sha256:1ff44742d6200814e18476c9d1cdb0e3f242b710f43ffc86862b6ae03631971a",
     "research_limited_dataset": "sha256:e75acd6219a206fe77e2cb74b3d1904aa8972182fc38377de0884a4d5db9e5c4",
     "strict_no_leak": "sha256:bdb2ab49833cea834dc3f63bd056b51975d84510752b8dd5de37fa96bd0a394c"
   },

@@ -43,6 +43,7 @@ from typing import Any, Final
 
 from . import kit_parity
 from .kit_parity import KitParityResult, KitParitySpan
+from .schemas.span import ACTION_GENERALIZE
 
 IR_SCHEMA: Final = "openmed.portable_policy"
 IR_VERSION: Final = 1
@@ -457,6 +458,14 @@ def build_profile_document(name: str, taxonomy_digest: str) -> dict[str, Any]:
     thresholds = matrix["profiles"][profile.threshold_profile]
 
     actions = {label: profile.actions[label] for label in sorted(CANONICAL_LABELS)}
+    generalizes = ACTION_GENERALIZE in actions.values()
+    if generalizes:
+        # The kits do not implement the age rule. They mask every span it
+        # covers, which is stronger, and the profile declares the omission.
+        actions = {
+            label: "mask" if action == ACTION_GENERALIZE else action
+            for label, action in actions.items()
+        }
     if any(action not in PORTABLE_ACTIONS for action in actions.values()):
         raise PortablePolicyError("action_not_portable", "$.actions")
 
@@ -469,6 +478,8 @@ def build_profile_document(name: str, taxonomy_digest: str) -> dict[str, Any]:
             label_thresholds[label] = _threshold_ppm(entries["*"])
 
     excluded: set[str] = {"script_recall_floors"}
+    if generalizes:
+        excluded.add("age_generalization")
     if "replace" in actions.values():
         excluded.add("realistic_surrogates")
     if profile.safety_sweep_mandatory:

@@ -2497,6 +2497,7 @@ public final class com/openmed/openmedkit/contract/OpenMedContractSpan$Companion
 public final class com/openmed/openmedkit/contract/OpenMedContractSpanAction : java/lang/Enum {
 	public static final field Companion Lcom/openmed/openmedkit/contract/OpenMedContractSpanAction$Companion;
 	public static final field FORMAT_PRESERVE Lcom/openmed/openmedkit/contract/OpenMedContractSpanAction;
+	public static final field GENERALIZE Lcom/openmed/openmedkit/contract/OpenMedContractSpanAction;
 	public static final field HASH Lcom/openmed/openmedkit/contract/OpenMedContractSpanAction;
 	public static final field KEEP Lcom/openmed/openmedkit/contract/OpenMedContractSpanAction;
 	public static final field MASK Lcom/openmed/openmedkit/contract/OpenMedContractSpanAction;

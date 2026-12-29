@@ -14,7 +14,7 @@ from typing import Any, Optional
 from ..utils import deprecation as _deprecation
 from .pii import DeidentificationMethod
 from .pipeline import DEFAULT_HASH_SECRET, STAGE_NAMES, Pipeline
-from .schemas.span import OpenMedSpan
+from .schemas.span import ACTION_GENERALIZE, ACTION_KEEP, OpenMedSpan
 
 
 @dataclass(frozen=True)
@@ -328,6 +328,9 @@ class StreamingDeidentifier:
         spans = tuple(span for span in window.spans if span.end <= cutoff)
         if self.keep_mapping:
             for entity in entities:
+                if getattr(entity, "action", None) in {ACTION_GENERALIZE, ACTION_KEEP}:
+                    # One-way by design, as in ``openmed.deidentify``.
+                    continue
                 replacement = getattr(entity, "redacted_text", None)
                 if replacement:
                     original = getattr(entity, "original_text", None) or getattr(

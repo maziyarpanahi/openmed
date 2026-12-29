@@ -2919,7 +2919,7 @@ export function sha256Digest(text: string): string;
 export function shiftIsoDate(date: string, days: number): string;
 
 // @public
-export const SPAN_ACTIONS: readonly ["keep", "redact", "replace", "mask", "hash", "format_preserve"];
+export const SPAN_ACTIONS: readonly ["keep", "redact", "replace", "mask", "hash", "format_preserve", "generalize"];
 
 // @public (undocumented)
 export type SpanAction = (typeof SPAN_ACTIONS)[number];

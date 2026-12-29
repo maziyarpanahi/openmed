@@ -69,7 +69,7 @@
     "schema_version": null
   },
   "openmed/core/schemas/json/action.schema.json": {
-    "fingerprint": "sha256:77743f37088ea6fbbad3f9ebf8121243a27c4bd7a71507f9208f189715aa7796",
+    "fingerprint": "sha256:ffd186299b9238023366690a0cc6415a4b95651e1cc258aa238d2c7d3fb3bd72",
     "properties": [
       "action",
       "metadata",
@@ -201,7 +201,7 @@
     "schema_version": "1.0.0"
   },
   "openmed/core/schemas/json/attestation.schema.json": {
-    "fingerprint": "sha256:c15d894ac1b2e1096dffd14efbac45912b1d5c498cbdd9ed130681cec00e4689",
+    "fingerprint": "sha256:1da8bbf20d97ee8d121bc3fa32dbfbe6149d7e5d69565c51c850b2627be83d74",
     "properties": [
       "disclaimer",
       "execution",
@@ -3434,7 +3434,7 @@
     "schema_version": "1.0.0"
   },
   "openmed/core/schemas/json/span.schema.json": {
-    "fingerprint": "sha256:8a8dbf4cda1caaba56b90bd8817819fa4b16b08d0ab32c582c51081e36ced5e9",
+    "fingerprint": "sha256:38324f669ceb8f0a532c74a3b47384da9d6a5c2420e0ab6cc503a0cfad3ee617",
     "properties": [
       "action",
       "canonical_label",

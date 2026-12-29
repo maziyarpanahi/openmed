@@ -96,6 +96,7 @@ _SAFE_ACTIONS = frozenset(
     {
         "aadhaar_mask",
         "format_preserve",
+        "generalize",
         "hash",
         "keep",
         "mask",
