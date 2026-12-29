@@ -36,7 +36,7 @@ _LABELS = frozenset(
             "V6",
         )
     ]
-    + ["EEG Fpz-Cz", "EEG Pz-Oz"]
+    + ["EEG Fpz-Cz", "EEG Pz-Oz", "EOG horizontal", "EMG submental"]
 )
 _UNITS = frozenset(("V", "mV", "uV", "nV", "degreeC", "%", "Ohm", "mmHg"))
 _NUMBER = re.compile(rb"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?")
