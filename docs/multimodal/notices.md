@@ -60,6 +60,19 @@ Text includes the identifier, full notice and output digest. JSON follows the
 standard CLI envelope and retains the same notice in `data.notice`. Invalid
 input returns status 2 without reflecting payloads or private paths.
 
+Print the published catalog itself, without reading a file:
+
+```sh
+openmed multimodal-notice --catalog
+openmed multimodal-notice --catalog --json
+```
+
+Text prints one `[identifier] text` line per notice. In JSON, `data` holds
+`schema_version` (`openmed.multimodal.notice_catalog.v1`) and `notices`, a list of
+`kind`, `identifier` and `text`. Copy the wording from this output, since a changed
+character is rejected. Combining `--catalog` with `--input` or `--kind` returns
+status 2.
+
 ## Vision runtime and Swift parity
 
 Python `VisionLanguageGeneration` carries the fixed visual-description notice and
