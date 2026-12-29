@@ -91,3 +91,10 @@ fixture identifiers are bounded and restricted to non-markup identifier
 characters. Fixture files, case counts, text, spans, and adapter counts also
 have defensive limits. Reports are evaluation evidence, not a compliance
 certification or a clinical decision guarantee.
+
+## Comparator matrix
+
+Use `run_comparator_matrix` and `ComparatorAdapter` from `openmed.eval` to score OpenMed alongside one or more external or custom adapters on the same fixture set. When an adapter's optional dependency is not installed, `ComparatorUnavailable` is raised, or `unavailable_reason` is set on the adapter, its row is recorded with status `not_available` (and its `reason` populated) rather than failing the whole matrix run.
+
+See [examples/comparator_matrix_custom_runner.py](../../examples/comparator_matrix_custom_runner.py) for a runnable offline example comparing a deterministic OpenMed runner against a custom `regex-baseline` adapter.
+
