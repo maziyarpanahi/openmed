@@ -370,3 +370,16 @@ def test_non_header_free_text_is_withheld_and_bad_stream_contract_is_safe():
     with pytest.raises(EdfError, match="^edf_stream_read_error$") as caught:
         read_edf(BadStream())
     assert caught.value.__context__ is None
+
+
+@pytest.mark.parametrize(
+    ("raw_label", "expected"),
+    [
+        ("EOG horizontal", "EOG horizontal"),
+        ("EMG submental", "EMG submental"),
+        ("Marker", "withheld"),
+    ],
+)
+def test_sleep_edf_eog_and_emg_labels_are_recognized(raw_label, expected):
+    result = read_edf(synthetic_edf(label=raw_label))
+    assert result.signals[0].label == expected

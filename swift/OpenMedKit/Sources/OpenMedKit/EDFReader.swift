@@ -114,7 +114,7 @@ public struct EDFRecording: Sendable {
 /// Dependency-free on-device EDF/EDF+ parsing. Performs no diagnosis, network or file writes.
 public enum EDFReader {
     private static let labels: Set<String> = Set(
-        ["ECG", "EEG", "EMG", "EOG", "Temp rectal", "Body temp", "SaO2", "SpO2", "EEG Fpz-Cz", "EEG Pz-Oz"]
+        ["ECG", "EEG", "EMG", "EOG", "Temp rectal", "Body temp", "SaO2", "SpO2", "EEG Fpz-Cz", "EEG Pz-Oz", "EOG horizontal", "EMG submental"]
             + ["I", "II", "III", "aVR", "aVL", "aVF", "V1", "V2", "V3", "V4", "V5", "V6"].map { "ECG \($0)" }
     )
     private static let units: Set<String> = ["V", "mV", "uV", "nV", "degreeC", "%", "Ohm", "mmHg"]
