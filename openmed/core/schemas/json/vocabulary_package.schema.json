@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openmed.life/schemas/vocabulary_package.schema.json",
+  "title": "OpenMed Vocabulary Package Manifest",
+  "description": "Versioned, content-free metadata for a local vocabulary package. Cross-field date ordering, path collisions and canonical system URI checks are also enforced by the Python manifest.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "system_key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}$"
+    },
+    "system_uri": {
+      "type": "string",
+      "maxLength": 256,
+      "format": "uri",
+      "pattern": "^(?:https?://[A-Za-z0-9][A-Za-z0-9./:_-]*|urn:[A-Za-z0-9][A-Za-z0-9:._-]*)$"
+    },
+    "release_version": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$"
+    },
+    "effective_date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "expiry_date": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "license_class": {
+      "enum": [
+        "public_domain",
+        "open_terms",
+        "user_licensed"
+      ]
+    },
+    "required_notice_files": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 64,
+      "items": {
+        "$ref": "#/$defs/path"
+      }
+    },
+    "source_artifact_digests": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 64,
+      "propertyNames": {
+        "$ref": "#/$defs/path"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/sha256"
+      }
+    },
+    "content_files": {
+      "type": "object",
+      "required": [
+        "concepts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "concepts": {
+          "$ref": "#/$defs/content_file"
+        },
+        "hierarchy": {
+          "$ref": "#/$defs/content_file"
+        },
+        "properties": {
+          "$ref": "#/$defs/content_file"
+        },
+        "designations": {
+          "$ref": "#/$defs/content_file"
+        }
+      }
+    },
+    "builder_version": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$"
+    },
+    "redistributable": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema_version",
+    "system_key",
+    "system_uri",
+    "release_version",
+    "effective_date",
+    "expiry_date",
+    "license_class",
+    "required_notice_files",
+    "source_artifact_digests",
+    "content_files",
+    "builder_version",
+    "redistributable"
+  ],
+  "$defs": {
+    "path": {
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,127})*$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "content_file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "license_class": {
+            "const": "user_licensed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "redistributable": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "anyOf": [
+          {
+            "properties": {
+              "system_key": {
+                "const": "loinc"
+              }
+            }
+          },
+          {
+            "properties": {
+              "system_uri": {
+                "pattern": "^https?://(?:www\\.)?loinc\\.org(?::[0-9]+)?(?:/|$)"
+              }
+            }
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "required_notice_files": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}
