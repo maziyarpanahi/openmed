@@ -48,7 +48,7 @@ class WavMetadata:
 
 
 def read_wav_metadata(
-    source: bytes | BinaryIO,
+    source: bytes | bytearray | memoryview | BinaryIO,
     *,
     max_header_bytes: int = DEFAULT_MAX_WAV_HEADER_BYTES,
 ) -> WavMetadata:
@@ -62,8 +62,10 @@ def read_wav_metadata(
     if type(max_header_bytes) is not int or max_header_bytes <= 0:
         raise ValueError("max_header_bytes must be a positive integer")
 
-    if isinstance(source, bytes):
-        return _parse_wav(_BoundedReader(source, max_header_bytes))
+    if isinstance(source, (bytes, bytearray, memoryview)):
+        # Release the views on failure too, so callers can still grow a bytearray.
+        with memoryview(source) as view, view.cast("B") as buffer:
+            return _parse_wav(_BoundedReader(buffer, max_header_bytes))
 
     read = getattr(source, "read", None)
     if not callable(read):
@@ -80,10 +82,10 @@ def read_wav_metadata(
 class _BoundedReader:
     def __init__(
         self,
-        source: bytes | Callable[[int], bytes],
+        source: memoryview | Callable[[int], bytes],
         limit: int,
     ) -> None:
-        self._buffer = memoryview(source) if isinstance(source, bytes) else None
+        self._buffer = source if isinstance(source, memoryview) else None
         self._read = source if callable(source) else None
         self._limit = limit
         self.offset = 0

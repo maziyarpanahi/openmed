@@ -2,6 +2,7 @@
 
 import io
 import json
+import tracemalloc
 from dataclasses import replace
 
 import pytest
@@ -370,3 +371,33 @@ def test_non_header_free_text_is_withheld_and_bad_stream_contract_is_safe():
     with pytest.raises(EdfError, match="^edf_stream_read_error$") as caught:
         read_edf(BadStream())
     assert caught.value.__context__ is None
+
+
+@pytest.mark.parametrize("kind", ["EDF", "EDF+C", "EDF+D"])
+def test_byte_buffers_match_bytes(kind):
+    payload = synthetic_edf(kind=kind)
+    buffer = bytearray(payload)
+    expected = read_edf(payload)
+    assert read_edf(buffer) == expected
+    assert read_edf(memoryview(buffer)) == expected
+    assert read_edf(memoryview(buffer).cast("H")) == expected
+    assert buffer == payload
+
+
+def test_oversized_bytearray_is_refused_before_copy():
+    source = bytearray(4 * 1024 * 1024)
+    tracemalloc.start()
+    try:
+        with pytest.raises(EdfError, match="^edf_byte_limit$"):
+            read_edf(source, limits=EdfLimits(max_bytes=1024))
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 1024 * 1024
+
+
+@pytest.mark.parametrize("source", [None, "text", object()])
+def test_unsupported_source_has_its_own_code(source):
+    with pytest.raises(EdfError) as caught:
+        read_edf(source)
+    assert caught.value.code == "edf_source_invalid"

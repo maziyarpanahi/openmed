@@ -177,7 +177,7 @@ class EdfRecording:
 
 
 def read_edf(
-    source: bytes | BinaryIO,
+    source: bytes | bytearray | memoryview | BinaryIO,
     *,
     start_seconds: float = 0,
     end_seconds: float | None = None,
@@ -213,10 +213,12 @@ def read_edf(
         end is not None and (end <= start or end - start > limits.max_window_seconds)
     ):
         raise EdfError("edf_window_invalid")
-    if isinstance(source, bytes):
-        if len(source) > limits.max_bytes:
+    if isinstance(source, (bytes, bytearray, memoryview)):
+        if memoryview(source).nbytes > limits.max_bytes:
             raise EdfError("edf_byte_limit")
-        source = io.BytesIO(source)
+        source = io.BytesIO(bytes(source))
+    elif not callable(getattr(source, "read", None)):
+        raise EdfError("edf_source_invalid")
     position = None
     try:
         if source.seekable():

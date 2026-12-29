@@ -186,14 +186,16 @@ class _SignalSpec:
 class _Source:
     """Bounded sequential reads; restore seekable caller-owned streams."""
 
-    def __init__(self, source: bytes | BinaryIO, limit: int) -> None:
+    def __init__(
+        self, source: bytes | bytearray | memoryview | BinaryIO, limit: int
+    ) -> None:
         self.source = source
         self.limit = limit
         self.position = 0
         self.initial: int | None = None
         self.length: int | None = None
-        if isinstance(source, bytes):
-            self.length = len(source)
+        if isinstance(source, (bytes, bytearray, memoryview)):
+            self.length = memoryview(source).nbytes
         else:
             try:
                 if source.seekable():
@@ -218,6 +220,7 @@ class _Source:
             # retained in __context__ or displayed by traceback formatting.
             raise WfdbError("wfdb_stream_contract_error")
         self._check_size()
+        self.source = bytes(source)
 
     def _check_size(self) -> None:
         if self.length is not None and self.length > self.limit:
@@ -459,12 +462,12 @@ def _annotations(
 
 
 def read_wfdb_record(
-    header: bytes | BinaryIO,
-    signal_sources: Sequence[bytes | BinaryIO],
+    header: bytes | bytearray | memoryview | BinaryIO,
+    signal_sources: Sequence[bytes | bytearray | memoryview | BinaryIO],
     *,
     start_sample: int = 0,
     sample_count: int | None = None,
-    annotations: bytes | BinaryIO | None = None,
+    annotations: bytes | bytearray | memoryview | BinaryIO | None = None,
     limits: WfdbLimits = WfdbLimits(),
 ) -> WfdbRecord:
     """Read a bounded WFDB window without resolving names, paths, or URLs.

@@ -457,3 +457,30 @@ def test_truncated_odd_packed_final_sample():
     assert_code(
         "wfdb_signal_truncated", one_header(212), [bytes.fromhex("ff 0f 01 00")]
     )
+
+
+@pytest.mark.parametrize("fmt,payload,first,second", FORMAT_CASES)
+def test_byte_buffers_match_bytes(fmt, payload, first, second):
+    sources = (synthetic_header(fmt, first, second), payload, SYNTHETIC_ANNOTATIONS)
+    expected = read_wfdb_record(sources[0], [sources[1]], annotations=sources[2])
+    buffers = [bytearray(source) for source in sources]
+    for wrap in (lambda buffer: buffer, memoryview):
+        header, signal, annotations = map(wrap, buffers)
+        assert read_wfdb_record(header, [signal], annotations=annotations) == expected
+    assert buffers == list(sources)
+
+
+def test_oversized_bytearray_is_refused_before_copy():
+    source = bytearray(4 * 1024 * 1024)
+    tracemalloc.start()
+    try:
+        assert_code(
+            "wfdb_file_limit_exceeded",
+            one_header(),
+            [source],
+            limits=WfdbLimits(max_file_bytes=6),
+        )
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 1024 * 1024
