@@ -231,6 +231,38 @@ def test_invalid_detector_activity_and_reset_failure_fail_closed():
         stream.push(1, (0.8,))
 
 
+@pytest.mark.parametrize("activity", ["speech", "synthetic-private-value", None, True])
+def test_invalid_activity_is_refused_without_retained_state(activity):
+    detector = Detector()
+    stream = adapter(detector)
+    stream.push(0, (0.8,) * 4)
+
+    def detect(samples):
+        detector.owned = samples
+        return activity
+
+    detector.detect = detect
+    with pytest.raises(EndpointError) as error:
+        stream.push(4, (0.8123456789,))
+    # push() reports one public code; the specific refusal stays on __context__.
+    assert str(error.value) == "endpoint_detector_failure"
+    assert type(error.value.__context__) is EndpointError
+    assert str(error.value.__context__) == "endpoint_invalid_activity"
+    exposed = repr(error.value) + repr(error.value.__context__) + repr(stream)
+    assert "synthetic-private-value" not in exposed
+    assert "0.8123456789" not in exposed
+    assert stream.buffered_sample_count == 0
+    assert detector.owned is None
+    assert detector.resets == 1
+
+    del detector.detect
+    with pytest.raises(EndpointError, match="^endpoint_cancelled$"):
+        stream.push(5, (0.8,))
+    # The open utterance was discarded, so reset has no speech left to end.
+    assert stream.reset() == ()
+    assert rows(stream.push(0, (0.8,))) == [("speech_start", 0, 0, "detected")]
+
+
 def test_events_bind_notice_review_and_no_sensitive_payload():
     stream = adapter()
     events = stream.push(0, (0.8123456789,)) + stream.finish()

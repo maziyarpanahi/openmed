@@ -64,6 +64,30 @@ def test_boundaries_erase_even_with_allocator_aliases_and_retained_handles(bound
     assert owner.destroy(boundary).destroyed_count == 0
 
 
+@pytest.mark.parametrize("boundary", ["synthetic-private-payload", "", None, True])
+def test_unknown_boundary_is_refused_and_leaves_buffers_intact(boundary):
+    buffers = []
+
+    def allocator(size):
+        buffer = array("d", [0.0]) * size
+        buffers.append(buffer)
+        return buffer
+
+    owner = VoiceEmbeddingSession(allocator=allocator)
+    handle = owner.add([123.25, -456.75])
+    before = owner.diagnostics()
+    refused("embedding_boundary_invalid", lambda: owner.destroy(boundary))
+    assert buffers == [array("d", [123.25, -456.75])]
+    assert owner.diagnostics() == before
+    assert handle.similarity(handle).score == pytest.approx(1)
+    for value in ("synthetic-private-payload", "123.25", "456.75"):
+        assert value not in repr(owner) + repr(handle)
+    # The refusal did not close the session: it still accepts and erases handles.
+    owner.add([1.0])
+    assert owner.destroy("withdrawal").destroyed_count == 2
+    assert buffers == [array("d"), array("d")]
+
+
 @pytest.mark.parametrize(
     "boundary", ["pause", "withdrawal", "cancellation", "finalization"]
 )
