@@ -1,9 +1,10 @@
 # Multimodal preflight JSON Schemas
 
 The multimodal preflight artifacts are metadata-only records: asset manifests,
-asset batches, abstention records, processing summaries, and provider result
-envelopes. Each one has a Python loader that fails closed on malformed input, and
-`openmed.multimodal.schemas` exports the same contract as a self-contained
+asset batches, abstention records, processing summaries, provider result
+envelopes, and waveform quality reports. Each one has a Python contract that
+fails closed on malformed input, and `openmed.multimodal.schemas` exports the
+same contract as a self-contained
 [JSON Schema draft 2020-12](https://json-schema.org/draft/2020-12/schema)
 document for tools that never import OpenMed.
 
@@ -40,6 +41,7 @@ assert set(catalog) == {
     "abstention_record",
     "processing_summary",
     "provider_result",
+    "waveform_quality_report",
 }
 ```
 
@@ -52,6 +54,7 @@ assert set(catalog) == {
 | `abstention_record` | `https://openmed.ai/schemas/multimodal/abstention-record-v1.schema.json` | `AbstentionRecord` |
 | `processing_summary` | `https://openmed.ai/schemas/multimodal/processing-summary-v1.schema.json` | `ProcessingSummary` |
 | `provider_result` | `https://openmed.ai/schemas/multimodal/provider-result-v1.schema.json` | `ProviderResultEnvelope` |
+| `waveform_quality_report` | `https://openmed.ai/schemas/multimodal/waveform-quality-report-v1.schema.json` | `RecordingQuality` |
 
 The abstention and provider documents validate both supported wire versions.
 Version 2 is required for the consent, capture, language and policy reasons.
@@ -102,6 +105,10 @@ rendering change visible.
   `output_digest`, `abstention` requires `abstention_code`, and the remaining
   outcomes must omit both. Provider and model identifiers use a closed lowercase
   vocabulary of at most 128 characters with credential-like segments rejected.
+- Waveform quality reports hold 1 to 64 channels with counts from 0 through
+  1,000,000. Channel kinds, states and codes are closed vocabularies, and the
+  top-level `codes` must be exactly `non_diagnostic` then
+  `reviewer_confirmation_required`.
 
 Every object in the exported documents is closed with
 `"additionalProperties": false` except the bounded free-form `count_metadata`
@@ -119,6 +126,8 @@ A JSON Schema cannot express every rule that the Python loaders enforce:
 - Cross-record batch rules - distinct asset identifiers, distinct digests, and
   aggregates that match the listed manifests - are enforced by `AssetBatch`,
   not by the schema.
+- A waveform quality report's `channel_count` must equal the number of listed
+  channels, which the schema cannot compare.
 - Processing summary totals have no artificial upper bound because one run may
   aggregate several bounded artifacts.
 
@@ -136,6 +145,7 @@ contact a provider, persist anything, or attest to output quality.
 See [Privacy-safe asset manifests](asset-manifests.md),
 [Privacy-safe asset batches](asset-batches.md),
 [Multimodal abstention reasons](abstention-reasons.md),
-[Processing summaries](processing-summaries.md), and
-[Content-free provider results](provider-results.md) for the corresponding
+[Processing summaries](processing-summaries.md),
+[Content-free provider results](provider-results.md), and
+[Physiological waveforms](physiological-waveforms.md) for the corresponding
 loaders and their validation boundaries.

@@ -111,6 +111,9 @@ kind strings, typed numeric inputs and `sourceSHA256`. Use
 same report shape and codes. JSON key order differs, but parsed reports agree.
 The checked-in synthetic fixture matrix is exercised on both surfaces.
 
+To validate a report without importing OpenMed, export the
+`waveform_quality_report` [JSON Schema](json-schemas.md).
+
 ## Privacy and validation limits
 
 Protected channels retain sensitive amplitudes and timing. Validation does not

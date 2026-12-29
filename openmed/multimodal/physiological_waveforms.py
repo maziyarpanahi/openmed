@@ -32,6 +32,8 @@ NON_DIAGNOSTIC_NOTICE = (
 )
 MAX_CHANNELS = 64
 MAX_SAMPLES = 1_000_000
+_CHANNEL_CODES = ("dropout", "saturation", "flatline", "motion_proxy")
+_REPORT_CODES = ("non_diagnostic", "reviewer_confirmation_required")
 
 
 class WaveformContractError(ValueError, LegacyRootedError):
@@ -226,9 +228,7 @@ class ChannelQuality:
         ):
             raise WaveformContractError("invalid_quality_report")
         if type(self.codes) is not tuple or any(
-            type(code) is not str
-            or code not in {"dropout", "saturation", "flatline", "motion_proxy"}
-            for code in self.codes
+            type(code) is not str or code not in _CHANNEL_CODES for code in self.codes
         ):
             raise WaveformContractError("invalid_quality_report")
 
@@ -269,7 +269,7 @@ class RecordingQuality:
         """Return deterministic counts/codes only, excluding provenance and data."""
         return {
             "channel_count": len(self.channels),
-            "codes": ["non_diagnostic", "reviewer_confirmation_required"],
+            "codes": list(_REPORT_CODES),
             "channels": [channel.to_dict() for channel in self.channels],
         }
 

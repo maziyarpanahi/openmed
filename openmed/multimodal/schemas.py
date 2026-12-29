@@ -2,10 +2,10 @@
 
 The multimodal boundary exchanges a small set of metadata-only artifacts:
 privacy-safe asset manifests, canonically ordered asset batches, abstention
-records, processing summaries, and provider-result envelopes. Each artifact
-already enforces a strict contract in Python; this module exports that contract
-as a self-contained Draft 2020-12 JSON Schema so build systems, fixtures, and
-partners can validate payloads offline.
+records, processing summaries, provider-result envelopes, and waveform quality
+reports. Each artifact already enforces a strict contract in Python; this module
+exports that contract as a self-contained Draft 2020-12 JSON Schema so build
+systems, fixtures, and partners can validate payloads offline.
 
 Every exported document is built fresh on each call, declares its definitions
 under ``$defs``, references them only with fragment-local ``$ref`` values, and
@@ -40,6 +40,14 @@ from .asset_manifest import (
     MAX_MANIFEST_DURATION_SECONDS,
     WAVEFORM_MEDIA_TYPES,
 )
+from .physiological_waveforms import (
+    _CHANNEL_CODES,
+    _REPORT_CODES,
+    MAX_CHANNELS,
+    MAX_SAMPLES,
+    ChannelKind,
+    QualityState,
+)
 from .processing_summary import PROCESSING_SUMMARY_SCHEMA_VERSION, ProcessingOutcome
 from .provider_result import (
     PROVIDER_RESULT_SCHEMA_VERSION,
@@ -56,6 +64,7 @@ __all__ = [
     "MULTIMODAL_SCHEMA_NAMES",
     "PROCESSING_SUMMARY_SCHEMA_ID",
     "PROVIDER_RESULT_SCHEMA_ID",
+    "WAVEFORM_QUALITY_REPORT_SCHEMA_ID",
     "build_multimodal_schemas",
     "export_multimodal_schema",
     "export_multimodal_schema_json",
@@ -79,6 +88,9 @@ PROCESSING_SUMMARY_SCHEMA_ID: Final = (
 PROVIDER_RESULT_SCHEMA_ID: Final = (
     "https://openmed.ai/schemas/multimodal/provider-result-v1.schema.json"
 )
+WAVEFORM_QUALITY_REPORT_SCHEMA_ID: Final = (
+    "https://openmed.ai/schemas/multimodal/waveform-quality-report-v1.schema.json"
+)
 
 MULTIMODAL_SCHEMA_NAMES: Final = (
     "asset_manifest",
@@ -86,6 +98,7 @@ MULTIMODAL_SCHEMA_NAMES: Final = (
     "abstention_record",
     "processing_summary",
     "provider_result",
+    "waveform_quality_report",
 )
 
 # Mirrors of the owning modules' formats, enumerations, and bounds.
@@ -162,6 +175,7 @@ def build_multimodal_schemas() -> dict[str, dict[str, Any]]:
         "abstention_record": _build_abstention_record_schema(),
         "processing_summary": _build_processing_summary_schema(),
         "provider_result": _build_provider_result_schema(),
+        "waveform_quality_report": _build_waveform_quality_report_schema(),
     }
 
 
@@ -696,5 +710,53 @@ def _build_provider_result_schema() -> dict[str, Any]:
             "multimodal provider call."
         ),
         root="providerResultEnvelope",
+        definitions=definitions,
+    )
+
+
+def _build_waveform_quality_report_schema() -> dict[str, Any]:
+    channel_properties = {
+        "kind": _enum(ChannelKind),
+        "state": _enum(QualityState),
+        "sample_count": {"$ref": "#/$defs/sampleCount"},
+        "dropout_count": {"$ref": "#/$defs/sampleCount"},
+        "saturation_count": {"$ref": "#/$defs/sampleCount"},
+        "flatline_count": {"$ref": "#/$defs/sampleCount"},
+        "motion_proxy_count": {"$ref": "#/$defs/sampleCount"},
+        "codes": {"type": "array", "items": {"enum": list(_CHANNEL_CODES)}},
+    }
+    report_properties = {
+        "channel_count": {"type": "integer", "minimum": 1, "maximum": MAX_CHANNELS},
+        "codes": {"const": list(_REPORT_CODES)},
+        "channels": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": MAX_CHANNELS,
+            "items": {"$ref": "#/$defs/channelQuality"},
+        },
+    }
+    definitions = {
+        "sampleCount": {"type": "integer", "minimum": 0, "maximum": MAX_SAMPLES},
+        "channelQuality": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": sorted(channel_properties),
+            "properties": channel_properties,
+        },
+        "waveformQualityReport": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": sorted(report_properties),
+            "properties": report_properties,
+        },
+    }
+    return _document(
+        schema_id=WAVEFORM_QUALITY_REPORT_SCHEMA_ID,
+        title="OpenMed physiological waveform quality report",
+        description=(
+            "Content-free acquisition quality counts and codes for one recording, "
+            "never vital signs, diagnosis or alarms."
+        ),
+        root="waveformQualityReport",
         definitions=definitions,
     )
