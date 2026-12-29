@@ -166,3 +166,9 @@ adding parallel envelopes:
   privacy gateway return a `PolicyReceipt` (#5107, #5108, #5110).
 - `OpenMedSpan.evidence` becomes a list of `EvidenceRef` locators, with
   further located kinds (#5261, #5092, #5100).
+
+## Runnable example
+
+See `examples/policy_receipt_roundtrip.py` (`python -m examples.policy_receipt_roundtrip`)
+for a self-contained offline script that builds, signs, verifies, and rejects
+tampered, wrong-key, and unsigned receipts.
