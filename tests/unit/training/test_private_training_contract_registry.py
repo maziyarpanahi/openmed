@@ -230,7 +230,7 @@ def test_contract_ids_do_not_collide_with_packaged_schema_ids() -> None:
     }
     registry = default_schema_contract_registry()
 
-    for contract in registry.contracts():
+    for contract in registry.contracts(owner=PRIVATE_TRAINING_SCHEMA_OWNER):
         assert not set(contract.ids) & packaged
 
 

@@ -80,3 +80,18 @@ Each row includes:
 | `run_date` | ISO `YYYY-MM-DD` date derived from the report timestamp. |
 | `reproducibility_hash` | Validated SHA-256 reproducibility identifier. |
 | `report_url` | Relative download URL for the underlying report JSON. |
+
+### Benchmark submission metadata
+
+The experimental `openmed.eval.submission.v1` contract describes a benchmark
+submission before it is scored. `BenchmarkSubmission.from_json` validates the
+closed record, and `digest` identifies its canonical JSON metadata. The package
+includes the JSON Schema `benchmark_submission.schema.json`.
+
+Use a versioned pack ID, a submitter handle, an immutable system revision,
+artifact references and SHA-256 digests, and an explicit conflict-of-interest
+declaration. Maintainers use the same format with
+`conflict_of_interest.maintainer_submission` set to true. Do not put patient
+data, filesystem paths, credentials or free-form descriptions in a submission.
+Metadata validation does not retrieve artifacts, verify their contents, score
+predictions or publish a leaderboard entry.
