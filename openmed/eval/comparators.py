@@ -401,6 +401,8 @@ def _named_comparator_adapter(name: str) -> ComparatorAdapter:
     key = str(name).strip().lower().replace("-", "_")
     if key == "presidio":
         return ComparatorAdapter(name="presidio", runner=_presidio_runner())
+    if key == "scrubadub":
+        return ComparatorAdapter(name="scrubadub", runner=_scrubadub_runner())
     if key == "gliner_biomed":
         return ComparatorAdapter(name="gliner_biomed", runner=_gliner_biomed_runner())
     if key in {"philter", "pydeid"}:
@@ -452,6 +454,34 @@ def _presidio_runner() -> ModelRunner:
         except ValueError:
             results = analyzer.analyze(text=fixture.text, language="en")
         return presidio.to_canonical(results, text=fixture.text)
+
+    return run_fixture
+
+
+def _scrubadub_runner() -> ModelRunner:
+    scrubber: Any | None = None
+
+    def run_fixture(
+        fixture: BenchmarkFixture,
+        model_name: str,
+        device: str,
+    ) -> Iterable[Any]:
+        del model_name, device
+        nonlocal scrubber
+        if scrubber is None:
+            try:
+                from scrubadub import Scrubber
+            except ImportError as exc:
+                raise ComparatorUnavailable(
+                    "scrubadub comparator requires the 'scrubadub' extra. "
+                    "Install with `pip install openmed[scrubadub]`."
+                ) from exc
+            scrubber = Scrubber()
+
+        from openmed.interop import scrubadub
+
+        filths = list(scrubber.iter_filth(fixture.text))
+        return scrubadub.to_canonical(filths, text=fixture.text)
 
     return run_fixture
 
