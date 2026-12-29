@@ -167,3 +167,42 @@ def test_safe_finding_constructor_rejects_untrusted_report_fields():
 
     with pytest.raises(ValueError, match="sha256 format"):
         SecretFinding(API_KEY, (0, 1), "sha256:synthetic-secret-value")
+
+
+def test_detects_gitlab_sendgrid_digitalocean_and_slack_webhook_tokens():
+    glpat = "glpat-" + "G" * 20
+    sendgrid = "SG." + "S" * 22 + "." + "K" * 43
+    digitalocean = "dop_v1_" + "a" * 64
+    webhook = (
+        "https://hooks.slack.com/services/"
+        + "T" + "0" * 8
+        + "/"
+        + "B" + "0" * 8
+        + "/"
+        + "W" * 24
+    )
+
+    cases = [
+        (glpat, ACCESS_TOKEN),
+        (sendgrid, API_KEY),
+        (digitalocean, ACCESS_TOKEN),
+        (webhook, ACCESS_TOKEN),
+    ]
+    for token, expected_category in cases:
+        findings = detect_secrets(f"leaked {token} in log")
+        assert len(findings) == 1
+        assert findings[0].category == expected_category
+        assert f"leaked {token} in log"[findings[0].offset[0] : findings[0].offset[1]] == token
+
+        wrapped = detect_secrets(f"TOKEN={token}")
+        assert len(wrapped) == 1
+        assert wrapped[0].offset == (6, 6 + len(token))
+
+    # Too-short or mid-word prefixes must not match
+    assert detect_secrets("glpat-" + "G" * 19) == []
+    assert detect_secrets("wordglpat-" + "G" * 20) == []
+    assert detect_secrets("SG." + "S" * 15 + "." + "K" * 43) == []
+    assert detect_secrets("dop_v1_" + "a" * 63) == []
+    assert detect_secrets(
+        "https://hooks.slack.com/services/T" + "0" * 8 + "/B" + "0" * 8 + "/" + "W" * 15
+    ) == []
