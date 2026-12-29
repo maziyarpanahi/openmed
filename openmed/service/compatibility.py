@@ -422,8 +422,8 @@ DURABLE_SCHEMAS: Mapping[str, SchemaRange] = MappingProxyType(
             read_max=JOB_STORE_SCHEMA_VERSION,
             write=JOB_STORE_SCHEMA_VERSION,
         ),
-        JOURNEY_LOCAL_COMPONENT: SchemaRange(read_min=4, read_max=4, write=4),
-        JOURNEY_POSTGRES_COMPONENT: SchemaRange(read_min=3, read_max=3, write=3),
+        JOURNEY_LOCAL_COMPONENT: SchemaRange(read_min=5, read_max=5, write=5),
+        JOURNEY_POSTGRES_COMPONENT: SchemaRange(read_min=4, read_max=4, write=4),
     }
 )
 

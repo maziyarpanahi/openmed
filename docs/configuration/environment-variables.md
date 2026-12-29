@@ -61,7 +61,7 @@ Library settings that map onto OpenMedConfig fields declared in config.schema.js
 
 REST, gRPC and GraphQL service settings read under openmed/service/.
 
-144 settings.
+150 settings.
 
 | Variable | Description | Type | Default | Bounds | Secret | Module |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -178,6 +178,10 @@ REST, gRPC and GraphQL service settings read under openmed/service/.
 | `OPENMED_SERVICE_RATE_LIMIT_BURST` | Token-bucket burst capacity; 0 disables rate limiting. | integer | `0` | minimum 0 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_RATE_LIMIT_MAX_CONCURRENCY` | Largest number of in-flight model requests; 0 leaves it unlimited. | integer | `0` | minimum 0 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_RATE_LIMIT_RPS` | Token-bucket refill rate in requests per second; 0 disables rate limiting. | number | `0.0` | minimum 0 | no | `openmed.service.runtime` |
+| `OPENMED_SERVICE_RECEIPT_SIGNING_KEYRING_FILE` | Receipt signing keyring file with rotating key generations for opt-in response receipts. | string (path) | unset | - | no | `openmed.service.receipts` |
+| `OPENMED_SERVICE_RECEIPT_SIGNING_KEY_ID` | Public identifier of the single receipt signing secret. | string | unset | - | no | `openmed.service.receipts` |
+| `OPENMED_SERVICE_RECEIPT_SIGNING_SECRET` | Receipt signing secret; set it, its file form, or a keyring file, never more than one. Without one, opt-in receipts are unsigned. | string | secret, no default | - | yes | `openmed.service.receipts` |
+| `OPENMED_SERVICE_RECEIPT_SIGNING_SECRET_FILE` | File holding `OPENMED_SERVICE_RECEIPT_SIGNING_SECRET`. | string (path) | unset | - | no | `openmed.service.receipts` |
 | `OPENMED_SERVICE_REPLICA_ACCEPT_LOCAL_STATE` | Comma-separated replica-local components accepted in multi-replica mode. | list (comma-separated) | empty | - | no | `openmed.service.replica_state` |
 | `OPENMED_SERVICE_REPLICA_DISABLE_LOCAL_STATE` | Comma-separated replica-local components to disable. | list (comma-separated) | empty | - | no | `openmed.service.replica_state` |
 | `OPENMED_SERVICE_REPLICA_MODE` | Replica topology the service is deployed in. | string | `single` | one of `single`, `multi` | no | `openmed.service.replica_state` |
@@ -196,6 +200,8 @@ REST, gRPC and GraphQL service settings read under openmed/service/.
 | `OPENMED_SERVICE_RETRY_MAX_ATTEMPTS` | Attempts per model call, including the first. | integer | `3` | minimum 1 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_SECURITY_PROFILE` | Service security profile. Default: unset follows `OPENMED_PROFILE`: dev, test and fast select dev; anything else selects prod. | string | `prod` | one of `dev`, `prod` | no | `openmed.service.security_profile` |
 | `OPENMED_SERVICE_SERVED_MODELS` | Comma-separated model identifiers network requests may select. Default: unset serves the built-in default models plus the preloaded ones. | list (comma-separated) | unset | - | no | `openmed.service.runtime` |
+| `OPENMED_SERVICE_SHADOW_MODEL` | Served candidate model that sampled de-identification requests also run against in memory for local shadow evaluation. Default: unset disables shadow evaluation. | string | unset | - | no | `openmed.service.runtime` |
+| `OPENMED_SERVICE_SHADOW_SAMPLE_RATE` | Fraction of successful de-identification requests that also run against the shadow model; 0 disables sampling. | number | `0.0` | minimum 0; maximum 1 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_SHUTDOWN_DRAIN_SECONDS` | Seconds accepted work may finish during graceful shutdown. | number | `30.0` | minimum 0 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_SHUTDOWN_RELEASE_SECONDS` | Seconds for the flush-and-release window after the shutdown drain. | number | `5.0` | minimum 0 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_STREAM_MAX_EVENTS` | Largest number of NDJSON events one stream may emit. | integer | `100000` | minimum 1; maximum 10,000,000 | no | `openmed.service.runtime` |
@@ -276,7 +282,7 @@ Journey store deployment, PostgreSQL connection and store deadline settings.
 
 Local paths to user-supplied evaluation data. Every path is supplied by the user and has no default; OpenMed never downloads, bundles or commits these corpora, and restricted datasets such as i2b2, n2c2 and MIMIC are evaluation-only.
 
-19 settings.
+21 settings.
 
 | Variable | Description | Type | Default | Bounds | Secret | Module |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -285,6 +291,8 @@ Local paths to user-supplied evaluation data. Every path is supplied by the user
 | `OPENMED_CEGS_NGRID_PATH` | Directory of CEGS N-GRID de-identification data (credentialed corpus under data-use terms). | string (path) | user-supplied, no default | - | no | `openmed.eval.datasets.cegs_ngrid` |
 | `OPENMED_CHIP_CDN_PATH` | Directory of user-supplied CHIP-CDN data from CBLUE. | string (path) | user-supplied, no default | - | no | `openmed.eval.datasets.cblue` |
 | `OPENMED_CMEEE_PATH` | Directory of user-supplied CMeEE data from CBLUE. | string (path) | user-supplied, no default | - | no | `openmed.eval.datasets.cmeee` |
+| `OPENMED_I2B2_2010_PATH` | Directory of i2b2/VA 2010 concept, assertion and relation data (credentialed corpus under data-use terms). | string (path) | user-supplied, no default | - | no | `openmed.eval.datasets.i2b2_2010` |
+| `OPENMED_I2B2_2012_PATH` | Directory of i2b2 2012 temporal data (credentialed corpus under data-use terms). | string (path) | user-supplied, no default | - | no | `openmed.eval.datasets.i2b2_2012` |
 | `OPENMED_I2B2_PATH` | Directory of i2b2 2006 or 2014 de-identification data (credentialed corpus under data-use terms). | string (path) | user-supplied, no default | - | no | `openmed.eval.datasets.i2b2` |
 | `OPENMED_I2B2_YEAR` | i2b2 de-identification release the loader reads. | integer | `2014` | one of `2006`, `2014` | no | `openmed.eval.datasets.i2b2` |
 | `OPENMED_IMCS_V2_NER_PATH` | Directory of user-supplied IMCS-V2-NER data from CBLUE. | string (path) | user-supplied, no default | - | no | `openmed.eval.datasets.cblue` |
@@ -359,13 +367,14 @@ Library runtime switches outside OpenMedConfig: caches, model loading and verifi
 
 Signing keys and thresholds for release, evaluation and audit evidence. Keys are secrets and declare no default.
 
-10 settings.
+11 settings.
 
 | Variable | Description | Type | Default | Bounds | Secret | Module |
 | --- | --- | --- | --- | --- | --- | --- |
 | `OPENMED_ANNOTATION_KEY` | HMAC key that hashes surfaces during annotation import. | string | secret, no default | - | yes | `openmed.cli.annotation_interchange` |
 | `OPENMED_AUDIT_KEY` | HMAC key that verifies signed audit reports. | string | secret, no default | - | yes | `openmed.cli.main` |
 | `OPENMED_FEDERATED_EVAL_KEY` | Key that signs federated leakage evaluation reports. | string | secret, no default | - | yes | `openmed.eval.harness` |
+| `OPENMED_G1A_PUBLIC_KEY_FILE` | Path to the trusted raw Ed25519 reviewer public key that verifies credentialed G1a recall certifications for the leaderboard. | string (path) | user-supplied, no default | - | no | `openmed.eval.leaderboard` |
 | `OPENMED_JOURNEY_RELEASE_KEY` | HMAC key, at least 32 bytes, that signs Journey release packets. | string | secret, no default | - | yes | `openmed.eval.journey_release` |
 | `OPENMED_KIT_RELEASE_KEY` | HMAC key, at least 32 bytes, that signs kit release packets. | string | secret, no default | - | yes | `openmed.eval.kit_release` |
 | `OPENMED_READINESS_KEY` | Key that signs release-readiness reports; unset uses a local development key that is not secret. | string | secret, no default | - | yes | `openmed.eval.release_readiness` |

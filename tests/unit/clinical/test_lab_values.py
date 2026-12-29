@@ -11,6 +11,8 @@ from openmed.clinical import (
     parse_reference_range,
 )
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 
 def test_parse_closed_reference_range():
     parsed = parse_reference_range("135-145")
