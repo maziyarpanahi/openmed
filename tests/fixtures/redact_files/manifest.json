@@ -1,0 +1,99 @@
+[
+  {
+    "name": "lf_basic",
+    "format": "lines",
+    "input": "lf_basic.in.txt",
+    "expected": "lf_basic.out.txt",
+    "documents": 2,
+    "redacted_documents": 2,
+    "lines": [
+      1,
+      2
+    ]
+  },
+  {
+    "name": "crlf_basic",
+    "format": "lines",
+    "input": "crlf_basic.in.txt",
+    "expected": "crlf_basic.out.txt",
+    "documents": 2,
+    "redacted_documents": 2,
+    "lines": [
+      1,
+      2
+    ]
+  },
+  {
+    "name": "cr_lone",
+    "format": "lines",
+    "input": "cr_lone.in.txt",
+    "expected": "cr_lone.out.txt",
+    "documents": 2,
+    "redacted_documents": 2,
+    "lines": [
+      1,
+      2
+    ]
+  },
+  {
+    "name": "mixed_endings",
+    "format": "lines",
+    "input": "mixed_endings.in.txt",
+    "expected": "mixed_endings.out.txt",
+    "documents": 3,
+    "redacted_documents": 3,
+    "lines": [
+      1,
+      2,
+      3
+    ]
+  },
+  {
+    "name": "no_final_newline",
+    "format": "lines",
+    "input": "no_final_newline.in.txt",
+    "expected": "no_final_newline.out.txt",
+    "documents": 2,
+    "redacted_documents": 2,
+    "lines": [
+      1,
+      2
+    ]
+  },
+  {
+    "name": "whitespace_and_blank_lines",
+    "format": "lines",
+    "input": "whitespace_and_blank_lines.in.txt",
+    "expected": "whitespace_and_blank_lines.out.txt",
+    "documents": 2,
+    "redacted_documents": 2,
+    "lines": [
+      1,
+      4
+    ]
+  },
+  {
+    "name": "utf8_bom",
+    "format": "lines",
+    "input": "utf8_bom.in.txt",
+    "expected": "utf8_bom.out.txt",
+    "documents": 2,
+    "redacted_documents": 2,
+    "lines": [
+      1,
+      2
+    ]
+  },
+  {
+    "name": "non_ascii_jsonl",
+    "format": "jsonl",
+    "input": "non_ascii_jsonl.in.ndjson",
+    "expected": "non_ascii_jsonl.out.ndjson",
+    "documents": 2,
+    "redacted_documents": 2,
+    "lines": [
+      1,
+      2
+    ]
+  }
+]
