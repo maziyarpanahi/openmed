@@ -193,3 +193,29 @@ def _fake_deidentify(text: str, **kwargs: object) -> DeidentificationResult:
         method=str(kwargs.get("method", "mask")),
         timestamp=datetime(2026, 1, 1),
     )
+
+
+def test_unknown_encoding_fails_as_usage_error_in_cli_and_library(
+    tmp_path: Path,
+) -> None:
+    from openmed.cli.redact_files import UnknownEncodingError, redact_file
+
+    input_path = tmp_path / "in.txt"
+    output_path = tmp_path / "out.txt"
+    input_path.write_text("Synthetic note", encoding="utf-8")
+
+    with pytest.raises(UnknownEncodingError):
+        redact_file(input_path, output_path, encoding="not-a-codec")
+
+    with pytest.raises(SystemExit) as excinfo:
+        main_module.main(
+            [
+                "redact-files",
+                str(input_path),
+                str(output_path),
+                "--encoding",
+                "not-a-codec",
+                "--json",
+            ]
+        )
+    assert excinfo.value.code == 2

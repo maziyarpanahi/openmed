@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import json
 import math
 import os
@@ -39,6 +40,10 @@ REDACTION_METHODS: tuple[_FileRedactionMethod, ...] = (
     "shift_dates",
     "format_preserve",
 )
+class UnknownEncodingError(LookupError):
+    """Raised when a requested text encoding is unknown."""
+
+
 _FORMAT_ALIASES = {
     "auto": "auto",
     "text": "text",
@@ -159,6 +164,7 @@ def add_redact_files_command(subparsers: argparse._SubParsersAction) -> None:
     )
     parser.add_argument(
         "--encoding",
+        type=_encoding_arg,
         default="utf-8",
         help="Input and redacted-output text encoding (default: utf-8).",
     )
@@ -257,6 +263,12 @@ def run_from_args(args: argparse.Namespace, *, config: Any | None = None) -> int
             use_safety_sweep=getattr(args, "use_safety_sweep", True),
             config=config,
         )
+    except UnknownEncodingError:
+        raise CliError(
+            "The requested text encoding is unknown.",
+            code="unknown_encoding",
+            exit_code=EXIT_USAGE,
+        ) from None
     except FileNotFoundError:
         raise CliError(
             "Input file was not found.",
@@ -346,6 +358,10 @@ def redact_file(
         raise ValueError("unsupported redaction method")
     if not math.isfinite(confidence_threshold) or not 0 <= confidence_threshold <= 1:
         raise ValueError("confidence threshold must be between 0 and 1")
+    try:
+        codecs.lookup(encoding)
+    except LookupError:
+        raise UnknownEncodingError("unknown text encoding") from None
 
     with source.open("r", encoding=encoding, newline="") as handle:
         source_text = handle.read()
@@ -601,6 +617,14 @@ def _format_arg(value: str) -> str:
             "format must be one of: auto, text, lines, jsonl, ndjson"
         )
     return normalized
+
+
+def _encoding_arg(value: str) -> str:
+    try:
+        codecs.lookup(value)
+    except LookupError:
+        raise argparse.ArgumentTypeError("unknown text encoding") from None
+    return value
 
 
 def _policy_arg(value: str) -> str:
