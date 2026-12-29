@@ -3,9 +3,11 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from openmed.cli.main import main
 from openmed.mlx.vlm import OpenMedMLXVisionLanguageModel, VisionLanguageGeneration
-from openmed.multimodal.notices import NOTICE_RESULT_TYPES
+from openmed.multimodal.notices import NOTICE_CATALOG, NOTICE_RESULT_TYPES, NoticeKind
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/multimodal/notices_v1.json"
 
@@ -65,3 +67,72 @@ def test_cli_refuses_invalid_notice_without_private_values(tmp_path, capsys):
     assert "98765" not in output
     assert str(path) not in output
     assert json.loads(output)["error"]["code"] == "invalid_multimodal_notice"
+
+
+def test_cli_catalog_lists_every_published_notice(capsys):
+    command = ["multimodal-notice", "--catalog"]
+    assert main([*command, "--json"]) == 0
+    output = capsys.readouterr().out
+    payload = json.loads(output)
+    assert payload["ok"] is True
+    assert payload["data"] == {
+        "schema_version": "openmed.multimodal.notice_catalog.v1",
+        "notices": [
+            {
+                "kind": kind.value,
+                "identifier": NOTICE_CATALOG[kind].identifier,
+                "text": NOTICE_CATALOG[kind].text,
+            }
+            for kind in NoticeKind
+        ],
+    }
+    assert len(payload["data"]["notices"]) == 3
+    assert main([*command, "--json"]) == 0
+    assert capsys.readouterr().out == output
+
+    assert main(command) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"[{NOTICE_CATALOG[kind].identifier}] {NOTICE_CATALOG[kind].text}"
+        for kind in NoticeKind
+    ]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--input", "synthetic-private-record.json"],
+        ["--kind", "draft_for_review"],
+        ["--kind", "draft_for_review", "--input", "synthetic-private-record.json"],
+    ],
+)
+def test_cli_catalog_refuses_result_arguments(extra, capsys):
+    command = ["multimodal-notice", "--catalog", *extra]
+    message = "--catalog cannot be combined with --input or --kind."
+    assert main(command) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == f"{message}\n"
+    assert main([*command, "--json"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"] == {
+        "code": "invalid_multimodal_notice_arguments",
+        "message": message,
+    }
+
+
+@pytest.mark.parametrize(
+    ("arguments", "missing"),
+    [
+        ([], "--input, --kind"),
+        (["--kind", "draft_for_review"], "--input"),
+        (["--input", "synthetic.json"], "--kind"),
+    ],
+)
+def test_cli_still_requires_input_and_kind_without_catalog(arguments, missing, capsys):
+    with pytest.raises(SystemExit) as error:
+        main(["multimodal-notice", *arguments])
+    assert error.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.endswith(
+        f"error: the following arguments are required: {missing}\n"
+    )
