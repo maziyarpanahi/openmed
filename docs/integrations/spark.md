@@ -66,3 +66,22 @@ certification or clinical decision guarantee.
 The existing `openmed.interop.spark_udf` pandas UDF remains available for
 static `withColumn` workflows. Use this transform when an explicit
 partition-local `mapPartitions` contract is the boundary you need.
+
+## Spark NLP stage inventory
+
+The [Spark NLP pipeline guide](https://sparknlp.org/docs/en/concepts) describes
+each stage as part of a Spark pipeline. To look up migration options by public
+stage class name without installing Spark NLP, use
+`openmed.interop.bridges.spark_nlp_stage_map.load_spark_nlp_stage_map()`.
+For example, `DocumentAssembler` maps to `source_adaptation`; this is a
+source migration, not a promise of identical Spark output.
+
+Map entries give an OpenMed stage, when applicable, and a compatibility level
+and migration class. An `adapter_needed` entry is a starting point for a
+rewrite, not a drop-in substitute. A `customer_asset_needed` resolver entry
+requires the integrator to provide resources they are authorized to use; for
+example, a [SNOMED CT-backed resolver](https://nlp.johnsnowlabs.com/docs/en/spark_nlp_healthcare_versions/release_notes_3_1_3)
+does not transfer its model or terminology into OpenMed. Unlisted stages have
+not been classified. These names are identifiers for planning only: the map
+does not import or execute stages, reproduce proprietary behavior, or use
+vendor class names as OpenMed model identifiers.

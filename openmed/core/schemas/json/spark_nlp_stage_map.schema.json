@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openmed.dev/schemas/spark-nlp-stage-map/1.0.0",
+  "title": "OpenMed Spark NLP Stage Compatibility Map",
+  "type": "object",
+  "minProperties": 1,
+  "propertyNames": {
+    "pattern": "^[A-Z][A-Za-z0-9]{0,127}$"
+  },
+  "additionalProperties": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["openmed_stage", "compatibility_level", "migration_class"],
+    "properties": {
+      "openmed_stage": {
+        "enum": [
+          null,
+          "source_adaptation",
+          "privacy_policy",
+          "document_routing",
+          "extraction",
+          "assertion",
+          "temporality",
+          "relation_extraction",
+          "grounding",
+          "fact_normalization",
+          "validation",
+          "durable_writes"
+        ]
+      },
+      "compatibility_level": {
+        "enum": ["wire_compatible", "source_migration", "behavioral_analog", "not_equivalent"]
+      },
+      "migration_class": {
+        "enum": ["supported", "adapter_needed", "customer_asset_needed", "unsupported"]
+      }
+    },
+    "allOf": [
+      {
+        "if": {"properties": {"migration_class": {"const": "unsupported"}}},
+        "then": {"properties": {"openmed_stage": {"const": null}}}
+      },
+      {
+        "if": {"properties": {"migration_class": {"const": "supported"}}},
+        "then": {"properties": {"openmed_stage": {"type": "string"}}}
+      }
+    ]
+  }
+}
