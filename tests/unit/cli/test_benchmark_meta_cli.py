@@ -89,7 +89,35 @@ def test_list_suites_rejects_unknown_access(capsys):
     assert "invalid choice" in capsys.readouterr().err
 
 
-def test_list_suites_human_output_is_filtered(capsys):
+@pytest.mark.parametrize(
+    "options",
+    [
+        [],
+        ["--access", "public-synthetic"],
+        ["--task", "clinical_ner"],
+        ["--access", "public-synthetic", "--task", "clinical_deidentification"],
+    ],
+    ids=["unfiltered", "access", "task", "access-and-task"],
+)
+def test_list_suites_human_output_matches_json(options, monkeypatch, capsys):
+    def forbidden(*args, **kwargs):
+        pytest.fail("suite inspection must not open network connections")
+
+    monkeypatch.setattr(socket, "create_connection", forbidden)
+    expected = [r["suite"] for r in list_suites(capsys, *options)["suites"]]
+    assert expected
+    assert main_module.main(["benchmark", "list-suites", *options]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split(" | ")[0] for line in lines] == expected
+
+
+def test_list_suites_combined_filters_without_match(capsys):
+    options = ["--access", "public-synthetic", "--task", "no-such-task"]
+    data = list_suites(capsys, *options)
+    assert data["suites"] == []
+    assert data["count"] == 0
+    assert main_module.main(["benchmark", "list-suites", *options]) == 0
+    assert capsys.readouterr().out == "No suites match the given filters.\n"
     options = ["--access", "public-synthetic", "--task", "clinical_deidentification"]
     expected = [r["suite"] for r in list_suites(capsys, *options)["suites"]]
     assert main_module.main(["benchmark", "list-suites", *options]) == 0
