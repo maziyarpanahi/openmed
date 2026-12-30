@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   onset, posture and stillness truth, and dropout gaps. Tests pin which
   published threshold-detector stage each confounder defeats (#4761).
 
-## [4.3.0] - 2026-12-22
+## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
 4.x. Every capability now carries a reviewed intended-use declaration and
@@ -240,7 +240,12 @@ been recorded yet.
   a receipt announce the receipt-free response shape with `Deprecation` and
   `Link` headers (#5263).
 - The de-identification `shift_dates` boolean alias warns and is scheduled
-  for removal in 5.0. Use `method="shift_dates"` (#5267).
+  for removal in 5.0. Use `method="shift_dates"` (#5267). Every public API
+  that accepts it warns once at the caller, including `adeidentify`,
+  `Pipeline.run`, the streaming de-identifiers, `PrivacyGatewayConfig`, the
+  REST and GraphQL request types and the MCP tool, and the OpenAPI document
+  marks the REST fields `deprecated`. `deprecated_parameter` can now decorate
+  a class constructor and skip the default value.
 - Import FHIR Bulk helpers from `openmed.interop.fhir.bulk`. The legacy
   `openmed.interop.fhir_bulk` module warns on import starting in 4.3 (#5268).
 - Pass `authorization_config=` when constructing the MCP server. The
@@ -252,6 +257,14 @@ been recorded yet.
 
 ### Fixed
 
+- Return source offsets from `extract_pii(preserve_whitespace=True)` when the
+  text starts with whitespace. Spans were shifted left by the leading
+  whitespace, so masking by offset covered the wrong characters. The fix also
+  covers India clinical script windows and `Pipeline`, which now passes
+  `preserve_whitespace` on for code-mixed text (#6262).
+  `DocumentStreamDeidentifier` with the same option and the default
+  `deidentify_short_text` preset masked the wrong characters for the same
+  reason and are fixed too.
 - Keep `request_limits_from_env`, `request_body_read_limits_from_env`,
   `service_log_config_from_env` and `service_tracing_from_env` importable from
   `openmed.service.app`, as the 4.2-to-4.3 migration guide documents. The
