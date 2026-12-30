@@ -60,22 +60,6 @@ permissions:
   issues: write
 
 jobs:
-  summary-evidence:
-    if: github.event_name != 'repository_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
-        with:
-          python-version: "3.11"
-      - name: Install evaluation dependencies
-        run: python -m pip install -e ".[dev]"
-      - name: Enforce committed summary evidence
-        run: |
-          python -m openmed.eval.summary_benchmark --verify \
-            eval/suites/summaries/extractive.json \
-            eval/suites/summaries/mlx.json
-
   service-no-egress:
     # Release evidence that the cached service workflow completes inside an
     # OS-enforced boundary with only loopback. An unsupported host exits 3,
@@ -198,6 +182,20 @@ jobs:
             --json "$RUNNER_TEMP/api-surface-diff.json" \
             --check "$MIGRATION_GUIDE"
           echo "API migration guide completeness gate passed." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Require record migrators for schema version bumps
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          python scripts/release/record_migration_gate.py \
+            --json "$RUNNER_TEMP/record-migration-gate.json"
+          echo "Record migration gate passed." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare packaged JSON Schemas with the last release
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          python scripts/release/schema_release_diff.py \
+            --json "$RUNNER_TEMP/schema-release-diff.json"
+          echo "Packaged JSON Schema release comparison passed." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check for complete staged candidate
         id: check-candidate

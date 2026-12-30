@@ -72,6 +72,10 @@ ALLOWED_NETWORK_MODULES: dict[str, str] = {
     ),
     "deploy/journey.py": "explicit operator-configured worker/model readiness probes",
     "eval/datasets/drugprot.py": "opt-in evaluation dataset download",
+    "eval/sealed_federated_client.py": (
+        "in-process socket guard that refuses and counts egress during a sealed "
+        "site evaluation; opens no connection"
+    ),
     "eval/suites/shield.py": "opt-in evaluation dataset/rows fetch",
     "interop/fhir_server.py": "opt-in user-configured FHIR server HTTP client",
     "interop/openmrs.py": "opt-in facility-local OpenMRS HTTP client",

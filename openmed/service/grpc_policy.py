@@ -31,6 +31,7 @@ import grpc
 from cryptography import x509
 from cryptography.x509.verification import Store
 
+from openmed.core.errors import LegacyRootedError
 from openmed.guard.operational_limits import OperationalLimits
 
 from .auth import (
@@ -58,7 +59,7 @@ from .mtls import (
     verify_client_certificate_chain,
 )
 from .proto.generated import openmed_pb2
-from .request_limits import request_limits_from_env
+from .request_limits import _request_limits_from_env
 from .runtime import (
     ServiceRuntime,
     ServiceThrottleConfig,
@@ -241,11 +242,12 @@ GRPC_RPC_ROUTES: Mapping[str, tuple[str, str]] = MappingProxyType(
         f"/{GRPC_SERVICE_NAME}/Extract": ("POST", "/pii/extract"),
         f"/{GRPC_SERVICE_NAME}/Deidentify": ("POST", "/pii/deidentify"),
         f"/{GRPC_SERVICE_NAME}/StreamDeidentify": ("POST", "/pii/deidentify/stream"),
+        f"/{GRPC_SERVICE_NAME}/GetCapabilities": ("GET", "/v1/capabilities"),
     }
 )
 
 
-class GrpcPolicyError(Exception):
+class GrpcPolicyError(LegacyRootedError):
     """Value-free RPC refusal carrying a stable reason code.
 
     Attributes:
@@ -351,7 +353,7 @@ class GrpcLimits:
             if type(raw_timeout) in {int, float}:
                 timeout = float(raw_timeout)
         return cls(
-            max_receive_message_bytes=request_limits_from_env().max_request_bytes,
+            max_receive_message_bytes=_request_limits_from_env().max_request_bytes,
             max_text_chars=get_max_text_length(),
             max_rpc_seconds=(
                 timeout

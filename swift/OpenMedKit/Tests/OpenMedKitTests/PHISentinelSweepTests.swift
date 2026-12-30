@@ -416,6 +416,79 @@ final class PHISentinelSweepTests: XCTestCase {
         }
     }
 
+    func testSharedSimulatorHomeRescansOnceAfterAFileDisappears() throws {
+        let sentinel = try PHISentinel.synthetic(identifier: "shared.cache")
+        let root = try directory("cache")
+        let rotating = root.appending(path: "rotating.txt")
+        let sweep = try PHISentinelSweep(
+            sentinels: [sentinel],
+            roots: [SweepRoot(url: root, storageClass: .caches)],
+            scope: .simulatorDeviceHome
+        )
+        let files = ChangingDirectory()
+        try write(Data("temporary".utf8), to: rotating)
+        files.afterListing = { attempt in
+            if attempt == 1 {
+                try FileManager.default.removeItem(at: rotating)
+            }
+        }
+        let recovered = sweep.run(fileManager: files)
+        XCTAssertEqual(files.listings, 2)
+        XCTAssertTrue(recovered.passesGate(for: .simulatorDeviceHome), recovered.description)
+
+        let recurring = ChangingDirectory()
+        recurring.afterListing = { _ in throw CocoaError(.fileReadNoSuchFile) }
+        let failed = sweep.run(fileManager: recurring)
+        XCTAssertEqual(recurring.listings, 2)
+        XCTAssertEqual(failed.unreadableItems, 1)
+        XCTAssertFalse(failed.passesGate(for: .simulatorDeviceHome))
+    }
+
+    func testDisappearingFilesCannotHideFindingsOrLogFailures() throws {
+        let sentinel = try PHISentinel.synthetic(identifier: "shared.cache")
+        let root = try directory("cache")
+        let rotating = root.appending(path: "rotating.txt")
+        let leak = root.appending(path: "leak.txt")
+        for leakOnPass in [1, 2, nil] {
+            try write(Data("temporary".utf8), to: rotating)
+            let files = ChangingDirectory()
+            files.afterListing = { attempt in
+                if attempt == 1 {
+                    try FileManager.default.removeItem(at: rotating)
+                }
+                if attempt == leakOnPass {
+                    try Data(sentinel.plantedValue.utf8).write(to: leak)
+                }
+            }
+            try write(Data(), to: leak)
+            let report = try PHISentinelSweep(
+                sentinels: [sentinel],
+                roots: [SweepRoot(url: root, storageClass: .caches)],
+                logReaders: leakOnPass == nil ? [ThrowingLogReader(message: "denied")] : [],
+                scope: .simulatorDeviceHome
+            ).run(fileManager: files)
+            XCTAssertEqual(files.listings, leakOnPass ?? 1)
+            XCTAssertEqual(report.findings.count, leakOnPass == nil ? 0 : 1)
+            XCTAssertFalse(report.passesGate(for: .simulatorDeviceHome))
+        }
+    }
+
+    func testOtherScopesAndAccessDenialsNeverRetry() throws {
+        let sentinel = try PHISentinel.synthetic(identifier: "shared.cache")
+        let root = try directory("cache")
+        for scope in [HostStorageScope.appContainer, .unsandboxedHost, .simulatorDeviceHome] {
+            let files = ChangingDirectory()
+            files.afterListing = { _ in
+                throw CocoaError(scope == .simulatorDeviceHome ? .fileReadNoPermission : .fileNoSuchFile)
+            }
+            let report = try PHISentinelSweep(
+                sentinels: [sentinel], roots: [SweepRoot(url: root, storageClass: .caches)], scope: scope
+            ).run(fileManager: files)
+            XCTAssertEqual(files.listings, 1)
+            XCTAssertFalse(report.passesGate(for: scope))
+        }
+    }
+
     // MARK: Value-free reporting
 
     func testReportsAndDescriptionsContainNoSentinelValuesContentsNamesOrPaths() throws {
@@ -502,6 +575,21 @@ final class PHISentinelSweepTests: XCTestCase {
     #endif
 
     // MARK: Helpers
+
+    /// Simulate a change between directory enumeration and reading its children.
+    private final class ChangingDirectory: FileManager, @unchecked Sendable {
+        var listings = 0
+        var afterListing: (Int) throws -> Void = { _ in }
+
+        override func contentsOfDirectory(
+            at url: URL, includingPropertiesForKeys keys: [URLResourceKey]?, options mask: FileManager.DirectoryEnumerationOptions
+        ) throws -> [URL] {
+            let children = try super.contentsOfDirectory(at: url, includingPropertiesForKeys: keys, options: mask)
+            listings += 1
+            try afterListing(listings)
+            return children
+        }
+    }
 
     private struct ThrowingLogReader: ProcessLogReader {
         struct Failure: Error, CustomStringConvertible {

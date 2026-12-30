@@ -10,6 +10,11 @@ on:
       - 'scripts/check_swift_root_consumer.sh'
       - 'scripts/format_swift.sh'
       - 'scripts/lint_swift.sh'
+      - 'scripts/manifest/export_intended_use.py'
+      - 'openmed/core/data/intended_use.json'
+      - 'tests/fixtures/parity/safety_primitives_v1.json'
+      - 'tests/fixtures/parity/use_error_codes_v1.json'
+      - 'openmed/core/schemas/json/clinical_brief_response.schema.json'
       - 'scripts/release/check_swift_manifest_drift.py'
       - 'scripts/release/check_swift_strict_concurrency.py'
       - 'scripts/release/check_native_api_migration.py'
@@ -19,6 +24,7 @@ on:
       - 'scripts/parity/**'
       - 'tests/fixtures/parity/offset_contract.json'
       - 'tests/fixtures/parity/kit_parity_vectors.json'
+      - 'tests/fixtures/parity/catalog_filters_v1.json'
       - 'tests/fixtures/parity/portable_policy_vectors.json'
       - 'openmed/core/policies/**'
       - 'openmed/core/labels.py'
@@ -28,6 +34,9 @@ on:
       - 'tests/fixtures/parity/document_intake_v1.json'
       - 'tests/fixtures/multimodal/local_review_v1.json'
       - 'tests/fixtures/parity/speech_contract_v1.json'
+      - 'tests/fixtures/parity/clinical_assertion_v1.json'
+      - 'tests/fixtures/parity/context_cues_en_v1.json'
+      - 'tests/fixtures/parity/crisis_routing_v1.json'
       - 'tests/fixtures/parity/tokenizer/**'
       - 'tests/fixtures/multimodal/ambient_session_transitions.json'
       - 'tests/fixtures/portable_bundle/**'
@@ -35,6 +44,9 @@ on:
       - 'tests/fixtures/bundle_cache/**'
       - 'tests/fixtures/managed_import/**'
       - 'tests/fixtures/portable_bundle_calibration/**'
+      - 'tests/fixtures/model_catalog/**'
+      - 'tests/fixtures/parity/model_repro_hash_v1.json'
+      - 'tests/fixtures/contracts/**'
   pull_request:
     branches: [main, master, 'release/v*' ]
     paths:
@@ -44,6 +56,11 @@ on:
       - 'scripts/check_swift_root_consumer.sh'
       - 'scripts/format_swift.sh'
       - 'scripts/lint_swift.sh'
+      - 'scripts/manifest/export_intended_use.py'
+      - 'openmed/core/data/intended_use.json'
+      - 'tests/fixtures/parity/safety_primitives_v1.json'
+      - 'tests/fixtures/parity/use_error_codes_v1.json'
+      - 'openmed/core/schemas/json/clinical_brief_response.schema.json'
       - 'scripts/release/check_swift_manifest_drift.py'
       - 'scripts/release/check_swift_strict_concurrency.py'
       - 'scripts/release/check_native_api_migration.py'
@@ -53,6 +70,7 @@ on:
       - 'scripts/parity/**'
       - 'tests/fixtures/parity/offset_contract.json'
       - 'tests/fixtures/parity/kit_parity_vectors.json'
+      - 'tests/fixtures/parity/catalog_filters_v1.json'
       - 'tests/fixtures/parity/portable_policy_vectors.json'
       - 'openmed/core/policies/**'
       - 'openmed/core/labels.py'
@@ -62,6 +80,9 @@ on:
       - 'tests/fixtures/parity/document_intake_v1.json'
       - 'tests/fixtures/multimodal/local_review_v1.json'
       - 'tests/fixtures/parity/speech_contract_v1.json'
+      - 'tests/fixtures/parity/clinical_assertion_v1.json'
+      - 'tests/fixtures/parity/context_cues_en_v1.json'
+      - 'tests/fixtures/parity/crisis_routing_v1.json'
       - 'tests/fixtures/parity/tokenizer/**'
       - 'tests/fixtures/multimodal/ambient_session_transitions.json'
       - 'tests/fixtures/portable_bundle/**'
@@ -69,6 +90,9 @@ on:
       - 'tests/fixtures/bundle_cache/**'
       - 'tests/fixtures/managed_import/**'
       - 'tests/fixtures/portable_bundle_calibration/**'
+      - 'tests/fixtures/model_catalog/**'
+      - 'tests/fixtures/parity/model_repro_hash_v1.json'
+      - 'tests/fixtures/contracts/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -87,6 +111,11 @@ jobs:
 
     - name: Lint Swift formatting
       run: scripts/lint_swift.sh
+
+    - name: Check bundled intended-use declarations
+      run: |
+        python3 scripts/manifest/export_intended_use.py --check
+        python3 scripts/manifest/export_intended_use.py --notices --check
 
     - name: Check root and nested manifest drift
       run: python3 scripts/release/check_swift_manifest_drift.py
@@ -127,6 +156,9 @@ jobs:
 
     - name: Test portable tokenizer conformance vectors
       run: swift test --filter TokenizerConformanceTests
+
+    - name: Test clinical assertion parity vectors
+      run: swift test --filter ClinicalAssertionParityTests
 
     - name: Build versioned root-package consumer for macOS
       run: scripts/check_swift_root_consumer.sh macos
