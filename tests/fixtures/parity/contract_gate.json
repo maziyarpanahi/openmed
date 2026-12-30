@@ -907,6 +907,39 @@
       }
     },
     {
+      "id": "surrogate_vault_crypto_v1",
+      "path": "tests/fixtures/parity/surrogate_vault_crypto_v1.json",
+      "sha256": "034d7873e75a224a4d6f1941d1128df6d85445b4c7d8ae33e2ef9c26d9af323a",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "vectors",
+          "id_field": "id"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/core/test_surrogate_vault_crypto_vectors.py"
+          ]
+        },
+        "swift": {
+          "status": "not_applicable",
+          "reason": "OpenMedKit for Swift has no AES-SIV surrogate mapping encryption; the envelope is Python only."
+        },
+        "kotlin": {
+          "status": "not_applicable",
+          "reason": "OpenMedKit for Kotlin has no AES-SIV surrogate mapping encryption; the envelope is Python only."
+        },
+        "web": {
+          "status": "not_applicable",
+          "reason": "The web package has no AES-SIV surrogate mapping encryption; the envelope is Python only."
+        }
+      }
+    },
+    {
       "id": "tokenizer_conformance_v1",
       "path": "tests/fixtures/parity/tokenizer/tokenizer_conformance_v1.json",
       "sha256": "688aef6280a5eaa467654c2d185ddc8ffa8732a0f1a5fa7c2ab57da4b4f57e03",
