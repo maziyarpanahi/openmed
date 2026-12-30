@@ -19,6 +19,38 @@ exceptions, and record values.
 | Brief request/output failure | `brief` | `1` | `brief_failed` |
 | Diagnostic check failed | `doctor` | `1` | — |
 | FHIR validation check failed | `fhir validate` | `1` | — |
+| Round plan completed | `training round plan` | `0` | — |
+| Round plan check failed (finished schedule) | `training round plan` | `1` | — |
+| Round inspect completed | `training round inspect` | `0` | — |
+| Round client step completed | `training round run-client` | `0` | — |
+| Round client step interrupted (refused, resumable) | `training round run-client` | `1` | — |
+| Round advanced by coordinator | `training round advance-coordinator` | `0` | — |
+| Round held locally | `training round hold` | `0` | — |
+| Round aborted locally | `training round abort` | `0` | — |
+| Round evidence exported | `training round evidence` | `0` | — |
+| Private-learning failure | `training round inspect` | `2` | `federated_input_unreadable` |
+| Private-learning failure | `training round inspect` | `2` | `federated_lifecycle_invalid` |
+| Private-learning failure | `training round plan` | `2` | `federated_schedule_invalid` |
+| Private-learning failure | `training round run-client` | `2` | `federated_update_policy_invalid` |
+| Private-learning failure | `training round run-client` | `2` | `federated_update_invalid` |
+| Private-learning failure | `training round plan` | `2` | `federated_timestamp_invalid` |
+| Private-learning failure | `training round inspect` | `2` | `federated_status_invalid` |
+| Private-learning failure | `training round hold` | `2` | `federated_approval_required` |
+| Private-learning failure | `training round abort` | `1` | `federated_approval_mismatch` |
+| Private-learning failure | `training round abort` | `1` | `federated_round_terminal` |
+| Private-learning failure | `training round hold` | `1` | `federated_transition_invalid` |
+| Private-learning failure | `training round advance-coordinator` | `1` | `federated_promotion_unavailable` |
+| Private-learning failure | `training round run-client` | `1` | `federated_phase_mismatch` |
+| Private-learning failure | `training round advance-coordinator` | `1` | `federated_manifest_stale` |
+| Private-learning failure | `training round run-client` | `1` | `federated_adapter_unavailable` |
+| Private-learning failure | `training round run-client` | `1` | `federated_budget_exhausted` |
+| Private-learning failure | `training round run-client` | `1` | `federated_client_unavailable` |
+| Private-learning failure | `training round advance-coordinator` | `1` | `federated_coordinator_unavailable` |
+| Private-learning failure | `training round evidence` | `1` | `federated_evidence_unavailable` |
+| Private-learning failure | `training round run-client` | `1` | `federated_service_failed` |
+| Private-learning failure | `training round run-client` | `1` | `federated_service_result_invalid` |
+| Private-learning failure | `training round plan` | `1` | `federated_output_exists` |
+| Private-learning failure | `training round plan` | `1` | `federated_output_unwritable` |
 
 ## JSON shape
 
@@ -74,6 +106,21 @@ reason, character count and digest, never the source or generated summary.
 
 Run the deterministic offline gate with
 `.venv/bin/python -m pytest tests/unit/cli/test_contract.py -q`.
+
+### Private-learning commands
+
+The experimental [`training round`](../training/federated-round-cli.md)
+commands are pinned with one success fixture per command, the `plan`
+`check_failed` and `run-client` interrupted outcomes, and one fixture per
+stable `federated_*` error code. Success data comes from fixed synthetic
+lifecycle and schedule records and holds only states, phases, codes and
+`sha256:` digests. The gate also runs each scenario against the real command,
+fails if a `federated_*` code, message or exit status drifts from the command's
+error table, fails if a private-learning leaf parser does not add `--json`
+through `add_json_flag` itself, and fails if a new `openmed training round`
+leaf has no fixtures. New private-learning registrars are listed in
+`PRIVATE_LEARNING_COMMAND_REGISTRARS` and their leaves in
+`PRIVATE_LEARNING_COMMAND_PATHS` in `openmed/cli/contract.py`.
 
 These fixtures are a scripting contract, not a compliance or clinical
 guarantee.

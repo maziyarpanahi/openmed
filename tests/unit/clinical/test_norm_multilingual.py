@@ -23,6 +23,8 @@ from openmed.eval.normalization import (
     score_multilingual_norm_records,
 )
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 RESTRICTED_MARKERS = (
     "mimic",
     "i2b2",

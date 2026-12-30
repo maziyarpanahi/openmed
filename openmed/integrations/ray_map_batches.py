@@ -189,7 +189,7 @@ def map_batches_deidentify(
         from ray.data import ActorPoolStrategy
     except ImportError as exc:  # pragma: no cover - packaging users
         raise ImportError(
-            "Ray Data support requires Ray. Install with `pip install 'ray[data]'`."
+            "Ray Data support requires Ray. Install with `pip install 'openmed[ray]'`."
         ) from exc
 
     compute = _actor_pool_strategy(ActorPoolStrategy, concurrency)
