@@ -213,6 +213,17 @@ PUBLIC_DATASET_LICENSES: Mapping[str, DatasetLicense] = {
         redistribution="reference-only",
         notes="Public sample can be loaded by reference; full dataset requires access approval.",
     ),
+    "midi-b": DatasetLicense(
+        dataset="midi-b",
+        license_id="CC-BY-4.0",
+        source_url="https://doi.org/10.7937/cf2p-aw56",
+        redistribution="user-supplied only",
+        notes=(
+            "MIDI-B images carry synthetic identifiers. OpenMed reads a "
+            "user-downloaded copy and its answer key, and never downloads, "
+            "caches or redistributes either."
+        ),
+    ),
     "drugprot": DatasetLicense(
         dataset="drugprot",
         license_id="CC-BY-4.0",

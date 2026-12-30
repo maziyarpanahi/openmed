@@ -43,6 +43,7 @@ TEST_PATHS = (
     "tests/unit/eval/test_multimodal_clinical_validation.py",
     "tests/unit/eval/test_multimodal_release_gates.py",
     "tests/unit/eval/test_dicom_sr_content_eval.py",
+    "tests/unit/eval/test_midib_loader.py",
     "tests/unit/eval/test_ocr_routing.py",
     "tests/fuzz/test_format_parsers_fuzz.py",
 )

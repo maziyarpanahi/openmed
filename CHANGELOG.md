@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Score DICOM de-identification on a user-downloaded copy of MIDI-B with
+  `load_midib` and `score_midib`. The report holds counts per check category,
+  and files the de-identifier rejects count as failed instead of removed
+  (#5994).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
