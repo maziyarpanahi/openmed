@@ -1,0 +1,102 @@
+{
+  "synthetic_only": true,
+  "version": 1,
+  "description": "Synthetic golden vectors for openmed.core.surrogate_vault_crypto. Keys are invented test values; every mapping value is a placeholder.",
+  "algorithm": {
+    "scheme": "AES-256-SIV",
+    "key_derivation": "HMAC-SHA512(key=32-byte caller key, message=b'openmed-surrogate-vault-crypto:aes-siv-key:v1')",
+    "plaintext": "mapping as canonical JSON: sorted keys, separators (',', ':'), ASCII-escaped",
+    "associated_data": "canonical JSON of {\"encryption_scheme\": \"AES-256-SIV\", \"schema_version\": 1}",
+    "envelope": "canonical JSON of {schema_version, encryption_scheme, ciphertext (standard base64 of the AES-SIV output)}"
+  },
+  "keys": [
+    {
+      "id": "key_a",
+      "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    },
+    {
+      "id": "key_b",
+      "hex": "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+    }
+  ],
+  "vectors": [
+    {
+      "id": "single_entry",
+      "key_id": "key_a",
+      "mapping": {
+        "<SURROGATE_A>": "<SYNTHETIC_SOURCE_A>"
+      },
+      "envelope": "{\"ciphertext\":\"A9nC2f1qpbjy/SW7v0POGzJKsjZJ+LohLzvJR3xqaNk2m8o61PXXLQ1iRZsbi20Ldz7naGonrks=\",\"encryption_scheme\":\"AES-256-SIV\",\"schema_version\":1}"
+    },
+    {
+      "id": "two_entries",
+      "key_id": "key_a",
+      "mapping": {
+        "<SURROGATE_A>": "<SYNTHETIC_SOURCE_A>",
+        "<SURROGATE_B>": "<SYNTHETIC_SOURCE_B>"
+      },
+      "envelope": "{\"ciphertext\":\"l8wYTqlzVd67WFCL7ChqofsthPh03EjJE1TwujDOxl/hxbBKMdbfoM2VS5jnazjDNn+szQ6kKPZAH2D6E0c6uxj7uKUrE/8J6HJRu5s47kDXinJiUlqQQ9ySkdSJRSY=\",\"encryption_scheme\":\"AES-256-SIV\",\"schema_version\":1}"
+    },
+    {
+      "id": "empty_mapping",
+      "key_id": "key_a",
+      "mapping": {},
+      "envelope": "{\"ciphertext\":\"ywLuYBvmjA/kBGrF8+CYwAv1\",\"encryption_scheme\":\"AES-256-SIV\",\"schema_version\":1}"
+    },
+    {
+      "id": "same_mapping_other_key",
+      "key_id": "key_b",
+      "mapping": {
+        "<SURROGATE_A>": "<SYNTHETIC_SOURCE_A>",
+        "<SURROGATE_B>": "<SYNTHETIC_SOURCE_B>"
+      },
+      "envelope": "{\"ciphertext\":\"45Eya4ZaQQCB8y80rP3cjRawTfSzDak91HGo3Xx1ixIwkLnj7ylKk4hJeFPTqz8ePTlesHBA5X2splAYUTkm8H+0UjHqt8fxnVa88lBPH/sMAeADeg8GkTk7cr71x+c=\",\"encryption_scheme\":\"AES-256-SIV\",\"schema_version\":1}"
+    },
+    {
+      "id": "non_ascii_values",
+      "key_id": "key_a",
+      "mapping": {
+        "<SURROGATE_A>": "<SYNTHETIC_SOURCE_\u00e9\u00e8>",
+        "<SURROGATE_B>": "<SYNTHETIC_\u6e2c\u8a66>",
+        "<SURROGATE_C>": "<SYNTHETIC_\ud83e\uddea>"
+      },
+      "envelope": "{\"ciphertext\":\"5i/W9vEM/rofmYTJApCcS/9C87ZJwt7GfGG5S3PrBT6HRedsWOLq1w6Sqq6DNs4MtqgkTltfmt+O9g3uIwJ0U4eMZ6fo4rHDwRS7KK+uMEoZ/J0BKpN4el4db4dIjkD9VcXuxbKXL5QsZ1TmzluQ4TsheLIJj9bUqCbh1vsi1OOkYveGyx9y6a4+oux2ya1dLsQVj2A4LbO0\",\"encryption_scheme\":\"AES-256-SIV\",\"schema_version\":1}"
+    },
+    {
+      "id": "json_special_characters",
+      "key_id": "key_a",
+      "mapping": {
+        "<SURROGATE_A>": "<SYNTHETIC \"quoted\" \\ back/slash>",
+        "<SURROGATE_B>": "<SYNTHETIC\nnewline\ttab>"
+      },
+      "envelope": "{\"ciphertext\":\"4EjRzMmiETKG5q5ofKHMen5X38sKDACP/qsZAk5arcvSTDLU1rvGTCcFpyFKe7rlSfFzvwmiKT8zgBP48oxC3+vjfCyqASpFEAQyBGjHlpbSFs1Ukp2QBedgF1FFiUQuah8jBkVHdqIb6IJxNHOJmkYgQ+k=\",\"encryption_scheme\":\"AES-256-SIV\",\"schema_version\":1}"
+    },
+    {
+      "id": "long_value",
+      "key_id": "key_b",
+      "mapping": {
+        "<SURROGATE_A>": "<SYNTHETIC_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_SOURCE_>"
+      },
+      "envelope": "{\"ciphertext\":\"SySdkkkp3tyBDrBDwIhPMyaivRJGKreGsfgr91rgFdMZYArnXADOIv0IY2KoLaWRyPjYWBgrB6RsjUD6ixg6dRHhVEa4MA7fl2gHainrPZBYpvroT0ZrI5SrtIQbnzAez4PMzmGuidqIb266/P1NYIeAWBSA4CuwMfZUQ9NIS+TjBzKjhETVvy8CkLW8x1UPQrae9wCOohbXfyFHGggesw5OMYH8yD6ktv/fV6ykSZC/7WAk6IDkNNk8HGYMIZA6jX/pOpm0bR1W1ApaEplv37HzLFDvGyeygC8nXmj6sPlIhv3rH0pJ7pV0P7fYEF8PPlYXiMPjKHXmYEmfx+20fdIh0bkko9Zu2btvsnhLndnmZ4JXBvjVNRzZHSyvxbxUMT7hhK2vuI4RuhHGOrr07Tz9mKbv/e4YCTPs7L2oJJ15WySycOvWvrgzvyo4jSv3Lq2JFBg+2Ex2XcZsBnDRcewWBORUIvz2s1W5Cr7zyDWPCLtrUYkGYAFlYRHOWZeasyEu/EPqJ60jLL+0h6IPQiLEgap30WLZDU7A4HzRM+ornLB2Svxqa+0xBDpWHo5y+DdJ3FY5fZ1ZZsSxWJh+2rn2d0E6sot0FcbXIITivt+G+Ki+\",\"encryption_scheme\":\"AES-256-SIV\",\"schema_version\":1}"
+    },
+    {
+      "id": "many_entries",
+      "key_id": "key_b",
+      "mapping": {
+        "<SURROGATE_00>": "<SYNTHETIC_SOURCE_00>",
+        "<SURROGATE_01>": "<SYNTHETIC_SOURCE_01>",
+        "<SURROGATE_02>": "<SYNTHETIC_SOURCE_02>",
+        "<SURROGATE_03>": "<SYNTHETIC_SOURCE_03>",
+        "<SURROGATE_04>": "<SYNTHETIC_SOURCE_04>",
+        "<SURROGATE_05>": "<SYNTHETIC_SOURCE_05>",
+        "<SURROGATE_06>": "<SYNTHETIC_SOURCE_06>",
+        "<SURROGATE_07>": "<SYNTHETIC_SOURCE_07>",
+        "<SURROGATE_08>": "<SYNTHETIC_SOURCE_08>",
+        "<SURROGATE_09>": "<SYNTHETIC_SOURCE_09>",
+        "<SURROGATE_10>": "<SYNTHETIC_SOURCE_10>",
+        "<SURROGATE_11>": "<SYNTHETIC_SOURCE_11>"
+      },
+      "envelope": "{\"ciphertext\":\"d0MXEQ0kAkJl2wFTO8sU5Y254HVvLRlv843+eDHZ6qS+Z4pQ2xGmzOKJUuW/SC1Y3T3tgjicTtlFdClolxpMy0XYgdF8gkk9tr+CXGBJJEwzlNV46R2NpZLDFgD0C1OfOYLCuIamTLYAHtYn1LdZdJ02ZrEDGzQsmrYYFrcXB3J6IC27j1QEMEDYgTgQWqtFMAdU15J7xYdbF4b+F7JeSMIt6tTuIpGJMFLRvzvAaLUX7o0hIw++6k1QHuRY8JK7TQ4m9zZqtoRFm5/pF4XzW76Kw8j3p5bKGbnEOPL0OKOl4UepQDgpxaD4mcDLOEDwkhB4qqbtJZ5i+6UoxLSqcV7+rx0/zkObBV2L7we/0pb8OIwjEfwivRiwOI/qwr43ILN3F/fPv0Y+yI+S7FDoE8nyMInW0N1ZAwhgUD8BdKTuTUlbAfBoRckEn1Fp2j1pvEX37+E0PGECgj1hEZeyfsn/ev9vxUptBxMjMR9vDWq7190PUc0s1kAxvyb9EhCpp+kFWwsz7XhmZ2IYttUb4y6yGkxIdqhS++DGasjPbWb/sNqkCWENEpGkMCvvb+UfqQfnYLRbxHD5cxg58vaP9X0MJQ+Jh+eGxJYleGF4sc9/k+hcMVdcERVNQ6ib8pkaA7dFK/pSJuEpqix60+tD8fKU/cBPSko5fAyP3MQ=\",\"encryption_scheme\":\"AES-256-SIV\",\"schema_version\":1}"
+    }
+  ]
+}
