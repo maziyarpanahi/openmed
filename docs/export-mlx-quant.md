@@ -52,6 +52,9 @@ Quantized decision backends are gated separately from recall.
 reference=..., quantized=...)` compares the full-precision and quantized
 `DecisionResult` objects produced for the same requests and returns a
 `GateCheck` named `decision_quant_delta` that release gates can consume.
+Denied results fail with `clinician_mode_required`, so generate decisions inside
+an acknowledged clinician scope; unknown, conflicting, unsupported or failed
+results also fail with `decision_unavailable`.
 
 - `reference` and `quantized` map the same opaque request references to one
   `DecisionResult` each. Question-set results are compared per question.

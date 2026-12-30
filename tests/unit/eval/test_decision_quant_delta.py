@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from dataclasses import replace
+from datetime import datetime, timezone
 
 import pytest
 
+from openmed.core.clinician_mode import clinician_mode
+from openmed.core.disclaimer import OpenMedDisclaimer
 from openmed.eval.quant_delta import (
     INT4_DECISION_SCORE_DELTA_LIMIT,
     INT8_DECISION_SCORE_DELTA_LIMIT,
@@ -17,6 +21,7 @@ from openmed.structured.decision import (
     DecisionMode,
     DecisionRequest,
     DecisionResult,
+    DecisionState,
     EncoderDecisionBackend,
     decide,
 )
@@ -49,14 +54,100 @@ def _backend(shift: float = 0.0, flip_on: str | None = None) -> EncoderDecisionB
     )
 
 
-def _run(backend: EncoderDecisionBackend) -> dict[str, DecisionResult]:
-    return {
-        f"req-{index}": decide(
-            DecisionRequest(mode="fixed_choice", input_text=text, options=OPTIONS),
-            backend=backend,
+def _run(
+    backend: EncoderDecisionBackend, *, scoped: bool = True
+) -> dict[str, DecisionResult]:
+    scope = (
+        clinician_mode(
+            purpose="quality_assurance",
+            acknowledgement=OpenMedDisclaimer.for_tier("restricted").acknowledge(
+                at=datetime(2026, 1, 1, tzinfo=timezone.utc)
+            ),
         )
-        for index, text in enumerate(TEXTS)
+        if scoped
+        else nullcontext()
+    )
+    with scope:
+        return {
+            f"req-{index}": decide(
+                DecisionRequest(mode="fixed_choice", input_text=text, options=OPTIONS),
+                backend=backend,
+            )
+            for index, text in enumerate(TEXTS)
+        }
+
+
+@pytest.mark.parametrize("denied_side", ["both", "reference", "quantized"])
+def test_denied_results_fail_closed(denied_side: str) -> None:
+    denied = _run(_backend(), scoped=False)
+    reference = _run(_backend())
+    quantized = dict(reference)
+    if denied_side == "both":
+        reference = quantized = denied
+    elif denied_side == "reference":
+        reference["req-0"] = denied["req-0"]
+    else:
+        quantized["req-0"] = denied["req-0"]
+    check = evaluate_decision_quant_delta(
+        format_name="int8", reference=reference, quantized=quantized
+    )
+    assert not check.passed
+    assert check.reason == "clinician_mode_required"
+    assert check.blocking_format == "int8"
+    assert check.details["denied_results"] == (6 if denied_side == "both" else 1)
+    rendered = json.dumps(check.to_dict())
+    for value in (*TEXTS, *OPTIONS, *reference):
+        assert value not in rendered
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        DecisionState.UNKNOWN,
+        DecisionState.CONFLICT,
+        DecisionState.UNSUPPORTED,
+        DecisionState.FAILURE,
+    ],
+)
+@pytest.mark.parametrize("side", ["both", "reference", "quantized"])
+def test_unavailable_results_fail_closed(state: DecisionState, side: str) -> None:
+    valid = _run(_backend())
+    unavailable = {
+        key: replace(result, state=state, code="backend_unavailable")
+        for key, result in _run(_backend(), scoped=False).items()
     }
+    check = evaluate_decision_quant_delta(
+        format_name="int8",
+        reference=valid if side == "quantized" else unavailable,
+        quantized=valid if side == "reference" else unavailable,
+    )
+    assert not check.passed
+    assert check.reason == "decision_unavailable"
+    assert check.blocking_format == "int8"
+
+
+def test_matching_abstentions_remain_valid() -> None:
+    reference = {"req-0": _run(_backend(shift=0.45))["req-0"]}
+    assert all(result.state == DecisionState.ABSTAINED for result in reference.values())
+    assert evaluate_decision_quant_delta(
+        format_name="int8", reference=reference, quantized=reference
+    ).passed
+
+
+def test_denied_results_preserve_early_returns() -> None:
+    reference = _run(_backend(), scoped=False)
+    assert (
+        evaluate_decision_quant_delta(
+            format_name="onnx-fp32", reference=reference, quantized=reference
+        ).reason
+        == "not applicable"
+    )
+    assert (
+        evaluate_decision_quant_delta(
+            format_name="int8", reference=reference, quantized={}
+        ).reason
+        == "request_set_mismatch"
+    )
 
 
 def test_identical_results_pass() -> None:
@@ -121,10 +212,7 @@ def test_one_choice_change_fails_gate() -> None:
 def test_one_state_flip_fails_gate() -> None:
     reference = _run(_backend())
     quantized = dict(reference)
-    abstained = decide(
-        DecisionRequest(mode="fixed_choice", input_text=TEXTS[0], options=OPTIONS),
-        backend=_backend(shift=0.45),
-    )
+    abstained = _run(_backend(shift=0.45))["req-0"]
     assert abstained.state.value == "abstained"
     assert reference["req-0"].state.value == "success"
     quantized["req-0"] = abstained
@@ -139,10 +227,7 @@ def test_one_state_flip_fails_gate() -> None:
 def test_abstention_change_is_counted_and_fails() -> None:
     reference = _run(_backend())
     quantized = dict(reference)
-    quantized["req-1"] = decide(
-        DecisionRequest(mode="fixed_choice", input_text=TEXTS[1], options=OPTIONS),
-        backend=_backend(shift=0.3),
-    )
+    quantized["req-1"] = _run(_backend(shift=0.3))["req-1"]
     check = evaluate_decision_quant_delta(
         format_name="int8", reference=reference, quantized=quantized
     )

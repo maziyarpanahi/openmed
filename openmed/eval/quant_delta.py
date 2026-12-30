@@ -801,9 +801,12 @@ def evaluate_decision_quant_delta(
     ``scalar_score``) exceeds the per-format limit. Request sets that differ,
     or are empty, are refused with ``request_set_mismatch``. Details hold only
     counts and score deltas, never request text or option values.
+    Denied results are refused with ``clinician_mode_required``; unknown,
+    conflicting, unsupported or failed results with ``decision_unavailable``.
     """
 
     from openmed.eval.release_gates import GateCheck
+    from openmed.structured.decision import DecisionState
 
     limit = decision_limit_for_format(format_name)
     if limit is None:
@@ -842,6 +845,14 @@ def evaluate_decision_quant_delta(
     missing_scores = 0
     max_score_delta = 0.0
     compared = 0
+    denied_results = 0
+    unavailable_results = 0
+    unavailable_states = {
+        DecisionState.UNKNOWN,
+        DecisionState.CONFLICT,
+        DecisionState.UNSUPPORTED,
+        DecisionState.FAILURE,
+    }
     for key in sorted(reference_keys):
         ref_units = _decision_units(reference[key])
         quant_units = _decision_units(quantized[key])
@@ -853,6 +864,10 @@ def evaluate_decision_quant_delta(
                 details={**base_details, "question_set_mismatch": True},
                 blocking_format=format_name,
             )
+        for result in (reference[key], quantized[key]):
+            for item in (result, *result.questions):
+                denied_results += item.state == DecisionState.DENIED
+                unavailable_results += item.state in unavailable_states
         for unit_key, ref in ref_units.items():
             quant = quant_units[unit_key]
             compared += 1
@@ -883,6 +898,20 @@ def evaluate_decision_quant_delta(
         "missing_scores": missing_scores,
         "max_score_delta": max_score_delta,
     }
+    if denied_results or unavailable_results:
+        return GateCheck(
+            DECISION_QUANT_DELTA_GATE,
+            False,
+            reason=(
+                "clinician_mode_required" if denied_results else "decision_unavailable"
+            ),
+            details={
+                **base_details,
+                "denied_results": denied_results,
+                "unavailable_results": unavailable_results,
+            },
+            blocking_format=format_name,
+        )
     failures = []
     if state_flips:
         failures.append("state_flip")
