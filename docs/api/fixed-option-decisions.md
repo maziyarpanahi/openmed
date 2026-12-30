@@ -534,6 +534,11 @@ coverage meet `--accuracy-floor` and `--coverage-floor` (default 0.5). Data
 problems give `status: insufficient`; unmet floors or backend errors give
 `not_qualified`. The exit status is 0 only for `qualified`.
 
+For `fixed_choice`, each option row reports `evaluation_covered`, the number
+of evaluation examples with that expected option that received a decision.
+It includes incorrect choices and excludes abstentions and backend errors.
+The value is null when evaluation did not run.
+
 Profiles appear in the report's `profiles` field, and in `--profile-output`
 (a new file with mode 0600 that is never overwritten), only when the run
 qualifies. One profile is emitted per mode and named

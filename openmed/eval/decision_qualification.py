@@ -727,20 +727,22 @@ def _option_report(
         for example in eval_group
         for choice in example.expected_choices
     )
+    covered: Counter[str] = Counter()
     recalled: Counter[str] = Counter()
     for example, result in zip(eval_group, results):
-        selected = (
-            {_normalize(choice) for choice in result.choices}
-            if result.state is DecisionState.SUCCESS
-            else set()
-        )
+        if result.state is not DecisionState.SUCCESS:
+            continue
+        covered.update(_normalize(choice) for choice in example.expected_choices)
+        selected = {_normalize(choice) for choice in result.choices}
         recalled.update(
             _normalize(choice)
             for choice in example.expected_choices
             if _normalize(choice) in selected
         )
-    entries = [
-        {
+    entries = []
+    mode = (eval_group or dev_group)[0].request.mode
+    for option in declared:
+        entry = {
             "option_digest": _digest(option),
             "development_examples": dev_support[option],
             "evaluation_examples": eval_support[option],
@@ -751,8 +753,9 @@ def _option_report(
             ),
             "sufficient": eval_support[option] >= policy.min_examples_per_option,
         }
-        for option in declared
-    ]
+        if mode is DecisionMode.FIXED_CHOICE:
+            entry["evaluation_covered"] = covered[option] if results else None
+        entries.append(entry)
     return sorted(entries, key=lambda entry: entry["option_digest"])
 
 

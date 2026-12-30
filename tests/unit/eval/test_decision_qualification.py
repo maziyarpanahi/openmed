@@ -171,6 +171,26 @@ def test_deterministic_backend_emits_per_mode_profiles_and_file_digests():
     assert report.digest == payload["report_digest"]
 
 
+def test_fixed_choice_coverage_counts_wrong_answers_but_not_abstentions(tmp_path):
+    rows = records(EVALUATION)
+    baseline = run(DeterministicDecisionBackend()).to_dict()
+    rows[7]["input_text"] = "Synthetic admission escalated as urgent."
+    changed = run(
+        DeterministicDecisionBackend(),
+        evaluation=write_jsonl(tmp_path / "changed.jsonl", rows),
+    ).to_dict()
+
+    for report, expected in [(baseline, 3), (changed, 4)]:
+        options = report["modes"]["fixed_choice"]["options"]
+        routine = next(row for row in options if row["evaluation_examples"] == 5)
+        assert routine["evaluation_recall"] == 0.6
+        assert routine["evaluation_covered"] == expected
+        assert (
+            sum(row["evaluation_covered"] for row in options)
+            == report["modes"]["fixed_choice"]["evaluation"]["covered"]
+        )
+
+
 def test_mocked_encoder_backend_fits_graded_thresholds():
     payload = run(synthetic_encoder_backend()).to_dict()
 
@@ -443,6 +463,10 @@ def test_backend_failures_and_timeouts_are_counted_without_messages(monkeypatch)
     monkeypatch.setattr(qualification.time, "monotonic", lambda: next(ticks))
     slow = run(synthetic_encoder_backend()).to_dict()
     assert slow["fit"]["modes"]["fixed_choice"]["thresholds"] is None
+    assert all(
+        row["evaluation_covered"] is None
+        for row in slow["modes"]["fixed_choice"]["options"]
+    )
     assert slow["fit"]["modes"]["fixed_choice"]["backend_errors"] == 10
 
 
