@@ -75,6 +75,8 @@ Every category reports four counts:
 
 The report contains counts only. It has no element values, UIDs, file names or
 pixel data, and an exception from the de-identifier is counted and discarded.
+Python warnings and the `pydicom` log are off during a run, because they quote
+element values.
 
 ## Differences from the official validator
 

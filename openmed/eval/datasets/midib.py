@@ -23,12 +23,14 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import logging
 import re
 import sqlite3
 import tempfile
+import warnings
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -223,6 +225,8 @@ def load_midib(
 ) -> MidiBDataset:
     """Load a user-downloaded MIDI-B directory and its answer key.
 
+    The warnings of ``pydicom`` quote element values, so they are not shown.
+
     Args:
         path: Directory that holds the DICOM files, searched recursively.
         answer_key: SQLite answer key. When omitted, the directory must contain
@@ -249,7 +253,8 @@ def load_midib(
             )
         answer_key = candidates[0]
     rows = _read_answer_key(Path(answer_key))
-    images = tuple(_iter_images(root))
+    with _quiet_pydicom():
+        images = tuple(_iter_images(root))
     if not images:
         raise ValueError("MIDI-B directory contains no readable DICOM file")
     if len({image.instance_uid for image in images}) != len(images):
@@ -264,7 +269,8 @@ def score_midib(
 
     Each de-identified copy lives in a temporary directory only while its checks
     run. Any exception from ``deidentify`` marks that file as failed; the
-    exception itself is discarded because it may quote dataset content.
+    exception itself is discarded because it may quote dataset content. So are
+    Python warnings and the ``pydicom`` log for the length of the run.
 
     Args:
         dataset: Result of :func:`load_midib`.
@@ -302,7 +308,10 @@ def score_midib(
             continue
         matched.update(targets)
         checks = [check for row in rows for check in _parse_checks(row.answers)]
-        with tempfile.TemporaryDirectory(prefix="openmed-midib-") as workspace:
+        with (
+            _quiet_pydicom(),
+            tempfile.TemporaryDirectory(prefix="openmed-midib-") as workspace,
+        ):
             redacted, failure = _deidentified_copy(image, run, Path(workspace))
             if failure is not None:
                 failures[failure] += 1
@@ -651,6 +660,21 @@ def _text(value: Any) -> str:
 
 def _joined(value: str) -> str:
     return value.replace("\\", "")
+
+
+@contextmanager
+def _quiet_pydicom() -> Iterator[None]:
+    """Drop warnings, which quote the value or UID that ``pydicom`` objects to."""
+
+    logger = logging.getLogger("pydicom")
+    level = logger.level
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        logger.setLevel(logging.CRITICAL + 1)  # Child loggers follow it.
+        try:
+            yield
+        finally:
+            logger.setLevel(level)
 
 
 def _import_optional(name: str) -> Any:

@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import shutil
 import sqlite3
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -179,24 +181,31 @@ def test_three_file_fixture_reports_per_category_counts(images: Path) -> None:
     assert report.categories["pixels_hidden"].pass_rate == 0.0
 
 
-@pytest.mark.parametrize("writes_garbage", [False, True])
+@pytest.mark.parametrize(
+    ("outcome", "reason"),
+    [
+        ("raises", "deidentifier_error"),
+        ("writes garbage", "unreadable_output"),
+        ("writes nothing", "unreadable_output"),
+    ],
+)
 def test_rejected_file_is_failed_and_never_counts_as_removed(
-    images: Path, writes_garbage: bool
+    images: Path, outcome: str, reason: str
 ) -> None:
     key = _write_key(images / "key.db", [_row(i, STANDARD_CHECKS) for i in (1, 2, 3)])
     remove_identifiers = _edit(lambda dataset: dataset.clear())
 
     def deidentify(source: Path, output: Path) -> None:
         if source.parent.name == "series-2":
-            if not writes_garbage:
+            if outcome == "raises":
                 raise RuntimeError(f"cannot process {PATIENT_NAME}")
-            output.write_bytes(b"not a dicom file")
+            if outcome == "writes garbage":
+                output.write_bytes(b"not a dicom file")
             return
         remove_identifiers(source, output)
 
     report = score_midib(load_midib(images, answer_key=key), deidentify)
 
-    reason = "unreadable_output" if writes_garbage else "deidentifier_error"
     assert report.files_scored == 2
     assert report.files_failed[reason] == 1
     assert sum(report.files_failed.values()) == 1
@@ -230,6 +239,34 @@ def test_report_and_reprs_hold_no_dataset_values(images: Path) -> None:
     assert payload["suite"] == MIDI_B
     assert payload["license"] == license_for(MIDI_B).to_dict()
     assert payload["files"]["failed"] == 0
+
+
+def test_run_prints_and_logs_no_dataset_values(
+    images: Path, capfd: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    """``pydicom`` warns about an invalid value by quoting it."""
+
+    invalid_uid = f"{ROOT_UID}.QUILLFEATHER"
+    path = images / "series-1" / "image.dcm"
+    with pydicom.config.disable_value_validation():
+        source = pydicom.dcmread(path)
+        source.StudyInstanceUID = invalid_uid
+        source.save_as(path)
+    key = _write_key(images / "key.db", [_row(1, (NAME_REMOVED,))])
+    with pytest.warns(UserWarning, match="QUILLFEATHER"):
+        str(pydicom.dcmread(path).StudyInstanceUID)
+    caplog.clear()
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        report = score_midib(load_midib(images, answer_key=key), shutil.copy)
+
+    assert report.files_scored == 1
+    assert not caught
+    assert not caplog.records
+    assert capfd.readouterr() == ("", "")
+    # The caller's own pydicom work warns again afterwards.
+    assert logging.getLogger("pydicom.pixels").isEnabledFor(logging.WARNING)
 
 
 def test_series_and_study_rows_apply_to_every_image_in_scope(images: Path) -> None:
