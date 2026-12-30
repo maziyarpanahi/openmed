@@ -288,6 +288,8 @@ DECLARED_NOTICE_TYPES = {
     "ecg.signal_quality.GatedMeasurement": NoticeKind.MEASUREMENT,
     "streaming.ambient.note_evidence.AmbientNoteDraft": NoticeKind.DRAFT,
     "streaming.ambient.note_evidence.ReviewedAmbientNote": NoticeKind.DRAFT,
+    "vision.classification.contract.ImageClassificationResult": NoticeKind.VISUAL_DESCRIPTION,
+    "vision.classification.contract.ImageFinding": NoticeKind.VISUAL_DESCRIPTION,
     "vision.dicom.series_sampler.SampledSeriesInference": NoticeKind.VISUAL_DESCRIPTION,
     "vision.pathology.tile_provenance.SlideAggregation": NoticeKind.MEASUREMENT,
     "vision.providers.base.VLMResult": NoticeKind.VISUAL_DESCRIPTION,
@@ -682,6 +684,7 @@ streaming.transcript.window_stitching.TranscriptEdit
 transcript_language.TranscriptLanguageDecision
 transcript_language.TranscriptLanguageRun
 transcript_language.TranscriptPHISpan
+vision.classification.contract.ImageClassifierDeclaration
 vision.dicom.pixel_provenance.PixelHeader
 vision.dicom.pixel_provenance.PixelProvenance
 vision.dicom.pixel_provenance.PixelProvenanceLimits

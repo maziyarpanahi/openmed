@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "synthetic": true,
+  "input_kind": "synthetic_pattern",
+  "labels": ["stripe", "dot", "ring"],
+  "thresholds": [0.5, 0.8, 0.25],
+  "scores": {"ring": 0.9, "dot": 0.75, "stripe": 0.5},
+  "findings": [
+    {"label": "stripe", "score": 0.5, "threshold": 0.5, "above_threshold": true},
+    {"label": "dot", "score": 0.75, "threshold": 0.8, "above_threshold": false},
+    {"label": "ring", "score": 0.9, "threshold": 0.25, "above_threshold": true}
+  ],
+  "above_threshold_count": 2
+}

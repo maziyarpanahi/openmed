@@ -9,6 +9,7 @@ this directory must have a row in the table below;
 
 | Fixture | Version | Python test | Swift test | Android test | Workflow path filter | How to update |
 | --- | --- | --- | --- | --- | --- | --- |
+| `image_findings_v1.json` | `version: 1`, `synthetic: true` | `tests/unit/multimodal/vision/classification/test_contract.py` | none | none | none | Edit the synthetic thresholds, scores and expected findings together |
 | `offset_contract.json` | `version: 1`, `offset_unit: unicode_scalar` | `tests/unit/core/test_offset_contract_parity.py` | `OffsetContractParityTests.swift` | `OffsetContractParityTest.kt` | `swift-test.yml`, `android-ci.yml` | Edit by hand |
 | `multimodal_contract_v1.json` | `version: 1` | `tests/unit/multimodal/test_apple_contract.py` | `MultimodalContractParityTests.swift` | none | `swift-test.yml` | Regenerate from `tests/fixtures/multimodal/apple_contract.py` |
 | `multimodal_contracts_v1.json` | `version: 1` | `tests/unit/multimodal/test_android_contract_parity.py` | none | `MultimodalContractParityTest.kt` | `android-ci.yml` | Edit by hand |

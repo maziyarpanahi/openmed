@@ -19551,6 +19551,32 @@
         "signature": null
       }
     },
+    "openmed.multimodal.vision.classification": {
+      "ImageClassificationResult": {
+        "kind": "class",
+        "signature": "(kw:image_digest, kw:policy_digest, kw:declaration, kw:findings)"
+      },
+      "ImageClassifier": {
+        "kind": "class",
+        "signature": "(*args, **kwargs)"
+      },
+      "ImageClassifierDeclaration": {
+        "kind": "class",
+        "signature": "(kw:input_kind, kw:labels, kw:thresholds, kw:model_digest, kw:preprocessing_digest, kw:requires_network)"
+      },
+      "ImageClassifierError": {
+        "kind": "class",
+        "signature": "(message, kw:code=..., kw:details=...)"
+      },
+      "ImageFinding": {
+        "kind": "class",
+        "signature": "(kw:label, kw:score, kw:threshold)"
+      },
+      "run_quality_gated_classifier": {
+        "kind": "function",
+        "signature": "(provider, image, policy)"
+      }
+    },
     "openmed.multimodal.vision.pathology": {
       "PyramidLevel": {
         "kind": "class",
