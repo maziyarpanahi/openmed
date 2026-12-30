@@ -80,6 +80,118 @@ def _local_valueset() -> dict[str, Any]:
     }
 
 
+def test_local_valueset_pagination_keeps_full_membership_digest():
+    local = {
+        "resourceType": "ValueSet",
+        "expansion": {
+            "contains": [
+                {
+                    "system": SYSTEM,
+                    "code": f"SYN-{i:02d}",
+                    "display": f"Synthetic term {i}",
+                }
+                for i in range(25)
+            ],
+        },
+    }
+    whole = expand_valueset(local)
+    second = expand_valueset(local, offset=10, count=10)
+    assert list(second) == [f"SYN-{i:02d}" for i in range(10, 20)]
+    assert second.provenance.response_sha256 == whole.provenance.response_sha256
+    expansion = second.to_dict()["expansion"]
+    assert expansion["total"] == 25
+    assert expansion["offset"] == 10
+    assert len(expansion["contains"]) == 10
+    assert {"name": "count", "valueInteger": 10} in expansion["parameter"]
+    assert expand_valueset(local, count=0).to_dict()["expansion"]["total"] == 25
+
+
+def test_local_valueset_filters_designations_and_inactive_members(tmp_path, caplog):
+    local = {
+        "resourceType": "ValueSet",
+        "expansion": {
+            "contains": [
+                {
+                    "system": SYSTEM,
+                    "code": "SYN-A",
+                    "display": "Preferred term",
+                    "designation": [{"language": "fr", "value": "Synthetic marker"}],
+                },
+                {
+                    "system": SYSTEM,
+                    "code": "SYN-B",
+                    "display": "Synthetic marker retired",
+                    "inactive": True,
+                },
+                {"system": SYSTEM, "code": "SYN-C", "display": "Unrelated term"},
+            ],
+        },
+    }
+    cache = tmp_path / "cache"
+    filter_text = "SYNTHETIC   marker"
+    result = expand_valueset(
+        local,
+        filter=filter_text,
+        active_only=True,
+        include_designations=True,
+        cache_dir=cache,
+    )
+    assert list(result) == ["SYN-A"]
+    expansion = result.to_dict()["expansion"]
+    assert expansion["total"] == 1
+    assert expansion["contains"][0]["designation"] == [
+        {"language": "fr", "value": "Synthetic marker"}
+    ]
+    assert {"name": "activeOnly", "valueBoolean": True} in expansion["parameter"]
+    assert filter_text not in caplog.text
+    assert not list(cache.rglob("*.json"))
+
+    hidden = expand_valueset(
+        local, filter="synthetic marker", include_designations=False
+    )
+    assert list(hidden) == ["SYN-A", "SYN-B"]
+    assert all(
+        "designation" not in row for row in hidden.to_dict()["expansion"]["contains"]
+    )
+
+
+def test_local_valueset_filters_loaded_vocabulary_designations():
+    index = VocabularyIndex(
+        "hpo",
+        [
+            VocabConcept(
+                system="hpo",
+                code="SYN-ONLY",
+                preferred_term="Preferred synthetic term",
+                synonyms=("Fixture alias",),
+                language_aliases={"fr": ("Terme de référence",)},
+            )
+        ],
+    )
+    local = {"resourceType": "ValueSet", "compose": {"include": [{"system": SYSTEM}]}}
+    result = expand_valueset(
+        local,
+        vocabularies={SYSTEM: index},
+        filter="TERME    de",
+        include_designations=True,
+    )
+    assert list(result) == ["SYN-ONLY"]
+    entry = result.to_dict()["expansion"]["contains"][0]
+    assert entry["designation"] == [
+        {"value": "Fixture alias"},
+        {"language": "fr", "value": "Terme de référence"},
+    ]
+
+
+def test_local_valueset_expansion_options_do_not_change_remote_requests():
+    client = _Client()
+    with pytest.raises(ValueSetExpansionConfigurationError, match="local ValueSets"):
+        expand_valueset(
+            VALUESET_URL, endpoint="https://example.org/fhir", client=client, count=10
+        )
+    assert client.requests == []
+
+
 class _Response:
     def __init__(self, payload: dict[str, Any], status_code: int = 200) -> None:
         self._payload = payload

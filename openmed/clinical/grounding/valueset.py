@@ -14,6 +14,7 @@ result records deterministic version and digest provenance.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
@@ -38,7 +39,7 @@ from .matcher import LexicalConcept
 from .registry import VocabularyLoaderRegistry
 from .restricted import RESTRICTED_SYSTEM_URIS
 from .snapshot_cache import TerminologySnapshot, TerminologySnapshotCache
-from .vocab import VocabConcept, VocabularyIndex
+from .vocab import VocabConcept, VocabularyIndex, normalize_alias
 
 __all__ = [
     "EXPANSION_ARTIFACT_FILENAME",
@@ -121,6 +122,9 @@ class ValueSetMember:
     system: str
     code: str
     version: str | None = None
+    _local_concept: _LocalConcept | None = field(
+        default=None, compare=False, repr=False
+    )
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "system", _absolute_uri(self.system, "system"))
@@ -247,6 +251,9 @@ class ValueSetExpansion(AbstractSet[str]):
 
     codings: tuple[ValueSetMember, ...]
     provenance: ExpansionProvenance
+    _local_page: Mapping[str, Any] | None = field(
+        default=None, compare=False, repr=False
+    )
     _codes: frozenset[str] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -299,11 +306,14 @@ class ValueSetExpansion(AbstractSet[str]):
     def to_dict(self) -> dict[str, Any]:
         """Return a deterministic JSON-compatible representation."""
 
-        return {
+        result = {
             "codings": [member.to_dict() for member in self.codings],
             "members": sorted(self._codes),
             "provenance": self.provenance.to_dict(),
         }
+        if self._local_page is not None:
+            result["expansion"] = copy.deepcopy(dict(self._local_page))
+        return result
 
 
 ValueSetExpansionResult = ValueSetExpansion
@@ -446,6 +456,10 @@ class ValueSetExpansionCache:
 
         if not isinstance(expansion, ValueSetExpansion):
             raise TypeError("expansion must be a ValueSetExpansion")
+        if expansion._local_page is not None:
+            raise ValueSetExpansionPolicyError(
+                "projected local expansions cannot be cached"
+            )
         if (
             expansion.provenance.restricted
             or any(_is_restricted(member.system) for member in expansion.codings)
@@ -509,6 +523,130 @@ class ValueSetExpansionCache:
 class _LocalConcept:
     code: str
     display: str | None = None
+    inactive: bool = False
+    designations: tuple[tuple[str, str | None], ...] = ()
+
+
+@dataclass(frozen=True)
+class _LocalExpansionOptions:
+    filter_text: str | None = field(repr=False)
+    offset: int | None
+    count: int | None
+    active_only: bool | None
+    include_designations: bool | None
+
+    def __post_init__(self) -> None:
+        if self.filter_text is not None and not isinstance(self.filter_text, str):
+            raise TypeError("filter must be a string")
+        _optional_nonnegative_integer(self.offset, "offset")
+        _optional_nonnegative_integer(self.count, "count")
+        if self.active_only is not None and not isinstance(self.active_only, bool):
+            raise TypeError("active_only must be a boolean")
+        if self.include_designations is not None and not isinstance(
+            self.include_designations, bool
+        ):
+            raise TypeError("include_designations must be a boolean")
+
+    def parameters(self) -> list[dict[str, str | int | bool]]:
+        return [
+            {"name": name, value_type: value}
+            for name, value_type, value in (
+                ("filter", "valueString", self.filter_text),
+                ("offset", "valueInteger", self.offset),
+                ("count", "valueInteger", self.count),
+                ("activeOnly", "valueBoolean", self.active_only),
+                ("includeDesignations", "valueBoolean", self.include_designations),
+            )
+            if value is not None
+        ]
+
+    def members(
+        self, members: tuple[ValueSetMember, ...]
+    ) -> tuple[ValueSetMember, ...]:
+        query = normalize_alias(self.filter_text)
+        selected = []
+        for member in members:
+            concept = member._local_concept
+            if self.active_only and concept is not None and concept.inactive:
+                continue
+            if query and (
+                concept is None
+                or not any(
+                    query in normalize_alias(text)
+                    for text in (
+                        concept.display,
+                        *(value for value, _ in concept.designations),
+                    )
+                )
+            ):
+                continue
+            selected.append(member)
+        return tuple(selected)
+
+    def page(
+        self, members: tuple[ValueSetMember, ...]
+    ) -> tuple[tuple[ValueSetMember, ...], dict[str, Any]]:
+        offset = self.offset or 0
+        end = offset + self.count if self.count is not None else None
+        page = members[offset:end]
+        contains = []
+        for member in page:
+            coding: dict[str, Any] = member.to_dict()
+            concept = member._local_concept
+            if concept is not None:
+                if concept.display is not None:
+                    coding["display"] = concept.display
+                if concept.inactive:
+                    coding["inactive"] = True
+                if self.include_designations and concept.designations:
+                    coding["designation"] = [
+                        {"value": value, **({"language": lang} if lang else {})}
+                        for value, lang in concept.designations
+                    ]
+            contains.append(coding)
+        return page, {
+            "total": len(members),
+            "offset": offset,
+            "parameter": self.parameters(),
+            "contains": contains,
+        }
+
+
+def _local_concept_from_mapping(
+    code: str, value: Mapping[str, Any], *, default_display: str | None = None
+) -> _LocalConcept:
+    raw_designations = value.get("designation")
+    designations = (
+        tuple(
+            (text, _optional_text(item.get("language")))
+            for item in raw_designations
+            if isinstance(item, Mapping)
+            and (text := _optional_text(item.get("value"))) is not None
+        )
+        if isinstance(raw_designations, (list, tuple))
+        else ()
+    )
+    return _LocalConcept(
+        code=code,
+        display=_optional_text(value.get("display")) or default_display,
+        inactive=value.get("inactive") is True or value.get("active") is False,
+        designations=designations,
+    )
+
+
+def _vocab_local_concept(concept: VocabConcept) -> _LocalConcept:
+    return _LocalConcept(
+        concept.code,
+        concept.preferred_term,
+        designations=(
+            *((value, None) for value in concept.synonyms),
+            *(
+                (value, lang)
+                for lang, terms in sorted(concept.language_aliases.items())
+                for value in terms
+            ),
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -601,6 +739,11 @@ class ValueSetExpansionEngine:
         url_or_ecl: ValueSetSource,
         *,
         version: str | None = None,
+        filter: str | None = None,
+        offset: int | None = None,
+        count: int | None = None,
+        active_only: bool | None = None,
+        include_designations: bool | None = None,
     ) -> ValueSetExpansion:
         """Expand a local ValueSet, canonical URL, or ECL expression.
 
@@ -608,11 +751,19 @@ class ValueSetExpansionEngine:
         Absolute canonical URLs use FHIR ``ValueSet/$expand``.  Other non-path
         strings are treated as ECL after conservative syntax validation.
         Remote calls require ``endpoint``; there is no implicit fallback.
+        Filter, paging, active-only, and designation options apply to local
+        inputs and produce a FHIR-shaped report without caching the page.
         """
 
+        candidate = _LocalExpansionOptions(
+            filter, offset, count, active_only, include_designations
+        )
+        options = candidate if candidate.parameters() else None
         normalized_version = _version_text(version) if version is not None else None
         if isinstance(url_or_ecl, Mapping) or isinstance(url_or_ecl, PathLike):
-            return self._expand_local(url_or_ecl, version=normalized_version)
+            return self._expand_local(
+                url_or_ecl, version=normalized_version, options=options
+            )
         if not isinstance(url_or_ecl, str):
             raise TypeError("url_or_ecl must be a ValueSet mapping, path, URL, or ECL")
 
@@ -620,7 +771,13 @@ class ValueSetExpansionEngine:
         if not stripped:
             raise ValueError("url_or_ecl must not be blank")
         if stripped.lstrip().startswith(("{", "[")) or _is_local_file(stripped):
-            return self._expand_local(stripped, version=normalized_version)
+            return self._expand_local(
+                stripped, version=normalized_version, options=options
+            )
+        if options is not None:
+            raise ValueSetExpansionConfigurationError(
+                "expansion parameters apply only to local ValueSets"
+            )
         if _URI_SCHEME_RE.match(stripped):
             canonical_url, canonical_version = _canonical_parts(stripped)
             if normalized_version is not None and canonical_version is not None:
@@ -646,6 +803,7 @@ class ValueSetExpansionEngine:
         source: ValueSetSource,
         *,
         version: str | None,
+        options: _LocalExpansionOptions | None,
     ) -> ValueSetExpansion:
         payload = load_valueset(source)
         payload_bytes = _canonical_json_bytes(payload)
@@ -667,16 +825,23 @@ class ValueSetExpansionEngine:
         restricted = restricted_hint or any(
             _is_restricted(member.system) for member in codings
         )
+        if options is not None:
+            codings = options.members(codings)
         response_hash = _members_digest(codings, resolved_version)
         # A canonical/version pair alone does not bind caller-loaded content.
         source_identity = f"urn:openmed:valueset:{payload_hash}:{response_hash}"
-        cached = self._cache_load(
-            source_identity, resolved_version, source_kind="local"
-        )
-        if cached is not None:
-            return cached
+        page = None
+        if options is None:
+            cached = self._cache_load(
+                source_identity, resolved_version, source_kind="local"
+            )
+            if cached is not None:
+                return cached
+        else:
+            codings, page = options.page(codings)
         expansion = ValueSetExpansion(
             codings=codings,
+            _local_page=page,
             provenance=ExpansionProvenance(
                 source_kind="local",
                 method="local-extensional",
@@ -689,7 +854,11 @@ class ValueSetExpansionEngine:
                 restricted=restricted,
             ),
         )
-        return self._cache_store(source_identity, expansion)
+        return (
+            self._cache_store(source_identity, expansion)
+            if options is None
+            else expansion
+        )
 
     def _local_members(
         self,
@@ -697,7 +866,9 @@ class ValueSetExpansionEngine:
     ) -> tuple[tuple[ValueSetMember, ...], tuple[tuple[str, str], ...], str | None]:
         expansion = payload.get("expansion")
         if isinstance(expansion, Mapping) and "contains" in expansion:
-            members, item_count = _members_from_contains(expansion.get("contains"))
+            members, item_count = _members_from_contains(
+                expansion.get("contains"), local=True
+            )
             _require_complete_expansion(expansion, item_count)
             identifier = _optional_text(expansion.get("identifier"))
             return (
@@ -794,8 +965,7 @@ class ValueSetExpansionEngine:
                 if concept.get("abstract") is True:
                     continue
                 code = _nonempty_text(concept.get("code"), "compose concept code")
-                display = _optional_text(concept.get("display"))
-                candidates.append(_LocalConcept(code, display))
+                candidates.append(_local_concept_from_mapping(code, concept))
         else:
             candidates = list(cast(_ResolvedVocabulary, resolved).concepts)
 
@@ -822,7 +992,10 @@ class ValueSetExpansionEngine:
         return tuple(
             (
                 ValueSetMember(
-                    system=system, code=concept.code, version=member_version
+                    system=system,
+                    code=concept.code,
+                    version=member_version,
+                    _local_concept=concept,
                 ),
                 vocabulary_version,
             )
@@ -1116,6 +1289,11 @@ def expand_valueset(
     bearer_token: str | None = None,
     timeout: float = _DEFAULT_TIMEOUT,
     ecl_system_uri: str = _SNOMED_SYSTEM_URI,
+    filter: str | None = None,
+    offset: int | None = None,
+    count: int | None = None,
+    active_only: bool | None = None,
+    include_designations: bool | None = None,
 ) -> ValueSetExpansion:
     """Expand a ValueSet URL or ECL and return member codes with provenance.
 
@@ -1139,7 +1317,15 @@ def expand_valueset(
         timeout=timeout,
         ecl_system_uri=ecl_system_uri,
     )
-    return engine.expand_valueset(url_or_ecl, version=version)
+    return engine.expand_valueset(
+        url_or_ecl,
+        version=version,
+        filter=filter,
+        offset=offset,
+        count=count,
+        active_only=active_only,
+        include_designations=include_designations,
+    )
 
 
 def _coerce_vocabulary(system: str, value: object) -> _ResolvedVocabulary:
@@ -1176,10 +1362,7 @@ def _coerce_vocabulary(system: str, value: object) -> _ResolvedVocabulary:
             return resolved
         return replace(resolved, version=object_version, declared_version=True)
 
-    concepts = tuple(
-        _LocalConcept(concept.code, concept.preferred_term)
-        for concept in index.concepts
-    )
+    concepts = tuple(_vocab_local_concept(concept) for concept in index.concepts)
     return _ResolvedVocabulary(system, concepts, version, declared_version)
 
 
@@ -1200,13 +1383,16 @@ def _concepts_from_term_mapping(
                     raise ValueError(
                         "loaded vocabulary concept system does not match key"
                     )
-                concept = _LocalConcept(value.code, value.display)
+                concept = _local_concept_from_mapping(
+                    value.code, value.metadata, default_display=value.display
+                )
             elif isinstance(value, VocabConcept):
-                concept = _LocalConcept(value.code, value.preferred_term)
+                concept = _vocab_local_concept(value)
             elif isinstance(value, Mapping):
                 code = _nonempty_text(value.get("code"), "vocabulary concept code")
-                display = _optional_text(value.get("display")) or str(term)
-                concept = _LocalConcept(code, display)
+                concept = _local_concept_from_mapping(
+                    code, value, default_display=str(term)
+                )
             else:
                 concept = _LocalConcept(
                     _nonempty_text(value, "vocabulary concept code"),
@@ -1231,7 +1417,9 @@ def _members_from_remote_payload(
     return _members_from_contains(expansion.get("contains"))
 
 
-def _members_from_contains(value: object) -> tuple[set[ValueSetMember], int]:
+def _members_from_contains(
+    value: object, *, local: bool = False
+) -> tuple[set[ValueSetMember], int]:
     contains = _mapping_sequence(value, "expansion.contains")
     result: set[ValueSetMember] = set()
     count = 0
@@ -1257,8 +1445,16 @@ def _members_from_contains(value: object) -> tuple[set[ValueSetMember], int]:
                     raise ValueSetExpansionResponseError(
                         "expansion member code is missing a code-system URI"
                     )
+                code = _nonempty_text(code, "code")
                 result.add(
-                    ValueSetMember(system, _nonempty_text(code, "code"), version)
+                    ValueSetMember(
+                        system,
+                        code,
+                        version,
+                        _local_concept=_local_concept_from_mapping(code, item)
+                        if local
+                        else None,
+                    )
                 )
             nested = _mapping_sequence(item.get("contains"), "nested contains")
             visit(nested, system, version)
