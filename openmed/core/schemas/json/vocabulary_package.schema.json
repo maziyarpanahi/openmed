@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://openmed.life/schemas/vocabulary_package.schema.json",
   "title": "OpenMed Vocabulary Package Manifest",
-  "description": "Versioned, content-free metadata for a local vocabulary package. Cross-field date ordering, path collisions and canonical system URI checks are also enforced by the Python manifest.",
+  "description": "Versioned, content-free metadata for a local vocabulary package. Cross-field date ordering, path collisions, canonical system URI checks, language-tag normalization and canonical uniqueness are also enforced by the Python manifest.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -93,6 +93,16 @@
     },
     "redistributable": {
       "type": "boolean"
+    },
+    "languages": {
+      "description": "Available display languages; omitted means unspecified. Builders derive tags from the content written. The Python manifest normalizes and sorts structurally valid common BCP 47 tags, rejecting canonical duplicates.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 255,
+        "pattern": "^[A-Za-z]{2,8}(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?(?:-(?:[A-Za-z0-9]{5,8}|[0-9][A-Za-z0-9]{3}))*(?![\\s\\S])"
+      }
     }
   },
   "required": [

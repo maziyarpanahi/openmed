@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from openmed.clinical.grounding import snapshot_cache, vocab
 from openmed.clinical.terminology import provenance
 from openmed.core.iso_temporal import parse_iso_date
+from openmed.core.locale_tag import normalize_locale_tags
 from openmed.core.schemas.contract_registry import (
     SchemaContract,
     SchemaContractRegistry,
@@ -92,9 +93,19 @@ class VocabularyPackageManifest:
     builder_version: str
     redistributable: bool
     schema_version: str = _VERSION
+    languages: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         _require(self.schema_version == _VERSION, "schema_version")
+        if self.languages is not None:
+            _require(isinstance(self.languages, (tuple, list)), "languages")
+            try:
+                languages = tuple(sorted(normalize_locale_tags(self.languages)))
+            except (TypeError, ValueError):
+                raise ValueError(
+                    "invalid vocabulary package manifest field: languages"
+                ) from None
+            object.__setattr__(self, "languages", languages)
         _require(_matches(_KEY, self.system_key), "system_key")
         _require(
             isinstance(self.system_uri, str)
@@ -165,7 +176,7 @@ class VocabularyPackageManifest:
 
     def to_dict(self) -> dict[str, Any]:
         """Return detached JSON metadata; no concept rows or display text."""
-        return {
+        payload: dict[str, Any] = {
             "schema_version": self.schema_version,
             "system_key": self.system_key,
             "system_uri": self.system_uri,
@@ -181,15 +192,21 @@ class VocabularyPackageManifest:
             "builder_version": self.builder_version,
             "redistributable": self.redistributable,
         }
+        if self.languages is not None:
+            payload["languages"] = list(self.languages)
+        return payload
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> VocabularyPackageManifest:
         """Read the versioned metadata without opening package contents."""
+        required = {f.name for f in fields(cls)} - {"languages"}
         _require(
             isinstance(payload, Mapping)
-            and set(payload) == {f.name for f in fields(cls)},
+            and set(payload) in (required, required | {"languages"}),
             "manifest",
         )
+        if "languages" in payload:
+            _require(payload["languages"] is not None, "languages")
         return cls(**payload)
 
     def to_vocabulary_snapshot(self, *, artifact_format: str) -> vocab.SnapshotManifest:

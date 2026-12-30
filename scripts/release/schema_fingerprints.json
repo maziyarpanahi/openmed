@@ -3665,12 +3665,13 @@
     "schema_version": "1.0.0"
   },
   "openmed/core/schemas/json/vocabulary_package.schema.json": {
-    "fingerprint": "sha256:51d9f361fc80af68c2fc96ebf4434c270b0ceeeddfc8464772b61b6fc7b2e90a",
+    "fingerprint": "sha256:4b2532c8f34db3c6fc23c59cbc1293a636036b49e4a18ceab179c422c39efe13",
     "properties": [
       "builder_version",
       "content_files",
       "effective_date",
       "expiry_date",
+      "languages",
       "license_class",
       "redistributable",
       "release_version",

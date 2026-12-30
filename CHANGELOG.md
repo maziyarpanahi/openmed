@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add a versioned vocabulary package manifest and JSON Schema for local terminology metadata.
+- Add a versioned vocabulary package manifest and JSON Schema for local terminology metadata, including optional display-language tags.
 
 ## [4.3.0] - 2026-12-29
 
