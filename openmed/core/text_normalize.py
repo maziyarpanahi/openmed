@@ -16,7 +16,6 @@ from __future__ import annotations
 import unicodedata
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 
 _DIGIT_TRANSLATION = str.maketrans(
     {
@@ -152,20 +151,53 @@ def normalize_unicode(text: str, form: str = "NFKC") -> str:
     return unicodedata.normalize(form, _require_text(text))
 
 
+def _normalization_groups(text: str, form: str) -> list[tuple[int, int, str]]:
+    """Split ``text`` into runs that normalize independently of each other.
+
+    Each run starts at a starter (combining class 0) and keeps the combining
+    marks that follow it.  Two neighbouring runs are merged when normalizing
+    them together differs from normalizing them apart, which covers Hangul
+    jamo and starter-starter compositions.  Returns ``(start, end,
+    normalized_run)`` triples that tile ``text``.
+    """
+
+    starts = [0]
+    for index in range(1, len(text)):
+        first = unicodedata.normalize("NFKD", text[index])[:1]
+        if first and not unicodedata.combining(first):
+            starts.append(index)
+    starts.append(len(text))
+
+    groups: list[tuple[int, int, str]] = []
+    for start, end in zip(starts, starts[1:]):
+        if start == end:
+            continue
+        piece = text[start:end]
+        if groups:
+            group_start, _group_end, group_normalized = groups[-1]
+            joined = unicodedata.normalize(form, text[group_start:end])
+            if joined != group_normalized + unicodedata.normalize(form, piece):
+                groups[-1] = (group_start, end, joined)
+                continue
+        groups.append((start, end, unicodedata.normalize(form, piece)))
+    return groups
+
+
 def _normalization_map(
     text: str,
     normalized: str,
     per_character_text: str,
     per_character_spans: Sequence[tuple[int, int]],
+    form: str,
 ) -> OffsetMap:
-    """Align global normalization output with independently normalized input.
+    """Build the offset map for ``normalized`` from ``text``.
 
     Per-code-point normalization is exact for the common compatibility and
-    width folds.  Canonical composition can also combine adjacent source code
-    points, so the uncommon case is aligned with a bounded fallback.  Changed
-    regions conservatively cover every source code point that contributed to
-    the region; this is the only safe mapping when normalization reorders or
-    composes characters.
+    width folds.  Canonical reordering and composition combine several source
+    code points, so the uncommon case is resolved per independent run (see
+    :func:`_normalization_groups`): a run whose output differs from its
+    per-code-point output maps every output code point to the whole run, the
+    only safe mapping once marks have been reordered or composed.
     """
 
     if per_character_text == normalized:
@@ -176,41 +208,20 @@ def _normalization_map(
             original_length=len(text),
         )
 
-    matcher = SequenceMatcher(
-        a=per_character_text,
-        b=normalized,
-        autojunk=False,
-    )
     output_spans: list[tuple[int, int]] = []
-    previous_source_end = 0
-    previous_output_end = 0
-
-    for old_start, new_start, match_size in matcher.get_matching_blocks():
-        old_end = old_start + match_size
-        new_end = new_start + match_size
-        if previous_output_end < new_start:
-            changed_spans = per_character_spans[previous_source_end:old_start]
-            if changed_spans:
-                source_span = (
-                    min(span[0] for span in changed_spans),
-                    max(span[1] for span in changed_spans),
-                )
-            elif per_character_spans:
-                anchor = (
-                    per_character_spans[old_start][0]
-                    if old_start < len(per_character_spans)
-                    else per_character_spans[-1][1]
-                )
-                source_span = (anchor, anchor)
-            else:
-                source_span = (0, 0)
-            output_spans.extend([source_span] * (new_start - previous_output_end))
-
-        if old_start < old_end:
-            output_spans.extend(per_character_spans[old_start:old_end])
-
-        previous_source_end = old_end
-        previous_output_end = new_end
+    cursor = 0
+    for start, end, group_normalized in _normalization_groups(text, form):
+        per_character_length = sum(
+            len(unicodedata.normalize(form, character)) for character in text[start:end]
+        )
+        per_character_group = per_character_text[cursor : cursor + per_character_length]
+        if per_character_group == group_normalized:
+            output_spans.extend(
+                per_character_spans[cursor : cursor + per_character_length]
+            )
+        else:
+            output_spans.extend([(start, end)] * len(group_normalized))
+        cursor += per_character_length
 
     if len(output_spans) != len(normalized):
         raise RuntimeError("failed to build Unicode normalization offset map")
@@ -249,6 +260,7 @@ def normalize_unicode_with_offsets(
         normalized,
         "".join(per_character_parts),
         per_character_spans,
+        form,
     )
 
 

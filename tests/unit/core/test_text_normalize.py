@@ -72,6 +72,35 @@ def test_unicode_offset_map_handles_composition_without_offset_drift():
     )
 
 
+@pytest.mark.parametrize(
+    ("text", "expected_normalized", "expected_spans"),
+    [
+        # A leading mark has no base, so it stays a run of its own.
+        ("\u0301a", "\u0301a", ((0, 1), (1, 2))),
+        # e + acute shrinks to \u00e9; the unchanged x + acute run after it must
+        # still map mark by mark.
+        (
+            "\u0301e\u0301x\u0301",
+            "\u0301\u00e9x\u0301",
+            ((0, 1), (1, 3), (3, 4), (4, 5)),
+        ),
+        # Same after a leading run whose marks are reordered.
+        (
+            "\u0300\u0327e\u0301x\u0301",
+            "\u0327\u0300\u00e9x\u0301",
+            ((0, 2), (0, 2), (2, 4), (4, 5), (5, 6)),
+        ),
+    ],
+)
+def test_unicode_offset_map_stays_aligned_after_leading_mark_and_shrinking_runs(
+    text, expected_normalized, expected_spans
+):
+    normalized, offset_map = normalize_unicode_with_offsets(text)
+
+    assert normalized == expected_normalized
+    assert offset_map.source_spans == expected_spans
+
+
 def test_detection_normalization_folds_digits_and_preserves_their_offsets():
     original = "رقم: ۱۲۳۴۵۶"
 
