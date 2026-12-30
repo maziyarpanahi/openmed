@@ -6,6 +6,8 @@ import com.openmed.openmedkit.artifact.ArtifactAcquisitionRequest
 import com.openmed.openmedkit.artifact.ArtifactAcquisitionResult
 import com.openmed.openmedkit.artifact.ArtifactCacheState
 import com.openmed.openmedkit.artifact.ArtifactRef
+import com.openmed.openmedkit.catalog.ModelCatalogEntry
+import com.openmed.openmedkit.safety.ClinicianMode
 import com.openmed.openmedkit.cache.ModelCache
 import com.openmed.openmedkit.download.HttpHuggingFaceModelClient
 import com.openmed.openmedkit.download.HuggingFaceModelClient
@@ -68,6 +70,20 @@ class OpenMedKit(
         merger = merger,
         deidentifyEngine = deidentifyEngine,
     )
+
+    private var checkModelAccess: (() -> Unit)? = null
+
+    /** Bind a catalog-backed classifier to its declared tier and a host-owned mode. */
+    constructor(
+        classifier: OnnxTokenClassifier,
+        entry: ModelCatalogEntry,
+        clinicianMode: ClinicianMode = ClinicianMode(),
+    ) : this(classifier) {
+        checkModelAccess = {
+            clinicianMode.requireTier(entry.regulatoryTier)
+            entry.capability?.let { clinicianMode.requireCapability(it) }
+        }
+    }
 
     private val gate = LeaseGate { classifier.close() }
 
@@ -252,7 +268,10 @@ class OpenMedKit(
         onClosed = {
             throw OpenMedRuntimeException(OpenMedRuntimeFailureReason.RUNTIME_CLOSED)
         },
-        block = block,
+        block = {
+            checkModelAccess?.invoke()
+            block()
+        },
     )
 
     private suspend fun checkpoint() {
@@ -300,7 +319,7 @@ class OpenMedKit(
     )
 
     companion object {
-        const val VERSION = "3.3.0"
+        const val VERSION = "4.3.0"
 
         /**
          * Load an exported OpenMed ONNX directory for local Android inference.
@@ -414,11 +433,21 @@ class OpenMed(
     private val backend: OpenMedBackend? = null,
 ) {
     /**
+     * Facade that applies a portable [config]: its `confidenceThreshold` is the
+     * default threshold of every call.
+     */
+    constructor(backend: OpenMedBackend?, config: OpenMedSdkConfig) : this(backend) {
+        defaultThreshold = config.confidenceThreshold.toFloat()
+    }
+
+    private var defaultThreshold = 0.5f
+
+    /**
      * Run local PII analysis and return entity spans above the confidence threshold.
      */
     fun analyzeText(
         text: String,
-        confidenceThreshold: Float = 0.5f,
+        confidenceThreshold: Float = defaultThreshold,
     ): List<EntityPrediction> {
         val entities = when (backend) {
             null -> LocalPiiRecognizer.detect(text)
@@ -437,7 +466,7 @@ class OpenMed(
      */
     fun extractPII(
         text: String,
-        confidenceThreshold: Float = 0.5f,
+        confidenceThreshold: Float = defaultThreshold,
         useSmartMerging: Boolean = true,
     ): List<EntityPrediction> {
         val entities = analyzeText(text, confidenceThreshold)
@@ -457,7 +486,7 @@ class OpenMed(
      */
     fun extractPIIChunked(
         text: String,
-        confidenceThreshold: Float = 0.5f,
+        confidenceThreshold: Float = defaultThreshold,
         chunkTokenLimit: Int = 256,
         tokenOverlap: Int = 32,
         useSmartMerging: Boolean = true,
@@ -469,11 +498,12 @@ class OpenMed(
 }
 
 /**
- * Cache state names kept for source compatibility with the MLX-shaped scaffold.
+ * Legacy MLX cache state. Scheduled for removal in 5.0.
  */
 @Deprecated(
-    "Android does not run MLX artifacts. Use the format-aware ArtifactCacheState.",
+    "Scheduled for removal in 5.0. Use the format-aware ArtifactCacheState.",
     ReplaceWith("ArtifactCacheState", "com.openmed.openmedkit.artifact.ArtifactCacheState"),
+    level = DeprecationLevel.WARNING,
 )
 enum class OpenMedMLXModelCacheState {
     missing,
@@ -519,12 +549,14 @@ object OpenMedModelStore {
     fun artifactCacheState(ref: ArtifactRef, cacheDirectory: File): ArtifactCacheState =
         ArtifactAcquisition(ModelCache(cacheDirectory)).cacheState(ref)
 
-    @Deprecated(
-        MLX_UNSUPPORTED,
-        ReplaceWith("OpenMedModelStore.acquireArtifact(request, cacheDirectory)"),
-    )
+    /** Legacy cache lookup. Scheduled for removal in 5.0; use [acquireArtifact]. */
     @JvmStatic
     @Suppress("DEPRECATION")
+    @Deprecated(
+        "Scheduled for removal in 5.0. " + MLX_UNSUPPORTED,
+        ReplaceWith("OpenMedModelStore.acquireArtifact(request, cacheDirectory)"),
+        level = DeprecationLevel.WARNING,
+    )
     fun downloadMLXModel(
         repoID: String,
         revision: String = "main",
@@ -538,16 +570,17 @@ object OpenMedModelStore {
     }
 
     /**
-     * Legacy scaffold directory for `repoID` and `revision`.
+     * Legacy scaffold directory for `repoID` and `revision`. Scheduled for removal in 5.0.
      *
      * @throws IllegalArgumentException when the resolved directory would leave
      *   the cache root, including through a symlinked component.
      */
-    @Deprecated(
-        MLX_UNSUPPORTED,
-        ReplaceWith("OpenMedModelStore.cachedArtifact(ref, cacheDirectory)?.directory"),
-    )
     @JvmStatic
+    @Deprecated(
+        "Scheduled for removal in 5.0. " + MLX_UNSUPPORTED,
+        ReplaceWith("OpenMedModelStore.cachedArtifact(ref, cacheDirectory)?.directory"),
+        level = DeprecationLevel.WARNING,
+    )
     fun cachedMLXModelDirectory(
         repoID: String,
         revision: String = "main",
@@ -568,15 +601,17 @@ object OpenMedModelStore {
         return modelDirectory
     }
 
+    /** Legacy ready-marker check. Scheduled for removal in 5.0; use [artifactCacheState]. */
+    @JvmStatic
+    @Suppress("DEPRECATION")
     @Deprecated(
-        MLX_UNSUPPORTED,
+        "Scheduled for removal in 5.0. " + MLX_UNSUPPORTED,
         ReplaceWith(
             "OpenMedModelStore.artifactCacheState(ref, cacheDirectory) == ArtifactCacheState.READY",
             "com.openmed.openmedkit.artifact.ArtifactCacheState",
         ),
+        level = DeprecationLevel.WARNING,
     )
-    @JvmStatic
-    @Suppress("DEPRECATION")
     fun isMLXModelCached(
         repoID: String,
         revision: String = "main",
@@ -589,13 +624,14 @@ object OpenMedModelStore {
         ) == OpenMedMLXModelCacheState.ready
     }
 
-    /** Legacy scaffold state; an unsafe path is reported as `missing`, never `ready`. */
-    @Deprecated(
-        MLX_UNSUPPORTED,
-        ReplaceWith("OpenMedModelStore.artifactCacheState(ref, cacheDirectory)"),
-    )
+    /** Legacy scaffold state. Scheduled for removal in 5.0; use [artifactCacheState]. */
     @JvmStatic
     @Suppress("DEPRECATION")
+    @Deprecated(
+        "Scheduled for removal in 5.0. " + MLX_UNSUPPORTED,
+        ReplaceWith("OpenMedModelStore.artifactCacheState(ref, cacheDirectory)"),
+        level = DeprecationLevel.WARNING,
+    )
     fun mlxModelCacheState(
         repoID: String,
         revision: String = "main",

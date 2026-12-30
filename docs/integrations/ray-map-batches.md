@@ -8,7 +8,7 @@ pipeline for every batch it processes.
 Install OpenMed's model dependencies and Ray Data:
 
 ```bash
-pip install "openmed[hf]" "ray[data]"
+pip install "openmed[hf,ray]"
 ```
 
 ## Apply the stage

@@ -390,7 +390,7 @@ def test_probe_profiles_order_service_transports_before_network_check():
 
 
 def test_brief_probe_report_requires_the_complete_ordered_contract(subtests):
-    for profile in smoke_check.BRIEF_PROFILES:
+    for profile in smoke_check.PROBE_PROFILES:
         with subtests.test(profile=profile):
             names = list(smoke_check._expected_checks(profile))
             rows = [{"name": name, "status": "passed"} for name in names]
@@ -555,7 +555,7 @@ def _fake_artifacts(tmp_path: Path, monkeypatch: Any) -> list[tuple[str, ...]]:
     return omitted
 
 
-def test_artifact_install_failures_are_redacted_and_all_eight_cases_run(
+def test_artifact_install_failures_are_redacted_and_all_twelve_cases_run(
     tmp_path, monkeypatch, capsys
 ):
     omitted = _fake_artifacts(tmp_path, monkeypatch)
@@ -567,13 +567,15 @@ def test_artifact_install_failures_are_redacted_and_all_eight_cases_run(
     )
     payload = smoke_check.run_artifact_checks(tmp_path, python_executable="python")
     rendered = json.dumps(payload) + capsys.readouterr().out
-    assert payload["status"] == "failed" and len(payload["checks"]) == 8
+    assert payload["status"] == "failed" and len(payload["checks"]) == 12
     assert all(row["reason"] == "installation_failed" for row in payload["checks"])
-    assert [row["profile"] for row in payload["checks"][:4]] == [
+    assert [row["profile"] for row in payload["checks"][:6]] == [
         "core",
         "adapters",
         "missing_resource",
         "missing_proto_stubs",
+        "federated",
+        "training_framework_present",
     ]
     assert (
         omitted
@@ -603,16 +605,20 @@ def test_negative_controls_must_fail_at_their_own_check(
         return _completed([])
 
     monkeypatch.setattr(smoke_check.subprocess, "run", run)
-    expected = {"core": "packaged_resources", "adapters": "grpc_stubs"}
+    expected = {
+        "core": "packaged_resources",
+        "adapters": "grpc_stubs",
+        "federated": "training_framework_absent",
+    }
     for swapped in (False, True):
         with subtests.test(swapped=swapped):
             requirements.clear()
 
             def report(*, python_executable, brief_profile):
                 if swapped:
-                    brief_profile = {"core": "adapters", "adapters": "core"}[
-                        brief_profile
-                    ]
+                    brief_profile = {"core": "adapters", "adapters": "core"}.get(
+                        brief_profile, brief_profile
+                    )
                 failed = expected[brief_profile]
                 return smoke_check.SmokeReport(
                     "failed",
@@ -640,13 +646,34 @@ def test_negative_controls_must_fail_at_their_own_check(
                     for kind in ("wheel", "sdist")
                     for control in smoke_check.NEGATIVE_CONTROLS
                 }
-            # Only adapter installs, including the proto control, add extras.
-            assert [r.endswith(smoke_check.ADAPTER_EXTRAS) for r in requirements] == [
-                False,
-                True,
-                False,
-                True,
-            ] * 2
+            # Adapter installs, including the proto control, add the adapter
+            # extras; the federated profile and its control add only federated.
+            suffixes = [
+                next(
+                    (
+                        extras
+                        for extras in (
+                            smoke_check.ADAPTER_EXTRAS,
+                            smoke_check.FEDERATED_EXTRAS,
+                        )
+                        if r.endswith(extras)
+                    ),
+                    "",
+                )
+                for r in requirements
+            ]
+            assert (
+                suffixes
+                == [
+                    "",
+                    smoke_check.ADAPTER_EXTRAS,
+                    "",
+                    smoke_check.ADAPTER_EXTRAS,
+                    smoke_check.FEDERATED_EXTRAS,
+                    smoke_check.FEDERATED_EXTRAS,
+                ]
+                * 2
+            )
 
 
 @pytest.fixture
@@ -749,3 +776,266 @@ def test_proto_stub_check_rejects_missing_or_foreign_stubs(
     )
     with pytest.raises(AssertionError):
         smoke_check._check_proto_stubs(root)
+
+
+# --- Experimental private-learning (federated) profile -----------------------
+
+
+def test_federated_profile_checks_frameworks_first_and_network_last():
+    checks = smoke_check._expected_checks("federated")
+    assert checks == smoke_check.FEDERATED_CHECKS
+    assert checks[:2] == ("installed_origin", "training_framework_absent")
+    assert checks[-1] == "no_network"
+    assert not set(checks) & set(smoke_check.ADAPTER_CHECKS)
+    assert smoke_check.PROFILE_EXTRAS["federated"] == "[federated]"
+    assert set(smoke_check.TRAINING_FRAMEWORKS) == {"torch", "transformers", "flwr"}
+
+
+def test_framework_reason_is_relayed_only_from_its_own_check(subtests):
+    framework = dict(
+        name="training_framework_absent",
+        status="failed",
+        reason="training_framework_present",
+    )
+    rows = [{"name": "installed_origin", "status": "passed"}, framework]
+    result = _completed(
+        [], returncode=1, stdout=json.dumps({"status": "failed", "checks": rows})
+    )
+    assert smoke_check._brief_probe_results(result, "federated") == (
+        smoke_check._passed("installed_origin"),
+        smoke_check._failed("training_framework_absent", "training_framework_present"),
+    )
+    for profile, misplaced in [
+        ("federated", dict(framework, name="installed_origin")),
+        ("core", dict(framework, name="installed_origin")),
+    ]:
+        with subtests.test(profile=profile):
+            payload = dict(status="failed", checks=[misplaced])
+            checks = smoke_check._brief_probe_results(
+                _completed([], returncode=1, stdout=json.dumps(payload)), profile
+            )
+            assert checks == (smoke_check._failed("brief_probe", "invalid_result"),)
+
+
+def test_extra_requirements_read_only_the_named_extra():
+    requires = [
+        "pyyaml>=6.0",
+        'Cryptography<51,>=50; extra == "federated"',
+        "zope.interface>=6; extra == 'federated'",
+        'torch>=2.13.0; extra == "hf"',
+        'numpy>=1.26; python_version < "3.15" and extra == "federated-extra"',
+    ]
+    assert smoke_check._extra_requirements(requires, "federated") == (
+        "cryptography",
+        "zope-interface",
+    )
+    assert smoke_check._extra_requirements(requires, "hf") == ("torch",)
+    with pytest.raises(ValueError, match="invalid requirement"):
+        smoke_check._extra_requirements(['; extra == "federated"'], "federated")
+
+
+class _FakeDistribution:
+    def __init__(self, extras: tuple[str, ...], requires: tuple[str, ...]) -> None:
+        from email.message import Message
+
+        self.metadata = Message()
+        for extra in extras:
+            self.metadata["Provides-Extra"] = extra
+        self.requires = list(requires)
+
+
+_FEDERATED_REQUIRES = ('cryptography<51,>=50; extra == "federated"',)
+
+
+def test_federated_extra_metadata_check_fails_closed(subtests):
+    smoke_check._check_federated_extra(
+        _FakeDistribution(("federated",), _FEDERATED_REQUIRES), lookup=lambda _: None
+    )
+    for case, extras, requires in [
+        ("extra_not_declared", ("hf",), _FEDERATED_REQUIRES),
+        ("no_requirements", ("federated",), ()),
+        (
+            "training_framework",
+            ("federated",),
+            (*_FEDERATED_REQUIRES, 'torch>=2; extra == "federated"'),
+        ),
+        (
+            "dp_training_library",
+            ("federated",),
+            (*_FEDERATED_REQUIRES, 'opacus>=1; extra == "federated"'),
+        ),
+    ]:
+        with subtests.test(case=case):
+            with pytest.raises(AssertionError):
+                smoke_check._check_federated_extra(
+                    _FakeDistribution(extras, requires), lookup=lambda _: None
+                )
+
+    def missing(name):
+        raise LookupError(name)
+
+    with pytest.raises(LookupError):
+        smoke_check._check_federated_extra(
+            _FakeDistribution(("federated",), _FEDERATED_REQUIRES), lookup=missing
+        )
+
+
+def test_federated_metadata_probe_validates_released_projections_offline(
+    monkeypatch,
+):
+    import socket
+
+    def blocked(*args, **kwargs):
+        raise AssertionError("network attempted")
+
+    monkeypatch.setattr(socket, "create_connection", blocked)
+    monkeypatch.setattr(socket, "getaddrinfo", blocked)
+    smoke_check._probe_federated_metadata()
+
+    # Negative control: a schema that accepts anything must not pass the probe.
+    from openmed.training import private_training_schemas
+
+    monkeypatch.setattr(
+        private_training_schemas, "build_schema", lambda name: {"type": "object"}
+    )
+    with pytest.raises(AssertionError):
+        smoke_check._probe_federated_metadata()
+
+
+def _federated_probe_env(monkeypatch: Any, *, importable: set[str]) -> None:
+    """Treat this checkout as the installed tree and control module lookup."""
+    import importlib.metadata
+    import importlib.util
+
+    import openmed
+
+    package_root = Path(openmed.__file__).resolve().parent
+    monkeypatch.setattr(
+        smoke_check,
+        "_installed_package_root",
+        lambda installed, source_root: package_root,
+    )
+    real_find_spec = importlib.util.find_spec
+
+    def find_spec(name, *args, **kwargs):
+        if name in smoke_check.TRAINING_FRAMEWORKS:
+            return object() if name in importable else None
+        return real_find_spec(name, *args, **kwargs)
+
+    monkeypatch.setattr(importlib.util, "find_spec", find_spec)
+    fake = _FakeDistribution(("federated",), _FEDERATED_REQUIRES)
+    monkeypatch.setattr(
+        importlib.metadata,
+        "distribution",
+        lambda name: fake if name == "openmed" else object(),
+    )
+
+
+def test_federated_probe_passes_metadata_only_offline(monkeypatch, tmp_path):
+    _federated_probe_env(monkeypatch, importable=set())
+    report = smoke_check._run_federated_probe(tmp_path)
+    assert report.status == "passed"
+    assert [check.name for check in report.checks] == list(smoke_check.FEDERATED_CHECKS)
+    assert str(tmp_path) not in report.to_json()
+
+
+def test_federated_probe_rejects_an_importable_training_framework(
+    subtests, monkeypatch, tmp_path
+):
+    for framework in smoke_check.TRAINING_FRAMEWORKS:
+        with subtests.test(framework=framework):
+            with pytest.MonkeyPatch.context() as patched:
+                _federated_probe_env(patched, importable={framework})
+                report = smoke_check._run_federated_probe(tmp_path)
+            assert report.status == "failed"
+            assert report.checks == (
+                smoke_check._passed("installed_origin"),
+                smoke_check._failed(
+                    "training_framework_absent", "training_framework_present"
+                ),
+            )
+            rendered = report.to_json()
+            assert framework not in rendered and str(tmp_path) not in rendered
+
+
+def _planting_runner(site: Path | None, requirements: list[str]):
+    """Fake uv/venv commands; answer the purelib query with ``site``.
+
+    A relative ``site`` is created inside the disposable directory; an
+    absolute one is reported as-is, so it lies outside that directory.
+    """
+
+    def run(command, **kwargs):
+        if command[1:3] == ["pip", "install"]:
+            requirements.append(command[5])
+        if smoke_check._PURELIB_QUERY in command:
+            if site is None:
+                return _completed(command, returncode=1)
+            target = site if site.is_absolute() else Path(kwargs["cwd"]) / site
+            target.mkdir(parents=True, exist_ok=True)
+            return _completed(command, stdout=f"{target.resolve()}\n")
+        return _completed(command)
+
+    return run
+
+
+def test_environment_control_plants_a_stand_in_and_must_report_its_reason(
+    subtests, tmp_path, monkeypatch
+):
+    _fake_artifacts(tmp_path, monkeypatch)
+    inside = Path("site")
+    outside = tmp_path / "outside-site"
+    for reason, site, outcome in [
+        ("training_framework_present", inside, "training_framework_present_rejected"),
+        ("contract_failed", inside, "negative_control_failed"),
+        ("training_framework_present", None, "control_setup_failed"),
+        ("training_framework_present", outside, "control_setup_failed"),
+    ]:
+        with subtests.test(reason=reason, site=str(site)):
+            requirements: list[str] = []
+            planted: list[bool] = []
+            monkeypatch.setattr(
+                smoke_check.subprocess, "run", _planting_runner(site, requirements)
+            )
+
+            def report(*, python_executable, brief_profile):
+                stub = Path(python_executable).parents[2] / "site" / "torch"
+                present = (stub / "__init__.py").is_file()
+                if brief_profile == "federated":
+                    planted.append(present)
+                if brief_profile == "federated" and present:
+                    return smoke_check.SmokeReport(
+                        "failed",
+                        (
+                            smoke_check._passed("entry_point"),
+                            smoke_check._failed("training_framework_absent", reason),
+                        ),
+                    )
+                return smoke_check.SmokeReport(
+                    "passed", (smoke_check._passed("entry_point"),)
+                )
+
+            monkeypatch.setattr(smoke_check, "run_smoke_check", report)
+            payload = smoke_check.run_artifact_checks(
+                tmp_path, python_executable="python"
+            )
+            rows = {(r["artifact"], r["profile"]): r for r in payload["checks"]}
+            for kind in ("wheel", "sdist"):
+                assert rows[(kind, "federated")]["status"] == "passed"
+                control = rows[(kind, "training_framework_present")]
+                assert control["reason"] == outcome
+                assert (control["status"] == "passed") == outcome.endswith("rejected")
+                assert set(control) == {
+                    "artifact",
+                    "digest",
+                    "profile",
+                    "reason",
+                    "status",
+                }
+            # Only the control's environment ever holds the planted stand-in.
+            assert planted == ([False, True] * 2 if site is inside else [False] * 2)
+            assert not (outside / "torch").exists()
+            assert [r.endswith(smoke_check.FEDERATED_EXTRAS) for r in requirements] == (
+                [False] * 4 + [True] * 2
+            ) * 2
+            assert str(tmp_path) not in json.dumps(payload)

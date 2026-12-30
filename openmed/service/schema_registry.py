@@ -457,6 +457,9 @@ class DurableSchema:
 _NEW_STEP_CLASSES: Mapping[tuple[str, int], RollbackClass] = {
     # Store encryption state: the 3.2.0 engine refuses schema 4.
     (JOURNEY_SQLITE, 4): RollbackClass.RESTORE_REQUIRED,
+    # Subject withdrawal tombstones: the 3.2.0 engines refuse the newer schemas.
+    (JOURNEY_SQLITE, 5): RollbackClass.RESTORE_REQUIRED,
+    (JOURNEY_POSTGRES, 4): RollbackClass.RESTORE_REQUIRED,
     # The 3.2.0 artifact reader cannot verify sealed blobs.
     (JOURNEY_ARTIFACT_MARKER, 1): RollbackClass.RESTORE_REQUIRED,
     # The 3.2.0 binary never reads recovery points.

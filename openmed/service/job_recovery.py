@@ -29,6 +29,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from openmed.clinical.journey_contracts import canonical_digest
+from openmed.core.errors import LegacyRootedError
 from openmed.interop.ingest.contracts import (
     Cancellation,
     Checkpoint,
@@ -74,9 +75,9 @@ JOB_RECOVERY_SCHEMA_VERSION = 1
 CHECKPOINT_STEP = "deidentify_document"
 
 JOB_STATUSES = frozenset(
-    {"queued", "running", "done", "failed", "cancelled", "quarantined"}
+    {"queued", "running", "done", "failed", "cancelled", "withdrawn", "quarantined"}
 )
-TERMINAL_STATUSES = frozenset({"done", "failed", "cancelled"})
+TERMINAL_STATUSES = frozenset({"done", "failed", "cancelled", "withdrawn"})
 EXPIRING_STATUSES = TERMINAL_STATUSES | {"quarantined"}
 
 DEFAULT_LEASE_SECONDS = 60
@@ -138,7 +139,7 @@ _ERROR_MESSAGES = {
 }
 
 
-class JobRecoveryError(RuntimeError):
+class JobRecoveryError(RuntimeError, LegacyRootedError):
     """Value-free failure of a durable job operation.
 
     Attributes:

@@ -15,7 +15,9 @@ from dataclasses import dataclass, field
 from typing import Any, AsyncGenerator, Callable, Dict, Optional, Tuple
 
 from openmed.core.config import PROFILE_ENV_VAR, OpenMedConfig
+from openmed.core.errors import LegacyRootedError
 from openmed.core.models import ModelLoader
+from openmed.core.offline import is_local_only
 from openmed.mlx.lm import PagedKVCacheConfig
 from openmed.utils.validation import validate_batch_size, validate_model_name
 
@@ -58,6 +60,8 @@ _LOGGER = logging.getLogger(__name__)
 
 SERVICE_PRELOAD_ENV_VAR = "OPENMED_SERVICE_PRELOAD_MODELS"
 SERVICE_SERVED_MODELS_ENV_VAR = "OPENMED_SERVICE_SERVED_MODELS"
+SERVICE_SHADOW_MODEL_ENV_VAR = "OPENMED_SERVICE_SHADOW_MODEL"
+SERVICE_SHADOW_SAMPLE_RATE_ENV_VAR = "OPENMED_SERVICE_SHADOW_SAMPLE_RATE"
 DEFAULT_SERVED_MODELS = (
     "disease_detection_superclinical",
     "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1",
@@ -503,6 +507,32 @@ def parse_service_batch_max_queue_wait_ms(raw_value: Optional[str]) -> float:
     if parsed < 0:
         raise ValueError(
             f"{SERVICE_BATCH_MAX_QUEUE_WAIT_MS_ENV_VAR} must be greater than or equal to 0"
+        )
+    return parsed
+
+
+def parse_shadow_sample_rate(raw_value: Optional[str]) -> float:
+    """Parse the fraction of de-identification requests compared in shadow.
+
+    Args:
+        raw_value: Raw ``OPENMED_SERVICE_SHADOW_SAMPLE_RATE`` value.
+
+    Returns:
+        A finite fraction from 0 to 1. Unset or blank disables sampling.
+
+    Raises:
+        ValueError: If the value is not a number from 0 to 1. The message names
+            the variable and never repeats the value.
+    """
+    if raw_value is None or not raw_value.strip():
+        return 0.0
+    try:
+        parsed = float(raw_value)
+    except ValueError:
+        parsed = math.nan
+    if not math.isfinite(parsed) or not 0 <= parsed <= 1:
+        raise ValueError(
+            f"{SERVICE_SHADOW_SAMPLE_RATE_ENV_VAR} must be a number from 0 to 1"
         )
     return parsed
 
@@ -969,14 +999,16 @@ def parse_preload_models(raw_value: Optional[str]) -> Tuple[str, ...]:
     return tuple(models)
 
 
-class ModelNotServedError(ValueError):
+class ModelNotServedError(ValueError, LegacyRootedError):
     """A network request selected a model outside the operator's served set."""
+
+    code = "model_not_served"
 
     def __init__(self) -> None:
         super().__init__("model_not_served")
 
 
-class StreamDeadlineExceeded(TimeoutError):
+class StreamDeadlineExceeded(TimeoutError, LegacyRootedError):
     """A streaming request ran past its one request-wide deadline.
 
     Attributes:
@@ -1009,6 +1041,8 @@ class ServiceRuntime:
     config: OpenMedConfig
     preload_models: Tuple[str, ...] = ()
     served_models: Optional[Tuple[str, ...]] = field(default=None, kw_only=True)
+    shadow_model: Optional[str] = field(default=None, kw_only=True)
+    shadow_sample_rate: float = field(default=0.0, kw_only=True)
     max_resident_models: Optional[int] = None
     model_memory_budget_bytes: Optional[int] = None
     default_model_footprint_bytes: int = DEFAULT_MODEL_FOOTPRINT_BYTES
@@ -1056,6 +1090,31 @@ class ServiceRuntime:
                 "Served model configuration must contain public identifiers only"
             )
 
+        rate = self.shadow_sample_rate
+        if (
+            isinstance(rate, bool)
+            or not isinstance(rate, (int, float))
+            or not 0 <= rate <= 1
+        ):
+            raise ValueError("Shadow sample rate must be between 0 and 1")
+        if self.shadow_sample_rate:
+            if self.shadow_model is None:
+                raise ValueError(
+                    f"{SERVICE_SHADOW_MODEL_ENV_VAR} is required when "
+                    f"{SERVICE_SHADOW_SAMPLE_RATE_ENV_VAR} is above 0"
+                )
+            self.validate_served_model(self.shadow_model)
+            if not is_local_only(self.config):
+                raise ValueError("Shadow inference requires local-only model execution")
+            active_models = set(self.preload_models)
+            default_pii = self.config.pii_model or DEFAULT_SERVED_MODELS[1]
+            if default_pii in self.served_model_ids():
+                active_models.add(default_pii)
+            if not self.get_loader().shadow_models_fit(
+                active_models | {self.shadow_model}
+            ):
+                raise ValueError("Shadow model exceeds the configured warm-pool budget")
+
     @classmethod
     def from_env(cls, *, metrics: Optional[Any] = None) -> "ServiceRuntime":
         """Create a runtime using the current process environment."""
@@ -1085,6 +1144,11 @@ class ServiceRuntime:
             profile=profile,
             config=config,
             preload_models=preload_models,
+            shadow_model=(os.getenv(SERVICE_SHADOW_MODEL_ENV_VAR) or "").strip()
+            or None,
+            shadow_sample_rate=parse_shadow_sample_rate(
+                os.getenv(SERVICE_SHADOW_SAMPLE_RATE_ENV_VAR)
+            ),
             served_models=(
                 tuple(
                     item.strip()
