@@ -56,22 +56,28 @@ object MapleOutputParser {
             )
         return when (task) {
             MapleTask.REDACT -> parseRedaction(root, sourceText)
-            MapleTask.ENTITIES -> parseRows(root, "entities", visible) { item ->
-                MapleResultRow(
-                    headline = item.requiredString("text"),
-                    supporting = item.requiredString("evidence"),
-                    badge = item.requiredString("label"),
-                )
+            MapleTask.ENTITIES -> parseRows(root, "entities", visible) { index, item ->
+                val text = item.requiredString("text")
+                val evidence = item.requiredString("evidence")
+                val label = item.requiredString("label")
+                if (text !in sourceText) {
+                    throw MapleOutputException(
+                        "Entity ${index + 1} has text that is absent from the source. " +
+                            "No output was applied; review the source.",
+                    )
+                }
+                requireEvidence(evidence, sourceText, "Entity ${index + 1}")
+                MapleResultRow(headline = text, supporting = evidence, badge = label)
             }
-            MapleTask.RELATIONS -> parseRows(root, "relations", visible) { item ->
+            MapleTask.RELATIONS -> parseRows(root, "relations", visible) { index, item ->
                 val relation = item.requiredString("relation")
+                val subject = item.requiredString("subject")
+                val target = item.requiredString("object")
+                val evidence = item.requiredString("evidence")
+                requireEvidence(evidence, sourceText, "Relation ${index + 1}")
                 MapleResultRow(
-                    headline = listOf(
-                        item.requiredString("subject"),
-                        "→ $relation →",
-                        item.requiredString("object"),
-                    ).joinToString(" "),
-                    supporting = item.requiredString("evidence"),
+                    headline = "$subject → $relation → $target",
+                    supporting = evidence,
                     badge = relation,
                 )
             }
@@ -127,13 +133,22 @@ object MapleOutputParser {
         return MaplePresentation(body = redacted.toString(), rows = rows, isStructured = true)
     }
 
+    private fun requireEvidence(evidence: String, sourceText: String, row: String) {
+        if (evidence !in sourceText) {
+            throw MapleOutputException(
+                "$row cites evidence that is absent from the source. " +
+                    "No output was applied; review the source.",
+            )
+        }
+    }
+
     private fun parseRows(
         root: JsonObject,
         key: String,
         body: String,
-        convert: (JsonObject) -> MapleResultRow,
+        convert: (Int, JsonObject) -> MapleResultRow,
     ): MaplePresentation {
-        val rows = root.requiredObjectArray(key).map(convert)
+        val rows = root.requiredObjectArray(key).mapIndexed(convert)
         return MaplePresentation(body = body, rows = rows, isStructured = true)
     }
 
