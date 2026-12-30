@@ -229,3 +229,46 @@ def test_findings_are_deterministic_and_non_diagnostic():
     items = observations(layout)[:-1]
     assert assess(items, layout).to_json() == assess(items, layout).to_json()
     assert "Non-diagnostic" in assess(items, layout).to_json()
+
+
+def test_six_by_two_layout_groups_the_limb_and_chest_leads():
+    layout = LeadLayout.six_by_two()
+    assert (layout.rows, layout.columns) == (6, 2)
+    assert len(layout.slots) == 12
+    for column, labels in enumerate(
+        (("I", "II", "III", "aVR", "aVL", "aVF"), ("V1", "V2", "V3", "V4", "V5", "V6"))
+    ):
+        assert {s.row: s.lead for s in layout.slots if s.column == column} == dict(
+            enumerate(labels)
+        )
+        assert all(
+            s.timing_group == column and s.role is SlotRole.PRIMARY
+            for s in layout.slots
+            if s.column == column
+        )
+
+
+def test_rhythm_preset_extends_the_grid_without_changing_primary_slots():
+    layout = LeadLayout.three_by_four_with_rhythm()
+    assert (layout.rows, layout.columns) == (4, 4)
+    assert layout.slots[:-1] == LeadLayout.three_by_four().slots
+    assert layout.slots[-1] == LeadSlot(
+        lead="II", row=3, column=0, timing_group=4, role=SlotRole.RHYTHM
+    )
+    assert LeadLayout.three_by_four_with_rhythm("V5").slots[-1].lead == "V5"
+
+
+def test_unknown_rhythm_lead_stays_out_of_errors():
+    with pytest.raises(LeadLayoutError) as caught:
+        LeadLayout.three_by_four_with_rhythm("private-label")
+    assert "private-label" not in str(caught.value)
+
+
+@pytest.mark.parametrize("preset", ["six_by_two", "three_by_four_with_rhythm"])
+def test_printed_presets_flag_swapped_labels(preset):
+    layout = getattr(LeadLayout, preset)()
+    items = list(observations(layout))
+    assert not assess(items, layout).requires_review
+    first, second = items[:2]
+    items[:2] = [replace(first, label=second.label), replace(second, label=first.label)]
+    assert codes(assess(items, layout)) == {LeadFindingCode.WRONG_LEAD}

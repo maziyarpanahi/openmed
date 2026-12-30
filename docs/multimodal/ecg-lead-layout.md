@@ -4,6 +4,17 @@
 
 Use it before canonical channel reordering. `EcgWaveform` already normalizes lead names and orders its validated channels; that normalized object cannot recover an original channel-order mistake. Supply original positions to `LeadObservation` while retaining source bytes separately, then normalize accepted input through the waveform contract. Image-derived input requires explicit label confirmation and known timing before it can have no review findings.
 
+## Printed layouts
+
+Choose a preset from the declared format before checking observations. The presets do not infer the layout from an image.
+
+| Preset | Positions | Timing |
+| --- | --- | --- |
+| `LeadLayout.six_by_two()` | I, II, III, aVR, aVL, aVF down the left column and V1 through V6 down the right | One group per column |
+| `LeadLayout.three_by_four_with_rhythm(lead="II")` | Standard 3×4 grid plus a full-width strip at row 3, column 0 | Groups 0–3 for the grid and group 4 for the strip |
+
+The strip may repeat any standard lead. Its rhythm role distinguishes it from a duplicate primary lead.
+
 ## Digital and image-derived input
 
 ```python
