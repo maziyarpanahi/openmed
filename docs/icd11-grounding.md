@@ -6,6 +6,36 @@ ICD-API is contacted only while you explicitly build or refresh that snapshot.
 Loading, matching, de-identification, and FHIR export never make a network
 request.
 
+## Read local Simple Tabulation files
+
+For a download you already have, extract one UTF-8 table per language and
+keep the original row order. The offline reader accepts tab-separated text
+or comma-separated `.csv` files. It needs no API credentials.
+
+```python
+from openmed.clinical.grounding.loaders import read_icd11_mms
+
+mms = read_icd11_mms(
+    {"en": "local/en.tsv", "es": "local/es.tsv"}, release="2026-01"
+)
+print(mms.languages)  # ('en', 'es')
+print(len(mms.categories))
+```
+
+Supply the release and language tags from the download. The reader checks
+populated `Linearization URI` or `Linearization (release) URI` values against
+that release. For tables without these URIs the caller must ensure the
+releases match. The required columns are `Code`, `Title`, `ClassKind` and
+`DepthInKind`. Category depth starts at one and resets at blocks and chapters.
+Each category exposes its nearest coded `parent_code` (or `None` for a root)
+and a `titles` mapping keyed by lowercase language tag. Missing translations
+remain absent. Duplicate codes within a language, conflicting parents and
+jumps in depth raise `VocabLoaderError`.
+
+Keep all source files private and follow the terms of the supplied release.
+The reader creates only an in-memory index. It does not install a vocabulary
+package, write a shared cache or register a terminology service.
+
 ## Get WHO ICD-API credentials
 
 Register at the [WHO ICD-API portal](https://icd.who.int/icdapi), create an API

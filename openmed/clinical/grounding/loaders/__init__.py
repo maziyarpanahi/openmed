@@ -21,6 +21,7 @@ from .icd10cm_loader import (
     ICD10CMVocabularyLoader,
     Icd10cmVocabularyLoader,
 )
+from .icd11_loader import MMSCategory, MMSLinearization, read_icd11_mms
 from .loinc_loader import (
     LOINC_LICENSE_NOTE,
     LOINC_PART_FIELDS,
@@ -72,8 +73,11 @@ __all__ = [
     "LoincLoaderError",
     "LoincVocabularyLoader",
     "LoincParts",
+    "MMSCategory",
+    "MMSLinearization",
     "RXNORM_SYSTEM_URI",
     "RxNormLoader",
     "RxNormLoaderError",
     "RxNormVocabularyLoader",
+    "read_icd11_mms",
 ]
