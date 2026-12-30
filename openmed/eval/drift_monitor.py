@@ -111,7 +111,8 @@ RAW_TEXT_FORBIDDEN_KEYS = frozenset(
 # tokens with no whitespace or sentence punctuation. A raw clinical sentence
 # ("Patient Jane Doe, MRN ...") always fails this pattern, which is the
 # structural guarantee that free text cannot ride inside a "safe" value.
-_SAFE_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:+/-]{0,127}\Z")
+_SAFE_TOKEN_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_.:+/-]{0,127}"
+_SAFE_TOKEN = re.compile(_SAFE_TOKEN_PATTERN)
 
 
 class DriftPrivacyError(ValueError):
@@ -449,6 +450,143 @@ class DriftReport:
         return output_path
 
 
+def _drift_object_schema(properties: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": sorted(properties),
+        "additionalProperties": False,
+    }
+
+
+def _drift_schema(version: str, properties: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": f"urn:openmed:eval:{version}",
+        **_drift_object_schema({"schema_version": {"const": version}, **properties}),
+    }
+
+
+def _schema_token(*, nullable: bool = False) -> dict[str, Any]:
+    # Use an ECMAScript-compatible strict end assertion for JSON Schema.
+    return {
+        "type": ["string", "null"] if nullable else "string",
+        "pattern": rf"^{_SAFE_TOKEN_PATTERN}(?![\s\S])",
+    }
+
+
+def _aggregate_map(value_schema: dict[str, Any]) -> dict[str, Any]:
+    # The runtime forbids raw-text keys case-insensitively. JSON Schema patterns
+    # have no flags, so expand the ASCII letters to preserve that rule.
+    blocked = "|".join(
+        "".join(f"[{char}{char.upper()}]" if char.isalpha() else char for char in key)
+        for key in sorted(RAW_TEXT_FORBIDDEN_KEYS)
+    )
+    return {
+        "type": "object",
+        "propertyNames": {
+            **_schema_token(),
+            "not": {"pattern": rf"^(?:{blocked})(?![\s\S])"},
+        },
+        "additionalProperties": value_schema,
+    }
+
+
+def build_drift_window_schema() -> dict[str, Any]:
+    """Describe the serialized aggregate drift window.
+
+    Returns:
+        A standalone Draft 2020-12 JSON Schema for drift windows.
+    """
+    count = {"type": "integer", "minimum": 0}
+    return _drift_schema(
+        DRIFT_WINDOW_SCHEMA_VERSION,
+        {
+            "window_id": _schema_token(),
+            "sample_count": count,
+            "label_counts": _aggregate_map(count),
+            "score_histogram": {"type": "array", "items": count},
+            "length_histogram": _aggregate_map(count),
+            "script_histogram": _aggregate_map(count),
+            "feature_hashes": _aggregate_map(_schema_token()),
+            "generated_at": _schema_token(nullable=True),
+        },
+    )
+
+
+def _common_drift_properties() -> dict[str, Any]:
+    number = {"type": "number", "minimum": 0}
+    return {
+        "reference_window_id": _schema_token(),
+        "observation_window_id": _schema_token(),
+        "threshold": number,
+        "warning_threshold": number,
+        "generated_at": _schema_token(),
+        "verdict": {"enum": [VERDICT_STABLE, VERDICT_WARNING, VERDICT_DRIFT]},
+        "drift_detected": {"type": "boolean"},
+        "max_divergence": number,
+        "dominant_family": {"enum": [*DRIFT_FAMILIES, None]},
+        "dominant_drifting_label": _schema_token(nullable=True),
+    }
+
+
+def build_drift_trigger_signal_schema() -> dict[str, Any]:
+    """Describe the compact signal consumed by the retrain trigger.
+
+    Returns:
+        A standalone Draft 2020-12 JSON Schema for drift trigger signals.
+    """
+    return _drift_schema(
+        DRIFT_TRIGGER_SCHEMA_VERSION,
+        {
+            **_common_drift_properties(),
+            "per_family_divergence": {
+                "type": "object",
+                "propertyNames": {"enum": list(DRIFT_FAMILIES)},
+                "additionalProperties": {"type": "number", "minimum": 0},
+            },
+        },
+    )
+
+
+def build_drift_report_schema() -> dict[str, Any]:
+    """Describe the full drift report and its embedded trigger signal.
+
+    Returns:
+        A standalone Draft 2020-12 JSON Schema for drift reports.
+    """
+    count = {"type": "integer", "minimum": 0}
+    number = {"type": "number", "minimum": 0}
+    proportion = {"type": "number", "minimum": 0, "maximum": 1}
+    bucket = _drift_object_schema(
+        {
+            "bucket": _schema_token(),
+            "reference_proportion": proportion,
+            "observation_proportion": proportion,
+            "contribution": number,
+        }
+    )
+    family = _drift_object_schema(
+        {
+            "family": {"enum": list(DRIFT_FAMILIES)},
+            "divergence": number,
+            "verdict": {"enum": [VERDICT_STABLE, VERDICT_WARNING, VERDICT_DRIFT]},
+            "dominant_bucket": _schema_token(nullable=True),
+            "bucket_contributions": {"type": "array", "items": bucket},
+        }
+    )
+    return _drift_schema(
+        DRIFT_MONITOR_SCHEMA_VERSION,
+        {
+            **_common_drift_properties(),
+            "reference_sample_count": count,
+            "observation_sample_count": count,
+            "families": {"type": "array", "items": family},
+            "trigger_signal": build_drift_trigger_signal_schema(),
+        },
+    )
+
+
 def compute_drift_report(
     reference: DriftAggregateWindow | Mapping[str, Any],
     observation: DriftAggregateWindow | Mapping[str, Any],
@@ -765,7 +903,10 @@ __all__ = [
     "DriftReport",
     "DriftTriggerSignal",
     "assert_no_raw_text",
+    "build_drift_report_schema",
+    "build_drift_trigger_signal_schema",
     "build_drift_window",
+    "build_drift_window_schema",
     "compute_drift_report",
     "load_drift_reference",
     "load_drift_window",
