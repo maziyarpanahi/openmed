@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Read local ICD-11 MMS Simple Tabulation files into an in-memory index of
-  multilingual titles and coded parent links.
+- Build and verify private ICD-11 MMS packages from local Simple Tabulation
+  files for multilingual lookup, code validation and hierarchy checks.
 
 ## [4.3.0] - 2026-12-29
 

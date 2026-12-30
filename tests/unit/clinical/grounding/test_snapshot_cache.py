@@ -258,3 +258,15 @@ def test_default_cache_dir_honors_terminology_cache_environment(
     monkeypatch.setenv(DEFAULT_CACHE_ENV, str(tmp_path / "configured"))
 
     assert default_cache_dir() == tmp_path / "configured"
+
+
+def test_mms_is_private_by_default(tmp_path: Path):
+    from openmed.clinical.grounding.snapshot_cache import SnapshotPolicyError
+
+    cache = SnapshotCache(tmp_path / "snapshots")
+    # The cache policy is keyed by URI, independent of the synthetic index.
+    snapshot = cache.load_or_build("icd11", "2026-01", _index)
+    assert snapshot.system_uri == "http://id.who.int/icd/release/11/mms"
+    with pytest.raises(SnapshotPolicyError):
+        cache.store(snapshot)
+    assert not (tmp_path / "snapshots").exists()

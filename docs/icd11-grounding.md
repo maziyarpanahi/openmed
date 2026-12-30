@@ -28,13 +28,54 @@ that release. For tables without these URIs the caller must ensure the
 releases match. The required columns are `Code`, `Title`, `ClassKind` and
 `DepthInKind`. Category depth starts at one and resets at blocks and chapters.
 Each category exposes its nearest coded `parent_code` (or `None` for a root)
-and a `titles` mapping keyed by lowercase language tag. Missing translations
+and a `titles` mapping keyed by normalized language tag. Missing translations
 remain absent. Duplicate codes within a language, conflicting parents and
 jumps in depth raise `VocabLoaderError`.
 
 Keep all source files private and follow the terms of the supplied release.
-The reader creates only an in-memory index. It does not install a vocabulary
-package, write a shared cache or register a terminology service.
+The reader creates only an in-memory index. It does not persist source files.
+
+## Build and verify a local MMS package
+
+The package helpers use the shared vocabulary package manifest. Choose a new
+directory under a private, caller-controlled location. Supply the effective
+date and license class from the source release. The default class is
+`user_licensed`. The builder also accepts `open_terms` and always sets
+`redistributable` to false.
+
+```python
+from openmed.clinical.grounding.loaders import build_icd11_package, load_icd11_package
+
+manifest = build_icd11_package(
+    {"es": "local/es.tsv", "hi": "local/hi.tsv"},
+    "local/mms-2026-01",
+    release="2026-01",
+    effective_date="2026-01-01",
+)
+mms = load_icd11_package("local/mms-2026-01", system=manifest.system_uri)
+```
+
+The builder writes `manifest.json` and `concepts.json` only. The manifest
+records SHA-256 digests for the input bytes under language tags, a digest for
+the packaged codes, parent links and titles, and the sorted tags actually
+written. The loader checks the content digest, release, system, hierarchy and
+languages before serving any requests. For authenticity, pass a separately
+trusted digest of the manifest bytes as `expected_manifest_sha256`. Source
+files are unnecessary at load time. An omitted language list leaves the
+manifest unspecified. Available titles are discovered from verified content.
+
+The local operations accept the MMS URI `http://id.who.int/icd/release/11/mms`
+or the `icd11` alias. They work without a server or shared cache.
+
+- `mms.lookup(code, display_language="hi")` returns the exact translation or
+  `None`. Omitting the tag selects the first available tag in sorted order.
+- `mms.validate_code(code, display=title, display_language="es")` checks an
+  exact localized display. Omit the display to check code membership only.
+- `mms.subsumes(parent, child)` follows coded parent links. It also returns
+  true for an identical pair of known codes.
+
+Unknown codes and other systems return `None` for lookup and false for the
+two predicates. No operation sends data to WHO.
 
 ## Get WHO ICD-API credentials
 
