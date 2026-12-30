@@ -294,6 +294,32 @@
     ],
     "schema_version": 1
   },
+  "openmed/core/schemas/json/benchmark_pack.schema.json": {
+    "fingerprint": "sha256:3e89dee5cb4a19abbf0f06b644e03881ce56d21dce064a8ed64e315f2661b352",
+    "properties": [
+      "data_sources",
+      "holdout_commitment_digest",
+      "label_space",
+      "pack_id",
+      "ranking_order",
+      "schema_version",
+      "scorer_version",
+      "splits",
+      "task",
+      "version"
+    ],
+    "required": [
+      "data_sources",
+      "label_space",
+      "pack_id",
+      "schema_version",
+      "scorer_version",
+      "splits",
+      "task",
+      "version"
+    ],
+    "schema_version": "1.0.0"
+  },
   "openmed/core/schemas/json/capability_descriptor.schema.json": {
     "fingerprint": "sha256:eb25335435c88d496f7f76e2f78a8169282573d3982a2351d12fe5fa5a8f81c0",
     "properties": [

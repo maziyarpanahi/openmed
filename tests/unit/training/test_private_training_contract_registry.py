@@ -231,7 +231,13 @@ def test_contract_ids_do_not_collide_with_packaged_schema_ids() -> None:
     registry = default_schema_contract_registry()
 
     for contract in registry.contracts():
-        assert not set(contract.ids) & packaged
+        if contract.kind == "file":
+            # File contracts deliberately register a packaged schema's own ID.
+            assert contract.load_schema()["$id"] == contract.schema_id
+            assert contract.schema_id in packaged
+            assert not set(contract.legacy_ids) & packaged
+        else:
+            assert not set(contract.ids) & packaged
 
 
 def test_catalog_schemas_are_record_families_at_their_declared_version() -> None:
