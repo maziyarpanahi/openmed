@@ -94,6 +94,8 @@ export {
   validateKitParityResult,
   verifyKitParityResult,
 } from "./kit-parity";
+export { toPresidioAnalyzerResults } from "./presidio";
+export type { PresidioAnalyzerResult } from "./presidio";
 export {
   PORTABLE_POLICY_DEFAULT_PROFILE,
   PORTABLE_POLICY_IR_SCHEMA,

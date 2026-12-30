@@ -494,6 +494,25 @@ const result = await deidentify(clinicalNote, {
 - **Teardown.** `dispose()` rejects outstanding work with `disposed`, asks the
   worker to release its runtime and terminates it.
 
+## Presidio Export
+
+`toPresidioAnalyzerResults` turns a de-identification result into the records a
+Presidio analyzer returns, so an app can detect PII locally and pass the spans
+to an existing Presidio anonymizer:
+
+```ts
+import { deidentify, toPresidioAnalyzerResults } from "openmed";
+
+const result = await deidentify(text, { model });
+const analyzerResults = toPresidioAnalyzerResults(result);
+// [{ entity_type: "PERSON", start: 0, end: 11, score: 0.98 }]
+```
+
+Offsets are converted from UTF-16 indices to Unicode code points, which is what
+Presidio counts. Labels follow the Python adapter's table, labels without a
+Presidio equivalent pass through unchanged, and a missing score becomes `0`. The
+records hold no source text.
+
 ## Multimodal Evidence Packets
 
 The `openmed/multimodal` subpath admits the `openmed.multimodal.apple.v1`

@@ -2745,6 +2745,18 @@ export interface PortablePolicyThreshold {
 // @public
 export function portableSurrogateToken(key: Uint8Array, canonicalLabel: string, surface: string): string;
 
+// @public
+export interface PresidioAnalyzerResult {
+    // (undocumented)
+    end: number;
+    // (undocumented)
+    entity_type: string;
+    // (undocumented)
+    score: number;
+    // (undocumented)
+    start: number;
+}
+
 // @public (undocumented)
 export function probeOrtWebCapabilities(options?: OrtWebCapabilityProbeOptions): Promise<OrtWebCapabilityProbeResult>;
 
@@ -3056,6 +3068,9 @@ export function toKitParityResult(result: OpenMedDeidentifyResult): KitParityRes
 
 // @public
 export function toLoadModelOptions(config: OpenMedSdkConfig): LoadOnnxModelOptions;
+
+// @public
+export function toPresidioAnalyzerResults(result: OpenMedDeidentifyResult): PresidioAnalyzerResult[];
 
 // @public (undocumented)
 export interface TransformersRuntime {

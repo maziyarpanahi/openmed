@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Export web kit spans as Presidio analyzer results with
+  `toPresidioAnalyzerResults`, using code point offsets and the Python adapter's
+  label table (#6060).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
