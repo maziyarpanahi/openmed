@@ -42,6 +42,8 @@ _MANIFEST_KEYS = frozenset(
         "validation",
     }
 )
+_QUANTIZATION_KEYS = frozenset({"bits", "group_size", "mode"})
+_VALIDATION_KEYS = frozenset({"status", "required"})
 
 _SOURCE_ALLOW_PATTERNS = (
     "LICENSE",
@@ -248,12 +250,14 @@ def verify_maple_mlx_variant(directory: str | Path) -> dict[str, Any]:
         return _invalid("manifest_not_object")
     if set(manifest) - _MANIFEST_KEYS:
         return _invalid("unknown_key")
+    if _MANIFEST_KEYS - set(manifest):
+        return _invalid("missing_key")
 
-    version = manifest.get("format_version")
+    version = manifest["format_version"]
     if type(version) is not int or version != 1:
         return _invalid("unsupported_format_version")
     quantization = manifest.get("quantization")
-    if not isinstance(quantization, dict):
+    if not isinstance(quantization, dict) or set(quantization) != _QUANTIZATION_KEYS:
         return _invalid("invalid_quantization")
     bits = quantization.get("bits")
     if type(bits) is not int or bits not in MAPLE_EXPORT_BITS:
@@ -269,9 +273,21 @@ def verify_maple_mlx_variant(directory: str | Path) -> dict[str, Any]:
         return _invalid("source_revision_mismatch")
     if manifest.get("runtime_code_revision") != MAPLE_MLX_REVISION:
         return _invalid("runtime_revision_mismatch")
+    for key, expected, reason in (
+        ("architecture", "MapleForCausalLM", "architecture_mismatch"),
+        ("license", "MIT", "license_mismatch"),
+        ("source_model", MAPLE_SOURCE_MODEL, "source_model_mismatch"),
+        ("runtime_code_model", MAPLE_MLX_MODEL, "runtime_model_mismatch"),
+    ):
+        if manifest[key] != expected:
+            return _invalid(reason)
     validation = manifest.get("validation")
-    if not isinstance(validation, dict) or not isinstance(
-        validation.get("status"), str
+    if (
+        not isinstance(validation, dict)
+        or set(validation) != _VALIDATION_KEYS
+        or not isinstance(validation["status"], str)
+        or not isinstance(validation["required"], list)
+        or not all(isinstance(item, str) for item in validation["required"])
     ):
         return _invalid("invalid_validation")
 

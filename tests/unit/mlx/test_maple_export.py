@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 
 import pytest
 
@@ -94,6 +95,12 @@ def test_written_manifest_verifies(tmp_path, capsys):
         ("quantization", [], "invalid_quantization"),
         ("validation", {}, "invalid_validation"),
         ("extra", "value", "unknown_key"),
+        ("architecture", "Other", "architecture_mismatch"),
+        ("license", "Other", "license_mismatch"),
+        ("source_model", "other/model", "source_model_mismatch"),
+        ("runtime_code_model", "other/model", "runtime_model_mismatch"),
+        ("quantization", {"bits": 8}, "invalid_quantization"),
+        ("validation", {"status": "unvalidated"}, "invalid_validation"),
     ],
 )
 def test_verify_rejects_changed_manifest(tmp_path, capsys, key, value, reason):
@@ -157,3 +164,32 @@ def test_verify_cannot_be_combined_with_output(tmp_path):
         main(["--verify", str(tmp_path), "--output", str(tmp_path)])
 
     assert error.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("section", "key", "reason"),
+    [
+        (None, "license", "missing_key"),
+        ("quantization", "extra", "invalid_quantization"),
+        ("validation", "extra", "invalid_validation"),
+    ],
+)
+def test_verify_requires_exact_fields(tmp_path, section, key, reason):
+    directory = _exported_variant(tmp_path)
+    path = directory / MAPLE_EXPORT_MANIFEST
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if section is None:
+        del manifest[key]
+    else:
+        manifest[section][key] = "value"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    assert verify_maple_mlx_variant(directory)["reason"] == reason
+
+
+def test_verify_needs_no_model_libraries(tmp_path, monkeypatch):
+    directory = _exported_variant(tmp_path)
+    for module in ("mlx", "mlx_lm", "huggingface_hub"):
+        monkeypatch.setitem(sys.modules, module, None)
+
+    assert verify_maple_mlx_variant(directory)["status"] == "valid"

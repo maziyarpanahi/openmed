@@ -107,7 +107,8 @@ python -m openmed.mlx.maple_export --verify /path/to/maple-preview-8bit-mlx
 ```
 
 The command prints JSON and exits 0 when the manifest is valid. Otherwise it
-exits 1 with `"status": "invalid"` and a `reason` code. It reads only the
+exits 1 with `"status": "invalid"` and a `reason` code. The manifest must
+have exactly the fields the exporter writes. It reads only the
 manifest, so it does not show that the weight files are intact.
 
 Development smoke tests on Apple Silicon with the revisions above produced the
