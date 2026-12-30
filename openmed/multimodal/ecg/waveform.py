@@ -27,7 +27,9 @@ NON_DIAGNOSTIC_NOTICE: Final = (
 )
 _LEADS = ("I", "II", "III", "aVR", "aVL", "aVF", "V1", "V2", "V3", "V4", "V5", "V6")
 _LEAD_ALIASES = {lead.lower(): lead for lead in _LEADS}
-_SOURCE_FORMATS = frozenset({"array", "dicom", "edf", "wfdb", "hl7-aecg"})
+_SOURCE_FORMATS = frozenset(
+    {"array", "dicom", "edf", "wfdb", "hl7-aecg", "apple-health-csv"}
+)
 _MAX_SAMPLES = 1_000_000
 _MAX_DURATION_SECONDS = 86_400
 
@@ -65,7 +67,7 @@ class EcgProvenance:
     """Source format and caller-computed SHA-256; never paths or patient headers.
 
     Args:
-        source_format: One of array, dicom, edf, wfdb, or hl7-aecg.
+        source_format: One of array, dicom, edf, wfdb, hl7-aecg, or apple-health-csv.
         source_digest: Lowercase SHA-256 of the caller's original source bytes.
     """
 

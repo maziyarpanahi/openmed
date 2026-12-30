@@ -32,6 +32,10 @@ been recorded yet.
 
 ### Added
 
+- Read Apple Health Lead I ECG CSV exports offline in Python. The reader
+  normalizes samples to millivolts and reports the presence of withheld
+  identity and device classification fields
+  ([#4708](https://github.com/maziyarpanahi/openmed/issues/4708)).
 - Define versioned intended-use declarations: four regulatory tiers, their
   safeguard obligations and frozen capability declarations with canonical
   SHA-256 digests. Declarations refuse autonomous clinical action and

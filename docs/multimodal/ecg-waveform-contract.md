@@ -39,8 +39,8 @@ Every record, report, and validation error carries this boundary:
   per-lead rates, gaps without masks, resampling, and asynchronous alignment
   are unsupported. Split or prepare these inputs explicitly before admission.
 - `EcgProvenance` accepts only a supported source format (`array`, `dicom`, `edf`,
-  `wfdb`, `hl7-aecg`) and a lowercase source SHA-256 digest. Format declarations
-  do not imply a reader, provider qualification, or clinical validation.
+  `wfdb`, `hl7-aecg`, `apple-health-csv`) and a lowercase source SHA-256 digest.
+  A format declaration does not imply provider qualification or clinical validation.
 
 ## Synthetic example
 
@@ -57,6 +57,44 @@ assert record.leads[0].samples_mv == (0.0, 1.0, None)
 assert record.sample_offsets_seconds == (0.0, 0.004, 0.008)
 assert record.to_report()["leads"] == [{"lead_id": "II", "missing_count": 1}]
 ```
+
+## Apple Health ECG CSV in Python
+
+Pass the bytes of one English-language CSV export to `read_apple_health_ecg`.
+The reader runs offline and accepts UTF-8 with or without a BOM. Supply the
+unpacked CSV directly. It never opens paths, URLs, or archives.
+
+```python
+from openmed.multimodal.apple_health_ecg import read_apple_health_ecg
+
+data = (
+    "Name,Example\nClassification,Example only\n"
+    "Sample Rate,512 hertz\nLead,Lead I\nUnit,µV\n\n0\n250\n-125\n"
+).encode()
+record = read_apple_health_ecg(data)
+assert record.waveform.leads[0].samples_mv == (0.0, 0.25, -0.125)
+assert record.waveform.sample_offsets_seconds == (0.0, 1 / 512, 2 / 512)
+assert record.report()["withheld_fields"]["classification"] is True
+```
+
+Each two-column header precedes the single-column samples. Declare each of
+`Sample Rate` (positive Hz, optionally suffixed with `Hz` or `hertz`), `Lead`
+(`I` or `Lead I`) and `Unit` (`V`, `mV`, `uV`, `µV` or `μV`) exactly once.
+Use a decimal point. Blank lines between samples are rejected to preserve
+timing. Limits are 1 MiB, 64 headers and 100,000 finite samples per file.
+
+`record.report()` extends the waveform report with boolean `withheld_fields`.
+The flags cover name, birth date, recording date, classification, symptoms,
+software version and device. A flag records that the row existed, even if
+empty. All other discarded keys share one `unknown` flag. No header text or
+device interpretation is returned. The digest covers the original bytes,
+including withheld fields. Access samples only through `record.waveform`.
+
+Catch `AppleHealthEcgError` and branch on its `code`. Examples include
+`missing_sample_rate`, `invalid_sample_rate`, `unsupported_lead`,
+`unsupported_unit`, `invalid_sample`, `byte_limit`, `header_limit` and
+`sample_limit`. Rejections return no partial waveform. The review and
+privacy requirements below apply to imported waveforms.
 
 ## Privacy and review boundary
 
