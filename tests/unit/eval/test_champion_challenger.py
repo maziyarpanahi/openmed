@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from jsonschema import Draft202012Validator, ValidationError
 
 from openmed.eval.champion_challenger import (
     HOLD,
@@ -23,6 +24,8 @@ from openmed.eval.champion_challenger import (
     ChampionPointerEntry,
     PromotionVerdict,
     apply_promotion,
+    build_champion_pointer_schema,
+    build_comparison_record_schema,
     build_promotion_issue_draft,
     compare_champion_challenger,
     write_comparison_record,
@@ -80,6 +83,67 @@ def _payload_with_f1(report: GateReport, micro_f1: float) -> dict:
     payload = report.to_dict()
     payload["metrics"] = {"micro_f1": micro_f1}
     return payload
+
+
+@pytest.mark.parametrize(
+    ("champion", "challenger"),
+    [
+        (None, _report()),
+        (_report(), _report()),
+        (_report(), _report(residual_leakage_rate=0.0001)),
+        (_report(), _report(decision=QUARANTINED)),
+        (_report(p95_ms=20.0), _report(p95_ms=None)),
+    ],
+)
+def test_comparison_records_match_exported_schema(
+    champion: GateReport | None, challenger: GateReport
+) -> None:
+    schema = build_comparison_record_schema()
+    Draft202012Validator.check_schema(schema)
+    record = compare_champion_challenger(champion, challenger).to_dict()
+    Draft202012Validator(schema).validate(record)
+
+
+@pytest.mark.parametrize("invalid", ["verdict", "record_hash", "outcome"])
+def test_comparison_schema_rejects_malformed_records(invalid: str) -> None:
+    record = compare_champion_challenger(_report(), _report()).to_dict()
+    if invalid == "verdict":
+        record["verdict"] = "PUBLISH"
+    elif invalid == "outcome":
+        record["ledger"][0]["outcome"] = "uncertain"
+    else:
+        record.pop("record_hash")
+    with pytest.raises(ValidationError):
+        Draft202012Validator(build_comparison_record_schema()).validate(record)
+
+
+def test_champion_pointer_schema_validates_empty_bootstrap_and_promoted_store() -> None:
+    schema = build_champion_pointer_schema()
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    pointer = ChampionPointer()
+    validator.validate(pointer.to_dict())
+
+    previous = ChampionPointerEntry(
+        family="pii", tier="tiny", format="mlx-fp", champion="Synthetic/Previous"
+    )
+    pointer.set(previous)
+    validator.validate(pointer.to_dict())
+    promoted = compare_champion_challenger(
+        _report(repo_id="Synthetic/Previous"),
+        _report(repo_id="Synthetic/Next", residual_leakage_rate=0.0001),
+    )
+    pointer.set(
+        ChampionPointerEntry(
+            family="pii",
+            tier="tiny",
+            format="mlx-fp",
+            champion="Synthetic/Next",
+            record_hash=promoted.record_hash,
+            previous_champion="Synthetic/Previous",
+        )
+    )
+    validator.validate(pointer.to_dict())
 
 
 # -- acceptance criterion 1: gate criterion (recall over F1) ------------------
