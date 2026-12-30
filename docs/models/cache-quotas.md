@@ -53,6 +53,26 @@ The optional expected checksum must match both the local bytes and the checksum
 recorded for the owned artifact. `verify_artifact_checksum()` can verify a
 local file or directory before it is registered, without requiring ownership.
 
+## Protect a load in a shared cache
+
+Processes using the same cache and manifest serialize ownership changes
+through a sibling lock file. Use a filesystem that supports advisory
+process locks and allow every participating process to read and write the
+manifest and lock file.
+
+Keep a lease open for as long as the loader needs the artifact files:
+
+```python
+with policy.lease_artifact(artifact, expected_sha256=expected, lease_seconds=600) as local_path:
+    model = load_model_from_disk(local_path)
+```
+
+The lease verifies the digest and updates the access marker before exposing the
+path. Eviction skips the leased artifact, including overlapping registered
+directories and files. A lease ends when its context exits or its lifetime
+expires. Choose a lifetime that covers the entire load. An expired lease no
+longer blocks eviction even if its original process crashed.
+
 ## Plan and apply deterministic eviction
 
 Eviction is least-recently-used. Ties are broken by the canonical cache-
@@ -70,6 +90,6 @@ if not result.quota_satisfied:
 ```
 
 Applying a plan removes only artifacts that are still registered, unchanged,
-inside the configured cache directory, and unpinned. Unregistered files are
+inside the configured cache directory, unpinned, and free of active leases. Unregistered files are
 left untouched. Use `dry_run=True` to inspect the candidate count without
 deleting anything.
