@@ -48,6 +48,7 @@ constraints, and PHI-free descriptions.
 | `duckdb` | DuckDB UDFs | `duckdb>=1.0,<2`, `numpy>=1.26` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_duckdb_udf.py` | [DuckDB De-identification UDFs](../duckdb-deidentification.md) |
 | `executable_udf` | Executable UDF | core | `local-only` | `offline-unit` (1 test file) | `tests/unit/integrations/test_executable_udf.py` | [Feature Map](../feature-map.md) |
 | `fhir` | FHIR operations and bulk NDJSON | core | `local-only` | `offline-unit` (2 test files) | `tests/unit/interop/test_fhir_bulk_ndjson.py`, `tests/unit/interop/test_fhir_deidentify_operation.py` | [FHIR Interop Helpers](../fhir-interop.md) |
+| `flower` | Flower strategy bridge | operator-installed `flwr` (marker extra) | `configured-network` | `offline-unit` (1 test file) | `tests/unit/integrations/test_flower_strategy.py` | [Flower Strategy Bridge](flower.md) |
 | `gliner_biomed` | GLiNER-BioMed | `gliner[tokenizers]>=0.2.0`, `torch>=2.13.0` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_gliner_biomed_adapter.py` | [Zero-shot NER](../zero-shot-ner.md) |
 | `haystack` | Haystack document redaction | `haystack-ai>=2,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_haystack_redaction.py` | [Haystack Redaction Component](../integrations-haystack.md) |
 | `hl7v2` | HL7 v2 | core | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_hl7v2.py` | [HL7 v2 De-identification](../hl7v2-deidentification.md) |
@@ -69,8 +70,8 @@ constraints, and PHI-free descriptions.
 | `presidio` | Microsoft Presidio | `presidio-analyzer>=2.2.354,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_presidio_adapter.py` | [Feature Map](../feature-map.md) |
 | `pydeid` | pyDeid | `pyDeid>=0.0.1` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_pydeid_adapter.py` | [Feature Map](../feature-map.md) |
 | `quickumls` | QuickUMLS | `quickumls>=1.4,<2` | `user-supplied-resource` | `offline-unit` (1 test file) | `tests/unit/interop/test_scispacy_linker_adapter.py` | [Feature Map](../feature-map.md) |
-| `ray` | Ray Data | `ray[data]>=2.30,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_ray_data.py` | [Feature Map](../feature-map.md) |
-| `ray_map_batches` | Ray Data map_batches | `ray[data]>=2.30,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/integrations/test_ray_map_batches.py` | [Ray Data map-batches](ray-map-batches.md) |
+| `ray` | Ray Data | `ray[data]>=2.57.0,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_ray_data.py` | [Feature Map](../feature-map.md) |
+| `ray_map_batches` | Ray Data map_batches | `ray[data]>=2.57.0,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/integrations/test_ray_map_batches.py` | [Ray Data map-batches](ray-map-batches.md) |
 | `remote_function` | Warehouse remote function | `fastapi>=0.110` | `configured-network` | `offline-unit` (1 test file) | `tests/unit/integrations/test_remote_function.py` | [Warehouse Remote-Function Handler](warehouse-remote-function.md) |
 | `scispacy` | scispaCy UMLS linker | `scispacy>=0.5.4,<1` | `user-supplied-resource` | `offline-unit` (1 test file) | `tests/unit/interop/test_scispacy_linker_adapter.py` | [Feature Map](../feature-map.md) |
 | `scrubadub` | scrubadub | `scrubadub>=2.0,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_scrubadub_adapter.py` | [Feature Map](../feature-map.md) |

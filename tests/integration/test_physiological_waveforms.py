@@ -11,6 +11,8 @@ from openmed.multimodal.physiological_waveforms import (
     evaluate_recording,
 )
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 
 @pytest.mark.integration
 def test_mixed_rates_preserve_independent_clocks_and_review_boundary():

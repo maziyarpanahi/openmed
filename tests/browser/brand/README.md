@@ -27,6 +27,11 @@ baseline. Optional GitHub metadata requests are fulfilled deterministically with
 the site's offline response in tests, so initial page loads make no uncontrolled
 external network requests.
 
+The installable-playground spec runs on Chromium only. It stages a private
+copy of the privacy playground behind its own fault-injecting server and
+allows service workers for its contexts; see
+`docs/runtimes/browser-offline-install.md`.
+
 Failure screenshots, videos, traces, console/network evidence, and the HTML
 report are written below `output/playwright/` and uploaded by the Pages
 workflow for 14 days. Reviewed baselines live under
@@ -77,9 +82,11 @@ ceiling combines that fixed limit with the governed search ceiling. Both
 components are checked, so index growth grants no extra room to other assets.
 Other route and artifact limits remain as recorded.
 
-The search-index ceiling is a fixed 8 MiB regression guard, not a per-change
+The search-index ceiling is a fixed 12 MiB regression guard, not a per-change
 measurement. Documentation changes do not re-measure or raise it; raise it only
-when the index genuinely approaches the limit.
+when the index genuinely approaches the limit. It was raised once from 8 MiB
+for v4.2, when the private-learning documentation took the index from
+7,705,412 bytes on master to 8,419,251 bytes.
 The tokenizer guide uses the same component checks. Its fixed-asset ceiling is
 3,572,036 bytes: its prior 7,992,837-byte route ceiling minus the 4,420,801-byte
 search ceiling at revision `429403b7f687fa6c94f3446917be050069afeef5`.

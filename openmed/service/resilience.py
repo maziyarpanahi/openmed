@@ -10,6 +10,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from openmed.core.errors import LegacyRootedError
+
+from .drain import ServiceShuttingDownError
+
 CIRCUIT_CLOSED = "closed"
 CIRCUIT_OPEN = "open"
 CIRCUIT_HALF_OPEN = "half_open"
@@ -39,8 +43,10 @@ class CircuitBreakerSnapshot:
     retry_after_seconds: Optional[int] = None
 
 
-class CircuitBreakerOpenError(RuntimeError):
+class CircuitBreakerOpenError(RuntimeError, LegacyRootedError):
     """Raised when a model/backend circuit is open and should fail fast."""
+
+    code = "circuit_breaker_open"
 
     def __init__(self, retry_after_seconds: int) -> None:
         self.retry_after_seconds = max(int(retry_after_seconds), 0)
@@ -258,5 +264,9 @@ def circuit_breaker_details(exc: CircuitBreakerOpenError) -> dict[str, Any]:
 
 
 def _is_retryable_exception(exc: BaseException) -> bool:
-    """Return whether an exception looks like backend/load infrastructure failure."""
-    return not isinstance(exc, ValueError)
+    """Return whether an exception looks like backend/load infrastructure failure.
+
+    A shutdown refusal is a lifecycle state, not a backend fault: it is neither
+    retried in-process nor counted against a circuit breaker.
+    """
+    return not isinstance(exc, (ValueError, ServiceShuttingDownError))

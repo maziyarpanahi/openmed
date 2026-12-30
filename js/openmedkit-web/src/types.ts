@@ -1,78 +1,20 @@
+import type { ReviewOptions } from "./disclaimer";
+
+import {
+  CANONICAL_LABELS,
+  POLICY_LABELS,
+  SPAN_ACTIONS,
+  type CanonicalLabel,
+  type PolicyLabel,
+  type SpanAction,
+} from "./generated/contract-types";
+
+// Label, policy and action lists are generated from span.schema.json by
+// scripts/codegen/emit_ts_types.py; edit the schema and regenerate instead.
+export { CANONICAL_LABELS, POLICY_LABELS, SPAN_ACTIONS };
+export type { CanonicalLabel, PolicyLabel, SpanAction };
+
 export const OPENMED_SPAN_SCHEMA_VERSION = 1 as const;
-
-export const CANONICAL_LABELS = [
-  "ACCOUNT_NUMBER",
-  "AGE",
-  "AMOUNT",
-  "API_KEY",
-  "BIC",
-  "BITCOIN_ADDRESS",
-  "BUILDING_NUMBER",
-  "CREDIT_CARD",
-  "CREDIT_CARD_ISSUER",
-  "CURRENCY",
-  "CVV",
-  "DATE",
-  "DATE_OF_BIRTH",
-  "EMAIL",
-  "ETHEREUM_ADDRESS",
-  "EYE_COLOR",
-  "FIRST_NAME",
-  "GENDER",
-  "GPS_COORDINATES",
-  "HEIGHT",
-  "IBAN",
-  "ID_NUM",
-  "IMEI",
-  "IP_ADDRESS",
-  "JOB_DEPARTMENT",
-  "JOB_TITLE",
-  "LAST_NAME",
-  "LITECOIN_ADDRESS",
-  "LOCATION",
-  "MAC_ADDRESS",
-  "MASKED_NUMBER",
-  "MIDDLE_NAME",
-  "OCCUPATION",
-  "ORDINAL_DIRECTION",
-  "ORGANIZATION",
-  "OTHER",
-  "PASSWORD",
-  "PERSON",
-  "PHONE",
-  "PIN",
-  "PREFIX",
-  "SSN",
-  "STREET_ADDRESS",
-  "TIME",
-  "URL",
-  "USER_AGENT",
-  "USERNAME",
-  "VEHICLE_REGISTRATION",
-  "VIN",
-  "ZIPCODE"
-] as const;
-
-export type CanonicalLabel = (typeof CANONICAL_LABELS)[number];
-
-export const POLICY_LABELS = [
-  "DIRECT_IDENTIFIER",
-  "QUASI_IDENTIFIER",
-  "CLINICAL_CONCEPT"
-] as const;
-
-export type PolicyLabel = (typeof POLICY_LABELS)[number];
-
-export const SPAN_ACTIONS = [
-  "keep",
-  "redact",
-  "replace",
-  "mask",
-  "hash",
-  "format_preserve"
-] as const;
-
-export type SpanAction = (typeof SPAN_ACTIONS)[number];
 
 export type TextHash = `hmac-sha256:${string}`;
 
@@ -88,6 +30,7 @@ export interface OpenMedSpan {
   regulatory_tags: string[];
   score: number | null;
   detector: string | null;
+  /** @deprecated Free-form span evidence is supported through 4.x. See the 4.3 migration guide. */
   evidence: Record<string, unknown>;
   action: SpanAction;
   replacement: string | null;
@@ -127,10 +70,12 @@ export interface TokenClassificationCallOptions {
   [key: string]: unknown;
 }
 
-export type TokenClassificationPipeline = (
+export type TokenClassificationPipeline = ((
   text: string,
   options?: TokenClassificationCallOptions,
-) => TokenClassificationOutput | Promise<TokenClassificationOutput>;
+) => TokenClassificationOutput | Promise<TokenClassificationOutput>) & {
+  dispose?: () => Promise<void> | void;
+};
 
 export type RawTokenClassificationPipeline = (
   text: string,
@@ -148,6 +93,7 @@ export interface DecodedEntitySpan {
 }
 
 export interface ExtractPiiOptions {
+  review?: ReviewOptions;
   pipeline?: RawTokenClassificationPipeline;
   model?: string;
   modelLoader?: ModelLoader;
@@ -162,6 +108,8 @@ export interface ExtractPiiOptions {
   regulatoryTags?: string[];
   metadata?: Record<string, unknown>;
   pipelineOptions?: TokenClassificationCallOptions;
+  /** Refuse Hub IDs and remote assets before any loader runs. */
+  offlineOnly?: boolean;
 }
 
 export interface DeidentifyOptions extends ExtractPiiOptions {
@@ -183,7 +131,14 @@ export interface LoadModelOptions {
   device?: string;
   runtime?: RawTransformersRuntime | (() => Promise<RawTransformersRuntime>);
   pipelineOptions?: Record<string, unknown>;
+  /** Load from local files only; Hub IDs and remote assets are refused. */
+  offlineOnly?: boolean;
+  /** Local ONNX Runtime WebAssembly location; replaces the CDN default. */
+  wasmPaths?: OnnxWasmPaths;
 }
+
+/** Directory prefix, or `{ mjs, wasm }` file locations, for ONNX Runtime Web. */
+export type OnnxWasmPaths = string | { mjs?: string; wasm?: string };
 
 export type OpenMedOnnxVariant = "int8" | "fp32" | "fp16";
 
@@ -217,3 +172,20 @@ export type ModelLoader = (
   model: string,
   options?: LoadModelOptions,
 ) => Promise<TokenClassificationPipeline>;
+
+/** Effective operational tier for an intended-use declaration. */
+export type RegulatoryTier = "non_clinical" | "informational" | "assistive_review" | "restricted";
+
+export interface IntendedUse {
+  readonly schema_version: string;
+  readonly regulatory_tier: RegulatoryTier;
+  readonly purpose: string;
+  readonly intended_users: readonly string[];
+  readonly excluded_uses: readonly string[];
+  readonly input_modalities: readonly string[];
+  readonly languages: readonly string[];
+  readonly human_oversight: string;
+  readonly autonomous_clinical_action: false;
+  readonly summary?: string;
+  readonly obligations: readonly string[];
+}

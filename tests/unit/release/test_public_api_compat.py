@@ -675,3 +675,494 @@ def test_deprecation_policy_doc_exists():
     assert "Deprecation" in text
     assert "public_api_allowlist.json" in text
     assert "check_public_api.py" in text
+
+
+# --- Experimental members ----------------------------------------------------
+
+STABILITY_LITERAL = (
+    "__openmed_stability__ = {\n"
+    '    "level": "experimental",\n'
+    '    "feature": "private_learning",\n'
+    '    "ga_target": "7.0",\n'
+    "}\n"
+)
+EXPERIMENTAL_DECORATOR = (
+    "@experimental(feature='private_learning', since='4.2', ga_target='7.0')\n"
+)
+RELEASED_PRIVATE_LEARNING_MODULES = (
+    "openmed.training.federated_metrics",
+    "openmed.training.federated_round",
+    "openmed.training.federated_schedule",
+    "openmed.training.federated_schema_fingerprint",
+    "openmed.training.federated_status",
+    "openmed.training.federated_update_metadata",
+    "openmed.training.private_training_schemas",
+)
+
+
+def _experimental(name: str, kind: str = "function", signature="(text=...)"):
+    return api.MemberSnapshot(
+        name=name, kind=kind, signature=signature, stability=api.EXPERIMENTAL
+    )
+
+
+STABLE_HELPERS = (
+    "def stable_fn(text, mode=None):\n    return text\n\nSTABLE_LIMIT = 3\n"
+)
+
+
+@pytest.fixture
+def experimental_package(tmp_path, monkeypatch):
+    """A synthetic tree with an experimental package and stable re-exports."""
+
+    sources = {
+        "apix/__init__.py": "__all__ = []\n",
+        "apix/stable_ns/__init__.py": (
+            "from apix.labs.charter import charter_digest\n"
+            "from .flagged import flagged_fn\n"
+            "from .helpers import STABLE_LIMIT, stable_fn\n"
+            "from .relay import RELAYED_LIMIT\n"
+            "__all__ = [\n"
+            "    'RELAYED_LIMIT', 'STABLE_LIMIT', 'charter_digest', 'flagged_fn',\n"
+            "    'stable_fn',\n"
+            "]\n"
+        ),
+        "apix/stable_ns/helpers.py": STABLE_HELPERS,
+        "apix/stable_ns/flagged.py": (
+            "from openmed.utils.stability import experimental\n\n\n"
+            + EXPERIMENTAL_DECORATOR
+            + "def flagged_fn(value, *, strict=False):\n    return value\n"
+        ),
+        "apix/stable_ns/relay.py": (
+            "from ..labs.charter import CHARTER_LIMIT as RELAYED_LIMIT\n"
+        ),
+        "apix/labs/__init__.py": STABILITY_LITERAL,
+        "apix/labs/charter.py": (
+            STABILITY_LITERAL
+            + "__all__ = ['CHARTER_LIMIT', 'charter_digest']\n"
+            + "CHARTER_LIMIT = 5\n\n\n"
+            + "def charter_digest(record, *, salt=None):\n    return record\n"
+        ),
+        "apix/labs/_private.py": STABILITY_LITERAL + "__all__ = ['hidden']\n",
+        "apix/labs/no_exports.py": (
+            STABILITY_LITERAL + "raise AssertionError('internal module imported')\n"
+        ),
+        "apix/labs_metrics.py": (
+            "__all__ = ['envelope']\n\n\ndef envelope(value):\n    return value\n"
+        ),
+    }
+    package = tmp_path / "apix"
+    for relative, source in sources.items():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+    monkeypatch.setattr(api, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    try:
+        yield package
+    finally:
+        _forget_fixture_modules()
+
+
+def _forget_fixture_modules():
+    for name in list(sys.modules):
+        if name == "apix" or name.startswith("apix."):
+            sys.modules.pop(name)
+
+
+def _capture_experimental_fixture():
+    _forget_fixture_modules()
+    return api.capture_surface(
+        top_level="apix",
+        subpackages=("apix.stable_ns", "apix.labs_metrics"),
+        experimental_packages=("apix.labs",),
+    )
+
+
+def _stabilities(snapshots):
+    return {
+        f"{snapshot.module}.{member.name}": member.stability
+        for snapshot in snapshots
+        for member in snapshot.members
+    }
+
+
+def _run_cli(tmp_path, monkeypatch, baseline, current, allowlist=None):
+    baseline_path = tmp_path / "baseline.json"
+    allowlist_path = tmp_path / "allowlist.json"
+    api.write_baseline(baseline_path, baseline)
+    allowlist_path.write_text(
+        json.dumps(allowlist or {"announced_breaks": {}}), encoding="utf-8"
+    )
+    monkeypatch.setattr(api, "capture_surface", lambda: current)
+    return api.main(
+        ["--baseline", str(baseline_path), "--allowlist", str(allowlist_path)]
+    )
+
+
+def test_experimental_markers_are_classified_from_source(experimental_package):
+    snapshots = _capture_experimental_fixture()
+    assert _stabilities(snapshots) == {
+        # Defined in the experimental package, re-exported by a stable one.
+        "apix.stable_ns.charter_digest": api.EXPERIMENTAL,
+        # Decorated with @experimental in an otherwise stable module.
+        "apix.stable_ns.flagged_fn": api.EXPERIMENTAL,
+        # A constant relayed from the experimental package by a stable module.
+        "apix.stable_ns.RELAYED_LIMIT": api.EXPERIMENTAL,
+        "apix.stable_ns.STABLE_LIMIT": api.STABLE,
+        "apix.stable_ns.stable_fn": api.STABLE,
+        # A sibling module whose name merely starts with the package name.
+        "apix.labs_metrics.envelope": api.STABLE,
+        "apix.labs.charter.CHARTER_LIMIT": api.EXPERIMENTAL,
+        "apix.labs.charter.charter_digest": api.EXPERIMENTAL,
+    }
+    modules = {snapshot.module for snapshot in snapshots}
+    assert "apix.labs" in modules  # tracked before its first export
+    assert not {"apix.labs._private", "apix.labs.no_exports"} & modules
+    assert "apix.labs.no_exports" not in sys.modules
+
+    document = api.surface_to_document(snapshots)["modules"]
+    assert document["apix.labs"] == {}
+    assert document["apix.labs.charter"]["charter_digest"] == {
+        "kind": "function",
+        "signature": "(record, kw:salt=...)",
+        "stability": "experimental",
+    }
+    # Stable is the default, so stable members carry no stability field.
+    assert document["apix.stable_ns"]["stable_fn"] == {
+        "kind": "function",
+        "signature": "(text, mode=...)",
+    }
+
+
+def test_stability_is_read_statically_without_imports(
+    experimental_package, monkeypatch
+):
+    def unexpected_import(name):
+        pytest.fail(f"Stability classification imported {name}")
+
+    monkeypatch.setattr(api.importlib, "import_module", unexpected_import)
+    resolver = api.StabilityResolver()
+    expected = {
+        "charter_digest": api.EXPERIMENTAL,
+        "flagged_fn": api.EXPERIMENTAL,
+        "RELAYED_LIMIT": api.EXPERIMENTAL,
+        "STABLE_LIMIT": api.STABLE,
+        "stable_fn": api.STABLE,
+    }
+    for name, stability in expected.items():
+        assert (
+            resolver.member_stability("apix.stable_ns", name, available=False)
+            == stability
+        ), name
+    assert api.discover_experimental_modules("apix.labs") == (
+        "apix.labs",
+        "apix.labs.charter",
+    )
+    assert api.discover_experimental_modules("apix.absent") == ()
+    assert not any(name.startswith("apix") for name in sys.modules)
+
+
+def test_experimental_function_losing_a_parameter_passes(
+    experimental_package, tmp_path, monkeypatch, capsys
+):
+    baseline = _capture_experimental_fixture()
+    charter = experimental_package / "labs" / "charter.py"
+    charter.write_text(
+        charter.read_text(encoding="utf-8").replace(", *, salt=None", ""),
+        encoding="utf-8",
+    )
+    current = _capture_experimental_fixture()
+
+    changes = api.diff_surface(baseline, current)
+    changed = {
+        change.location: change for change in changes if change.name == "charter_digest"
+    }
+    assert set(changed) == {
+        "apix.labs.charter.charter_digest",
+        "apix.stable_ns.charter_digest",
+    }
+    assert all(change.breaking and change.experimental for change in changed.values())
+    assert api.unannounced_breaks(changes, set()) == []
+
+    assert _run_cli(tmp_path, monkeypatch, baseline, current) == 0
+    captured = capsys.readouterr()
+    assert "Public API check passed" in captured.out
+    assert "Experimental changes (2)" in captured.out
+    assert (
+        "- EXPERIMENTAL apix.labs.charter.charter_digest (signature_changed, breaking)"
+    ) in captured.out
+    assert "Experimental surface (5 members)" in captured.out
+    assert "BREAKING" not in captured.err
+
+
+def test_same_change_to_stable_member_fails(
+    experimental_package, tmp_path, monkeypatch, capsys
+):
+    baseline = _capture_experimental_fixture()
+    helpers = experimental_package / "stable_ns" / "helpers.py"
+    helpers.write_text(STABLE_HELPERS.replace(", mode=None", ""), encoding="utf-8")
+    current = _capture_experimental_fixture()
+
+    failures = api.unannounced_breaks(api.diff_surface(baseline, current), set())
+    assert [(change.location, change.kind) for change in failures] == [
+        ("apix.stable_ns.stable_fn", "signature_changed")
+    ]
+    assert _run_cli(tmp_path, monkeypatch, baseline, current) == 1
+    captured = capsys.readouterr()
+    assert "- BREAKING apix.stable_ns.stable_fn" in captured.err
+    assert "EXPERIMENTAL" not in captured.out
+
+
+def test_remarking_stable_member_needs_reclassification_entry(
+    experimental_package, tmp_path, monkeypatch, capsys, subtests
+):
+    baseline = _capture_experimental_fixture()
+    helpers = experimental_package / "stable_ns" / "helpers.py"
+    helpers.write_text(
+        "from openmed.utils.stability import experimental\n\n\n"
+        + EXPERIMENTAL_DECORATOR
+        + STABLE_HELPERS,
+        encoding="utf-8",
+    )
+    current = _capture_experimental_fixture()
+    location = "apix.stable_ns.stable_fn"
+    assert _stabilities(current)[location] == api.EXPERIMENTAL
+    reason = "Synthetic reviewed withdrawal of the stability promise."
+
+    for allowlist, expected in [
+        ({"announced_breaks": {}}, 1),
+        ({"announced_breaks": {location: reason}}, 1),
+        (
+            {
+                "announced_breaks": {},
+                "experimental_reclassifications": {location: reason},
+            },
+            0,
+        ),
+    ]:
+        with subtests.test(allowlist=allowlist):
+            capsys.readouterr()
+            assert (
+                _run_cli(tmp_path, monkeypatch, baseline, current, allowlist)
+                == expected
+            )
+            captured = capsys.readouterr()
+            if expected:
+                assert f"- BREAKING {location}" in captured.err
+                assert "experimental_reclassifications" in captured.err
+            else:
+                assert location in captured.out
+
+
+def test_stability_transitions_are_classified():
+    module = "openmed.example"
+    cases = [
+        # (baseline member, current member, expected kinds, failing kinds)
+        (_experimental("f"), None, ["removed"], []),
+        (
+            _experimental("f", signature="(a, b=...)"),
+            _experimental("f", signature="(a)"),
+            ["signature_changed"],
+            [],
+        ),
+        (
+            _experimental("f", kind="function"),
+            _experimental("f", kind="class"),
+            ["kind_changed"],
+            [],
+        ),
+        (_experimental("f"), _member("f"), ["stability_changed"], []),
+        (
+            _member("f"),
+            _experimental("f"),
+            ["stability_changed"],
+            ["stability_changed"],
+        ),
+        (
+            _member("f", signature="(a, b=...)"),
+            _experimental("f", signature="(a)"),
+            ["signature_changed", "stability_changed"],
+            ["signature_changed", "stability_changed"],
+        ),
+        (_member("f", signature="(a, b=...)"), None, ["removed"], ["removed"]),
+    ]
+    for old, new, kinds, failing in cases:
+        baseline = [_surface(module, old)]
+        current = [_surface(module, *(() if new is None else (new,)))]
+        changes = api.diff_surface(baseline, current)
+        assert [change.kind for change in changes] == kinds, (old, new)
+        failures = api.unannounced_breaks(changes, set())
+        assert [change.kind for change in failures] == failing, (old, new)
+
+    promotion = api.diff_surface(
+        [_surface(module, _experimental("f"))], [_surface(module, _member("f"))]
+    )[0]
+    assert promotion.experimental and not promotion.breaking
+    demotion = api.diff_surface(
+        [_surface(module, _member("f"))], [_surface(module, _experimental("f"))]
+    )
+    location = f"{module}.f"
+    assert api.unannounced_breaks(demotion, {location}) == demotion
+    assert api.unannounced_breaks(demotion, set(), {location}) == []
+
+
+def test_experimental_additions_are_reported_apart_from_stable_ones(capsys):
+    baseline = [_surface("openmed.example", _member("kept"))]
+    current = [
+        _surface(
+            "openmed.example", _member("kept"), _member("added"), _experimental("trial")
+        ),
+        _surface("openmed.example.lab", _experimental("probe")),
+    ]
+    changes = api.diff_surface(baseline, current)
+    assert {change.name: change.experimental for change in changes} == {
+        "added": False,
+        "probe": True,
+        "trial": True,
+    }
+    api.print_report(changes, [], current)
+    out = capsys.readouterr().out
+    experimental_section, additions_section = out.split("Backwards-compatible")
+    assert "- EXPERIMENTAL openmed.example.trial (added)" in experimental_section
+    assert "- EXPERIMENTAL openmed.example.lab.probe (added)" in experimental_section
+    assert "openmed.example.added" in additions_section
+    assert "trial" not in additions_section
+    assert "Experimental surface (2 members)" in additions_section
+    assert "- openmed.example.lab: 1" in additions_section
+
+
+def test_baseline_stability_field_round_trips_and_defaults_to_stable(tmp_path):
+    snapshots = [_surface("openmed.example", _member("kept"), _experimental("trial"))]
+    path = tmp_path / "baseline.json"
+    api.write_baseline(path, snapshots)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert document["modules"]["openmed.example"] == {
+        "kept": {"kind": "function", "signature": "(text=...)"},
+        "trial": {
+            "kind": "function",
+            "signature": "(text=...)",
+            "stability": "experimental",
+        },
+    }
+    assert api.load_baseline(path) == snapshots
+
+    document["modules"]["openmed.example"]["kept"]["stability"] = "beta"
+    with pytest.raises(ValueError, match="unknown stability"):
+        api.document_to_surface(document)
+    with pytest.raises(ValueError, match="unknown stability"):
+        api.surface_to_document(
+            [
+                _surface(
+                    "openmed.example",
+                    api.MemberSnapshot(
+                        name="x", kind="constant", signature=None, stability="beta"
+                    ),
+                )
+            ]
+        )
+
+
+def test_malformed_stability_declaration_fails_closed(tmp_path, monkeypatch):
+    path = tmp_path / "apiy" / "__init__.py"
+    path.parent.mkdir()
+    path.write_text(
+        "__openmed_stability__ = dict(level='experimental')\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(api, "ROOT", tmp_path)
+    with pytest.raises(ValueError, match="literal dict of strings"):
+        api.StabilityResolver().declared_level("apiy")
+
+
+def test_declared_level_matches_the_runtime_reader():
+    from openmed.utils.stability import read_module_stability
+
+    resolver = api.StabilityResolver()
+    paths = [
+        path
+        for package in api.EXPERIMENTAL_PACKAGES
+        for path in sorted(ROOT.joinpath(*package.split(".")).rglob("*.py"))
+    ]
+    paths += [
+        ROOT.joinpath(*name.split(".")).with_suffix(".py")
+        for name in RELEASED_PRIVATE_LEARNING_MODULES
+    ]
+    paths.append(ROOT / "openmed" / "utils" / "stability.py")
+    for path in paths:
+        relative = path.relative_to(ROOT).with_suffix("")
+        parts = relative.parts[:-1] if relative.name == "__init__" else relative.parts
+        declaration = read_module_stability(path)
+        expected = None if declaration is None else declaration.get("level")
+        assert resolver.declared_level(".".join(parts)) == expected, path
+
+
+def test_released_private_learning_contracts_stay_stable():
+    training = importlib.import_module("openmed.training")
+    resolver = api.StabilityResolver()
+    assert resolver.namespace_is_experimental("openmed.training.federated")
+    checked = 0
+    for module_name in RELEASED_PRIVATE_LEARNING_MODULES:
+        assert not resolver.namespace_is_experimental(module_name), module_name
+        module = importlib.import_module(module_name)
+        for name in sorted(set(training.__all__) & set(vars(module))):
+            obj = getattr(training, name)
+            assert obj is getattr(module, name)
+            for exporter in ("openmed.training", module_name):
+                assert resolver.member_stability(exporter, name, obj) == api.STABLE, (
+                    f"{exporter}.{name}"
+                )
+                assert (
+                    resolver.member_stability(exporter, name, available=False)
+                    == api.STABLE
+                ), f"{exporter}.{name}"
+            checked += 1
+    assert checked >= 40
+    marker = training.PRIVATE_LEARNING_STABILITY
+    assert resolver.member_stability(
+        "openmed.training", "PRIVATE_LEARNING_STABILITY", marker
+    ) == (api.STABLE)
+
+
+def test_committed_baseline_tracks_experimental_packages_only_as_experimental():
+    document = json.loads(BASELINE.read_text(encoding="utf-8"))["modules"]
+    assert api.EXPERIMENTAL_PACKAGES == (
+        "openmed.training.federated",
+        "openmed.compliance.governance",
+    )
+    for package in api.EXPERIMENTAL_PACKAGES:
+        assert package in document
+    for module_name, members in document.items():
+        in_package = any(
+            module_name == package or module_name.startswith(package + ".")
+            for package in api.EXPERIMENTAL_PACKAGES
+        )
+        for name, member in members.items():
+            if in_package:
+                assert member.get("stability") == "experimental", (module_name, name)
+    # The stability API itself, and every released contract, stays stable.
+    for name in ("experimental", "OpenMedExperimentalWarning"):
+        assert "stability" not in document["openmed.utils"][name]
+
+
+def test_committed_reclassifications_explain_actual_remarks():
+    document = json.loads(ALLOWLIST.read_text(encoding="utf-8"))
+    entries = document["experimental_reclassifications"]
+    assert all(
+        isinstance(reason, str) and reason.strip() for reason in entries.values()
+    )
+    remarks = {
+        change.location
+        for change in api.diff_surface(
+            api.load_baseline(BASELINE), api.capture_surface()
+        )
+        if change.kind == "stability_changed" and change.breaking
+    }
+    assert api.load_reclassifications(ALLOWLIST) <= remarks
+
+
+def test_deprecation_policy_documents_experimental_reporting():
+    text = POLICY_DOC.read_text(encoding="utf-8")
+    assert "experimental_reclassifications" in text
+    assert "Experimental changes" in text
+    assert '"stability": "experimental"' in text

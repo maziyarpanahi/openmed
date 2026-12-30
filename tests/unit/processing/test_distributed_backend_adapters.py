@@ -9,6 +9,7 @@ satisfy. All fixture data is synthetic.
 
 from __future__ import annotations
 
+import subprocess
 import sys
 
 import pytest
@@ -33,12 +34,18 @@ from tests.unit.processing.fixtures.distributed_backend_fakes import (
 # ---------------------------------------------------------------------------
 
 
-def test_importing_processing_imports_neither_backend():
-    """The headline acceptance criterion for this change."""
+def test_importing_processing_imports_neither_backend() -> None:
+    """Check a fresh import even when earlier integration tests used Ray or Spark."""
 
-    assert "openmed.processing" in sys.modules
-    for module in ("ray", "pyspark", "py4j"):
-        assert module not in sys.modules
+    script = """
+import sys
+from openmed.processing import RayShardExecutor, SparkShardExecutor
+
+assert "openmed.processing" in sys.modules
+for module in ("ray", "pyspark", "py4j"):
+    assert module not in sys.modules, module
+"""
+    subprocess.run([sys.executable, "-c", script], check=True)
 
 
 def test_ray_executor_raises_an_actionable_error_without_ray(monkeypatch):
