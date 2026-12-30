@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import fields
+from pathlib import Path
 from typing import Any, NoReturn
 
 import pytest
@@ -40,6 +41,19 @@ from openmed.multimodal.asset_manifest import (
     AssetManifestError,
 )
 from openmed.multimodal.digest import AssetDigest
+from openmed.multimodal.physiological_waveforms import (
+    _CHANNEL_CODES,
+    _REPORT_CODES,
+    MAX_CHANNELS,
+    MAX_SAMPLES,
+    ChannelKind,
+    ChannelQuality,
+    QualityState,
+    RecordingQuality,
+    WaveformChannel,
+    WaveformProvenance,
+    evaluate_recording,
+)
 from openmed.multimodal.processing_summary import (
     _SUMMARY_ORDERED_FIELDS,
     PROCESSING_SUMMARY_SCHEMA_VERSION,
@@ -67,8 +81,15 @@ _RENDERED_SCHEMA_DIGESTS = {
     "abstention_record": "359f03f98bd66188afb0516294a424e4b4434945ab045fd6b6eeed944591566d",
     "processing_summary": "7899719cafce0521c0c29c05a9e49627e538cd9c1c55f67732b93be276749168",
     "provider_result": "aa0189b46e498b6b4c1ff67bd481ecd696e24b5651428c6b0f68da347db6e6fd",
+    "waveform_quality_report": "eb46be7d8d98d4b02e27efb1f4cc17dddf5f3dcbf28c2fb80bec941e12d3acca",
 }
-_CATALOG_DIGEST = "74d2f2e3eb76ed87c521eeecc6f11597548c15ea2908418cfd8f6f7b6fae0d9e"
+_CATALOG_DIGEST = "0addb03837df70aa81c916471912b93ecce04a7b94722fe99021198793846447"
+
+_WAVEFORM_FIXTURES = json.loads(
+    (
+        Path(__file__).parents[2] / "fixtures/multimodal/physiological_waveforms.json"
+    ).read_text(encoding="utf-8")
+)
 
 
 def _validator(name: str) -> Draft202012Validator:
@@ -213,11 +234,25 @@ def _provider_payloads() -> list[dict[str, Any]]:
     ]
 
 
+def _waveform_channel(row: dict[str, Any]) -> WaveformChannel:
+    return WaveformChannel(
+        provenance=WaveformProvenance(row["source_sha256"]),
+        **_without(row, "fixture", "expected", "source_sha256"),
+    )
+
+
+def _waveform_quality_payload(**overrides: Any) -> dict[str, Any]:
+    quality = ChannelQuality(
+        ChannelKind.PPG, QualityState.LIMITED_USE, 40, 1, 0, 0, 0, ("dropout",)
+    )
+    return RecordingQuality((quality,)).to_dict() | overrides
+
+
 def test_schema_catalog_matches_the_exported_names() -> None:
     catalog = schemas.build_multimodal_schemas()
 
     assert tuple(catalog) == schemas.MULTIMODAL_SCHEMA_NAMES
-    assert len(catalog) == len(set(catalog)) == 5
+    assert len(catalog) == len(set(catalog)) == 6
 
 
 def test_schemas_are_valid_draft_2020_12_and_resolve_locally() -> None:
@@ -227,6 +262,7 @@ def test_schemas_are_valid_draft_2020_12_and_resolve_locally() -> None:
         "abstention_record": _abstention_payload(),
         "processing_summary": _processing_summary_payload(),
         "provider_result": _provider_payload(),
+        "waveform_quality_report": _waveform_quality_payload(),
     }
 
     for name in schemas.MULTIMODAL_SCHEMA_NAMES:
@@ -250,8 +286,9 @@ def test_schema_identifiers_are_unique_and_versioned() -> None:
         "abstention_record": schemas.ABSTENTION_SCHEMA_ID,
         "processing_summary": schemas.PROCESSING_SUMMARY_SCHEMA_ID,
         "provider_result": schemas.PROVIDER_RESULT_SCHEMA_ID,
+        "waveform_quality_report": schemas.WAVEFORM_QUALITY_REPORT_SCHEMA_ID,
     }
-    assert len(set(identifiers.values())) == 5
+    assert len(set(identifiers.values())) == 6
     assert all(value.endswith("-v1.schema.json") for value in identifiers.values())
 
 
@@ -1013,6 +1050,107 @@ def test_provider_result_schema_rejects_malformed_payloads(
     assert not _validator("provider_result").is_valid(payload)
     with pytest.raises(ProviderResultError):
         ProviderResultEnvelope.from_dict(payload)
+
+
+def test_waveform_quality_schema_matches_the_python_contract() -> None:
+    document = schemas.export_multimodal_schema("waveform_quality_report")
+    report = document["$defs"]["waveformQualityReport"]
+    channel = document["$defs"]["channelQuality"]
+    payload = _waveform_quality_payload()
+    count = {"type": "integer", "minimum": 0, "maximum": MAX_SAMPLES}
+
+    assert set(report["required"]) == set(report["properties"]) == set(payload)
+    assert (
+        set(channel["required"])
+        == set(channel["properties"])
+        == set(payload["channels"][0])
+    )
+    assert report["properties"]["codes"] == {"const": list(_REPORT_CODES)}
+    assert report["properties"]["channel_count"] == {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": MAX_CHANNELS,
+    }
+    assert report["properties"]["channels"]["minItems"] == 1
+    assert report["properties"]["channels"]["maxItems"] == MAX_CHANNELS
+    assert channel["properties"]["kind"]["enum"] == [kind.value for kind in ChannelKind]
+    assert channel["properties"]["state"]["enum"] == [
+        state.value for state in QualityState
+    ]
+    assert channel["properties"]["codes"]["items"] == {"enum": list(_CHANNEL_CODES)}
+    counts = {name for name in channel["properties"] if name.endswith("_count")}
+    assert len(counts) == 5
+    assert document["$defs"]["sampleCount"] == count
+    assert all(
+        channel["properties"][name] == {"$ref": "#/$defs/sampleCount"}
+        for name in counts
+    )
+
+
+@pytest.mark.usefixtures("acknowledged_clinician_review")
+def test_waveform_quality_schema_accepts_every_fixture_report() -> None:
+    validator = _validator("waveform_quality_report")
+    channels = [_waveform_channel(row) for row in _WAVEFORM_FIXTURES]
+
+    assert len(channels) == 35
+    for channel in channels:
+        report = evaluate_recording((channel,))
+        validator.validate(json.loads(report.to_json()))
+    validator.validate(evaluate_recording(tuple(channels)).to_dict())
+
+
+def test_waveform_quality_schema_bounds_channels_and_counts() -> None:
+    validator = _validator("waveform_quality_report")
+    entry = _waveform_quality_payload()["channels"][0]
+
+    for total, valid in ((0, False), (1, True), (64, True), (65, False)):
+        payload = _waveform_quality_payload(
+            channel_count=total, channels=[entry] * total
+        )
+        assert validator.is_valid(payload) is valid
+    for value, valid in ((-1, False), (0, True), (1_000_000, True), (1_000_001, False)):
+        payload = _waveform_quality_payload(channels=[entry | {"sample_count": value}])
+        assert validator.is_valid(payload) is valid
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"samples": [0.5]},
+        {"codes": ["reviewer_confirmation_required"]},
+        {"codes": ["reviewer_confirmation_required", "non_diagnostic"]},
+        {"codes": ["non_diagnostic", "reviewer_confirmation_required", "extra"]},
+    ],
+    ids=["extra-key", "missing-code", "reordered-codes", "additional-code"],
+)
+def test_waveform_quality_schema_rejects_malformed_reports(
+    overrides: dict[str, Any],
+) -> None:
+    assert not _validator("waveform_quality_report").is_valid(
+        _waveform_quality_payload(**overrides)
+    )
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"samples": [0.5]},
+        {"kind": "ecg"},
+        {"state": "normal"},
+        {"codes": ["arrhythmia"]},
+        {"dropout_count": True},
+        {"dropout_count": None},
+    ],
+    ids=["extra-key", "kind", "state", "code", "boolean-count", "null-count"],
+)
+def test_waveform_quality_schema_rejects_malformed_channels(
+    overrides: dict[str, Any],
+) -> None:
+    entry = _waveform_quality_payload()["channels"][0]
+
+    assert not _validator("waveform_quality_report").is_valid(
+        _waveform_quality_payload(channels=[entry | overrides])
+    )
 
 
 def test_schema_cannot_express_cross_record_batch_invariants() -> None:
