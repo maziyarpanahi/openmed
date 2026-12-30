@@ -64,6 +64,17 @@ integer, non-integer, tie, one-frame, zero-frame, and long-duration plans
 against hand calculations, every rejection category, and deterministic
 `to_dict`/`to_json` serialization, offline.
 
+A seeded sweep checks 500 triples drawn from `random.Random(6101)` across the
+supported bounds, plus fixed edge triples (equal rates, one frame, zero
+frames, coprime rates, exact halves and the product limit), against
+integer-only reference values. For every triple it asserts that floor <=
+nearest_even <= ceiling, that ceiling and floor differ by at most one frame,
+that the status is `exact` under every policy exactly when the division has
+no remainder, that the floor error is never positive and the ceiling error
+never negative, that every absolute error is below `1 / target_rate_hz` and
+at most half that for `nearest_even`, and that the reduced rate ratio is
+coprime and equal to `source_rate_hz / target_rate_hz`.
+
 ## Executing bounded local sample conversion
 
 `openmed.multimodal.audio_sample_conversion.convert_audio_samples` consumes a
