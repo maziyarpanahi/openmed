@@ -84,6 +84,7 @@ from .loaders import (
     LOINC_PART_FIELDS,
     LOINC_SYSTEM_URI,
     RXNORM_SYSTEM_URI,
+    Icd10cmCode,
     ICD10CMLoader,
     Icd10cmLoader,
     Icd10cmLoaderError,
