@@ -1,14 +1,19 @@
 import json
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 
 from openmed.core.date_shift import stable_offset_for, stable_offset_from_seed
+from openmed.core.errors import InputError
 from openmed.core.locale_formats import LOCALE_DATE_ORDER, parse_date
 from openmed.core.pipeline import Pipeline
 from openmed.processing.outputs import EntityPrediction, PredictionResult
 
 HMAC_TEST_MATERIAL = bytes(range(1, 33))
+PARITY_FIXTURE = (
+    Path(__file__).resolve().parents[2] / "fixtures/parity/date_shift_v1.json"
+)
 
 
 @pytest.mark.parametrize(("lang", "order"), sorted(LOCALE_DATE_ORDER.items()))
@@ -220,6 +225,82 @@ def test_stable_offset_for_rejects_empty_patient_key_without_echoing_value():
 def test_stable_offset_for_rejects_empty_secret():
     with pytest.raises(ValueError, match="secret must be non-empty"):
         stable_offset_for("patient-a", max_days=30, secret="")
+
+
+def test_stable_offset_for_accepts_bytes_like_key_material():
+    key = b"synthetic-patient-key"
+    secret = HMAC_TEST_MATERIAL
+    expected = stable_offset_for(key, max_days=30, secret=secret)
+
+    assert [
+        stable_offset_for(form, max_days=30, secret=secret)
+        for form in (key, bytearray(key), memoryview(key))
+    ] == [expected] * 3
+
+    expected_secret = stable_offset_for("patient-a", max_days=30, secret=secret)
+    assert [
+        stable_offset_for("patient-a", max_days=30, secret=form)
+        for form in (secret, bytearray(secret), memoryview(secret))
+    ] == [expected_secret] * 3
+
+
+def test_stable_offset_for_rejects_empty_bytearray():
+    with pytest.raises(InputError) as excinfo:
+        stable_offset_for(bytearray(), max_days=30, secret=HMAC_TEST_MATERIAL)
+
+    assert excinfo.value.details == {
+        "argument": "patient_key",
+        "constraint": "non_empty",
+    }
+
+
+@pytest.mark.parametrize("value", [42, 4.2, None, True, ["p", "a"]])
+def test_stable_offset_for_rejects_non_bytes_like_values(value):
+    with pytest.raises(InputError) as excinfo:
+        stable_offset_for(value, max_days=30, secret=HMAC_TEST_MATERIAL)
+
+    assert excinfo.value.details == {
+        "argument": "patient_key",
+        "expected": "str, bytes, bytearray or memoryview",
+    }
+
+
+def test_stable_offset_for_copies_the_caller_buffer():
+    key = bytearray(b"synthetic-patient-key")
+    original = bytes(key)
+    expected = stable_offset_for(original, max_days=365, secret=HMAC_TEST_MATERIAL)
+
+    assert stable_offset_for(key, max_days=365, secret=HMAC_TEST_MATERIAL) == expected
+    assert key == original
+
+    key[:] = b"x" * len(key)
+    assert stable_offset_for(
+        key, max_days=365, secret=HMAC_TEST_MATERIAL
+    ) == stable_offset_for(bytes(key), max_days=365, secret=HMAC_TEST_MATERIAL)
+
+
+def test_parity_vectors_accept_the_bytes_secret_as_a_bytearray():
+    fixture = json.loads(PARITY_FIXTURE.read_text(encoding="utf-8"))
+    secrets = {item["id"]: bytes.fromhex(item["hex"]) for item in fixture["secrets"]}
+    secret = bytearray(secrets["test-secret-bytes"])
+    vectors = [
+        vector
+        for vector in fixture["patient_key_offsets"]
+        if vector["secret_id"] == "test-secret-bytes"
+    ]
+    assert vectors
+
+    for vector in vectors:
+        assert (
+            stable_offset_for(
+                vector["patient_key"],
+                max_days=vector["max_days"],
+                secret=secret,
+            )
+            == vector["offset_days"]
+        )
+
+    assert secret == secrets["test-secret-bytes"]
 
 
 def test_patient_keyed_shift_dates_are_stable_across_documents():

@@ -13,15 +13,18 @@ _SEED_DOMAIN: Final = b"openmed-date-shift-seed-v1\x00"
 
 
 def stable_offset_for(
-    patient_key: str | bytes,
+    patient_key: str | bytes | bytearray | memoryview,
     *,
     max_days: int,
-    secret: str | bytes,
+    secret: str | bytes | bytearray | memoryview,
 ) -> int:
     """Return a deterministic non-zero signed day offset for a patient key.
 
-    The raw patient key is used only as the HMAC message. Callers should retain
-    their own stable patient key and secret; this helper stores neither value.
+    Text keys are UTF-8 encoded. ``bytes``, ``bytearray`` and ``memoryview``
+    keys are read as raw bytes and copied, so callers may reuse or zero their
+    buffer afterwards. The raw patient key is used only as the HMAC message.
+    Callers should retain their own stable patient key and secret; this helper
+    stores neither value.
     """
     _validate_max_days(max_days)
 
@@ -70,15 +73,18 @@ def _validate_max_days(max_days: int) -> None:
         )
 
 
-def _nonempty_bytes(value: str | bytes, *, name: str) -> bytes:
+def _nonempty_bytes(value: str | bytes | bytearray | memoryview, *, name: str) -> bytes:
     if isinstance(value, str):
         encoded = value.encode("utf-8")
-    elif isinstance(value, bytes):
-        encoded = value
+    elif isinstance(value, (bytes, bytearray, memoryview)):
+        encoded = bytes(value)
     else:
         raise InputError(
-            f"{name} must be text or bytes. Pass a non-empty stable value.",
-            details={"argument": name, "expected": "str or bytes"},
+            f"{name} must be text or bytes-like. Pass a non-empty stable value.",
+            details={
+                "argument": name,
+                "expected": "str, bytes, bytearray or memoryview",
+            },
         )
 
     if not encoded:
