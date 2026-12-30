@@ -124,7 +124,11 @@ class _SnapshotLoader:
                 self._indexes[normalized] = candidate
                 return candidate
             if isinstance(candidate, Mapping):
-                index = _index_from_terms(normalized, candidate)
+                index = _index_from_terms(
+                    normalized,
+                    candidate,
+                    restricted_license=getattr(snapshot, "restricted_license", False),
+                )
                 self._indexes[normalized] = index
                 return index
         raise TypeError(
@@ -174,7 +178,12 @@ def _snapshot_system_key(value: object) -> str:
     return key
 
 
-def _index_from_terms(system: str, terms: Mapping[str, Any]) -> VocabularyIndex:
+def _index_from_terms(
+    system: str,
+    terms: Mapping[str, Any],
+    *,
+    restricted_license: bool = False,
+) -> VocabularyIndex:
     """Adapt a specialized loader's term mapping to the shared alias index."""
 
     concepts: list[VocabConcept] = []
@@ -244,7 +253,7 @@ def _index_from_terms(system: str, terms: Mapping[str, Any]) -> VocabularyIndex:
         raise ValueError(
             f"specialized vocabulary loader returned no terms for {system!r}"
         )
-    return VocabularyIndex(system, concepts)
+    return VocabularyIndex(system, concepts, restricted_license=restricted_license)
 
 
 def _coerce_aliases(value: Any) -> tuple[str, ...]:

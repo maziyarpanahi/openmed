@@ -44,8 +44,9 @@ a source has an expected SHA-256; checksum-free downloads are refused.
 
 ## Load a local RxNorm release
 
-RxNorm is freely redistributable, but its release files are not bundled with
-OpenMed. Obtain a release from the [NLM RxNorm distribution](https://www.nlm.nih.gov/research/umls/rxnorm/),
+NLM-normalized RxNorm atoms (`SAB=RXNORM`) are redistributable, but
+full releases may include atoms subject to other source licenses. Release
+files are not bundled with OpenMed. Obtain a release from the [NLM RxNorm distribution](https://www.nlm.nih.gov/research/umls/rxnorm/),
 keep the downloaded archive or its unpacked files under the terms of that
 distribution, and pass the local path to the TTY-aware loader:
 
@@ -61,13 +62,28 @@ print(match.metadata["tty"], match.metadata["normalized_ingredient"])
 
 The path may be an unpacked release directory containing `RXNCONSO.RRF` and,
 when available, `RXNREL.RRF` and `RXNSAT.RRF`; a release archive and small
-caller-created JSONL/TSV projections are also accepted. Product and brand
+caller-created CSV/JSON/JSONL/TSV projections are also accepted. Product and brand
 records roll up through local relationship rows to an ingredient RXCUI, while
 TTY filtering falls back in a documented deterministic order when a requested
 term type is absent (the default preference is `SBD`, `SCD`, `BN`, `IN`, `PIN`,
 then `MIN`). Dose-form relationships are exposed in
 `match.metadata["dose_form"]`. Loading is local-only and performs no network
 request; no RxNorm rows are stored in the repository.
+
+The default source allowlist is only `RXNORM`. A projection without a `sab`
+column is treated as normalized RxNorm for compatibility; an explicit empty
+or invalid SAB is excluded. `rxnorm.provenance["excluded_rows_by_source"]`
+reports source abbreviations and excluded atom counts only (unknown sources
+are grouped under `UNKNOWN`). Language and obsolete-row filtering remains
+unchanged. To load another source, explicitly list the allowed SAB values
+in `allowed_sources`, including `RXNORM` if needed, and obtain your own
+license for every additional source. The loader and its `get_index()`
+result are marked restricted even before those sources are parsed.
+The free-vocabulary registry rejects such loaders; the terminology snapshot
+cache refuses to persist a restricted index unless its caller explicitly
+configures `allow_restricted=True`. When looking up a restricted cached
+release, pass `restricted=True`; a bound `loader.get_index` builder also
+carries its source policy when used with `load_or_build`.
 
 ## Restricted vocabularies
 

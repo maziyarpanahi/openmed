@@ -231,8 +231,17 @@ class VocabConcept:
 class VocabularyIndex:
     """Mapping-like alias index for one vocabulary system."""
 
-    def __init__(self, system: str, concepts: Iterable[VocabConcept]) -> None:
+    def __init__(
+        self,
+        system: str,
+        concepts: Iterable[VocabConcept],
+        *,
+        restricted_license: bool = False,
+    ) -> None:
         self.system = _normalize_system(system)
+        if not isinstance(restricted_license, bool):
+            raise TypeError("restricted_license must be a boolean")
+        self._restricted_license = restricted_license
         self._concepts = tuple(concepts)
         alias_map: dict[str, list[VocabConcept]] = defaultdict(list)
         language_maps: dict[str, dict[str, list[VocabConcept]]] = defaultdict(
@@ -254,6 +263,11 @@ class VocabularyIndex:
             language: {key: tuple(value) for key, value in aliases.items()}
             for language, aliases in language_maps.items()
         }
+
+    @property
+    def restricted_license(self) -> bool:
+        """Return whether this index contains potentially restricted terms."""
+        return self._restricted_license
 
     @property
     def concepts(self) -> tuple[VocabConcept, ...]:

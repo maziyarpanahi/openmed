@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import zipfile
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
@@ -24,7 +25,7 @@ from ..matcher import (
     VocabularyTerms,
     normalize_term,
 )
-from ..vocab import VocabLoaderError
+from ..vocab import VocabLoaderError, VocabularyIndex
 
 __all__ = [
     "DEFAULT_TTY_PRIORITY",
@@ -85,6 +86,8 @@ _TTY_FALLBACKS = {
 }
 
 _ENGLISH_LANGUAGES = frozenset({"", "EN", "ENG", "ENGLISH"})
+_RXNORM_SOURCE = "RXNORM"
+_SOURCE_ABBREVIATION = re.compile(r"[A-Z0-9][A-Z0-9_-]{0,39}")
 
 
 class RxNormLoaderError(VocabLoaderError):
@@ -143,6 +146,7 @@ class _ParsedRelease:
     ingredient_edges: dict[str, set[str]]
     bridge_edges: dict[str, set[str]]
     dose_form_edges: dict[str, set[str]]
+    excluded_rows_by_source: dict[str, int]
 
 
 class RxNormLoader:
@@ -153,6 +157,9 @@ class RxNormLoader:
             ``RXNREL.RRF`` and ``RXNSAT.RRF`` are read when present.
         release_path: Keyword alias for ``path``.
         source_path: Keyword alias for ``path``.
+        allowed_sources: Explicit set of source abbreviations (SAB) to admit.
+            Defaults to RXNORM only. Including another source requires the
+            caller's own license and marks the loader and index restricted.
 
     The loader implements :class:`VocabularyLoader`: ``system_uri`` and
     ``redistributable`` are explicit, and :meth:`load` returns matcher terms.
@@ -161,8 +168,6 @@ class RxNormLoader:
     """
 
     system_uri = RXNORM_SYSTEM_URI
-    redistributable = True
-    restricted_license = False
 
     def __init__(
         self,
@@ -170,6 +175,7 @@ class RxNormLoader:
         *,
         release_path: str | Path | None = None,
         source_path: str | Path | None = None,
+        allowed_sources: Iterable[str] | None = None,
     ) -> None:
         supplied = [value for value in (path, release_path, source_path) if value]
         if len(supplied) > 1:
@@ -180,7 +186,40 @@ class RxNormLoader:
                 "is never downloaded or bundled"
             )
         self.path = Path(supplied[0]).expanduser()
+        self._allowed_sources = _normalize_allowed_sources(allowed_sources)
         self._release: _ParsedRelease | None = None
+
+    @property
+    def allowed_sources(self) -> frozenset[str]:
+        """Return the immutable source allowlist."""
+        return self._allowed_sources
+
+    @property
+    def restricted_license(self) -> bool:
+        """Return whether the source policy permits restricted content."""
+        return self.allowed_sources != frozenset({_RXNORM_SOURCE})
+
+    @property
+    def redistributable(self) -> bool:
+        """Return whether this loader's source policy permits redistribution."""
+        return not self.restricted_license
+
+    @property
+    def provenance(self) -> dict[str, dict[str, int]]:
+        """Report excluded atom counts by source without retaining atom text."""
+        return {
+            "excluded_rows_by_source": dict(
+                self._parsed_release().excluded_rows_by_source
+            )
+        }
+
+    def get_index(self) -> VocabularyIndex:
+        """Build a shared vocabulary index with the loader's license policy."""
+        from ..api import _index_from_terms
+
+        return _index_from_terms(
+            "rxnorm", self.load(), restricted_license=self.restricted_license
+        )
 
     @property
     def available_ttys(self) -> tuple[str, ...]:
@@ -325,7 +364,7 @@ class RxNormLoader:
 
     def _parsed_release(self) -> _ParsedRelease:
         if self._release is None:
-            self._release = _parse_release(self.path)
+            self._release = _parse_release(self.path, self.allowed_sources)
         return self._release
 
     def _records_for_load(
@@ -460,13 +499,40 @@ class RxNormLoader:
 RxNormVocabularyLoader = RxNormLoader
 
 
-def _parse_release(path: Path) -> _ParsedRelease:
+def _source_abbreviation(value: object) -> str | None:
+    if isinstance(value, str):
+        abbreviation = value.strip().upper()
+        if _SOURCE_ABBREVIATION.fullmatch(abbreviation):
+            return abbreviation
+    return None
+
+
+def _normalize_allowed_sources(sources: Iterable[str] | None) -> frozenset[str]:
+    if sources is None:
+        return frozenset({_RXNORM_SOURCE})
+    if isinstance(sources, (str, bytes)):
+        raise ValueError("allowed_sources must be an iterable of source abbreviations")
+    normalized = {_source_abbreviation(source) for source in sources}
+    if not normalized or None in normalized:
+        raise ValueError("allowed_sources must contain valid source abbreviations")
+    return frozenset(source for source in normalized if source is not None)
+
+
+def _parse_release(path: Path, allowed_sources: frozenset[str]) -> _ParsedRelease:
     if not path.exists():
         raise RxNormLoaderError(f"RxNorm release path does not exist: {path}")
 
     records: dict[tuple[str, str], _RxNormRecord] = {}
     relations: list[_RxNormRelation] = []
     order = 0
+    excluded_rows_by_source: dict[str, int] = defaultdict(int)
+
+    def admit_source(value: object) -> bool:
+        abbreviation = _source_abbreviation(value)
+        if abbreviation is not None and abbreviation in allowed_sources:
+            return True
+        excluded_rows_by_source[abbreviation or "UNKNOWN"] += 1
+        return False
 
     def add_record(
         rxcui: str,
@@ -524,7 +590,7 @@ def _parse_release(path: Path) -> _ParsedRelease:
             raise RxNormLoaderError(
                 f"RxNorm release directory does not contain RXNCONSO.RRF: {path}"
             )
-        _parse_conso_path(conso_path, add_record, add_relation)
+        _parse_conso_path(conso_path, add_record, add_relation, admit_source)
         rel_path = _find_named_file(path, "RXNREL.RRF")
         if rel_path is not None:
             _parse_relation_path(rel_path, add_relation)
@@ -546,6 +612,7 @@ def _parse_release(path: Path) -> _ParsedRelease:
                 conso_name,
                 add_record,
                 add_relation,
+                admit_source,
             )
             rel_name = _find_archive_name(names, "RXNREL.RRF")
             if rel_name is not None:
@@ -568,10 +635,10 @@ def _parse_release(path: Path) -> _ParsedRelease:
                 raise RxNormLoaderError(
                     f"RXNREL.RRF requires a neighboring RXNCONSO.RRF: {path}"
                 )
-            _parse_conso_path(sibling, add_record, add_relation)
+            _parse_conso_path(sibling, add_record, add_relation, admit_source)
             _parse_relation_path(path, add_relation)
         else:
-            _parse_conso_path(path, add_record, add_relation)
+            _parse_conso_path(path, add_record, add_relation, admit_source)
             sibling = _find_named_file(path.parent, "RXNREL.RRF")
             if sibling is not None:
                 _parse_relation_path(sibling, add_relation)
@@ -581,33 +648,37 @@ def _parse_release(path: Path) -> _ParsedRelease:
 
     if not records:
         raise RxNormLoaderError(f"No RxNorm concepts could be read from {path}")
-    return _build_release(records, relations)
+    return _build_release(
+        records, relations, dict(sorted(excluded_rows_by_source.items()))
+    )
 
 
-def _parse_conso_path(path: Path, add_record: Any, add_relation: Any) -> None:
+def _parse_conso_path(
+    path: Path, add_record: Any, add_relation: Any, admit_source: Any
+) -> None:
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
         raise RxNormLoaderError(
             f"Unable to read RxNorm concept file {path}: {exc}"
         ) from exc
-    _parse_conso_text(text, str(path), add_record, add_relation)
+    _parse_conso_text(text, str(path), add_record, add_relation, admit_source)
 
 
 def _parse_conso_text(
-    text: str, source: str, add_record: Any, add_relation: Any
+    text: str, source: str, add_record: Any, add_relation: Any, admit_source: Any
 ) -> None:
     suffix = Path(source).suffix.casefold()
     name = Path(source).name.casefold()
     if suffix in {".json", ".jsonl"} or name.endswith(".jsonl"):
         for row in _json_rows(text, source):
-            _parse_projection_row(row, add_record, add_relation)
+            _parse_projection_row(row, add_record, add_relation, admit_source)
         return
     if suffix in {".csv", ".tsv"}:
         delimiter = "\t" if suffix == ".tsv" else ","
         reader = csv.DictReader(io.StringIO(text), delimiter=delimiter)
         for row in reader:
-            _parse_projection_row(row, add_record, add_relation)
+            _parse_projection_row(row, add_record, add_relation, admit_source)
         return
 
     for line in text.splitlines():
@@ -621,18 +692,20 @@ def _parse_conso_text(
             suppress = fields[16].strip().upper() if len(fields) > 16 else ""
             if suppress == "O":
                 continue
+            if not admit_source(fields[11]):
+                continue
             add_record(
                 fields[0],
                 fields[12],
                 fields[14],
                 preferred=fields[6].strip().upper() == "Y",
             )
-        elif len(fields) >= 3:
+        elif len(fields) >= 3 and admit_source(_RXNORM_SOURCE):
             add_record(fields[0], fields[1], fields[2])
 
 
 def _parse_projection_row(
-    row: Mapping[str, object], add_record: Any, add_relation: Any
+    row: Mapping[str, object], add_record: Any, add_relation: Any, admit_source: Any
 ) -> None:
     normalized = {str(key).strip().casefold(): value for key, value in row.items()}
     language = _first_value(normalized, "lat", "language", "lang")
@@ -640,6 +713,8 @@ def _parse_projection_row(
         return
     suppress = _first_value(normalized, "suppress", "suppressed")
     if suppress and str(suppress).strip().upper() == "O":
+        return
+    if not admit_source(normalized.get("sab", _RXNORM_SOURCE)):
         return
     rxcui = _first_value(normalized, "rxcui", "code", "concept_id", "id")
     tty = _first_value(normalized, "tty", "term_type", "termtype")
@@ -799,6 +874,7 @@ def _add_dose_form_name(
 def _build_release(
     records: dict[tuple[str, str], _RxNormRecord],
     relations: list[_RxNormRelation],
+    excluded_rows_by_source: dict[str, int],
 ) -> _ParsedRelease:
     grouped: dict[str, list[_RxNormRecord]] = defaultdict(list)
     for record in records.values():
@@ -882,6 +958,7 @@ def _build_release(
         ingredient_edges=ingredient_edges,
         bridge_edges=bridge_edges,
         dose_form_edges=dose_form_edges,
+        excluded_rows_by_source=excluded_rows_by_source,
     )
 
 
