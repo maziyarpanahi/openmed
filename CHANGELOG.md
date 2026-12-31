@@ -46,6 +46,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `segment_summary_claims` before binding. The Maple and VLM adapters
   now release one claim per atomic sentence or clause, and a VLM region from
   another image is withheld instead of raising (#5023).
+- Withhold generated claims whose cited spans do not entail them. An optional
+  `openmed.clinical.grounded_generation.LocalNLIVerifier` wraps a
+  caller-supplied local NLI backend. `build_grounded_generation()`, the Maple
+  adapter and the brief adapter use it to score each bound claim against the
+  minimal premise window over its cited spans, with network access blocked.
+  The decision comes from `ClinicalNLIGate`. Only `supported` claims are
+  released, `contradicted` and `unresolved` claims are withheld and counted,
+  and an envelope with nothing left abstains with `unsupported_claim`.
+  Without a verifier, claims stay `unverified` (#5024).
 
 ## [4.3.0] - 2026-12-29
 
