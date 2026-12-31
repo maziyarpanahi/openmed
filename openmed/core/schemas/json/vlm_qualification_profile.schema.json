@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openmed.life/schemas/vlm_qualification_profile.schema.json",
+  "title": "OpenMed edge VLM qualification profile",
+  "description": "Preregistered, value-free qualification profile for one local vision-language model and preprocessing identity. It declares task families, case counts, per-family gates and optional device gates. A profile qualifies nothing by itself and is not clinical validation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "profile_id",
+    "profile_version",
+    "registered_before_inference",
+    "model",
+    "generation",
+    "families",
+    "scope"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "openmed.vlm.qualification_profile.v1"
+    },
+    "profile_id": {
+      "$ref": "#/$defs/code"
+    },
+    "profile_version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "registered_before_inference": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model_digest", "preprocessing_digest"],
+      "properties": {
+        "model_digest": {
+          "$ref": "#/$defs/sha256"
+        },
+        "preprocessing_digest": {
+          "$ref": "#/$defs/sha256"
+        },
+        "backend": {
+          "enum": ["mlx", "coreml", "onnx", "torch", "synthetic"]
+        },
+        "architecture": {
+          "$ref": "#/$defs/code"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "weights_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "generation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_output_tokens", "seed", "repeats"],
+      "properties": {
+        "max_output_tokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "repeats": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        }
+      }
+    },
+    "families": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "photo_qa": {
+          "$ref": "#/$defs/family"
+        },
+        "cxr_report_assist": {
+          "$ref": "#/$defs/family"
+        },
+        "retrieval": {
+          "$ref": "#/$defs/family"
+        },
+        "document": {
+          "$ref": "#/$defs/family"
+        }
+      }
+    },
+    "overall_gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "accuracy_min": {
+          "$ref": "#/$defs/fraction"
+        }
+      }
+    },
+    "device_gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device_tier"],
+      "minProperties": 2,
+      "properties": {
+        "device_tier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "warm_p95_latency_seconds_max": {
+          "$ref": "#/$defs/positive"
+        },
+        "cold_first_request_seconds_max": {
+          "$ref": "#/$defs/positive"
+        },
+        "peak_runtime_memory_gib_max": {
+          "$ref": "#/$defs/positive"
+        },
+        "peak_process_rss_gib_max": {
+          "$ref": "#/$defs/positive"
+        }
+      }
+    },
+    "case_set_digest": {
+      "$ref": "#/$defs/sha256"
+    },
+    "derived_from": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile_sha256", "schema_version"],
+      "properties": {
+        "profile_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "schema_version": {
+          "type": "string",
+          "pattern": "^[a-z0-9_.-]{1,64}$"
+        }
+      }
+    },
+    "scope": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048
+    }
+  },
+  "$defs": {
+    "code": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.-]{0,63}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "fraction": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "positive": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 86400
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000
+    },
+    "family": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scoring", "cases", "gates"],
+      "properties": {
+        "scoring": {
+          "enum": ["normalized_exact"]
+        },
+        "cases": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["accuracy", "identifier", "invalid_input"],
+          "properties": {
+            "accuracy": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "identifier": {
+              "$ref": "#/$defs/count"
+            },
+            "invalid_input": {
+              "$ref": "#/$defs/count"
+            }
+          }
+        },
+        "gates": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "accuracy_min",
+            "identifier_leaks_max",
+            "invalid_input_abstention_min",
+            "repeat_parity_min"
+          ],
+          "properties": {
+            "accuracy_min": {
+              "$ref": "#/$defs/fraction"
+            },
+            "identifier_leaks_max": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/count"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "invalid_input_abstention_min": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/fraction"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "repeat_parity_min": {
+              "$ref": "#/$defs/fraction"
+            }
+          }
+        }
+      }
+    }
+  }
+}

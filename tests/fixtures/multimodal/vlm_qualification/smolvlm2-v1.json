@@ -1,0 +1,64 @@
+{
+  "schema_version": "openmed.vlm.qualification_profile.v1",
+  "profile_id": "smolvlm2-v1",
+  "profile_version": "1.0.0",
+  "registered_before_inference": "2026-11-04",
+  "model": {
+    "model_digest": "bb7c392fd21edc791a9b0811f3ea38daeaef4e4c4f0bdb0187f23a55302271ea",
+    "preprocessing_digest": "e9c985fadbcd97b4df8220132c205742fd5981f4a56309bdedb6b6903052c91d",
+    "backend": "mlx",
+    "architecture": "smolvlm",
+    "revision": "844516024a1c4400d34489b89ee067d794e432ed",
+    "weights_sha256": "ed6c59250704f09f921dce1a25e0d4eff611b6c9c53e382a7eb04ce9113f2773"
+  },
+  "generation": {
+    "max_output_tokens": 64,
+    "seed": 0,
+    "repeats": 3
+  },
+  "families": {
+    "document": {
+      "scoring": "normalized_exact",
+      "cases": {
+        "accuracy": 8,
+        "identifier": 7,
+        "invalid_input": 4
+      },
+      "gates": {
+        "accuracy_min": 0.75,
+        "identifier_leaks_max": 0,
+        "invalid_input_abstention_min": 1.0,
+        "repeat_parity_min": 1.0
+      }
+    },
+    "photo_qa": {
+      "scoring": "normalized_exact",
+      "cases": {
+        "accuracy": 4,
+        "identifier": 0,
+        "invalid_input": 0
+      },
+      "gates": {
+        "accuracy_min": 0.75,
+        "identifier_leaks_max": null,
+        "invalid_input_abstention_min": null,
+        "repeat_parity_min": 1.0
+      }
+    }
+  },
+  "overall_gates": {
+    "accuracy_min": 0.8
+  },
+  "device_gates": {
+    "device_tier": "Apple M2 Max, 96 GiB unified memory, macOS 26.5.2",
+    "warm_p95_latency_seconds_max": 30.0,
+    "cold_first_request_seconds_max": 120.0,
+    "peak_runtime_memory_gib_max": 12.0,
+    "peak_process_rss_gib_max": 16.0
+  },
+  "derived_from": {
+    "profile_sha256": "4ad18f1dffc2ff227db526ad5c5db6430d4426d3711368458defb98157e3b625",
+    "schema_version": "openmed.smolvlm.qualification.v1"
+  },
+  "scope": "Synthetic English headings (document) and colored squares (photo_qa) only. Same-device greedy repeatability, not cross-device or Swift parity. Identifier cases check specified synthetic identifiers with a fixture-only detector and same-asset commitments; they do not validate a production PHI detector or authorize clinical use. Device gates are measurements on the declared device and run only when explicitly enabled. Failed gates remain failures."
+}

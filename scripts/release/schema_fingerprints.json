@@ -3664,6 +3664,34 @@
     ],
     "schema_version": "1.0.0"
   },
+  "openmed/core/schemas/json/vlm_qualification_profile.schema.json": {
+    "fingerprint": "sha256:2d960a9c7880a35d4018b54ad8680340b25ea0e15329652834004c40399ab489",
+    "properties": [
+      "case_set_digest",
+      "derived_from",
+      "device_gates",
+      "families",
+      "generation",
+      "model",
+      "overall_gates",
+      "profile_id",
+      "profile_version",
+      "registered_before_inference",
+      "schema_version",
+      "scope"
+    ],
+    "required": [
+      "families",
+      "generation",
+      "model",
+      "profile_id",
+      "profile_version",
+      "registered_before_inference",
+      "schema_version",
+      "scope"
+    ],
+    "schema_version": "openmed.vlm.qualification_profile.v1"
+  },
   "openmed/core/settings.schema.json": {
     "fingerprint": "sha256:ded63e1cc7d6612b2d8f31a84d29f69f65c149904c740283956ba62bc9ad2ee0",
     "properties": [
