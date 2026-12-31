@@ -527,6 +527,44 @@ injectable through `OpenMedFoundationModelsProbe`, so app tests can script each
 state. The framework is weak-linked: OpenMedKit still builds and runs on
 iOS 17, macOS 14 and visionOS 1, where the probe reports `frameworkUnavailable`.
 
+### On-device adapter
+
+`OpenMedFoundationModelsRuntime` runs the on-device Apple Foundation Models
+system model behind `OpenMedGenerativeRuntime`. It is available on iOS 26,
+macOS 26 and visionOS 26 and compiles out where the `FoundationModels` module
+is missing, so apps keep their existing deployment targets:
+
+```swift
+if #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) {
+    let runtime = OpenMedFoundationModelsRuntime()
+    let result = try await runtime.generate(
+        OpenMedGenerationRequest(prompt: deidentifiedNote, language: "en")
+    )
+    // result.reviewRequired is always true; show result.notice with the text.
+}
+```
+
+- Each request runs in a new `LanguageModelSession` over
+  `SystemLanguageModel.default` with an empty tool list and the fixed
+  `OpenMedFoundationModelsRuntime.instructions`, which treat source text as
+  untrusted data. Caller messages never replace the instructions: a single
+  user message is the prompt, and several messages are rendered into the
+  prompt with role labels.
+- Generation is greedy (`GenerationOptions.SamplingMode.greedy`) unless the
+  request sets `deterministic: false`; `maxOutputTokens` becomes
+  `maximumResponseTokens`.
+- Availability is checked before a session is created: an unavailable model
+  abstains with `provider_unavailable`, an unsupported language with
+  `language_unsupported`.
+- Cumulative snapshots become `delta` events under `visibleAfterReasoning`; a
+  snapshot that rewrites earlier text releases nothing new, and the final
+  result carries the complete response. Natural completion finishes with
+  `stop`, the byte ceiling with `length`, cancellation with `cancelled`.
+- A framework failure ends the request with a text-free abstention; the
+  framework's error and its description are dropped and never logged.
+- Every result requires review and carries the assistive-review notice for the
+  `generate_text` capability (`OpenMedDisclaimer.forCapability("generate_text")`).
+
 ## Quick Start: CoreML
 
 CoreML is still supported and remains the right path when you already have an Apple model bundle or need a non-MLX fallback.

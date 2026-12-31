@@ -33,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `unsupportedLanguage` (checked against the model's supported languages) and
   `frameworkUnavailable` when the module or OS version is missing. The probe is
   injectable, never starts a session and never downloads anything (#5006).
+- OpenMedKit adds `OpenMedFoundationModelsRuntime` (iOS 26, macOS 26 and
+  visionOS 26), an on-device Apple Foundation Models adapter behind
+  `OpenMedGenerativeRuntime`. Sessions use `SystemLanguageModel.default`, an
+  empty tool list, fixed instructions that treat source text as untrusted data
+  and greedy sampling; unavailable models abstain before a session is created;
+  every result requires review and carries the assistive-review notice. The
+  adapter compiles out where the `FoundationModels` module is missing and is
+  tested only through an injected fake session (#4988).
 
 ## [4.3.0] - 2026-12-29
 
