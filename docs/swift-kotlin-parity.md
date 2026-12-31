@@ -33,7 +33,7 @@ so API drift is caught in tests instead of downstream apps.
 | `OpenMedModelCatalog.entry(repoID:)` | `ModelCatalog.byRepoId(repoId)` | Present |
 | `OpenMedModelStore.downloadMLXModel(entry:revision:cacheDirectory:)` | `ModelDownloader.download(entry, revision)` | Present; both refuse a reproducibility-hash mismatch before writing files and record the resolved commit sha |
 | `OpenMedModelIntegrity.reproducibilityHash(repoID:revisionSHA:released:siblings:)` | `ModelIntegrity.reproducibilityHash(repoId, revisionSha, released, siblings)` | Present; Swift matches the Python generator byte for byte, including `\uXXXX` escapes for non-ASCII sibling names (shared Python/Kotlin vectors are #5398) |
-| `OpenMedGroundedGeneration(json:)` and `canonicalJSON()` | `GroundedGeneration.fromJson(json)` and `toJson()` | Swift present and covered by the shared vectors in `tests/fixtures/parity/grounded_generation_v1.json`; Kotlin parser not yet present |
+| `OpenMedGroundedGeneration(json:)` and `canonicalJSON()` | `GroundedGeneration.fromJson(json)` and `toJson()` | Present; both replay the shared vectors in `tests/fixtures/parity/grounded_generation_v1.json` and re-encode Python's canonical JSON byte for byte |
 
 Android never runs MLX artifacts. See
 [Migrating from the MLX-named store](android-integration.md#migrating-from-the-mlx-named-store)
