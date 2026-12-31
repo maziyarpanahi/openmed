@@ -47,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Compute options with value-free `OpenMedFoundationModelsRuntimeError` codes
   before a session exists, and ends every failure in a terminal abstention with
   no second attempt (#4989).
+- OpenMedKit's Apple Foundation Models adapter maps each
+  `LanguageModelSession` generation error (context window, guardrail, refusal,
+  language, assets, rate limit, concurrency, decoding) to a fixed abstention
+  code and drops the framework error and its description. A conservative
+  prompt-size preflight abstains with `context_exceeded` before the model is
+  called instead of truncating the source (#5007).
 
 ## [4.3.0] - 2026-12-29
 

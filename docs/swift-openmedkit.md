@@ -586,6 +586,32 @@ The adapter fails closed on every path that is not the on-device system model:
   (`URLSession`, `URLRequest`, `Network`); a test reads the sources to keep it
   that way.
 
+### Generation errors and the context preflight
+
+`LanguageModelSession` errors can carry prompt fragments in their debug
+descriptions. The adapter keeps only a fixed class for each error and ends the
+request with the matching abstention code; the framework error, its
+description and any underlying error are dropped and never logged:
+
+| `LanguageModelSession.GenerationError` | Abstention code |
+| --- | --- |
+| `exceededContextWindowSize` | `context_exceeded` |
+| `guardrailViolation`, `refusal` | `policy_refused` |
+| `unsupportedLanguageOrLocale` | `language_unsupported` |
+| `rateLimited` | `resource_limit` |
+| `decodingFailure`, `unsupportedGuide` | `schema_violation` |
+| `assetsUnavailable`, `concurrentRequests`, unknown errors | `provider_unavailable` |
+
+Partial text generated before an error is never released in the final result.
+
+Before a session is created, the adapter estimates the prompt size
+conservatively: one token per three UTF-8 bytes of the instructions and
+prompt, rounded up, plus 32 template tokens, plus the request's
+`maxOutputTokens`. If that exceeds the model's context size
+(`SystemLanguageModel.contextSize`), the request abstains with
+`context_exceeded` instead of truncating the source. Split long sources and
+generate per chunk instead.
+
 ## Quick Start: CoreML
 
 CoreML is still supported and remains the right path when you already have an Apple model bundle or need a non-MLX fallback.
