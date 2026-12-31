@@ -2908,7 +2908,7 @@
     "schema": "openmed.portable_policy",
     "version": 1
   },
-  "manifest_sha256": "8d37f62a79cb9a1026866945b8a2fd5734b945d0a57b2812e1f170ef24c466a9",
+  "manifest_sha256": "c04ebb5cbff94fe258c701a8a26543cd75f5ab2cbb5797afbe977d79c44b587e",
   "profiles": {
     "australia_privacy_act": "sha256:0c8ea782e8373cd7a60224d62d363da63d46ab622c3a47623454cb5bbc8bb401",
     "canada_pipeda": "sha256:2200b8748f6b862cbe214acd2ce7b521c9b81aead714e78e2f151bbe03210f8a",
@@ -2927,6 +2927,7 @@
     "eg_pdpl": "python_only_profile",
     "fhir_hipaa_safe_harbor": "structured_schema_policy",
     "fhir_research_limited_dataset": "structured_schema_policy",
+    "hipaa_safe_harbor_clinical": "python_only_profile",
     "india_dpdp_act": "python_only_profile",
     "india_health_id": "python_only_profile",
     "ke_dpa": "python_only_profile",

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add the `hipaa_safe_harbor_clinical` policy profile: masks the listed HIPAA
+  Safe Harbor identifier classes (names, dates, ages, geography, contact
+  details, identifiers, organizations) and every unrecognized label, and keeps
+  recognized clinical concepts, demographics and roles so the text stays
+  readable. Its output needs review before disclosure and the Safe Harbor
+  attestation does not accept it. `hipaa_safe_harbor` is unchanged (#4152).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
