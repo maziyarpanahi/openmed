@@ -436,6 +436,59 @@ clinical text cannot be silently rewritten. The runtime pins the public checkpoi
 after spans are validated or repaired against the source document, and
 relations with unverified endpoints are dropped.
 
+## Generative Runtime Protocol
+
+`OpenMedGenerativeRuntime` is the one contract every on-device text generator
+in OpenMedKit follows, so an app can hold any runtime without switching on
+concrete model types. Its vocabulary matches the Python generative contract:
+`OpenMedGenerationFinishReason` raw values are `stop`, `length`, `cancelled`,
+`deadline_exceeded`, `budget_exceeded` and `abstained`, and
+`OpenMedGenerationReleasePolicy` raw values are `hold_until_validated` and
+`visible_after_reasoning`.
+
+```swift
+import OpenMedKit
+
+func draft(with runtime: some OpenMedGenerativeRuntime, note: String) async throws {
+    let request = OpenMedGenerationRequest(
+        messages: [OpenMedGenerationMessage(role: .user, content: note)],
+        maxOutputTokens: 256,
+        releasePolicy: .visibleAfterReasoning
+    )
+    for try await event in runtime.stream(request) {
+        switch event {
+        case .delta(let text):
+            show(text)  // protected text; never log it
+        case .final(let result):
+            // result.reviewRequired is always true.
+            finish(result.text, reason: result.finishReason)
+        }
+    }
+}
+```
+
+- `stream(_:)` returns an `AsyncThrowingStream<OpenMedGenerationEvent, Error>`:
+  zero or more `delta` events and exactly one `final` event, after which the
+  stream emits nothing.
+- Under `holdUntilValidated`, the default and the right choice for structured
+  tasks, no `delta` is emitted; the only text is in the final result, after
+  the runtime validated it.
+- Cancelling the consuming task, or dropping the stream, cancels the run. A
+  consumer still listening receives a `final` event with finish reason
+  `cancelled` and no text. `generate(_:)` maps task cancellation to the same
+  `cancelled` result instead of throwing.
+- An abstained result carries a `MultimodalAbstentionReason` code from the
+  shared abstention vocabulary, no text and zero output tokens. `cancelled`,
+  `deadline_exceeded` and `budget_exceeded` results carry no text.
+- Requests, messages, events and results print counts, limits, codes and a
+  SHA-256 output digest only. Prompt, stop sequences and generated text never
+  appear in `description`, `debugDescription` or reflection.
+- `OpenMedGenerativeRuntimeMetadata.localOnly` is always `true` and
+  `requiresNetwork` always `false`. `release()` frees model resources.
+
+`OpenMedFakeGenerativeRuntime` replays scripted chunks without loading a model,
+for app tests and previews.
+
 ## Quick Start: CoreML
 
 CoreML is still supported and remains the right path when you already have an Apple model bundle or need a non-MLX fallback.
@@ -1297,7 +1350,7 @@ path, to a role-based case.
 | `PlatformModelError` | `noCompatibleModel(OpenMedApplePlatform)`, `invalidInputShape`, `sequenceTooLong(actual:maximum:)`. |
 | `OpenMedModelCatalogError` | `resourceMissing`, `invalidEncoding`, `invalidEntry(line:)` (a 1-based line number, never the row). |
 | `EDFError`, `OpenMedAECGError`, `BigTiffPreflightError` | A fixed snake_case `code`, `reasonCode` or `category`. |
-| String-backed refusals | The raw value is the code: `AgentGovernanceError`, `AmbientAudioCaptureError`, `AmbientSessionError`, `AudioSampleConversionError`, `ClinicalBriefError`, `ClinicalBriefFHIRDocumentError`, `MultimodalAbstentionRecordError`, `MultimodalContractRefusal`, `MultimodalReviewError`, `OpenMedClinicalContextError`, `OpenMedTaskPackError`, `PreprocessingConformanceError`, `ReviewAdmissionRefusal`, `StreamingSpeechError`, `TranscriptLanguageError`. `SpeechEndpointError` and `MultimodalThermalError` cases have no payload. |
+| String-backed refusals | The raw value is the code: `AgentGovernanceError`, `AmbientAudioCaptureError`, `AmbientSessionError`, `AudioSampleConversionError`, `ClinicalBriefError`, `ClinicalBriefFHIRDocumentError`, `MultimodalAbstentionRecordError`, `MultimodalContractRefusal`, `MultimodalReviewError`, `OpenMedClinicalContextError`, `OpenMedGenerativeRuntimeError`, `OpenMedTaskPackError`, `PreprocessingConformanceError`, `ReviewAdmissionRefusal`, `StreamingSpeechError`, `TranscriptLanguageError`. `SpeechEndpointError` and `MultimodalThermalError` cases have no payload. |
 
 Internal MLX errors follow the same rule and surface through the public
 loaders: a Privacy Filter unknown token reports `unknownToken(index:)`, the

@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error instead of relabelling them. OpenMedKit adds the matching
   `MultimodalAbstentionRecord`, and both runtimes replay the shared vectors in
   `tests/fixtures/multimodal/abstention_v3.json` (#5026).
+- OpenMedKit adds `OpenMedGenerativeRuntime`, one Swift contract for on-device
+  text generators: `stream(_:)` returns an `AsyncThrowingStream` of protected
+  `delta` events and one `final` result, `generate(_:)` runs to completion,
+  task cancellation ends a run with the `cancelled` finish reason and no text,
+  `holdUntilValidated` releases no partial text, finish-reason and
+  release-policy raw values match the Python contract, and requests and
+  results never print prompt or output text. `OpenMedFakeGenerativeRuntime`
+  replays scripted chunks for tests (#4987).
 
 ## [4.3.0] - 2026-12-29
 
