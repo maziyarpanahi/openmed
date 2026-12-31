@@ -175,9 +175,11 @@ def test_detects_gitlab_sendgrid_digitalocean_and_slack_webhook_tokens():
     digitalocean = "dop_v1_" + "a" * 64
     webhook = (
         "https://hooks.slack.com/services/"
-        + "T" + "0" * 8
+        + "T"
+        + "0" * 8
         + "/"
-        + "B" + "0" * 8
+        + "B"
+        + "0" * 8
         + "/"
         + "W" * 24
     )
@@ -192,7 +194,10 @@ def test_detects_gitlab_sendgrid_digitalocean_and_slack_webhook_tokens():
         findings = detect_secrets(f"leaked {token} in log")
         assert len(findings) == 1
         assert findings[0].category == expected_category
-        assert f"leaked {token} in log"[findings[0].offset[0] : findings[0].offset[1]] == token
+        assert (
+            f"leaked {token} in log"[findings[0].offset[0] : findings[0].offset[1]]
+            == token
+        )
 
         wrapped = detect_secrets(f"TOKEN={token}")
         assert len(wrapped) == 1
@@ -203,6 +208,14 @@ def test_detects_gitlab_sendgrid_digitalocean_and_slack_webhook_tokens():
     assert detect_secrets("wordglpat-" + "G" * 20) == []
     assert detect_secrets("SG." + "S" * 15 + "." + "K" * 43) == []
     assert detect_secrets("dop_v1_" + "a" * 63) == []
-    assert detect_secrets(
-        "https://hooks.slack.com/services/T" + "0" * 8 + "/B" + "0" * 8 + "/" + "W" * 15
-    ) == []
+    assert (
+        detect_secrets(
+            "https://hooks.slack.com/services/T"
+            + "0" * 8
+            + "/B"
+            + "0" * 8
+            + "/"
+            + "W" * 15
+        )
+        == []
+    )
