@@ -40,6 +40,8 @@ REDACTION_METHODS: tuple[_FileRedactionMethod, ...] = (
     "shift_dates",
     "format_preserve",
 )
+
+
 class UnknownEncodingError(LookupError):
     """Raised when a requested text encoding is unknown."""
 
