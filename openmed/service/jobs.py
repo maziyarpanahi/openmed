@@ -2,11 +2,12 @@
 
 Job metadata (status, counts, keyed digests, offsets, opaque payload
 references, and value-free recovery state) is persisted by
-:class:`LocalJobStore`.  PHI-bearing content never enters that metadata: each
-submission is snapshotted once into an immutable input payload, and each
-terminal webhook event is sealed once into an immutable terminal-event
-payload, both held by a :class:`~openmed.service.job_payloads.JobPayloadStore`
-under an explicit, bounded retention deadline.
+:class:`JobStore` (by default :class:`LocalJobStore`). PHI-bearing content
+never enters that metadata: each submission is snapshotted once into an
+immutable input payload, and each terminal webhook event is sealed once into
+an immutable terminal-event payload, both held by a
+:class:`~openmed.service.job_payloads.JobPayloadStore` under an explicit,
+bounded retention deadline.
 
 Job records and terminal webhook payloads never carry submitted text. Span,
 document and webhook URL references are keyed, domain-separated HMAC-SHA256
@@ -48,19 +49,31 @@ import time
 import uuid
 import weakref
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Collection, Final, NamedTuple, Optional, Sequence
+from typing import (
+    Any,
+    Callable,
+    Collection,
+    ContextManager,
+    Final,
+    NamedTuple,
+    Optional,
+    Protocol,
+    Sequence,
+    runtime_checkable,
+)
 
 import openmed
 from openmed.clinical.journey_contracts import canonical_digest
 from openmed.compliance.withdrawal import ParticipantPlan
 from openmed.core.audit import stable_hash
 from openmed.core.config import PROFILE_ENV_VAR
-from openmed.core.errors import LegacyRootedError
+from openmed.core.errors import LegacyRootedError, OpenMedError
 from openmed.core.key_provider import EncryptionError, KeyProvider
 
 from .compatibility import (
@@ -235,7 +248,7 @@ _PHASE_CALLBACK: Final = "callback"
 WebhookSender = Callable[..., WebhookDeliveryResult]
 FaultHook = Callable[[str, str], None]
 ReplayAuthorizer = Callable[[str, JobReplayAuthorization], bool]
-#: Guard-and-mutate callback for :meth:`LocalJobStore.update_if`. It receives a
+#: Guard-and-mutate callback for :meth:`JobStore.update_if`. It receives a
 #: private copy of the current record, may edit nested state, and returns the
 #: decision receipts to append, or ``None`` to leave the record unchanged.
 StoreMutation = Callable[[dict[str, Any]], Optional[Sequence[Mapping[str, Any]]]]
@@ -774,12 +787,110 @@ def _path_lock(path: Path) -> Any:
         return lock
 
 
-class _DuplicateIdempotencyKey(Exception):
-    """Internal: another live record already holds the idempotency scope."""
+class JobStoreIdempotencyConflict(OpenMedError):
+    """Another live job already owns the idempotency scope.
+
+    This storage-level signal is consumed by the queue to return the existing
+    job or raise the established request-level idempotency conflict. The
+    record is a detached metadata snapshot, never part of the error message
+    or details.
+    """
 
     def __init__(self, record: dict[str, Any]) -> None:
         super().__init__("duplicate idempotency key")
         self.record = record
+
+
+# Retain the existing internal name for callers of the local implementation.
+_DuplicateIdempotencyKey = JobStoreIdempotencyConflict
+
+
+@runtime_checkable
+class JobStore(Protocol):
+    """Metadata-only persistence contract for the de-identification job queue.
+
+    A backend must serialize each write against the latest committed record,
+    even across independent handles to the same storage in its supported
+    topology. The metadata excludes input text and output values, which
+    belong to the separate payload store. Returned records and receipts are
+    detached snapshots.
+
+    Lease claim, renewal, release, checkpoint and terminal commit all use
+    :meth:`update_if`: the queue supplies status, execution/epoch and revision
+    guards and edits the existing recovery contract within one atomic write.
+    Backends must not split this fence into a read followed by an unguarded
+    write, advance revisions on refusal, or append receipts independently.
+    """
+
+    @property
+    def ttl_seconds(self) -> int:
+        """Return the configured terminal metadata retention interval."""
+        ...
+
+    def schema_observation(self) -> SchemaObservation:
+        """Probe stored schema state without returning contents or paths."""
+        ...
+
+    def exclusive(self) -> ContextManager[None]:
+        """Serialize a compound selection and mutation against other writers.
+
+        Operations inside this context must be reentrant. The guarantee must
+        cover the same storage handles as individual fenced writes.
+        """
+        ...
+
+    def create(self, record: dict[str, Any]) -> dict[str, Any]:
+        """Persist a new record and return its detached snapshot.
+
+        Raise :class:`JobStoreIdempotencyConflict` with the current record
+        when a live job already owns the idempotency scope. The uniqueness
+        check and write must be atomic.
+        """
+        ...
+
+    def get(self, job_id: str) -> Optional[dict[str, Any]]:
+        """Return the unexpired record, or None if absent."""
+        ...
+
+    def records(self) -> list[dict[str, Any]]:
+        """Return unexpired records; callers must not depend on list order."""
+        ...
+
+    def find_idempotent(self, scope_digest: str) -> Optional[dict[str, Any]]:
+        """Find the live job holding the given idempotency scope digest."""
+        ...
+
+    def decisions(self) -> list[dict[str, Any]]:
+        """Return append-only decision receipts in commit order, oldest first."""
+        ...
+
+    def update(self, job_id: str, **changes: Any) -> dict[str, Any]:
+        """Version and commit top-level changes; raise KeyError if absent."""
+        ...
+
+    def update_if(
+        self,
+        job_id: str,
+        *,
+        expected_statuses: Optional[Collection[str]],
+        mutate: Optional[StoreMutation] = None,
+        **changes: Any,
+    ) -> Optional[dict[str, Any]]:
+        """Atomically commit a versioned transition and its ordered receipts.
+
+        Return None for absent or withdrawn records, a status mismatch, or a
+        callback refusal. Evaluate the callback only after the status fence,
+        on a private copy of the latest record; it can enforce a revision or
+        lease-epoch fence and return receipts. Callback exceptions must
+        propagate unchanged. Neither refusal nor failure may alter committed
+        metadata or receipts. Success applies top-level changes after the
+        callback, advances state_version once, and updates the timestamp.
+        """
+        ...
+
+    def cleanup_expired(self) -> None:
+        """Remove expired terminal/quarantined records, never active jobs."""
+        ...
 
 
 class LocalJobStore:
@@ -840,11 +951,21 @@ class LocalJobStore:
                 self._schema, SchemaObservation.at(JOB_STORE_SCHEMA_VERSION)
             )
 
+    def schema_observation(self) -> SchemaObservation:
+        """Probe the persisted local schema without exposing record values."""
+        return job_store_observation(self.path)
+
+    @contextmanager
+    def exclusive(self) -> Iterator[None]:
+        """Exclude other writers during a compound metadata operation."""
+        with self._lock:
+            yield
+
     def create(self, record: dict[str, Any]) -> dict[str, Any]:
         """Persist a new job record.
 
         Raises:
-            _DuplicateIdempotencyKey: Internal signal that a live record
+            JobStoreIdempotencyConflict: Internal signal that a live record
                 already holds the same idempotency scope digest.
         """
         with self._lock:
@@ -853,7 +974,7 @@ class LocalJobStore:
             if scope is not None:
                 existing = self._find_idempotent_locked(scope)
                 if existing is not None:
-                    raise _DuplicateIdempotencyKey(_copy_record(existing))
+                    raise JobStoreIdempotencyConflict(_copy_record(existing))
             previous = self._remove_expired_locked()
             job_id = str(record["id"])
             previous.setdefault(job_id, self._records.get(job_id))
@@ -1162,7 +1283,7 @@ class DeidentifyJobQueue:
 
     A worker claims a job with an expiring lease. The lease epoch is the
     fencing token: every checkpoint, retry, quarantine, and terminal write
-    goes through :meth:`LocalJobStore.update_if` and checks it, so a worker
+    goes through :meth:`JobStore.update_if` and checks it, so a worker
     that lost its lease, or whose job a drain or an operator cancelled, can
     never commit.
 
@@ -1236,7 +1357,7 @@ class DeidentifyJobQueue:
         self,
         runtime: ServiceRuntime,
         *,
-        store: LocalJobStore,
+        store: JobStore,
         max_workers: int = DEFAULT_JOBS_WORKERS,
         webhook_sender: WebhookSender = deliver_webhook,
         clock: Callable[[], datetime] = _utc_now,
@@ -1479,7 +1600,7 @@ class DeidentifyJobQueue:
                 )
                 try:
                     stored = self.store.create(record)
-                except _DuplicateIdempotencyKey as duplicate:
+                except JobStoreIdempotencyConflict as duplicate:
                     self._delete_payload(item.input_ref, reason="duplicate_submission")
                     assert identity is not None
                     reservation.release()
@@ -4096,7 +4217,7 @@ class ServiceJobWithdrawalParticipant:
     def apply(self, subject_ref_digest: str, plan: ParticipantPlan) -> int:
         """Fence workers durably before deleting retained payloads and results."""
         queue = self.queue
-        with queue._lock, queue.store._lock:
+        with queue._lock, queue.store.exclusive():
             current, records = self._selection(subject_ref_digest)
             if current != plan:
                 raise ValueError("withdrawal selection changed")

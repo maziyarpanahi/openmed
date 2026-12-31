@@ -1355,7 +1355,7 @@ def _create_compatibility_gate(
     def job_store_probe() -> SchemaObservation:
         queue = getattr(app.state, "job_queue", None)
         if queue is not None:
-            return job_store_observation(queue.store.path)
+            return queue.store.schema_observation()
         if _replica_state_policy(app).refusal_code(ASYNC_JOBS) is not None:
             # Async jobs are off on this replica, so no job store is shared.
             return SchemaObservation.absent()
