@@ -609,13 +609,13 @@ if #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) {
 The adapter fails closed on every path that is not the on-device system model:
 
 - Only `SystemLanguageModel.default` is built, through one allowlisted
-  initializer. Any other model source, including a server, cloud or Private
-  Cloud Compute model, is refused with `cloud_path_refused` before a session
-  exists.
+  initializer. Any other model source, including a server-hosted or Private
+  Cloud Compute model, is refused with `off_device_path_refused` before a
+  session exists.
 - Sessions register no tools; a configuration with tools is refused with
   `tools_refused`. Options that name a server, cloud, Private Cloud Compute,
-  endpoint, host or URL are refused with `cloud_path_refused`; any other option
-  with `option_unsupported`. These codes are the raw values of
+  endpoint, host or URL are refused with `off_device_path_refused`; any other
+  option with `option_unsupported`. These codes are the raw values of
   `OpenMedFoundationModelsRuntimeError`, which carries no values.
 - Each request gets one attempt. Every failure ends in a terminal, text-free
   abstention; the adapter never opens a second session, never regenerates, and
