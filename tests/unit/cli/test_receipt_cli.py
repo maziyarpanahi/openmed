@@ -102,7 +102,9 @@ def test_receipt_verify_negative_outcomes_exit_1(tmp_path: Path, capsys) -> None
         assert envelope["data"]["reason_code"] == expected_reason
 
 
-def test_receipt_verify_missing_file_or_empty_key_exits_2(tmp_path: Path, capsys) -> None:
+def test_receipt_verify_missing_file_or_empty_key_exits_2(
+    tmp_path: Path, capsys
+) -> None:
     signed = _signed_receipt()
     valid_path = tmp_path / "valid.json"
     valid_path.write_text(signed.to_json(), encoding="utf-8")
@@ -111,7 +113,14 @@ def test_receipt_verify_missing_file_or_empty_key_exits_2(tmp_path: Path, capsys
 
     missing_receipt = tmp_path / "does-not-exist.json"
     code_missing = main_module.main(
-        ["receipt", "verify", str(missing_receipt), "--key-file", str(key_path), "--json"]
+        [
+            "receipt",
+            "verify",
+            str(missing_receipt),
+            "--key-file",
+            str(key_path),
+            "--json",
+        ]
     )
     capsys.readouterr()
     assert code_missing == 2
