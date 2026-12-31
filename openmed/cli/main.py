@@ -683,6 +683,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .decision_qualification import add_decision_qualification_command
 
     add_decision_qualification_command(subparsers)
+    from .vlm_qualification import add_vlm_qualification_command
+
+    add_vlm_qualification_command(subparsers)
     from .clinical_review import add_clinical_review_commands
 
     add_clinical_review_commands(subparsers)

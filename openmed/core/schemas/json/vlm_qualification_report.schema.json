@@ -1,0 +1,245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openmed.life/schemas/vlm_qualification_report.schema.json",
+  "title": "OpenMed edge VLM qualification report",
+  "description": "Value-free result of running one VLM qualification profile against one local provider. It holds counts, rates, gate verdicts, controlled codes and digests, and is bound to the provider's model and preprocessing digests. It contains no prompts, images, expected answers, identifiers or generated text, and is not clinical validation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "qualified",
+    "profile",
+    "provider",
+    "case_set_digest",
+    "families",
+    "overall",
+    "device_gates",
+    "device",
+    "gates",
+    "human_review_required",
+    "autonomous_action",
+    "clinical_validation",
+    "contains_source_content"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "openmed.vlm.qualification_report.v1"
+    },
+    "status": {
+      "enum": ["qualified", "not_qualified"]
+    },
+    "qualified": {
+      "type": "boolean"
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile_id", "profile_version", "profile_digest"],
+      "properties": {
+        "profile_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$"
+        },
+        "profile_version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        },
+        "profile_digest": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["backend", "model_digest", "preprocessing_digest"],
+      "properties": {
+        "backend": {
+          "enum": ["mlx", "coreml", "onnx", "torch", "synthetic"]
+        },
+        "model_digest": {
+          "$ref": "#/$defs/sha256"
+        },
+        "preprocessing_digest": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "case_set_digest": {
+      "$ref": "#/$defs/sha256"
+    },
+    "families": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "enum": ["photo_qa", "cxr_report_assist", "retrieval", "document"]
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/family"
+      }
+    },
+    "overall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accuracy_cases", "correct", "accuracy"],
+      "properties": {
+        "accuracy_cases": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "correct": {
+          "$ref": "#/$defs/count"
+        },
+        "accuracy": {
+          "$ref": "#/$defs/fraction"
+        }
+      }
+    },
+    "device_gates": {
+      "enum": ["evaluated", "skipped"]
+    },
+    "device": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cold_first_request_seconds",
+            "warm_p95_latency_seconds",
+            "peak_runtime_memory_gib",
+            "peak_process_rss_gib"
+          ],
+          "properties": {
+            "cold_first_request_seconds": {
+              "$ref": "#/$defs/measurement"
+            },
+            "warm_p95_latency_seconds": {
+              "$ref": "#/$defs/measurement"
+            },
+            "peak_runtime_memory_gib": {
+              "$ref": "#/$defs/measurement"
+            },
+            "peak_process_rss_gib": {
+              "$ref": "#/$defs/measurement"
+            }
+          }
+        }
+      ]
+    },
+    "gates": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^(photo_qa|cxr_report_assist|retrieval|document|overall|device)\\.[a-z0-9_]{1,64}$"
+      },
+      "additionalProperties": {
+        "enum": ["pass", "fail", "skipped"]
+      }
+    },
+    "human_review_required": {
+      "const": true
+    },
+    "autonomous_action": {
+      "const": false
+    },
+    "clinical_validation": {
+      "const": false
+    },
+    "contains_source_content": {
+      "const": false
+    },
+    "report_digest": {
+      "$ref": "#/$defs/sha256"
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "fraction": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "measurement": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "number",
+          "minimum": 0
+        }
+      ]
+    },
+    "family": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "accuracy_cases",
+        "correct",
+        "accuracy",
+        "repeat_parity",
+        "parity_cases",
+        "identifier_cases",
+        "identifier_leaks",
+        "invalid_input_cases",
+        "invalid_input_abstained",
+        "provider_errors",
+        "abstentions"
+      ],
+      "properties": {
+        "accuracy_cases": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "correct": {
+          "$ref": "#/$defs/count"
+        },
+        "accuracy": {
+          "$ref": "#/$defs/fraction"
+        },
+        "repeat_parity": {
+          "$ref": "#/$defs/fraction"
+        },
+        "parity_cases": {
+          "$ref": "#/$defs/count"
+        },
+        "identifier_cases": {
+          "$ref": "#/$defs/count"
+        },
+        "identifier_leaks": {
+          "$ref": "#/$defs/count"
+        },
+        "invalid_input_cases": {
+          "$ref": "#/$defs/count"
+        },
+        "invalid_input_abstained": {
+          "$ref": "#/$defs/count"
+        },
+        "provider_errors": {
+          "$ref": "#/$defs/count"
+        },
+        "abstentions": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    }
+  }
+}

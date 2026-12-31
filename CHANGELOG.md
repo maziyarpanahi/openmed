@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gates, and evaluates device timing gates only when they are explicitly
   enabled. Profiles without both digests are refused. The SmolVLM2 profile is
   restated in the new schema with every threshold unchanged (#5028).
+- `run_vlm_qualification` runs a VLM qualification profile's synthetic cases
+  through `run_local_vlm` and returns a value-free `VLMQualificationReport`
+  with counts, rates, gate verdicts and a report digest, bound to the
+  provider's model and preprocessing digests; `report.check(metadata)` reports
+  a changed digest as invalid, and `openmed vlm-qualify --json` runs the same
+  check from a case manifest (#5029).
 
 ## [4.3.0] - 2026-12-29
 
