@@ -18,8 +18,14 @@ from openmed.clinical.grounded_generation import (
 from openmed.eval.generative_gate import (
     CITATION_FIDELITY_THRESHOLDS,
     SPAN_INTEGRITY_REASONS,
+    OmissionCase,
+    OmissionClassPolicy,
+    OmissionTruth,
     citation_edges,
     evaluate_citation_fidelity,
+    evaluate_generative_gate,
+    evaluate_generative_omissions,
+    omission_class_id,
 )
 
 SENTINEL = "SYNTHETIC-SENTINEL-Osprey-2093"
@@ -387,3 +393,227 @@ def test_citation_image_envelopes_use_the_restricted_tier():
     assert support.passed is True
     assert support.details["regulatory_tier"] == "restricted"
     _assert_value_free(integrity, support)
+
+
+EXTRACT_SOURCE = (
+    "Synthetic note. Medication: aspirin 81 mg daily. Allergy: penicillin. "
+    "Problem: asthma. Problem: eczema."
+)
+
+
+def _extraction(items, *, capability="generate_text"):
+    drafts = []
+    for class_name, text in items:
+        start = EXTRACT_SOURCE.index(text)
+        drafts.append(
+            ClaimDraft(
+                text=f"{SENTINEL} {text}",
+                evidence=(
+                    text_span_evidence(EXTRACT_SOURCE, start, start + len(text)),
+                ),
+                claim_class=class_name,
+            )
+        )
+    return build_grounded_generation(
+        GroundingSource.for_text(EXTRACT_SOURCE),
+        drafts,
+        capability=capability,
+        regulatory_tier="assistive_review",
+    )
+
+
+def _truth(class_name, text=None):
+    if text is None:
+        return OmissionTruth(class_name)
+    start = EXTRACT_SOURCE.index(text)
+    return OmissionTruth(class_name, start, start + len(text))
+
+
+TRUTH = (
+    _truth("medication", "aspirin 81 mg daily"),
+    _truth("allergy", "penicillin"),
+    _truth("problem", "asthma"),
+    _truth("problem", "eczema"),
+    _truth("allergy_status"),
+)
+POLICIES = (
+    OmissionClassPolicy("medication", severity_weight=5, mandatory=True),
+    OmissionClassPolicy("allergy", severity_weight=5, mandatory=True),
+    OmissionClassPolicy("allergy_status", severity_weight=3, mandatory=True),
+    OmissionClassPolicy("problem", severity_weight=1, omission_limit=1),
+)
+COMPLETE = (
+    ("medication", "aspirin 81 mg daily"),
+    ("allergy", "penicillin"),
+    ("allergy_status", "Allergy: penicillin"),
+    ("problem", "asthma"),
+    ("problem", "eczema"),
+)
+
+
+def _assert_omission_value_free(check):
+    serialized = json.dumps(check.to_dict(), sort_keys=True)
+    for token in (SENTINEL, "aspirin", "penicillin", "asthma", "medication"):
+        assert token not in serialized
+    assert "allergy" not in serialized and "problem" not in serialized
+    return serialized
+
+
+def test_omission_complete_extraction_passes():
+    check = evaluate_generative_omissions(
+        "generate_text", [OmissionCase(_extraction(COMPLETE), TRUTH)], POLICIES
+    )
+
+    assert (check.gate, check.passed, check.reason) == ("omission_budget", True, "ok")
+    assert check.details["fact_count"] == 5 and check.details["omitted_count"] == 0
+    classes = {row["class_id"]: row for row in check.details["classes"]}
+    assert classes[omission_class_id("problem")]["fact_count"] == 2
+    _assert_omission_value_free(check)
+
+
+def test_omission_of_one_mandatory_class_fails_when_others_are_complete():
+    without_allergy = [item for item in COMPLETE if item[0] != "allergy"]
+
+    check = evaluate_generative_omissions(
+        "generate_text", [OmissionCase(_extraction(without_allergy), TRUTH)], POLICIES
+    )
+
+    assert (check.passed, check.reason) == (False, "mandatory_class_omitted")
+    classes = {row["class_id"]: row for row in check.details["classes"]}
+    allergy = classes[omission_class_id("allergy")]
+    assert allergy["omitted_count"] == 1 and allergy["passed"] is False
+    assert all(
+        row["omitted_count"] == 0
+        for class_id, row in classes.items()
+        if class_id != omission_class_id("allergy")
+    )
+    _assert_omission_value_free(check)
+
+
+def test_omission_of_a_required_field_without_span_fails():
+    without_status = [item for item in COMPLETE if item[0] != "allergy_status"]
+
+    check = evaluate_generative_omissions(
+        "generate_text", [OmissionCase(_extraction(without_status), TRUTH)], POLICIES
+    )
+
+    assert (check.passed, check.reason) == (False, "mandatory_class_omitted")
+
+
+def test_omission_of_optional_class_within_budget_passes():
+    without_eczema = [item for item in COMPLETE if item[1] != "eczema"]
+
+    check = evaluate_generative_omissions(
+        "generate_text", [OmissionCase(_extraction(without_eczema), TRUTH)], POLICIES
+    )
+
+    assert (check.passed, check.reason) == (True, "ok")
+    assert check.details["omitted_count"] == 1
+    assert check.details["weighted_omissions"] == 1
+
+
+def test_omission_of_optional_class_over_budget_fails_without_compensation():
+    optional_only = [item for item in COMPLETE if item[0] != "problem"]
+
+    check = evaluate_generative_omissions(
+        "generate_text", [OmissionCase(_extraction(optional_only), TRUTH)], POLICIES
+    )
+
+    assert (check.passed, check.reason) == (False, "class_omission_budget_exceeded")
+
+
+def test_omission_needs_the_claim_class_and_an_overlapping_span():
+    wrong_class = [
+        ("problem" if name == "medication" else name, text) for name, text in COMPLETE
+    ]
+    wrong_span = [
+        (name, "Problem: eczema" if name == "medication" else text)
+        for name, text in COMPLETE
+    ]
+
+    for items in (wrong_class, wrong_span):
+        check = evaluate_generative_omissions(
+            "generate_text", [OmissionCase(_extraction(items), TRUTH)], POLICIES
+        )
+        assert (check.passed, check.reason) == (False, "mandatory_class_omitted")
+
+
+def test_omission_abstaining_output_omits_every_truth_item():
+    abstained = build_grounded_generation(
+        GroundingSource.for_text(EXTRACT_SOURCE),
+        [ClaimDraft(text=f"{SENTINEL} uncited")],
+        capability="generate_text",
+        regulatory_tier="assistive_review",
+    )
+
+    check = evaluate_generative_omissions(
+        "generate_text", [OmissionCase(abstained.to_json(), TRUTH)], POLICIES
+    )
+
+    assert (check.passed, check.reason) == (False, "mandatory_class_omitted")
+    assert check.details["omitted_count"] == 5
+    assert check.details["abstained_case_count"] == 1
+
+
+def test_omission_gate_fails_closed_on_missing_or_invalid_inputs():
+    envelope = _extraction(COMPLETE)
+    cases = [OmissionCase(envelope, TRUTH)]
+
+    assert evaluate_generative_omissions(
+        "generate_text", [OmissionCase(envelope)], POLICIES
+    ).reason == ("missing_evidence")
+    assert evaluate_generative_omissions("generate_text", [], POLICIES).reason == (
+        "missing_evidence"
+    )
+    assert evaluate_generative_omissions(
+        "generate_text", cases, POLICIES[:2]
+    ).reason == ("class_unconfigured")
+    assert evaluate_generative_omissions("brief", cases, POLICIES).reason == (
+        "capability_mismatch"
+    )
+    bad_envelope = [OmissionCase({"schema_version": 1}, TRUTH)]
+    assert evaluate_generative_omissions(
+        "generate_text", bad_envelope, POLICIES
+    ).reason == ("envelope_invalid")
+    for bad_cases, bad_policies, reason in (
+        ("cases", POLICIES, "input_invalid"),
+        ([envelope], POLICIES, "input_invalid"),
+        (cases, [{"class_name": "medication"}], "input_invalid"),
+        (
+            cases,
+            [OmissionClassPolicy("x", omission_limit=1, mandatory=True)],
+            "policy_invalid",
+        ),
+        (cases, [*POLICIES, POLICIES[0]], "policy_invalid"),
+        (cases, [OmissionClassPolicy("Medication")], "policy_invalid"),
+    ):
+        check = evaluate_generative_omissions("generate_text", bad_cases, bad_policies)
+        assert (check.passed, check.reason) == (False, reason)
+    with pytest.raises(ValueError):
+        OmissionTruth("medication", 3)
+    with pytest.raises(ValueError):
+        OmissionTruth("medication", 5, 5)
+    with pytest.raises(ValueError):
+        OmissionTruth("Medication")
+
+
+def test_omission_and_citation_checks_run_together_per_capability():
+    envelope = _extraction(COMPLETE)
+    cases = [OmissionCase(envelope, TRUTH)]
+
+    integrity, support, omission = evaluate_generative_gate(
+        "generate_text",
+        cases,
+        _adjudicate([envelope]),
+        POLICIES,
+        sources=[EXTRACT_SOURCE],
+    )
+
+    assert [check.gate for check in (integrity, support, omission)] == [
+        "citation_span_integrity",
+        "citation_support",
+        "omission_budget",
+    ]
+    assert integrity.passed and support.passed and omission.passed
+    _, missing, _ = evaluate_generative_gate("generate_text", cases, None, POLICIES)
+    assert (missing.passed, missing.reason) == (False, "missing_adjudication")

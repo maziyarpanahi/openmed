@@ -89,3 +89,58 @@ envelopes.
 
 The summary gate (`evaluate_summary_gate`) is unchanged and still applies to
 summaries.
+
+## Omissions
+
+A schema-valid extraction can still drop a required medication or allergy.
+`evaluate_generative_omissions(capability, cases, classes)` extends the
+[summary omission budget](../clinical/summary-omission-budgets.md) to every
+generative capability:
+
+```python
+from openmed.eval.generative_gate import (
+    OmissionCase,
+    OmissionClassPolicy,
+    OmissionTruth,
+    evaluate_generative_omissions,
+)
+
+truth = (
+    OmissionTruth("medication", 29, 48),  # a source fact, by offsets
+    OmissionTruth("allergy_status"),  # a required schema field
+)
+check = evaluate_generative_omissions(
+    "generate_text",
+    [OmissionCase(envelope, truth)],
+    [
+        OmissionClassPolicy("medication", severity_weight=5, mandatory=True),
+        OmissionClassPolicy("allergy_status", severity_weight=3, mandatory=True),
+        OmissionClassPolicy("problem", omission_limit=1),
+    ],
+)
+```
+
+Truth items come from your annotation, never from the model. A truth item is
+represented when a released claim with the same `claim_class` exists and, if
+the item has offsets, that claim cites text overlapping them. An abstaining
+envelope represents nothing, so each of its truth items is omitted.
+
+The coverage records go through `evaluate_summary_omission_budget` unchanged:
+each class is held to its own severity-weighted budget, and surplus coverage
+in one class never makes up for another. Any omission in a mandatory class
+fails with `mandatory_class_omitted`; an optional class over its limit fails
+with `class_omission_budget_exceeded`. The check also fails closed with
+`missing_evidence` (no truth items), `class_unconfigured` (a truth class with
+no policy), `policy_invalid`, `capability_mismatch`, `envelope_invalid` or
+`input_invalid`.
+
+Details carry per-class counts keyed by `omission_class_id(name)`, an opaque
+SHA-256 identifier, so reports never contain class names, claims or source
+text.
+
+## One call per capability
+
+`evaluate_generative_gate(capability, cases, adjudications, classes)` runs
+both families on the same cases and returns `(citation_span_integrity,
+citation_support, omission_budget)`. A capability is ready for release only
+when every check passes.

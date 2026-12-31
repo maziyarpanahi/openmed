@@ -52,3 +52,7 @@ Invalid-input exceptions are categorical and do not echo caller values.
 The gate does not generate text, call a model, make network requests, or claim
 that a summary is clinically complete. Callers remain responsible for defining
 and reviewing appropriate importance classes and limits.
+
+The same budgets gate generative extraction and other generative capabilities
+through `evaluate_generative_omissions`; see
+[generative release gates](../evaluation/generative-gates.md#omissions).

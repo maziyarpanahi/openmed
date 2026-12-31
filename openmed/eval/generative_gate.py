@@ -16,11 +16,19 @@ Citation fidelity (:func:`evaluate_citation_fidelity`) has two checks:
   citation, no citation is adjudicated as contradicting its claim, and the
   claim support rate and citation precision meet the thresholds for the
   capability's regulatory tier.
+
+Omissions (:func:`evaluate_generative_omissions`) generalize the summary
+omission budget to every generative capability: caller-annotated truth items
+(required schema fields and evidence classes) count as omitted when no
+released claim of their class covers them, and each class is held to its own
+non-compensable, severity-weighted budget.
 """
 
 from __future__ import annotations
 
+import hashlib
 import math
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -31,6 +39,12 @@ from openmed.clinical.grounded_generation import (
     GroundedGenerationError,
     GroundingSource,
     text_span_evidence,
+)
+from openmed.clinical.summary_omission_budget import (
+    ImportanceClassPolicy,
+    SummaryEvidenceCoverage,
+    SummaryOmissionBudgetError,
+    evaluate_summary_omission_budget,
 )
 from openmed.core.intended_use import (
     IntendedUseError,
@@ -50,6 +64,7 @@ from openmed.eval.release_gates import GateCheck
 
 CITATION_SPAN_INTEGRITY_GATE: Final = "citation_span_integrity"
 CITATION_SUPPORT_GATE: Final = "citation_support"
+OMISSION_BUDGET_GATE: Final = "omission_budget"
 
 SPAN_INTEGRITY_REASONS: Final = (
     "capability_mismatch",
@@ -71,6 +86,8 @@ _SPAN_CODES: Final = frozenset(
     }
 )
 _TIER_ORDER: Final = tuple(RegulatoryTier)
+_CLASS_RE: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_MAX_OFFSET: Final = 2**53 - 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,6 +214,242 @@ def evaluate_citation_fidelity(
 
     parsed, integrity = _span_integrity(capability, envelopes, sources)
     return integrity, _support(capability, parsed, adjudications, thresholds)
+
+
+def omission_class_id(class_name: str) -> str:
+    """Return the opaque identifier reports use for an omission class.
+
+    Args:
+        class_name: Controlled class token, as carried by ``claim_class``.
+
+    Returns:
+        ``sha256:<hex>`` of the token.
+    """
+
+    if type(class_name) is not str or not _CLASS_RE.fullmatch(class_name):
+        raise ValueError("omission class must be a controlled token")
+    return "sha256:" + hashlib.sha256(class_name.encode("ascii")).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class OmissionTruth:
+    """One caller-annotated fact a generated output must represent.
+
+    A truth item without a span is a required schema field: any released
+    claim of its class represents it. A truth item with a span is a source
+    fact: a released claim of its class must cite text overlapping the span.
+
+    Attributes:
+        class_name: Controlled token matching the claims' ``claim_class``.
+        start: Optional inclusive source offset.
+        end: Optional exclusive source offset, greater than ``start``.
+    """
+
+    class_name: str
+    start: int | None = None
+    end: int | None = None
+
+    def __post_init__(self) -> None:
+        omission_class_id(self.class_name)
+        if (self.start is None) != (self.end is None):
+            raise ValueError("omission truth needs both offsets or neither")
+        if self.start is not None and not (
+            type(self.start) is int
+            and type(self.end) is int
+            and 0 <= self.start < self.end <= _MAX_OFFSET
+        ):
+            raise ValueError("omission truth offsets are invalid")
+
+
+@dataclass(frozen=True, slots=True)
+class OmissionCase:
+    """One evaluation case: an envelope and the truth it must cover.
+
+    Attributes:
+        envelope: The envelope, as an object, ``to_dict()`` payload or
+            ``to_json()`` string.
+        truth: Caller-annotated truth items for the case's source.
+    """
+
+    envelope: GroundedGeneration | Mapping[str, Any] | str
+    truth: tuple[OmissionTruth, ...] = ()
+
+    def __post_init__(self) -> None:
+        truth = _collection(self.truth)
+        if truth is None or any(type(item) is not OmissionTruth for item in truth):
+            raise ValueError("omission truth must be OmissionTruth items")
+        object.__setattr__(self, "truth", truth)
+
+
+@dataclass(frozen=True, slots=True)
+class OmissionClassPolicy:
+    """Budget for one omission class.
+
+    Attributes:
+        class_name: Controlled class token.
+        severity_weight: Positive weight of each omission.
+        omission_limit: Omissions tolerated in this class.
+        mandatory: Whether any omission in this class fails the gate; a
+            mandatory class must have a zero limit.
+    """
+
+    class_name: str
+    severity_weight: int = 1
+    omission_limit: int = 0
+    mandatory: bool = False
+
+    def to_importance_policy(self) -> ImportanceClassPolicy:
+        """Return the summary-budget policy keyed by the opaque class id."""
+
+        return ImportanceClassPolicy(
+            class_id=omission_class_id(self.class_name),
+            severity_weight=self.severity_weight,
+            omission_limit=self.omission_limit,
+            mandatory=self.mandatory,
+        )
+
+
+def evaluate_generative_omissions(
+    capability: str,
+    cases: Iterable[OmissionCase],
+    classes: Iterable[OmissionClassPolicy],
+) -> GateCheck:
+    """Gate one generative capability on severity-weighted omissions.
+
+    Every truth item is checked against the released claims of its case's
+    envelope. An abstaining envelope represents nothing, so its truth items
+    are all omitted. The coverage records go to
+    :func:`~openmed.clinical.summary_omission_budget.evaluate_summary_omission_budget`
+    unchanged: each class is held to its own budget, and surplus coverage in
+    one class never compensates for another.
+
+    Args:
+        capability: Capability code every envelope must carry.
+        cases: Evaluation cases with caller-annotated truth.
+        classes: One budget per class that appears in the truth.
+
+    Returns:
+        An ``omission_budget`` check. It fails with
+        ``mandatory_class_omitted`` or ``class_omission_budget_exceeded``,
+        and closed with ``missing_evidence``, ``input_invalid``,
+        ``policy_invalid``, ``class_unconfigured``, ``capability_mismatch``
+        or ``envelope_invalid``. Details carry per-class counts keyed by
+        :func:`omission_class_id` and never carry class names or text.
+    """
+
+    items = _collection(cases)
+    policies_in = _collection(classes)
+    if (
+        type(capability) is not str
+        or items is None
+        or policies_in is None
+        or any(type(item) is not OmissionCase for item in items)
+        or any(type(item) is not OmissionClassPolicy for item in policies_in)
+    ):
+        return GateCheck(OMISSION_BUDGET_GATE, False, "input_invalid")
+    try:
+        policies = tuple(item.to_importance_policy() for item in policies_in)
+    except (SummaryOmissionBudgetError, ValueError):
+        return GateCheck(OMISSION_BUDGET_GATE, False, "policy_invalid")
+    configured = {policy.class_id for policy in policies}
+    coverage: list[SummaryEvidenceCoverage] = []
+    abstained = 0
+    for case_index, case in enumerate(items):
+        envelope, _ = _parse(case.envelope)
+        if envelope is None:
+            return GateCheck(OMISSION_BUDGET_GATE, False, "envelope_invalid")
+        if envelope.capability != capability:
+            return GateCheck(OMISSION_BUDGET_GATE, False, "capability_mismatch")
+        abstained += envelope.abstention is not None
+        for truth_index, truth in enumerate(case.truth):
+            class_id = omission_class_id(truth.class_name)
+            if class_id not in configured:
+                return GateCheck(OMISSION_BUDGET_GATE, False, "class_unconfigured")
+            if truth.start is not None and envelope.source.kind != "text":
+                return GateCheck(OMISSION_BUDGET_GATE, False, "input_invalid")
+            coverage.append(
+                SummaryEvidenceCoverage(
+                    evidence_id=_opaque(f"{case_index}/{truth_index}"),
+                    importance_class_id=class_id,
+                    represented=_represented(envelope, truth),
+                )
+            )
+    if not coverage:
+        return GateCheck(OMISSION_BUDGET_GATE, False, "missing_evidence")
+    try:
+        budget = evaluate_summary_omission_budget(coverage, policies)
+    except SummaryOmissionBudgetError:
+        return GateCheck(OMISSION_BUDGET_GATE, False, "policy_invalid")
+    details = {
+        "case_count": len(items),
+        "abstained_case_count": abstained,
+        **budget.to_dict(),
+    }
+    return GateCheck(
+        OMISSION_BUDGET_GATE, budget.passed, budget.refusal_code or "ok", details
+    )
+
+
+def evaluate_generative_gate(
+    capability: str,
+    cases: Iterable[OmissionCase],
+    adjudications: Iterable[Mapping[str, Any] | ClinicianAdjudication] | None,
+    classes: Iterable[OmissionClassPolicy],
+    *,
+    sources: Iterable[str] | None = None,
+    thresholds: Mapping[str, float] | None = None,
+) -> tuple[GateCheck, GateCheck, GateCheck]:
+    """Run every generative release check for one capability.
+
+    Args:
+        capability: Capability code every envelope must carry.
+        cases: Evaluation cases; their envelopes feed the citation checks.
+        adjudications: Clinician adjudications, as in
+            :func:`evaluate_citation_fidelity`.
+        classes: Omission budgets, as in :func:`evaluate_generative_omissions`.
+        sources: Optional source texts for span-digest checks.
+        thresholds: Optional stricter citation-support thresholds.
+
+    Returns:
+        ``(citation_span_integrity, citation_support, omission_budget)``.
+    """
+
+    items = _collection(cases)
+    envelopes = (
+        None
+        if items is None or any(type(item) is not OmissionCase for item in items)
+        else [item.envelope for item in items]
+    )
+    integrity, support = evaluate_citation_fidelity(
+        capability, envelopes, adjudications, sources=sources, thresholds=thresholds
+    )
+    return (
+        integrity,
+        support,
+        evaluate_generative_omissions(capability, items or (), classes),
+    )
+
+
+def _represented(envelope: GroundedGeneration, truth: OmissionTruth) -> bool:
+    for claim in envelope.claims:
+        if claim.claim_class != truth.class_name:
+            continue
+        if truth.start is None:
+            return True
+        assert truth.end is not None
+        if any(
+            evidence.start is not None
+            and evidence.end is not None
+            and evidence.start < truth.end
+            and truth.start < evidence.end
+            for evidence in claim.evidence
+        ):
+            return True
+    return False
+
+
+def _opaque(value: str) -> str:
+    return "sha256:" + hashlib.sha256(value.encode("ascii")).hexdigest()
 
 
 def _span_integrity(
@@ -459,8 +712,15 @@ __all__ = [
     "CITATION_SPAN_INTEGRITY_GATE",
     "CITATION_SUPPORT_GATE",
     "SPAN_INTEGRITY_REASONS",
+    "OMISSION_BUDGET_GATE",
     "CitationEdge",
     "CitationFidelityThresholds",
+    "OmissionCase",
+    "OmissionClassPolicy",
+    "OmissionTruth",
     "citation_edges",
     "evaluate_citation_fidelity",
+    "evaluate_generative_gate",
+    "evaluate_generative_omissions",
+    "omission_class_id",
 ]
