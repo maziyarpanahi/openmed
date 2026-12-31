@@ -9,10 +9,15 @@ from pathlib import Path
 import pytest
 
 from openmed.cli import main_module
+from openmed.cli.redact_files import redact_file
 from openmed.core.pii import DeidentificationResult, PIIEntity
 
 SYNTHETIC_NAME = "Synthetic Rowan"
 SYNTHETIC_PHONE = "555-0107"
+REDACT_FIXTURE_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "redact_files"
+REDACT_FIXTURE_MANIFEST = json.loads(
+    (REDACT_FIXTURE_DIR / "manifest.json").read_text(encoding="utf-8")
+)
 
 
 def test_current_deidentification_methods_are_accepted(subtests) -> None:
@@ -127,6 +132,36 @@ def test_jsonl_file_redaction_preserves_line_endings_and_line_offsets(
     assert [item["line"] for item in data["offsets"]] == [1, 2]
     assert SYNTHETIC_NAME not in captured.out
     assert SYNTHETIC_PHONE not in captured.out
+
+
+@pytest.mark.parametrize(
+    "case",
+    REDACT_FIXTURE_MANIFEST["cases"],
+    ids=lambda case: str(case["name"]),
+)
+def test_line_ending_fixtures_preserve_bytes_and_offsets(
+    case: dict[str, object],
+    tmp_path: Path,
+) -> None:
+    input_path = REDACT_FIXTURE_DIR / str(case["input"])
+    expected_path = REDACT_FIXTURE_DIR / str(case["expected"])
+    output_path = tmp_path / "redacted-output"
+
+    result = redact_file(
+        input_path,
+        output_path,
+        format=str(case["format"]),
+        deidentify_fn=_fake_deidentify,
+    )
+
+    summary = result.summary
+    assert output_path.read_bytes() == expected_path.read_bytes()
+    assert summary.input_format == case["format"]
+    assert summary.documents == case["documents"]
+    assert summary.redacted_documents == case["redacted_documents"]
+    assert summary.total_spans == case["total_spans"]
+    assert summary.per_label_counts == case["per_label_counts"]
+    assert [offset.line for offset in summary.offsets] == case["offset_lines"]
 
 
 def test_file_redaction_errors_do_not_echo_raw_input(

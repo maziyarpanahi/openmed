@@ -1,2 +1,4 @@
 # Preserve the bytes of digest-pinned assets and reproducible artifacts on every OS.
 * text=auto eol=lf
+# Byte-exact line-ending fixtures must not be normalized on checkout or commit.
+tests/fixtures/redact_files/** -text -eol

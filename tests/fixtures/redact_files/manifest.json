@@ -1,0 +1,137 @@
+{
+  "description": "Byte-exact synthetic fixtures for openmed redact-file line-ending preservation. Every input and expected output is synthetic and contains no real patient data.",
+  "cases": [
+    {
+      "name": "lf_basic_jsonl",
+      "description": "LF JSONL documents with a blank line between records.",
+      "format": "jsonl",
+      "input": "lf_basic.input.jsonl",
+      "expected": "lf_basic.expected.jsonl",
+      "documents": 2,
+      "redacted_documents": 2,
+      "total_spans": 2,
+      "per_label_counts": {"NAME": 1, "PHONE": 1},
+      "offset_lines": [1, 3]
+    },
+    {
+      "name": "crlf_with_blank_lines",
+      "description": "CRLF documents with a blank CRLF-only line.",
+      "format": "lines",
+      "input": "crlf_with_blank_lines.input.txt",
+      "expected": "crlf_with_blank_lines.expected.txt",
+      "documents": 2,
+      "redacted_documents": 2,
+      "total_spans": 2,
+      "per_label_counts": {"NAME": 1, "PHONE": 1},
+      "offset_lines": [1, 3]
+    },
+    {
+      "name": "lone_cr",
+      "description": "Lone CR line endings, including a trailing CR.",
+      "format": "lines",
+      "input": "lone_cr.input.txt",
+      "expected": "lone_cr.expected.txt",
+      "documents": 2,
+      "redacted_documents": 2,
+      "total_spans": 2,
+      "per_label_counts": {"NAME": 1, "PHONE": 1},
+      "offset_lines": [1, 2]
+    },
+    {
+      "name": "mixed_line_endings",
+      "description": "Mixed CRLF, LF, and lone CR endings in one file.",
+      "format": "lines",
+      "input": "mixed_line_endings.input.txt",
+      "expected": "mixed_line_endings.expected.txt",
+      "documents": 4,
+      "redacted_documents": 3,
+      "total_spans": 3,
+      "per_label_counts": {"NAME": 1, "PHONE": 2},
+      "offset_lines": [1, 3, 4]
+    },
+    {
+      "name": "missing_final_newline",
+      "description": "The final document has no terminating newline.",
+      "format": "lines",
+      "input": "missing_final_newline.input.txt",
+      "expected": "missing_final_newline.expected.txt",
+      "documents": 2,
+      "redacted_documents": 2,
+      "total_spans": 2,
+      "per_label_counts": {"NAME": 1, "PHONE": 1},
+      "offset_lines": [1, 2]
+    },
+    {
+      "name": "whitespace_only_lines",
+      "description": "Whitespace-only lines are preserved and are not counted as documents.",
+      "format": "lines",
+      "input": "whitespace_only_lines.input.txt",
+      "expected": "whitespace_only_lines.expected.txt",
+      "documents": 2,
+      "redacted_documents": 2,
+      "total_spans": 2,
+      "per_label_counts": {"NAME": 1, "PHONE": 1},
+      "offset_lines": [2, 5]
+    },
+    {
+      "name": "leading_bom",
+      "description": "A UTF-8 byte-order mark is preserved before the first document.",
+      "format": "lines",
+      "input": "leading_bom.input.txt",
+      "expected": "leading_bom.expected.txt",
+      "documents": 2,
+      "redacted_documents": 2,
+      "total_spans": 3,
+      "per_label_counts": {"NAME": 2, "PHONE": 1},
+      "offset_lines": [1, 1, 3]
+    },
+    {
+      "name": "non_ascii_utf8",
+      "description": "Non-ASCII text around synthetic identifiers survives byte-for-byte.",
+      "format": "lines",
+      "input": "non_ascii_utf8.input.txt",
+      "expected": "non_ascii_utf8.expected.txt",
+      "documents": 2,
+      "redacted_documents": 2,
+      "total_spans": 2,
+      "per_label_counts": {"NAME": 1, "PHONE": 1},
+      "offset_lines": [1, 2]
+    },
+    {
+      "name": "no_sensitive_tokens",
+      "description": "Documents without matching identifiers are counted but not redacted.",
+      "format": "lines",
+      "input": "no_sensitive_tokens.input.txt",
+      "expected": "no_sensitive_tokens.expected.txt",
+      "documents": 2,
+      "redacted_documents": 0,
+      "total_spans": 0,
+      "per_label_counts": {},
+      "offset_lines": []
+    },
+    {
+      "name": "empty_file",
+      "description": "An empty file stays empty with zero documents and offsets.",
+      "format": "lines",
+      "input": "empty_file.input.txt",
+      "expected": "empty_file.expected.txt",
+      "documents": 0,
+      "redacted_documents": 0,
+      "total_spans": 0,
+      "per_label_counts": {},
+      "offset_lines": []
+    },
+    {
+      "name": "whitespace_only_file",
+      "description": "A file containing only blank lines preserves its exact bytes.",
+      "format": "lines",
+      "input": "whitespace_only_file.input.txt",
+      "expected": "whitespace_only_file.expected.txt",
+      "documents": 0,
+      "redacted_documents": 0,
+      "total_spans": 0,
+      "per_label_counts": {},
+      "offset_lines": []
+    }
+  ]
+}
