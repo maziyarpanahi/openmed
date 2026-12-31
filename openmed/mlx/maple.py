@@ -15,6 +15,7 @@ from enum import Enum
 from typing import Any, Mapping, Sequence
 
 from openmed.core.decoding import snap_span_to_grapheme_boundaries
+from openmed.core.decoding.quotes import resolve_quote_span
 from openmed.core.disclaimer import MAPLE_MEDICAL_DISCLAIMER
 from openmed.mlx.lm import MAPLE_MLX_MODEL, OpenMedMLXLanguageModel
 
@@ -623,22 +624,22 @@ def _parse_spans(
             )
         )
         if not valid_offsets:
-            matches: list[tuple[int, int]] = []
-            cursor = source_text.find(surface)
-            while cursor >= 0:
-                candidate_end = cursor + len(surface)
-                if not any(
-                    cursor < claimed.stop and claimed.start < candidate_end
-                    for claimed in claimed_ranges
-                ):
-                    matches.append((cursor, candidate_end))
-                cursor = source_text.find(surface, cursor + 1)
-            if not matches or (has_offsets and len(matches) != 1):
+            # Shared quote resolution: exact, then NFC-only, never fuzzy. Copied
+            # offsets that do not match are never trusted as a tie-break, so an
+            # ambiguous repair abstains. Text-only spans arrive in document
+            # order, so they take the earliest unclaimed occurrence (hint 0).
+            resolved = resolve_quote_span(
+                source_text,
+                surface,
+                hint=None if has_offsets else 0,
+                exclude=[(claimed.start, claimed.stop) for claimed in claimed_ranges],
+            )
+            if isinstance(resolved, str):
                 raise MapleResponseError(
                     f"span {index} offsets do not identify one exact source surface",
                     code="unmatched_span",
                 )
-            start, end = matches[0]
+            start, end = resolved
         assert isinstance(start, int) and isinstance(end, int)
 
         label = item.get("label", default_label)

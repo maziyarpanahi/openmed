@@ -29,6 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `grounded_generation` JSON Schema with no claim or source text. Adapters
   build envelopes from `BriefGenerationResult`, `MapleTaskResult` and
   `VLMResult` without changing their APIs (#4991).
+- Add `resolve_quoted_evidence()` to `openmed.clinical.grounded_generation`.
+  It resolves model-quoted evidence to exact Unicode scalar offsets in the
+  unnormalized source: exact match first, then NFC-only, never fuzzy. Results
+  are snapped to grapheme boundaries. A position hint breaks ties, and the
+  function returns the fixed `ambiguous` or `not_found` code when no single
+  location is found. The Maple parser now uses the shared
+  `openmed.core.decoding.quotes.resolve_quote_span`, so quotes that differ
+  from the source only in normalization resolve there too (#5022).
 
 ## [4.3.0] - 2026-12-29
 
