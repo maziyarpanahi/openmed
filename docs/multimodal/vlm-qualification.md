@@ -116,6 +116,47 @@ openmed vlm-qualify \
 
 The command line cannot open a clinician-mode scope, so a standalone `openmed vlm-qualify` process fails with `clinician_mode_required`. Run qualification from Python inside a `clinician_mode(...)` scope, or call the command's `main()` from such a scope.
 
+## Admission by qualification
+
+`run_local_vlm` admits any provider whose metadata validates. `openmed.multimodal.vision.providers.qualification.run_qualified_vlm` adds the qualification requirement for a declared task:
+
+```python
+from openmed.eval.vlm_qualification import VLMTaskFamily
+from openmed.multimodal.vision.providers.qualification import (
+    VLMTask,
+    VLMTaskTier,
+    run_qualified_vlm,
+)
+
+admitted = run_qualified_vlm(
+    provider,
+    request,
+    task=VLMTask(VLMTaskFamily.PHOTO_QA, VLMTaskTier.BORDERLINE),
+    report=report,
+)
+admitted.admission.status  # "qualified", "opted_out" or "unqualified"
+```
+
+A report admits the request only when `report.check(provider.metadata, family=task.family)` is valid. That means it qualified, its digests and backend match the provider's current metadata, and it covers the task family. A `photo_qa` report never admits `cxr_report_assist`. When no report admits the request, an explicit `QualificationOptOut` may:
+
+| Task tier | Opt-outs accepted |
+| --- | --- |
+| `wellness` | `wellness` or `research` |
+| `borderline` | `research` |
+| `medical_device` | none: a valid report is always required |
+
+A request that is not admitted returns a `VLMResult` with a `provider_unqualified` abstention at the `inference` stage, and the provider is never called. The result is wrapped in an `AdmittedVLMResult`. Its `to_json()` adds a `qualification` block with the following fields:
+
+- the family and tier;
+- `status` and `admitted`;
+- `reason`: why no report admitted the request, or `opt_out_not_permitted` when the tier refused the offered opt-out;
+- the report and profile digests;
+- for an opt-out, its purpose and optional `reference_digest`.
+
+Every opt-out is therefore recorded in the result metadata. A valid report takes precedence, and an opt-out passed alongside it is not recorded. Admitted results still need human review through `reviewed_text(reviewer_confirmed=True)`. Admission never triggers a clinical action.
+
+The caller assigns the task tier. OpenMed does not infer it from the family.
+
 ## SmolVLM reference profile
 
 `tests/fixtures/multimodal/vlm_qualification/smolvlm2-v1.json` restates the preregistered [SmolVLM2 profile](edge-vlm-provider.md#reproducible-qualification) in this schema. The original file, `tests/fixtures/multimodal/edge_vlm_profile.json`, is unchanged; the new profile records its SHA-256 in `derived_from`. Every threshold is the same. Heading reading becomes the `document` family and colour naming becomes the `photo_qa` family, each with a 75% accuracy floor and full repeat parity. The 80% overall floor, the zero-leak gate over seven synthetic identifiers, full invalid-input abstention and the four device ceilings are carried over unchanged. The original harness also counted a missing-detector configuration check as a fifth abstention case. That check is a provider-configuration control rather than an input, so the restated profile declares the four invalid inputs. The model and preprocessing digests are the identities recorded for the 2026-11-04 reference run.

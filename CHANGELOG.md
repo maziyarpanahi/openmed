@@ -34,6 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   provider's model and preprocessing digests; `report.check(metadata)` reports
   a changed digest as invalid, and `openmed vlm-qualify --json` runs the same
   check from a case manifest (#5029).
+- `run_qualified_vlm` withholds VLM drafts unless a qualification report
+  matching the provider's digests and the task family admits it, returning a
+  `provider_unqualified` abstention before inference otherwise. Wellness-tier
+  tasks accept a `wellness` or `research` opt-out and Borderline-tier tasks a
+  `research` opt-out; Medical Device-tier tasks always need a report, and every
+  opt-out is recorded in the result's `qualification` metadata (#5030).
 
 ## [4.3.0] - 2026-12-29
 

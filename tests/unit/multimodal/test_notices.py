@@ -291,6 +291,7 @@ DECLARED_NOTICE_TYPES = {
     "vision.dicom.series_sampler.SampledSeriesInference": NoticeKind.VISUAL_DESCRIPTION,
     "vision.pathology.tile_provenance.SlideAggregation": NoticeKind.MEASUREMENT,
     "vision.providers.base.VLMResult": NoticeKind.VISUAL_DESCRIPTION,
+    "vision.providers.qualification.AdmittedVLMResult": NoticeKind.VISUAL_DESCRIPTION,
     "vision.safety.quality_gate.QualityReport": NoticeKind.VISUAL_DESCRIPTION,
 }
 
@@ -734,6 +735,9 @@ vision.providers.base.RuntimeMetadata
 vision.providers.base.VLMRequest
 vision.providers.base.VisualEvidence
 vision.providers.local_assets.LocalVLMAssets
+vision.providers.qualification.QualificationOptOut
+vision.providers.qualification.VLMAdmission
+vision.providers.qualification.VLMTask
 vision.runtime.resource_planner.DeviceTier
 vision.runtime.resource_planner.PreprocessingPlan
 vision.runtime.resource_planner.TierCandidate
