@@ -3368,6 +3368,244 @@ public final class com/openmed/openmedkit/export/DocumentRedactionRequest {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/openmed/openmedkit/generative/GroundedAbstention {
+	public static final field Companion Lcom/openmed/openmedkit/generative/GroundedAbstention$Companion;
+	public static final field LATEST_SCHEMA_VERSION I
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lcom/openmed/openmedkit/generative/GroundedAbstention;
+	public static synthetic fun copy$default (Lcom/openmed/openmedkit/generative/GroundedAbstention;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openmed/openmedkit/generative/GroundedAbstention;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Ljava/lang/String;
+	public final fun getSchemaVersion ()I
+	public final fun getStage ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/generative/GroundedAbstention$Companion {
+}
+
+public final class com/openmed/openmedkit/generative/GroundedBox {
+	public fun <init> (IIII)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun copy (IIII)Lcom/openmed/openmedkit/generative/GroundedBox;
+	public static synthetic fun copy$default (Lcom/openmed/openmedkit/generative/GroundedBox;IIIIILjava/lang/Object;)Lcom/openmed/openmedkit/generative/GroundedBox;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getX0 ()I
+	public final fun getX1 ()I
+	public final fun getY0 ()I
+	public final fun getY1 ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/generative/GroundedClaim {
+	public static final field Companion Lcom/openmed/openmedkit/generative/GroundedClaim$Companion;
+	public static final field MAX_TEXT_SCALARS I
+	public fun <init> (Ljava/lang/String;Ljava/util/List;)V
+	public fun <init> (Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/generative/GroundedClaim$Support;)V
+	public fun <init> (Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/generative/GroundedClaim$Support;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Lcom/openmed/openmedkit/generative/GroundedClaim$Support;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getClaimClass ()Ljava/lang/String;
+	public final fun getClaimDigest ()Ljava/lang/String;
+	public final fun getEvidence ()Ljava/util/List;
+	public final fun getSupport ()Lcom/openmed/openmedkit/generative/GroundedClaim$Support;
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/generative/GroundedClaim$Companion {
+}
+
+public final class com/openmed/openmedkit/generative/GroundedClaim$Support : java/lang/Enum {
+	public static final field CONTRADICTED Lcom/openmed/openmedkit/generative/GroundedClaim$Support;
+	public static final field SUPPORTED Lcom/openmed/openmedkit/generative/GroundedClaim$Support;
+	public static final field UNRESOLVED Lcom/openmed/openmedkit/generative/GroundedClaim$Support;
+	public static final field UNVERIFIED Lcom/openmed/openmedkit/generative/GroundedClaim$Support;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWireName ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/GroundedClaim$Support;
+	public static fun values ()[Lcom/openmed/openmedkit/generative/GroundedClaim$Support;
+}
+
+public final class com/openmed/openmedkit/generative/GroundedEvidence {
+	public static final field Companion Lcom/openmed/openmedkit/generative/GroundedEvidence$Companion;
+	public final fun coveredText (Ljava/lang/String;)Ljava/lang/String;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBox ()Lcom/openmed/openmedkit/generative/GroundedBox;
+	public final fun getDigest ()Ljava/lang/String;
+	public final fun getEnd ()Ljava/lang/Long;
+	public final fun getEvidenceSchema ()Ljava/lang/String;
+	public final fun getEvidenceType ()Ljava/lang/String;
+	public final fun getKind ()Lcom/openmed/openmedkit/generative/GroundedEvidence$Kind;
+	public final fun getLocator ()Ljava/lang/String;
+	public final fun getMediaType ()Ljava/lang/String;
+	public final fun getStart ()Ljava/lang/Long;
+	public fun hashCode ()I
+	public static final fun imageRegion (Lcom/openmed/openmedkit/generative/GroundingSource;Lcom/openmed/openmedkit/generative/GroundedBox;)Lcom/openmed/openmedkit/generative/GroundedEvidence;
+	public static final fun textSpan (Ljava/lang/String;JJ)Lcom/openmed/openmedkit/generative/GroundedEvidence;
+	public static final fun textSpan (Ljava/lang/String;JJLcom/openmed/openmedkit/generative/GroundingSource;)Lcom/openmed/openmedkit/generative/GroundedEvidence;
+	public fun toString ()Ljava/lang/String;
+	public final fun utf16Span (Ljava/lang/String;)Lcom/openmed/openmedkit/Utf16Span;
+}
+
+public final class com/openmed/openmedkit/generative/GroundedEvidence$Companion {
+	public final fun imageRegion (Lcom/openmed/openmedkit/generative/GroundingSource;Lcom/openmed/openmedkit/generative/GroundedBox;)Lcom/openmed/openmedkit/generative/GroundedEvidence;
+	public final fun textSpan (Ljava/lang/String;JJ)Lcom/openmed/openmedkit/generative/GroundedEvidence;
+	public final fun textSpan (Ljava/lang/String;JJLcom/openmed/openmedkit/generative/GroundingSource;)Lcom/openmed/openmedkit/generative/GroundedEvidence;
+	public static synthetic fun textSpan$default (Lcom/openmed/openmedkit/generative/GroundedEvidence$Companion;Ljava/lang/String;JJLcom/openmed/openmedkit/generative/GroundingSource;ILjava/lang/Object;)Lcom/openmed/openmedkit/generative/GroundedEvidence;
+}
+
+public final class com/openmed/openmedkit/generative/GroundedEvidence$Kind : java/lang/Enum {
+	public static final field DIGEST Lcom/openmed/openmedkit/generative/GroundedEvidence$Kind;
+	public static final field TEXT_SPAN Lcom/openmed/openmedkit/generative/GroundedEvidence$Kind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWireName ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/GroundedEvidence$Kind;
+	public static fun values ()[Lcom/openmed/openmedkit/generative/GroundedEvidence$Kind;
+}
+
+public final class com/openmed/openmedkit/generative/GroundedGeneration {
+	public static final field Companion Lcom/openmed/openmedkit/generative/GroundedGeneration$Companion;
+	public static final field MAX_CLAIMS I
+	public static final field MAX_DOCUMENT_BYTES I
+	public static final field MAX_EVIDENCE_PER_CLAIM I
+	public static final field MAX_NESTING_DEPTH I
+	public static final field MAX_SAFE_INTEGER J
+	public static final field REGULATORY_TIERS Ljava/util/Set;
+	public static final field SCHEMA_VERSION I
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/generative/GroundingSource;Ljava/util/List;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/generative/GroundingSource;Ljava/util/List;Ljava/util/Map;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/generative/GroundingSource;Ljava/util/List;Ljava/util/Map;Lcom/openmed/openmedkit/generative/GroundedAbstention;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/generative/GroundingSource;Ljava/util/List;Ljava/util/Map;Lcom/openmed/openmedkit/generative/GroundedAbstention;Lcom/openmed/openmedkit/generative/GroundedGeneration$Verification;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/generative/GroundingSource;Ljava/util/List;Ljava/util/Map;Lcom/openmed/openmedkit/generative/GroundedAbstention;Lcom/openmed/openmedkit/generative/GroundedGeneration$Verification;Lcom/openmed/openmedkit/safety/OpenMedDisclaimer;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/openmed/openmedkit/generative/GroundingSource;Ljava/util/List;Ljava/util/Map;Lcom/openmed/openmedkit/generative/GroundedAbstention;Lcom/openmed/openmedkit/generative/GroundedGeneration$Verification;Lcom/openmed/openmedkit/safety/OpenMedDisclaimer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public static final fun fromJson (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/GroundedGeneration;
+	public static final fun fromJson ([B)Lcom/openmed/openmedkit/generative/GroundedGeneration;
+	public final fun getAbstention ()Lcom/openmed/openmedkit/generative/GroundedAbstention;
+	public final fun getCapability ()Ljava/lang/String;
+	public final fun getClaims ()Ljava/util/List;
+	public final fun getEnvelopeDigest ()Ljava/lang/String;
+	public final fun getNotice ()Lcom/openmed/openmedkit/safety/OpenMedDisclaimer;
+	public final fun getRegulatoryTier ()Ljava/lang/String;
+	public final fun getReleased ()Z
+	public final fun getReviewRequired ()Z
+	public final fun getSource ()Lcom/openmed/openmedkit/generative/GroundingSource;
+	public final fun getVerification ()Lcom/openmed/openmedkit/generative/GroundedGeneration$Verification;
+	public final fun getWithheld ()Ljava/util/Map;
+	public final fun getWithheldTotal ()J
+	public fun hashCode ()I
+	public final fun toJson ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/generative/GroundedGeneration$Companion {
+	public final fun fromJson (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/GroundedGeneration;
+	public final fun fromJson ([B)Lcom/openmed/openmedkit/generative/GroundedGeneration;
+}
+
+public final class com/openmed/openmedkit/generative/GroundedGeneration$Verification : java/lang/Enum {
+	public static final field LOCAL_NLI Lcom/openmed/openmedkit/generative/GroundedGeneration$Verification;
+	public static final field NONE Lcom/openmed/openmedkit/generative/GroundedGeneration$Verification;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWireName ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/GroundedGeneration$Verification;
+	public static fun values ()[Lcom/openmed/openmedkit/generative/GroundedGeneration$Verification;
+}
+
+public final class com/openmed/openmedkit/generative/GroundedGeneration$WithheldReason : java/lang/Enum {
+	public static final field CONTRADICTED Lcom/openmed/openmedkit/generative/GroundedGeneration$WithheldReason;
+	public static final field FOREIGN_SOURCE Lcom/openmed/openmedkit/generative/GroundedGeneration$WithheldReason;
+	public static final field QUOTE_AMBIGUOUS Lcom/openmed/openmedkit/generative/GroundedGeneration$WithheldReason;
+	public static final field QUOTE_NOT_FOUND Lcom/openmed/openmedkit/generative/GroundedGeneration$WithheldReason;
+	public static final field UNCITED Lcom/openmed/openmedkit/generative/GroundedGeneration$WithheldReason;
+	public static final field UNRESOLVED Lcom/openmed/openmedkit/generative/GroundedGeneration$WithheldReason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWireName ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/GroundedGeneration$WithheldReason;
+	public static fun values ()[Lcom/openmed/openmedkit/generative/GroundedGeneration$WithheldReason;
+}
+
+public final class com/openmed/openmedkit/generative/GroundedGenerationError : java/lang/Enum {
+	public static final field ABSTENTION_INVALID Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field ABSTENTION_REQUIRED Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field ABSTENTION_WITH_CLAIMS Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field CAPABILITY_INVALID Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field CLAIMS_INVALID Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field CLAIM_INVALID Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field CLAIM_LIMIT_EXCEEDED Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field CLAIM_TEXT_INVALID Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field CLAIM_UNBOUND Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field EVIDENCE_INVALID Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field EVIDENCE_LIMIT_EXCEEDED Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field FIELD_MISSING Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field FIELD_NULL Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field FIELD_UNKNOWN Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field NOTICE_INVALID Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field RECORD_INVALID Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field REFERENCE_FOREIGN_SOURCE Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field REFERENCE_KIND_MISMATCH Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field REFERENCE_MISMATCH Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field REFERENCE_OUT_OF_BOUNDS Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field REGULATORY_TIER_INVALID Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field REVIEW_REQUIRED Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field SCHEMA_VERSION_UNSUPPORTED Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field SOURCE_INVALID Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field SUPPORT_INVALID Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field VERIFICATION_INVALID Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static final field WITHHELD_INVALID Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public final fun getCode ()Ljava/lang/String;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public static fun values ()[Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+}
+
+public final class com/openmed/openmedkit/generative/GroundedGenerationException : java/lang/IllegalArgumentException, com/openmed/openmedkit/OpenMedCodedError {
+	public fun <init> (Lcom/openmed/openmedkit/generative/GroundedGenerationError;)V
+	public final fun getError ()Lcom/openmed/openmedkit/generative/GroundedGenerationError;
+	public fun getErrorCode ()Lcom/openmed/openmedkit/OpenMedErrorCode;
+}
+
+public final class com/openmed/openmedkit/generative/GroundingSource {
+	public static final field Companion Lcom/openmed/openmedkit/generative/GroundingSource$Companion;
+	public static final field IMAGE_MEDIA_TYPES Ljava/util/Set;
+	public static final field MAX_IMAGE_EDGE I
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDigest ()Ljava/lang/String;
+	public final fun getHeight ()Ljava/lang/Integer;
+	public final fun getKind ()Lcom/openmed/openmedkit/generative/GroundingSource$Kind;
+	public final fun getLength ()Ljava/lang/Long;
+	public final fun getLocator ()Ljava/lang/String;
+	public final fun getMediaType ()Ljava/lang/String;
+	public final fun getWidth ()Ljava/lang/Integer;
+	public fun hashCode ()I
+	public static final fun image (Ljava/lang/String;IILjava/lang/String;)Lcom/openmed/openmedkit/generative/GroundingSource;
+	public static final fun text (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/GroundingSource;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/generative/GroundingSource$Companion {
+	public final fun image (Ljava/lang/String;IILjava/lang/String;)Lcom/openmed/openmedkit/generative/GroundingSource;
+	public final fun text (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/GroundingSource;
+}
+
+public final class com/openmed/openmedkit/generative/GroundingSource$Kind : java/lang/Enum {
+	public static final field IMAGE Lcom/openmed/openmedkit/generative/GroundingSource$Kind;
+	public static final field TEXT Lcom/openmed/openmedkit/generative/GroundingSource$Kind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWireName ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/GroundingSource$Kind;
+	public static fun values ()[Lcom/openmed/openmedkit/generative/GroundingSource$Kind;
+}
+
 public final class com/openmed/openmedkit/intake/BitmapDocumentImageSource : com/openmed/openmedkit/intake/DocumentImageSource {
 	public fun <init> ()V
 	public fun load (Landroid/content/Context;Landroid/net/Uri;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

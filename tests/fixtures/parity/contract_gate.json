@@ -485,8 +485,10 @@
           ]
         },
         "kotlin": {
-          "status": "not_applicable",
-          "reason": "Android has no grounded-generation envelope parser yet."
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/parity/GroundedGenerationParityTest.kt"
+          ]
         },
         "web": {
           "status": "not_applicable",

@@ -776,6 +776,53 @@ Dutch BSN, Chinese resident ID and Canadian SIN checks read only the ASCII
 digits 0-9, as Python does, so Arabic-Indic, fullwidth and other non-ASCII
 digits never count toward them. `IdentifierValidatorParityTest` replays that fixture.
 
+## Grounded-generation envelopes
+
+`com.openmed.openmedkit.generative.GroundedGeneration` is the Kotlin form of
+the Python [grounded-generation envelope](clinical/grounded-generation.md)
+and of Swift `OpenMedGroundedGeneration`. It parses and builds the same
+value-free JSON: released claims bound to Unicode-scalar text spans or image
+regions in one source, withheld-claim counts, an abstention record when
+nothing is released, the regulatory tier and its published notice, and
+`reviewRequired`, which is always true.
+
+```kotlin
+val envelope = GroundedGeneration.fromJson(envelopeJson)
+for (claim in envelope.claims) {
+    for (reference in claim.evidence) {
+        if (reference.kind != GroundedEvidence.Kind.TEXT_SPAN) continue
+        val quote = reference.coveredText(sourceText)
+        val range = reference.utf16Span(sourceText) // for Spannable and TextView
+        // Show `quote` and highlight `range` for reviewer confirmation.
+    }
+}
+val canonical = envelope.toJson() // byte-identical to Python to_json()
+```
+
+`fromJson` applies the Python checks in the same order and throws
+`GroundedGenerationException` with the Python reason code in `error.code`:
+duplicate keys, fractions, unknown, missing or `null` members, offsets past
+the declared source length, references into another source and claims
+released without evidence are all refused. Offsets are `Long` Unicode scalar
+offsets; `coveredText` and `utf16Span` convert them with
+`UnicodeOffsetContract` after checking that the text is the referenced source,
+and fail with `reference_mismatch` otherwise.
+
+To build an envelope on device, describe the source with
+`GroundingSource.text(text)` or `GroundingSource.image(digest, width, height,
+mediaType)`, create references with `GroundedEvidence.textSpan(text, start,
+end)` or `GroundedEvidence.imageRegion(source, box)`, and pass
+`GroundedClaim(text = ..., evidence = ...)` values to the validating
+`GroundedGeneration` constructor. Claim text stays in memory: it is never
+encoded, `toString()` reports counts and support states only, and a parsed
+claim has `text == null`. Android has no shared abstention type for the
+generative reasons yet, so `GroundedAbstention` carries the stage and reason
+codes and checks them against the Python table at schema version 3.
+`GroundedGenerationParityTest` replays
+`tests/fixtures/parity/grounded_generation_v1.json`. Nothing here calls a
+model or the network, and an envelope never triggers a clinical action: every
+released claim still needs human review.
+
 ## Shared C++ runtime (libc++_shared.so)
 
 `libdjl_tokenizer.so` from `ai.djl.android:tokenizer-native` 0.33.0 links
