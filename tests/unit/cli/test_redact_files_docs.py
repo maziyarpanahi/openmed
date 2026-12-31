@@ -18,7 +18,9 @@ def _collect_error_codes(tree: ast.AST) -> set[str]:
     codes: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.keyword) and node.arg == "code":
-            if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+            if isinstance(node.value, ast.Constant) and isinstance(
+                node.value.value, str
+            ):
                 codes.add(node.value.value)
     return codes
 
@@ -35,11 +37,17 @@ def _collect_to_dict_keys(tree: ast.AST) -> set[str]:
                     for sub in ast.walk(item):
                         if isinstance(sub, ast.Dict):
                             for key in sub.keys:
-                                if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                                if isinstance(key, ast.Constant) and isinstance(
+                                    key.value, str
+                                ):
                                     keys.add(key.value)
-                        elif isinstance(sub, ast.Subscript) and isinstance(sub.ctx, ast.Store):
+                        elif isinstance(sub, ast.Subscript) and isinstance(
+                            sub.ctx, ast.Store
+                        ):
                             sl = sub.slice
-                            if isinstance(sl, ast.Constant) and isinstance(sl.value, str):
+                            if isinstance(sl, ast.Constant) and isinstance(
+                                sl.value, str
+                            ):
                                 keys.add(sl.value)
     return keys
 
