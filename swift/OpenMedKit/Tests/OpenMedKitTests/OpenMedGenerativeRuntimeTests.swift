@@ -175,8 +175,12 @@ final class OpenMedGenerativeRuntimeTests: XCTestCase {
             paused.fire()
             await resume.wait()
         }
-        let consumer = Task {
-            try await self.collect(runtime, OpenMedGenerationRequest(prompt: "structured"))
+        let consumer = Task { () -> [OpenMedGenerationEvent] in
+            var events: [OpenMedGenerationEvent] = []
+            for try await event in runtime.stream(OpenMedGenerationRequest(prompt: "structured")) {
+                events.append(event)
+            }
+            return events
         }
 
         await paused.wait()
