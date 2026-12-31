@@ -1,0 +1,1609 @@
+{
+  "envelope_schema_version": 1,
+  "error_codes": [
+    "abstention_invalid",
+    "abstention_required",
+    "abstention_with_claims",
+    "adapter_input_invalid",
+    "capability_invalid",
+    "claim_digest_mismatch",
+    "claim_invalid",
+    "claim_limit_exceeded",
+    "claim_text_invalid",
+    "claim_unbound",
+    "claims_invalid",
+    "envelope_invalid",
+    "evidence_invalid",
+    "evidence_limit_exceeded",
+    "field_missing",
+    "field_null",
+    "field_unknown",
+    "notice_invalid",
+    "record_invalid",
+    "reference_foreign_source",
+    "reference_kind_mismatch",
+    "reference_mismatch",
+    "reference_out_of_bounds",
+    "reference_unknown",
+    "regulatory_tier_invalid",
+    "regulatory_tier_missing",
+    "request_mismatch",
+    "review_required",
+    "schema_version_unsupported",
+    "source_invalid",
+    "support_invalid",
+    "task_not_supported",
+    "verification_invalid",
+    "withheld_invalid"
+  ],
+  "invalid": [
+    {
+      "code": "record_invalid",
+      "id": "json-syntax-error",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}"
+    },
+    {
+      "code": "record_invalid",
+      "id": "json-top-level-array",
+      "input_json": "[{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}]"
+    },
+    {
+      "code": "record_invalid",
+      "id": "json-trailing-data",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}} {}"
+    },
+    {
+      "code": "record_invalid",
+      "id": "json-duplicate-top-level-key",
+      "input_json": "{\"capability\":\"summarize\",\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "record_invalid",
+      "id": "json-duplicate-nested-key",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":2,\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "record_invalid",
+      "id": "json-float-number",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100.0},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "record_invalid",
+      "id": "json-exponent-number",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1e0}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "record_invalid",
+      "id": "json-nan-constant",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":NaN},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "field_unknown",
+      "id": "top-unknown-field",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"extra\":1,\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "field_missing",
+      "id": "top-missing-regulatory-tier",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "field_null",
+      "id": "top-null-regulatory-tier",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":null,\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "field_missing",
+      "id": "top-missing-withheld",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\"}"
+    },
+    {
+      "code": "claims_invalid",
+      "id": "claims-not-array",
+      "input_json": "{\"capability\":\"brief\",\"claims\":{},\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "claim_limit_exceeded",
+      "id": "claims-over-limit",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "withheld_invalid",
+      "id": "withheld-missing-reason",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "withheld_invalid",
+      "id": "withheld-unknown-reason",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"hallucinated\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "withheld_invalid",
+      "id": "withheld-negative-count",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":-1,\"unresolved\":0}}"
+    },
+    {
+      "code": "withheld_invalid",
+      "id": "withheld-boolean-count",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":true,\"unresolved\":0}}"
+    },
+    {
+      "code": "abstention_invalid",
+      "id": "abstention-not-object",
+      "input_json": "{\"abstention\":\"insufficient_evidence\",\"capability\":\"brief\",\"claims\":[],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":1,\"unresolved\":0}}"
+    },
+    {
+      "code": "abstention_invalid",
+      "id": "abstention-generative-reason-at-preflight",
+      "input_json": "{\"abstention\":{\"reason\":\"insufficient_evidence\",\"schema_version\":3,\"stage\":\"preflight\"},\"capability\":\"brief\",\"claims\":[],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":1,\"unresolved\":0}}"
+    },
+    {
+      "code": "abstention_invalid",
+      "id": "abstention-version-mismatch",
+      "input_json": "{\"abstention\":{\"reason\":\"insufficient_evidence\",\"schema_version\":1,\"stage\":\"post_process\"},\"capability\":\"brief\",\"claims\":[],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":1,\"unresolved\":0}}"
+    },
+    {
+      "code": "abstention_invalid",
+      "id": "abstention-version-newer",
+      "input_json": "{\"abstention\":{\"reason\":\"insufficient_evidence\",\"schema_version\":4,\"stage\":\"post_process\"},\"capability\":\"brief\",\"claims\":[],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":1,\"unresolved\":0}}"
+    },
+    {
+      "code": "abstention_invalid",
+      "id": "abstention-extra-field",
+      "input_json": "{\"abstention\":{\"detail\":\"stopped\",\"reason\":\"insufficient_evidence\",\"schema_version\":3,\"stage\":\"post_process\"},\"capability\":\"brief\",\"claims\":[],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":1,\"unresolved\":0}}"
+    },
+    {
+      "code": "regulatory_tier_invalid",
+      "id": "tier-not-string",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":3,\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "regulatory_tier_invalid",
+      "id": "tier-unknown",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"unknown\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "source_invalid",
+      "id": "source-not-object",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":[],\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "field_unknown",
+      "id": "source-unknown-field",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100,\"width\":10},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "field_missing",
+      "id": "source-missing-length",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\"},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "source_invalid",
+      "id": "source-kind-unsupported",
+      "input_json": "{\"capability\":\"visual_qa\",\"claims\":[{\"claim_digest\":\"sha256:3fc680b8ee56304a703c6332a12c38cb60c992d67335b37806e9891807596bcc\",\"evidence\":[{\"box\":[10,20,110,220],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}},{\"box\":[300,40,640,480],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.multimodal.visual_description.v1\",\"version_digest\":\"sha256:9aeced47b086b1116174ef9b9d7a98082d3a3d56fb409abbbdcf10ce78666d79\"},\"regulatory_tier\":\"restricted\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"height\":480,\"kind\":\"audio\",\"media_type\":\"image/png\",\"width\":640},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "source_invalid",
+      "id": "source-digest-invalid",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ABC\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "source_invalid",
+      "id": "source-length-negative",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":-1},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "source_invalid",
+      "id": "source-length-above-max-safe-integer",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":9007199254740992},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "source_invalid",
+      "id": "source-length-beyond-int64",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100000000000000000000},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "source_invalid",
+      "id": "source-length-boolean",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":true},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "source_invalid",
+      "id": "image-media-type-unsupported",
+      "input_json": "{\"capability\":\"visual_qa\",\"claims\":[{\"claim_digest\":\"sha256:3fc680b8ee56304a703c6332a12c38cb60c992d67335b37806e9891807596bcc\",\"evidence\":[{\"box\":[10,20,110,220],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}},{\"box\":[300,40,640,480],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.multimodal.visual_description.v1\",\"version_digest\":\"sha256:9aeced47b086b1116174ef9b9d7a98082d3a3d56fb409abbbdcf10ce78666d79\"},\"regulatory_tier\":\"restricted\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"height\":480,\"kind\":\"image\",\"media_type\":\"image/gif\",\"width\":640},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "source_invalid",
+      "id": "image-width-zero",
+      "input_json": "{\"capability\":\"visual_qa\",\"claims\":[{\"claim_digest\":\"sha256:3fc680b8ee56304a703c6332a12c38cb60c992d67335b37806e9891807596bcc\",\"evidence\":[{\"box\":[10,20,110,220],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}},{\"box\":[300,40,640,480],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.multimodal.visual_description.v1\",\"version_digest\":\"sha256:9aeced47b086b1116174ef9b9d7a98082d3a3d56fb409abbbdcf10ce78666d79\"},\"regulatory_tier\":\"restricted\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"height\":480,\"kind\":\"image\",\"media_type\":\"image/png\",\"width\":0},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "claim_invalid",
+      "id": "claim-not-object",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[[]],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "field_unknown",
+      "id": "claim-carries-text",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\",\"text\":\"The note says fever is denied.\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "claim_invalid",
+      "id": "claim-digest-invalid",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:00\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "claim_invalid",
+      "id": "claim-class-invalid",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_class\":\"Medication\",\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_invalid",
+      "id": "claim-evidence-not-array",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":{},\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "claim_unbound",
+      "id": "claim-evidence-empty",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_limit_exceeded",
+      "id": "claim-evidence-over-limit",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":1,\"start\":0},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":2,\"start\":1},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":3,\"start\":2},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":4,\"start\":3},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":5,\"start\":4},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":6,\"start\":5},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":7,\"start\":6},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":8,\"start\":7},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9,\"start\":8},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":10,\"start\":9},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":11,\"start\":10},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":12,\"start\":11},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":13,\"start\":12},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":14,\"start\":13},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":15,\"start\":14},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":16,\"start\":15},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":17,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":18,\"start\":17},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":19,\"start\":18},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":20,\"start\":19},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":21,\"start\":20},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":22,\"start\":21},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":23,\"start\":22},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":24,\"start\":23},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":25,\"start\":24},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":26,\"start\":25},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":27,\"start\":26},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":27},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":29,\"start\":28},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":30,\"start\":29},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":31,\"start\":30},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":32,\"start\":31},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":33,\"start\":32},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":34,\"start\":33},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":35,\"start\":34},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":36,\"start\":35},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":37,\"start\":36},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":38,\"start\":37},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":39,\"start\":38},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":40,\"start\":39},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":41,\"start\":40},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":42,\"start\":41},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":43,\"start\":42},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":44,\"start\":43},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":45,\"start\":44},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":46,\"start\":45},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":47,\"start\":46},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":48,\"start\":47},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":49,\"start\":48},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":50,\"start\":49},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":51,\"start\":50},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":52,\"start\":51},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":53,\"start\":52},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":54,\"start\":53},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":55,\"start\":54},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":56,\"start\":55},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":57,\"start\":56},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":58,\"start\":57},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":59,\"start\":58},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":60,\"start\":59},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":61,\"start\":60},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":62,\"start\":61},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":63,\"start\":62},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":64,\"start\":63},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":65,\"start\":64},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "support_invalid",
+      "id": "claim-support-unknown",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"maybe\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "support_invalid",
+      "id": "claim-support-mismatch",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"supported\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "support_invalid",
+      "id": "claim-support-contradicted-released",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_class\":\"medication\",\"claim_digest\":\"sha256:75c3ac4cbd5c678849b72c32ad03b08beea72c8e864f9c3ddb26ea0f44dd7785\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:6bf39e02999bcec2fcd14c2211b6effcfff459be7c69cda01a92c2483f0b806c\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":80,\"start\":69},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:114bb0273040bc0259d8e26b30cc24c51e086a352075f9e948ba0c4b31f0f5be\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":99,\"start\":81},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"contradicted\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"local_nli\",\"withheld\":{\"contradicted\":1,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":2,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_invalid",
+      "id": "evidence-not-object",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[\"ref\"],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "field_unknown",
+      "id": "evidence-unknown-field",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1},\"score\":1}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_invalid",
+      "id": "evidence-ref-unknown-field",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1,\"text\":\"denies fever\"}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_invalid",
+      "id": "evidence-ref-digest-invalid",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"md5:00\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_invalid",
+      "id": "evidence-ref-locator-missing",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_invalid",
+      "id": "evidence-ref-locator-null",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":null,\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_invalid",
+      "id": "evidence-start-not-before-end",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":28},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_invalid",
+      "id": "evidence-start-negative",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":-1},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_invalid",
+      "id": "evidence-end-above-max-safe-integer",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9007199254740992,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_invalid",
+      "id": "evidence-location-extra-member",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"page\":1,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_invalid",
+      "id": "evidence-type-mismatch",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"image\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_invalid",
+      "id": "evidence-box-on-text-span",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"box\":[0,0,1,1],\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_invalid",
+      "id": "evidence-image-box-missing",
+      "input_json": "{\"capability\":\"visual_qa\",\"claims\":[{\"claim_digest\":\"sha256:3fc680b8ee56304a703c6332a12c38cb60c992d67335b37806e9891807596bcc\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}},{\"box\":[300,40,640,480],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.multimodal.visual_description.v1\",\"version_digest\":\"sha256:9aeced47b086b1116174ef9b9d7a98082d3a3d56fb409abbbdcf10ce78666d79\"},\"regulatory_tier\":\"restricted\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"height\":480,\"kind\":\"image\",\"media_type\":\"image/png\",\"width\":640},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_invalid",
+      "id": "evidence-image-box-degenerate",
+      "input_json": "{\"capability\":\"visual_qa\",\"claims\":[{\"claim_digest\":\"sha256:3fc680b8ee56304a703c6332a12c38cb60c992d67335b37806e9891807596bcc\",\"evidence\":[{\"box\":[10,20,10,220],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}},{\"box\":[300,40,640,480],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.multimodal.visual_description.v1\",\"version_digest\":\"sha256:9aeced47b086b1116174ef9b9d7a98082d3a3d56fb409abbbdcf10ce78666d79\"},\"regulatory_tier\":\"restricted\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"height\":480,\"kind\":\"image\",\"media_type\":\"image/png\",\"width\":640},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "evidence_invalid",
+      "id": "evidence-image-box-not-array",
+      "input_json": "{\"capability\":\"visual_qa\",\"claims\":[{\"claim_digest\":\"sha256:3fc680b8ee56304a703c6332a12c38cb60c992d67335b37806e9891807596bcc\",\"evidence\":[{\"box\":{\"x0\":1},\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}},{\"box\":[300,40,640,480],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.multimodal.visual_description.v1\",\"version_digest\":\"sha256:9aeced47b086b1116174ef9b9d7a98082d3a3d56fb409abbbdcf10ce78666d79\"},\"regulatory_tier\":\"restricted\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"height\":480,\"kind\":\"image\",\"media_type\":\"image/png\",\"width\":640},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "reference_out_of_bounds",
+      "id": "offset-beyond-source-length",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":101,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "reference_foreign_source",
+      "id": "evidence-foreign-locator",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_145e7c4d68050ddf03adb0cb3094551409eaacff7da22c78bbb2be65487033eb\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "reference_kind_mismatch",
+      "id": "evidence-kind-mismatch-text-source",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"box\":[0,0,1,1],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"media_type\":\"image/png\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "reference_kind_mismatch",
+      "id": "evidence-kind-mismatch-image-source",
+      "input_json": "{\"capability\":\"visual_qa\",\"claims\":[{\"claim_digest\":\"sha256:3fc680b8ee56304a703c6332a12c38cb60c992d67335b37806e9891807596bcc\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"schema_version\":1}},{\"box\":[300,40,640,480],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.multimodal.visual_description.v1\",\"version_digest\":\"sha256:9aeced47b086b1116174ef9b9d7a98082d3a3d56fb409abbbdcf10ce78666d79\"},\"regulatory_tier\":\"restricted\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"height\":480,\"kind\":\"image\",\"media_type\":\"image/png\",\"width\":640},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "reference_foreign_source",
+      "id": "image-ref-digest-foreign",
+      "input_json": "{\"capability\":\"visual_qa\",\"claims\":[{\"claim_digest\":\"sha256:3fc680b8ee56304a703c6332a12c38cb60c992d67335b37806e9891807596bcc\",\"evidence\":[{\"box\":[10,20,110,220],\"ref\":{\"digest\":\"sha256:145e7c4d68050ddf03adb0cb3094551409eaacff7da22c78bbb2be65487033eb\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}},{\"box\":[300,40,640,480],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.multimodal.visual_description.v1\",\"version_digest\":\"sha256:9aeced47b086b1116174ef9b9d7a98082d3a3d56fb409abbbdcf10ce78666d79\"},\"regulatory_tier\":\"restricted\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"height\":480,\"kind\":\"image\",\"media_type\":\"image/png\",\"width\":640},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "reference_out_of_bounds",
+      "id": "image-box-beyond-width",
+      "input_json": "{\"capability\":\"visual_qa\",\"claims\":[{\"claim_digest\":\"sha256:3fc680b8ee56304a703c6332a12c38cb60c992d67335b37806e9891807596bcc\",\"evidence\":[{\"box\":[10,20,641,220],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}},{\"box\":[300,40,640,480],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.multimodal.visual_description.v1\",\"version_digest\":\"sha256:9aeced47b086b1116174ef9b9d7a98082d3a3d56fb409abbbdcf10ce78666d79\"},\"regulatory_tier\":\"restricted\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"height\":480,\"kind\":\"image\",\"media_type\":\"image/png\",\"width\":640},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "notice_invalid",
+      "id": "notice-not-object",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":\"openmed.clinical\",\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "notice_invalid",
+      "id": "notice-unknown-id",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.unpublished\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "notice_invalid",
+      "id": "notice-digest-mismatch",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:145e7c4d68050ddf03adb0cb3094551409eaacff7da22c78bbb2be65487033eb\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "notice_invalid",
+      "id": "notice-tier-mismatch",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.informational\",\"version_digest\":\"sha256:6f92c5f262c6b301c0596a4bda0391361a6f792ec3febd3f863fcab7cd164bc9\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "field_unknown",
+      "id": "notice-unknown-field",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"text\":\"For review.\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "review_required",
+      "id": "review-required-false",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":false,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "review_required",
+      "id": "review-required-integer",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":1,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "schema_version_unsupported",
+      "id": "schema-version-unsupported",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":2,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "capability_invalid",
+      "id": "capability-invalid",
+      "input_json": "{\"capability\":\"Brief Summary\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "verification_invalid",
+      "id": "verification-unknown",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"remote_nli\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "abstention_required",
+      "id": "claims-empty-without-abstention",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    },
+    {
+      "code": "abstention_with_claims",
+      "id": "claims-with-abstention",
+      "input_json": "{\"abstention\":{\"reason\":\"insufficient_evidence\",\"schema_version\":3,\"stage\":\"post_process\"},\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}"
+    }
+  ],
+  "limits": {
+    "max_claims": 256,
+    "max_evidence_per_claim": 64,
+    "max_safe_integer": 9007199254740991
+  },
+  "offset_unit": "unicode_scalar",
+  "schema": "openmed.grounded_generation_vectors",
+  "span_builds": [
+    {
+      "end": 28,
+      "expected": {
+        "digest": "sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9",
+        "locator": "src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248",
+        "ref_json": "{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}",
+        "source_digest": "sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248",
+        "source_length": 100,
+        "text": "denies fever",
+        "utf16_end": 28,
+        "utf16_start": 16,
+        "utf8_end": 28,
+        "utf8_start": 16
+      },
+      "id": "ascii",
+      "source_text": "Synthetic note: denies fever. Mild dry cough for three days. Started amoxicillin 500 mg twice daily.",
+      "start": 16
+    },
+    {
+      "end": 13,
+      "expected": {
+        "digest": "sha256:f379ccb92b9116442dc65bdc35648a85d3786b34779db7f704a901fa07b00cb6",
+        "locator": "src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15",
+        "ref_json": "{\"digest\":\"sha256:f379ccb92b9116442dc65bdc35648a85d3786b34779db7f704a901fa07b00cb6\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":13,\"start\":7},\"locator\":\"src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\",\"schema_version\":1}",
+        "source_digest": "sha256:a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15",
+        "source_length": 64,
+        "text": "stable",
+        "utf16_end": 14,
+        "utf16_start": 8,
+        "utf8_end": 16,
+        "utf8_start": 10
+      },
+      "id": "after-emoji",
+      "source_text": "Mood 🙂 stable. Rash 𠮷 on forearm. Score 𝐀𝐁 rose; cough 咳嗽 eased.",
+      "start": 7
+    },
+    {
+      "end": 6,
+      "expected": {
+        "digest": "sha256:d06f1525f791397809f9bc98682b5c13318eca4c3123433467fd4dffda44fd14",
+        "locator": "src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15",
+        "ref_json": "{\"digest\":\"sha256:d06f1525f791397809f9bc98682b5c13318eca4c3123433467fd4dffda44fd14\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":6,\"start\":5},\"locator\":\"src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\",\"schema_version\":1}",
+        "source_digest": "sha256:a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15",
+        "source_length": 64,
+        "text": "🙂",
+        "utf16_end": 7,
+        "utf16_start": 5,
+        "utf8_end": 9,
+        "utf8_start": 5
+      },
+      "id": "covers-emoji",
+      "source_text": "Mood 🙂 stable. Rash 𠮷 on forearm. Score 𝐀𝐁 rose; cough 咳嗽 eased.",
+      "start": 5
+    },
+    {
+      "end": 21,
+      "expected": {
+        "digest": "sha256:904e6f40c452b8d71f9e19f74760d37b6d53cabbf6b3ea5d1c953e2bae45b519",
+        "locator": "src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15",
+        "ref_json": "{\"digest\":\"sha256:904e6f40c452b8d71f9e19f74760d37b6d53cabbf6b3ea5d1c953e2bae45b519\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":21,\"start\":20},\"locator\":\"src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\",\"schema_version\":1}",
+        "source_digest": "sha256:a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15",
+        "source_length": 64,
+        "text": "𠮷",
+        "utf16_end": 23,
+        "utf16_start": 21,
+        "utf8_end": 27,
+        "utf8_start": 23
+      },
+      "id": "covers-cjk-extension-b",
+      "source_text": "Mood 🙂 stable. Rash 𠮷 on forearm. Score 𝐀𝐁 rose; cough 咳嗽 eased.",
+      "start": 20
+    },
+    {
+      "end": 47,
+      "expected": {
+        "digest": "sha256:295544a698849ecb10c64c65d538f572787546e560e1069c767332e188b7a73a",
+        "locator": "src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15",
+        "ref_json": "{\"digest\":\"sha256:295544a698849ecb10c64c65d538f572787546e560e1069c767332e188b7a73a\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":47,\"start\":40},\"locator\":\"src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\",\"schema_version\":1}",
+        "source_digest": "sha256:a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15",
+        "source_length": 64,
+        "text": "𝐀𝐁 rose",
+        "utf16_end": 51,
+        "utf16_start": 42,
+        "utf8_end": 59,
+        "utf8_start": 46
+      },
+      "id": "math-alphanumerics",
+      "source_text": "Mood 🙂 stable. Rash 𠮷 on forearm. Score 𝐀𝐁 rose; cough 咳嗽 eased.",
+      "start": 40
+    },
+    {
+      "end": 5,
+      "expected": {
+        "digest": "sha256:bf12767b0f2a56b2190075bae8169f656e3ce8d6357d4aff184bc6c7ea48f9f6",
+        "locator": "src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737",
+        "ref_json": "{\"digest\":\"sha256:bf12767b0f2a56b2190075bae8169f656e3ce8d6357d4aff184bc6c7ea48f9f6\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":5,\"start\":3},\"locator\":\"src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737\",\"schema_version\":1}",
+        "source_digest": "sha256:567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737",
+        "source_length": 67,
+        "text": "é",
+        "utf16_end": 5,
+        "utf16_start": 3,
+        "utf8_end": 6,
+        "utf8_start": 3
+      },
+      "id": "combining-mark",
+      "source_text": "Café visit: बुखार (fever) and حمى noted; 👩‍👩‍👧 household 🇺🇳 aware.",
+      "start": 3
+    },
+    {
+      "end": 47,
+      "expected": {
+        "digest": "sha256:81e8a05f6e8a541e34130a4f0d1e6f05319bc810f6c1df9d3f03bbb40c1fb3cc",
+        "locator": "src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737",
+        "ref_json": "{\"digest\":\"sha256:81e8a05f6e8a541e34130a4f0d1e6f05319bc810f6c1df9d3f03bbb40c1fb3cc\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":47,\"start\":42},\"locator\":\"src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737\",\"schema_version\":1}",
+        "source_digest": "sha256:567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737",
+        "source_length": 67,
+        "text": "👩‍👩‍👧",
+        "utf16_end": 50,
+        "utf16_start": 42,
+        "utf8_end": 74,
+        "utf8_start": 56
+      },
+      "id": "zwj-sequence",
+      "source_text": "Café visit: बुखार (fever) and حمى noted; 👩‍👩‍👧 household 🇺🇳 aware.",
+      "start": 42
+    },
+    {
+      "end": 60,
+      "expected": {
+        "digest": "sha256:8d84232258520ba8b7a9ddc762b48c413744b161feab6fb45958d4f4772d04e4",
+        "locator": "src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737",
+        "ref_json": "{\"digest\":\"sha256:8d84232258520ba8b7a9ddc762b48c413744b161feab6fb45958d4f4772d04e4\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":60,\"start\":58},\"locator\":\"src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737\",\"schema_version\":1}",
+        "source_digest": "sha256:567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737",
+        "source_length": 67,
+        "text": "🇺🇳",
+        "utf16_end": 65,
+        "utf16_start": 61,
+        "utf8_end": 93,
+        "utf8_start": 85
+      },
+      "id": "regional-indicators",
+      "source_text": "Café visit: बुखार (fever) and حمى noted; 👩‍👩‍👧 household 🇺🇳 aware.",
+      "start": 58
+    },
+    {
+      "end": 64,
+      "expected": {
+        "digest": "sha256:a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15",
+        "locator": "src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15",
+        "ref_json": "{\"digest\":\"sha256:a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":64,\"start\":0},\"locator\":\"src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\",\"schema_version\":1}",
+        "source_digest": "sha256:a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15",
+        "source_length": 64,
+        "text": "Mood 🙂 stable. Rash 𠮷 on forearm. Score 𝐀𝐁 rose; cough 咳嗽 eased.",
+        "utf16_end": 68,
+        "utf16_start": 0,
+        "utf8_end": 80,
+        "utf8_start": 0
+      },
+      "id": "whole-source",
+      "source_text": "Mood 🙂 stable. Rash 𠮷 on forearm. Score 𝐀𝐁 rose; cough 咳嗽 eased.",
+      "start": 0
+    },
+    {
+      "code": "reference_out_of_bounds",
+      "end": 3,
+      "id": "end-past-scalar-length",
+      "source_text": "🙂🙂",
+      "start": 0
+    },
+    {
+      "code": "reference_out_of_bounds",
+      "end": 65,
+      "id": "end-past-length-by-one",
+      "source_text": "Mood 🙂 stable. Rash 𠮷 on forearm. Score 𝐀𝐁 rose; cough 咳嗽 eased.",
+      "start": 0
+    },
+    {
+      "code": "reference_out_of_bounds",
+      "end": 5,
+      "id": "start-not-before-end",
+      "source_text": "Synthetic note: denies fever. Mild dry cough for three days. Started amoxicillin 500 mg twice daily.",
+      "start": 5
+    },
+    {
+      "code": "reference_out_of_bounds",
+      "end": 4,
+      "id": "start-negative",
+      "source_text": "Synthetic note: denies fever. Mild dry cough for three days. Started amoxicillin 500 mg twice daily.",
+      "start": -1
+    },
+    {
+      "code": "reference_out_of_bounds",
+      "end": 1,
+      "id": "empty-source",
+      "source_text": "",
+      "start": 0
+    }
+  ],
+  "support_states": [
+    "unverified",
+    "supported",
+    "contradicted",
+    "unresolved"
+  ],
+  "synthetic_only": true,
+  "update_command": "python scripts/parity/generate_grounded_generation_vectors.py --write",
+  "valid": [
+    {
+      "build": {
+        "abstention": null,
+        "capability": "brief",
+        "claims": [
+          {
+            "claim_class": null,
+            "spans": [
+              [
+                16,
+                28
+              ]
+            ],
+            "support": "unverified",
+            "text": "The note says fever is denied."
+          },
+          {
+            "claim_class": null,
+            "spans": [
+              [
+                30,
+                59
+              ]
+            ],
+            "support": "unverified",
+            "text": "A dry cough has lasted three days."
+          }
+        ],
+        "notice_id": null,
+        "regulatory_tier": "assistive_review",
+        "source": {
+          "kind": "text",
+          "text": "Synthetic note: denies fever. Mild dry cough for three days. Started amoxicillin 500 mg twice daily."
+        },
+        "verification": "none",
+        "withheld": {}
+      },
+      "canonical_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"},{\"claim_digest\":\"sha256:39dd67b3759dcf89b5a74b8fd5bfe7fe75a08fbeb6407095c8f0bcd92f235b41\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:e86f283e8501229b3ac5c913c1e476c796ef74c316f388ae8eb65bb3e700c2d8\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":59,\"start\":30},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}",
+      "envelope_digest": "sha256:0f2db3a86ae9ae08bc0b00a48671c5cdde119ef0475303ae2cbc6c74d5ea7ac4",
+      "expected": {
+        "abstention": null,
+        "capability": "brief",
+        "claim_count": 2,
+        "claims": [
+          {
+            "claim_class": null,
+            "claim_digest": "sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98",
+            "evidence": [
+              {
+                "end": 28,
+                "kind": "text_span",
+                "start": 16,
+                "text": "denies fever",
+                "utf16_end": 28,
+                "utf16_start": 16,
+                "utf8_end": 28,
+                "utf8_start": 16
+              }
+            ],
+            "support": "unverified"
+          },
+          {
+            "claim_class": null,
+            "claim_digest": "sha256:39dd67b3759dcf89b5a74b8fd5bfe7fe75a08fbeb6407095c8f0bcd92f235b41",
+            "evidence": [
+              {
+                "end": 59,
+                "kind": "text_span",
+                "start": 30,
+                "text": "Mild dry cough for three days",
+                "utf16_end": 59,
+                "utf16_start": 30,
+                "utf8_end": 59,
+                "utf8_start": 30
+              }
+            ],
+            "support": "unverified"
+          }
+        ],
+        "notice_id": "openmed.clinical",
+        "regulatory_tier": "assistive_review",
+        "released": true,
+        "source_kind": "text",
+        "source_length": 100,
+        "verification": "none",
+        "withheld": {
+          "contradicted": 0,
+          "foreign_source": 0,
+          "quote_ambiguous": 0,
+          "quote_not_found": 0,
+          "uncited": 0,
+          "unresolved": 0
+        },
+        "withheld_total": 0
+      },
+      "id": "text-two-claims-unverified",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"},{\"claim_digest\":\"sha256:39dd67b3759dcf89b5a74b8fd5bfe7fe75a08fbeb6407095c8f0bcd92f235b41\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:e86f283e8501229b3ac5c913c1e476c796ef74c316f388ae8eb65bb3e700c2d8\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":59,\"start\":30},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}",
+      "source_text": "Synthetic note: denies fever. Mild dry cough for three days. Started amoxicillin 500 mg twice daily."
+    },
+    {
+      "build": {
+        "abstention": null,
+        "capability": "brief",
+        "claims": [
+          {
+            "claim_class": "medication",
+            "spans": [
+              [
+                69,
+                80
+              ],
+              [
+                81,
+                99
+              ]
+            ],
+            "support": "supported",
+            "text": "Amoxicillin 500 mg is taken twice daily."
+          }
+        ],
+        "notice_id": null,
+        "regulatory_tier": "assistive_review",
+        "source": {
+          "kind": "text",
+          "text": "Synthetic note: denies fever. Mild dry cough for three days. Started amoxicillin 500 mg twice daily."
+        },
+        "verification": "local_nli",
+        "withheld": {
+          "contradicted": 1,
+          "uncited": 2
+        }
+      },
+      "canonical_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_class\":\"medication\",\"claim_digest\":\"sha256:75c3ac4cbd5c678849b72c32ad03b08beea72c8e864f9c3ddb26ea0f44dd7785\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:6bf39e02999bcec2fcd14c2211b6effcfff459be7c69cda01a92c2483f0b806c\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":80,\"start\":69},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:114bb0273040bc0259d8e26b30cc24c51e086a352075f9e948ba0c4b31f0f5be\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":99,\"start\":81},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"supported\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"local_nli\",\"withheld\":{\"contradicted\":1,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":2,\"unresolved\":0}}",
+      "envelope_digest": "sha256:c4ddd387a4cba3b437e968fbddf1ecc7220c46fc6a617d99ba9acc846b8a8d9c",
+      "expected": {
+        "abstention": null,
+        "capability": "brief",
+        "claim_count": 1,
+        "claims": [
+          {
+            "claim_class": "medication",
+            "claim_digest": "sha256:75c3ac4cbd5c678849b72c32ad03b08beea72c8e864f9c3ddb26ea0f44dd7785",
+            "evidence": [
+              {
+                "end": 80,
+                "kind": "text_span",
+                "start": 69,
+                "text": "amoxicillin",
+                "utf16_end": 80,
+                "utf16_start": 69,
+                "utf8_end": 80,
+                "utf8_start": 69
+              },
+              {
+                "end": 99,
+                "kind": "text_span",
+                "start": 81,
+                "text": "500 mg twice daily",
+                "utf16_end": 99,
+                "utf16_start": 81,
+                "utf8_end": 99,
+                "utf8_start": 81
+              }
+            ],
+            "support": "supported"
+          }
+        ],
+        "notice_id": "openmed.clinical",
+        "regulatory_tier": "assistive_review",
+        "released": true,
+        "source_kind": "text",
+        "source_length": 100,
+        "verification": "local_nli",
+        "withheld": {
+          "contradicted": 1,
+          "foreign_source": 0,
+          "quote_ambiguous": 0,
+          "quote_not_found": 0,
+          "uncited": 2,
+          "unresolved": 0
+        },
+        "withheld_total": 3
+      },
+      "id": "text-local-nli-supported-with-withheld",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_class\":\"medication\",\"claim_digest\":\"sha256:75c3ac4cbd5c678849b72c32ad03b08beea72c8e864f9c3ddb26ea0f44dd7785\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:6bf39e02999bcec2fcd14c2211b6effcfff459be7c69cda01a92c2483f0b806c\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":80,\"start\":69},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:114bb0273040bc0259d8e26b30cc24c51e086a352075f9e948ba0c4b31f0f5be\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":99,\"start\":81},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"supported\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"local_nli\",\"withheld\":{\"contradicted\":1,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":2,\"unresolved\":0}}",
+      "source_text": "Synthetic note: denies fever. Mild dry cough for three days. Started amoxicillin 500 mg twice daily."
+    },
+    {
+      "build": {
+        "abstention": null,
+        "capability": "generate_text",
+        "claims": [
+          {
+            "claim_class": null,
+            "spans": [
+              [
+                5,
+                13
+              ]
+            ],
+            "support": "unverified",
+            "text": "Mood is recorded as stable."
+          },
+          {
+            "claim_class": null,
+            "spans": [
+              [
+                20,
+                32
+              ]
+            ],
+            "support": "unverified",
+            "text": "A forearm rash is noted."
+          },
+          {
+            "claim_class": null,
+            "spans": [
+              [
+                40,
+                42
+              ],
+              [
+                55,
+                63
+              ]
+            ],
+            "support": "unverified",
+            "text": "The score rose and the cough eased."
+          }
+        ],
+        "notice_id": "openmed.maple",
+        "regulatory_tier": "assistive_review",
+        "source": {
+          "kind": "text",
+          "text": "Mood 🙂 stable. Rash 𠮷 on forearm. Score 𝐀𝐁 rose; cough 咳嗽 eased."
+        },
+        "verification": "none",
+        "withheld": {}
+      },
+      "canonical_json": "{\"capability\":\"generate_text\",\"claims\":[{\"claim_digest\":\"sha256:cb8e3db3f081d87c4669018a33832829fe5517623ffd7afdead9748c35e8ac77\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:52942958be535c6d75a1198dc0311bd432499df9a028c4e86221b8be402ee9f2\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":13,\"start\":5},\"locator\":\"src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\",\"schema_version\":1}}],\"support\":\"unverified\"},{\"claim_digest\":\"sha256:76c27182935eb89b74416adb1996a62d1e5beacfee8c0f7a087a45a22b15abcf\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:9cb1ab72225d17834e350204084b506097e9fbbe79e1f09453212ccefaf1c01e\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":32,\"start\":20},\"locator\":\"src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\",\"schema_version\":1}}],\"support\":\"unverified\"},{\"claim_digest\":\"sha256:eed1ef8672e269effdbe3e7d25a3192077a6cd263b8bc82051b723df7cbe968b\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:c31601d2d82d49c67bcd3b7537d0bcbb469273bea22cc124f2605b1622d71bbf\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":42,\"start\":40},\"locator\":\"src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:e8fe4948c45b2d252712b550ff041bc13daa1e3c0f30eb1ccf00b5538bc1d450\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":63,\"start\":55},\"locator\":\"src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.maple\",\"version_digest\":\"sha256:02d5c3716042f489748c9da1603c71f842f5ef84e6cc2abe2a456a9233dd2713\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\",\"kind\":\"text\",\"length\":64},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}",
+      "envelope_digest": "sha256:e5e9684ff4196e0942a0744e0b71c7865f3a8d7bd9f680ba6fd2284cb9ebd791",
+      "expected": {
+        "abstention": null,
+        "capability": "generate_text",
+        "claim_count": 3,
+        "claims": [
+          {
+            "claim_class": null,
+            "claim_digest": "sha256:cb8e3db3f081d87c4669018a33832829fe5517623ffd7afdead9748c35e8ac77",
+            "evidence": [
+              {
+                "end": 13,
+                "kind": "text_span",
+                "start": 5,
+                "text": "🙂 stable",
+                "utf16_end": 14,
+                "utf16_start": 5,
+                "utf8_end": 16,
+                "utf8_start": 5
+              }
+            ],
+            "support": "unverified"
+          },
+          {
+            "claim_class": null,
+            "claim_digest": "sha256:76c27182935eb89b74416adb1996a62d1e5beacfee8c0f7a087a45a22b15abcf",
+            "evidence": [
+              {
+                "end": 32,
+                "kind": "text_span",
+                "start": 20,
+                "text": "𠮷 on forearm",
+                "utf16_end": 34,
+                "utf16_start": 21,
+                "utf8_end": 38,
+                "utf8_start": 23
+              }
+            ],
+            "support": "unverified"
+          },
+          {
+            "claim_class": null,
+            "claim_digest": "sha256:eed1ef8672e269effdbe3e7d25a3192077a6cd263b8bc82051b723df7cbe968b",
+            "evidence": [
+              {
+                "end": 42,
+                "kind": "text_span",
+                "start": 40,
+                "text": "𝐀𝐁",
+                "utf16_end": 46,
+                "utf16_start": 42,
+                "utf8_end": 54,
+                "utf8_start": 46
+              },
+              {
+                "end": 63,
+                "kind": "text_span",
+                "start": 55,
+                "text": "咳嗽 eased",
+                "utf16_end": 67,
+                "utf16_start": 59,
+                "utf8_end": 79,
+                "utf8_start": 67
+              }
+            ],
+            "support": "unverified"
+          }
+        ],
+        "notice_id": "openmed.maple",
+        "regulatory_tier": "assistive_review",
+        "released": true,
+        "source_kind": "text",
+        "source_length": 64,
+        "verification": "none",
+        "withheld": {
+          "contradicted": 0,
+          "foreign_source": 0,
+          "quote_ambiguous": 0,
+          "quote_not_found": 0,
+          "uncited": 0,
+          "unresolved": 0
+        },
+        "withheld_total": 0
+      },
+      "id": "text-non-bmp-offsets",
+      "input_json": "{\n  \"withheld\": {\n    \"unresolved\": 0,\n    \"uncited\": 0,\n    \"quote_not_found\": 0,\n    \"quote_ambiguous\": 0,\n    \"foreign_source\": 0,\n    \"contradicted\": 0\n  },\n  \"verification\": \"none\",\n  \"source\": {\n    \"length\": 64,\n    \"kind\": \"text\",\n    \"digest\": \"sha256:a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\"\n  },\n  \"schema_version\": 1,\n  \"review_required\": true,\n  \"regulatory_tier\": \"assistive_review\",\n  \"notice\": {\n    \"version_digest\": \"sha256:02d5c3716042f489748c9da1603c71f842f5ef84e6cc2abe2a456a9233dd2713\",\n    \"notice_id\": \"openmed.maple\"\n  },\n  \"claims\": [\n    {\n      \"support\": \"unverified\",\n      \"evidence\": [\n        {\n          \"ref\": {\n            \"schema_version\": 1,\n            \"locator\": \"src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\",\n            \"location\": {\n              \"start\": 5,\n              \"end\": 13\n            },\n            \"kind\": \"text_span\",\n            \"evidence_type\": \"text\",\n            \"digest\": \"sha256:52942958be535c6d75a1198dc0311bd432499df9a028c4e86221b8be402ee9f2\"\n          }\n        }\n      ],\n      \"claim_digest\": \"sha256:cb8e3db3f081d87c4669018a33832829fe5517623ffd7afdead9748c35e8ac77\"\n    },\n    {\n      \"support\": \"unverified\",\n      \"evidence\": [\n        {\n          \"ref\": {\n            \"schema_version\": 1,\n            \"locator\": \"src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\",\n            \"location\": {\n              \"start\": 20,\n              \"end\": 32\n            },\n            \"kind\": \"text_span\",\n            \"evidence_type\": \"text\",\n            \"digest\": \"sha256:9cb1ab72225d17834e350204084b506097e9fbbe79e1f09453212ccefaf1c01e\"\n          }\n        }\n      ],\n      \"claim_digest\": \"sha256:76c27182935eb89b74416adb1996a62d1e5beacfee8c0f7a087a45a22b15abcf\"\n    },\n    {\n      \"support\": \"unverified\",\n      \"evidence\": [\n        {\n          \"ref\": {\n            \"schema_version\": 1,\n            \"locator\": \"src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\",\n            \"location\": {\n              \"start\": 40,\n              \"end\": 42\n            },\n            \"kind\": \"text_span\",\n            \"evidence_type\": \"text\",\n            \"digest\": \"sha256:c31601d2d82d49c67bcd3b7537d0bcbb469273bea22cc124f2605b1622d71bbf\"\n          }\n        },\n        {\n          \"ref\": {\n            \"schema_version\": 1,\n            \"locator\": \"src_a770505f6c523b7c5166d7f0e98b0c429e3ad70c8d2c0ab9e8233de119113c15\",\n            \"location\": {\n              \"start\": 55,\n              \"end\": 63\n            },\n            \"kind\": \"text_span\",\n            \"evidence_type\": \"text\",\n            \"digest\": \"sha256:e8fe4948c45b2d252712b550ff041bc13daa1e3c0f30eb1ccf00b5538bc1d450\"\n          }\n        }\n      ],\n      \"claim_digest\": \"sha256:eed1ef8672e269effdbe3e7d25a3192077a6cd263b8bc82051b723df7cbe968b\"\n    }\n  ],\n  \"capability\": \"generate_text\"\n}",
+      "source_text": "Mood 🙂 stable. Rash 𠮷 on forearm. Score 𝐀𝐁 rose; cough 咳嗽 eased."
+    },
+    {
+      "build": {
+        "abstention": null,
+        "capability": "generate_text",
+        "claims": [
+          {
+            "claim_class": "encounter",
+            "spans": [
+              [
+                0,
+                5
+              ]
+            ],
+            "support": "unverified",
+            "text": "A visit is recorded."
+          },
+          {
+            "claim_class": null,
+            "spans": [
+              [
+                13,
+                18
+              ],
+              [
+                31,
+                34
+              ]
+            ],
+            "support": "unverified",
+            "text": "Fever is noted in two scripts."
+          },
+          {
+            "claim_class": null,
+            "spans": [
+              [
+                42,
+                47
+              ],
+              [
+                58,
+                66
+              ]
+            ],
+            "support": "unverified",
+            "text": "The household is aware."
+          }
+        ],
+        "notice_id": null,
+        "regulatory_tier": "assistive_review",
+        "source": {
+          "kind": "text",
+          "text": "Café visit: बुखार (fever) and حمى noted; 👩‍👩‍👧 household 🇺🇳 aware."
+        },
+        "verification": "none",
+        "withheld": {}
+      },
+      "canonical_json": "{\"capability\":\"generate_text\",\"claims\":[{\"claim_class\":\"encounter\",\"claim_digest\":\"sha256:fa2ea4049852f03ca5bc6733e580f823052c621245ec8e5d158d7adc3aae2f3c\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:c42cc7a1ca08364b6fd859fa50d2454730a8236290a423373cc630da77c6d711\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":5,\"start\":0},\"locator\":\"src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737\",\"schema_version\":1}}],\"support\":\"unverified\"},{\"claim_digest\":\"sha256:5ec412eb52a33a86a18aa41fe8d81187fa65946c9ebdfca4cc7cadd9e4a53f91\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:87004fd6621d59518210dfff1f0b8bf4633600174cbaf6777ac226104452e008\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":18,\"start\":13},\"locator\":\"src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:53c660ea3135e368d7e27cf961845ab935413a6c3d9a78548baa3bd3d830c681\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":34,\"start\":31},\"locator\":\"src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737\",\"schema_version\":1}}],\"support\":\"unverified\"},{\"claim_digest\":\"sha256:15087ea17ddfca9b95dff3cdcbb86fdd551e20d404aad9eb5e290c5590fdb71b\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:81e8a05f6e8a541e34130a4f0d1e6f05319bc810f6c1df9d3f03bbb40c1fb3cc\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":47,\"start\":42},\"locator\":\"src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:5a650d13e8592c6bc5494d7f160f256f584159cd58a44df10a10ace7843cba93\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":66,\"start\":58},\"locator\":\"src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737\",\"kind\":\"text\",\"length\":67},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}",
+      "envelope_digest": "sha256:ef30cd85cfa378bda45419e4aa8ba8f9985890d1a1a9cde530cd3b3b28dbf7f3",
+      "expected": {
+        "abstention": null,
+        "capability": "generate_text",
+        "claim_count": 3,
+        "claims": [
+          {
+            "claim_class": "encounter",
+            "claim_digest": "sha256:fa2ea4049852f03ca5bc6733e580f823052c621245ec8e5d158d7adc3aae2f3c",
+            "evidence": [
+              {
+                "end": 5,
+                "kind": "text_span",
+                "start": 0,
+                "text": "Café",
+                "utf16_end": 5,
+                "utf16_start": 0,
+                "utf8_end": 6,
+                "utf8_start": 0
+              }
+            ],
+            "support": "unverified"
+          },
+          {
+            "claim_class": null,
+            "claim_digest": "sha256:5ec412eb52a33a86a18aa41fe8d81187fa65946c9ebdfca4cc7cadd9e4a53f91",
+            "evidence": [
+              {
+                "end": 18,
+                "kind": "text_span",
+                "start": 13,
+                "text": "बुखार",
+                "utf16_end": 18,
+                "utf16_start": 13,
+                "utf8_end": 29,
+                "utf8_start": 14
+              },
+              {
+                "end": 34,
+                "kind": "text_span",
+                "start": 31,
+                "text": "حمى",
+                "utf16_end": 34,
+                "utf16_start": 31,
+                "utf8_end": 48,
+                "utf8_start": 42
+              }
+            ],
+            "support": "unverified"
+          },
+          {
+            "claim_class": null,
+            "claim_digest": "sha256:15087ea17ddfca9b95dff3cdcbb86fdd551e20d404aad9eb5e290c5590fdb71b",
+            "evidence": [
+              {
+                "end": 47,
+                "kind": "text_span",
+                "start": 42,
+                "text": "👩‍👩‍👧",
+                "utf16_end": 50,
+                "utf16_start": 42,
+                "utf8_end": 74,
+                "utf8_start": 56
+              },
+              {
+                "end": 66,
+                "kind": "text_span",
+                "start": 58,
+                "text": "🇺🇳 aware",
+                "utf16_end": 71,
+                "utf16_start": 61,
+                "utf8_end": 99,
+                "utf8_start": 85
+              }
+            ],
+            "support": "unverified"
+          }
+        ],
+        "notice_id": "openmed.clinical",
+        "regulatory_tier": "assistive_review",
+        "released": true,
+        "source_kind": "text",
+        "source_length": 67,
+        "verification": "none",
+        "withheld": {
+          "contradicted": 0,
+          "foreign_source": 0,
+          "quote_ambiguous": 0,
+          "quote_not_found": 0,
+          "uncited": 0,
+          "unresolved": 0
+        },
+        "withheld_total": 0
+      },
+      "id": "text-mixed-script-offsets",
+      "input_json": "{\"capability\":\"generate_text\",\"claims\":[{\"claim_class\":\"encounter\",\"claim_digest\":\"sha256:fa2ea4049852f03ca5bc6733e580f823052c621245ec8e5d158d7adc3aae2f3c\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:c42cc7a1ca08364b6fd859fa50d2454730a8236290a423373cc630da77c6d711\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":5,\"start\":0},\"locator\":\"src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737\",\"schema_version\":1}}],\"support\":\"unverified\"},{\"claim_digest\":\"sha256:5ec412eb52a33a86a18aa41fe8d81187fa65946c9ebdfca4cc7cadd9e4a53f91\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:87004fd6621d59518210dfff1f0b8bf4633600174cbaf6777ac226104452e008\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":18,\"start\":13},\"locator\":\"src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:53c660ea3135e368d7e27cf961845ab935413a6c3d9a78548baa3bd3d830c681\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":34,\"start\":31},\"locator\":\"src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737\",\"schema_version\":1}}],\"support\":\"unverified\"},{\"claim_digest\":\"sha256:15087ea17ddfca9b95dff3cdcbb86fdd551e20d404aad9eb5e290c5590fdb71b\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:81e8a05f6e8a541e34130a4f0d1e6f05319bc810f6c1df9d3f03bbb40c1fb3cc\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":47,\"start\":42},\"locator\":\"src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:5a650d13e8592c6bc5494d7f160f256f584159cd58a44df10a10ace7843cba93\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":66,\"start\":58},\"locator\":\"src_567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:567885ca419d39d3bb0c6b9a493a12a12149eae844d7c86dce9f134aa80c7737\",\"kind\":\"text\",\"length\":67},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}",
+      "source_text": "Café visit: बुखार (fever) and حمى noted; 👩‍👩‍👧 household 🇺🇳 aware."
+    },
+    {
+      "build": {
+        "abstention": {
+          "reason": "insufficient_evidence",
+          "stage": "post_process"
+        },
+        "capability": "brief",
+        "claims": [],
+        "notice_id": null,
+        "regulatory_tier": "assistive_review",
+        "source": {
+          "kind": "text",
+          "text": "Synthetic note: denies fever. Mild dry cough for three days. Started amoxicillin 500 mg twice daily."
+        },
+        "verification": "none",
+        "withheld": {
+          "uncited": 1
+        }
+      },
+      "canonical_json": "{\"abstention\":{\"reason\":\"insufficient_evidence\",\"schema_version\":3,\"stage\":\"post_process\"},\"capability\":\"brief\",\"claims\":[],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":1,\"unresolved\":0}}",
+      "envelope_digest": "sha256:9368790525b90c2a9ceab11ebbc4a2ae389a63a7aaf1dc92088fbd37dc52e7b4",
+      "expected": {
+        "abstention": {
+          "reason": "insufficient_evidence",
+          "schema_version": 3,
+          "stage": "post_process"
+        },
+        "capability": "brief",
+        "claim_count": 0,
+        "claims": [],
+        "notice_id": "openmed.clinical",
+        "regulatory_tier": "assistive_review",
+        "released": false,
+        "source_kind": "text",
+        "source_length": 100,
+        "verification": "none",
+        "withheld": {
+          "contradicted": 0,
+          "foreign_source": 0,
+          "quote_ambiguous": 0,
+          "quote_not_found": 0,
+          "uncited": 1,
+          "unresolved": 0
+        },
+        "withheld_total": 1
+      },
+      "id": "text-abstained-insufficient-evidence",
+      "input_json": "{\"abstention\":{\"reason\":\"insufficient_evidence\",\"schema_version\":3,\"stage\":\"post_process\"},\"capability\":\"brief\",\"claims\":[],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":1,\"unresolved\":0}}",
+      "source_text": "Synthetic note: denies fever. Mild dry cough for three days. Started amoxicillin 500 mg twice daily."
+    },
+    {
+      "build": {
+        "abstention": {
+          "reason": "low_quality",
+          "stage": "inference"
+        },
+        "capability": "summarize",
+        "claims": [],
+        "notice_id": null,
+        "regulatory_tier": "informational",
+        "source": {
+          "kind": "text",
+          "text": "Synthetic note: denies fever. Mild dry cough for three days. Started amoxicillin 500 mg twice daily."
+        },
+        "verification": "none",
+        "withheld": {}
+      },
+      "canonical_json": "{\"abstention\":{\"reason\":\"low_quality\",\"schema_version\":1,\"stage\":\"inference\"},\"capability\":\"summarize\",\"claims\":[],\"notice\":{\"notice_id\":\"openmed.informational\",\"version_digest\":\"sha256:6f92c5f262c6b301c0596a4bda0391361a6f792ec3febd3f863fcab7cd164bc9\"},\"regulatory_tier\":\"informational\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}",
+      "envelope_digest": "sha256:66e9a6cbb6bf0985659e2d8b75486e9c02abea424867a01410aefb9f3d5231e4",
+      "expected": {
+        "abstention": {
+          "reason": "low_quality",
+          "schema_version": 1,
+          "stage": "inference"
+        },
+        "capability": "summarize",
+        "claim_count": 0,
+        "claims": [],
+        "notice_id": "openmed.informational",
+        "regulatory_tier": "informational",
+        "released": false,
+        "source_kind": "text",
+        "source_length": 100,
+        "verification": "none",
+        "withheld": {
+          "contradicted": 0,
+          "foreign_source": 0,
+          "quote_ambiguous": 0,
+          "quote_not_found": 0,
+          "uncited": 0,
+          "unresolved": 0
+        },
+        "withheld_total": 0
+      },
+      "id": "text-abstained-legacy-reason",
+      "input_json": "{\"abstention\":{\"reason\":\"low_quality\",\"schema_version\":1,\"stage\":\"inference\"},\"capability\":\"summarize\",\"claims\":[],\"notice\":{\"notice_id\":\"openmed.informational\",\"version_digest\":\"sha256:6f92c5f262c6b301c0596a4bda0391361a6f792ec3febd3f863fcab7cd164bc9\"},\"regulatory_tier\":\"informational\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}",
+      "source_text": "Synthetic note: denies fever. Mild dry cough for three days. Started amoxicillin 500 mg twice daily."
+    },
+    {
+      "build": {
+        "abstention": {
+          "reason": "unsupported_claim",
+          "stage": "inference"
+        },
+        "capability": "brief",
+        "claims": [],
+        "notice_id": null,
+        "regulatory_tier": "assistive_review",
+        "source": {
+          "kind": "text",
+          "text": ""
+        },
+        "verification": "none",
+        "withheld": {
+          "quote_not_found": 3
+        }
+      },
+      "canonical_json": "{\"abstention\":{\"reason\":\"unsupported_claim\",\"schema_version\":3,\"stage\":\"inference\"},\"capability\":\"brief\",\"claims\":[],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"kind\":\"text\",\"length\":0},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":3,\"uncited\":0,\"unresolved\":0}}",
+      "envelope_digest": "sha256:562c9cf8ff35df71d6acebe9b462531d482014f423de8f9aecd3915ab3e43d2f",
+      "expected": {
+        "abstention": {
+          "reason": "unsupported_claim",
+          "schema_version": 3,
+          "stage": "inference"
+        },
+        "capability": "brief",
+        "claim_count": 0,
+        "claims": [],
+        "notice_id": "openmed.clinical",
+        "regulatory_tier": "assistive_review",
+        "released": false,
+        "source_kind": "text",
+        "source_length": 0,
+        "verification": "none",
+        "withheld": {
+          "contradicted": 0,
+          "foreign_source": 0,
+          "quote_ambiguous": 0,
+          "quote_not_found": 3,
+          "uncited": 0,
+          "unresolved": 0
+        },
+        "withheld_total": 3
+      },
+      "id": "text-empty-source-abstained",
+      "input_json": "{\"abstention\":{\"reason\":\"unsupported_claim\",\"schema_version\":3,\"stage\":\"inference\"},\"capability\":\"brief\",\"claims\":[],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"kind\":\"text\",\"length\":0},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":3,\"uncited\":0,\"unresolved\":0}}",
+      "source_text": ""
+    },
+    {
+      "build": {
+        "abstention": null,
+        "capability": "visual_qa",
+        "claims": [
+          {
+            "boxes": [
+              [
+                10,
+                20,
+                110,
+                220
+              ],
+              [
+                300,
+                40,
+                640,
+                480
+              ]
+            ],
+            "claim_class": null,
+            "support": "unverified",
+            "text": "A bandage is visible on the left forearm."
+          }
+        ],
+        "notice_id": "openmed.multimodal.visual_description.v1",
+        "regulatory_tier": "restricted",
+        "source": {
+          "digest": "sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9",
+          "height": 480,
+          "kind": "image",
+          "media_type": "image/png",
+          "width": 640
+        },
+        "verification": "none",
+        "withheld": {}
+      },
+      "canonical_json": "{\"capability\":\"visual_qa\",\"claims\":[{\"claim_digest\":\"sha256:3fc680b8ee56304a703c6332a12c38cb60c992d67335b37806e9891807596bcc\",\"evidence\":[{\"box\":[10,20,110,220],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}},{\"box\":[300,40,640,480],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.multimodal.visual_description.v1\",\"version_digest\":\"sha256:9aeced47b086b1116174ef9b9d7a98082d3a3d56fb409abbbdcf10ce78666d79\"},\"regulatory_tier\":\"restricted\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"height\":480,\"kind\":\"image\",\"media_type\":\"image/png\",\"width\":640},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}",
+      "envelope_digest": "sha256:cb1d26e0b246b534dc2d8e95ae6e2143f3109fa080ede32767bd5061a1168ad4",
+      "expected": {
+        "abstention": null,
+        "capability": "visual_qa",
+        "claim_count": 1,
+        "claims": [
+          {
+            "claim_class": null,
+            "claim_digest": "sha256:3fc680b8ee56304a703c6332a12c38cb60c992d67335b37806e9891807596bcc",
+            "evidence": [
+              {
+                "box": [
+                  10,
+                  20,
+                  110,
+                  220
+                ],
+                "kind": "digest"
+              },
+              {
+                "box": [
+                  300,
+                  40,
+                  640,
+                  480
+                ],
+                "kind": "digest"
+              }
+            ],
+            "support": "unverified"
+          }
+        ],
+        "notice_id": "openmed.multimodal.visual_description.v1",
+        "regulatory_tier": "restricted",
+        "released": true,
+        "source_kind": "image",
+        "source_length": null,
+        "verification": "none",
+        "withheld": {
+          "contradicted": 0,
+          "foreign_source": 0,
+          "quote_ambiguous": 0,
+          "quote_not_found": 0,
+          "uncited": 0,
+          "unresolved": 0
+        },
+        "withheld_total": 0
+      },
+      "id": "image-region-claim",
+      "input_json": "{\"capability\":\"visual_qa\",\"claims\":[{\"claim_digest\":\"sha256:3fc680b8ee56304a703c6332a12c38cb60c992d67335b37806e9891807596bcc\",\"evidence\":[{\"box\":[10,20,110,220],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}},{\"box\":[300,40,640,480],\"ref\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"evidence_type\":\"image\",\"kind\":\"digest\",\"locator\":\"src_8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"media_type\":\"image/png\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.multimodal.visual_description.v1\",\"version_digest\":\"sha256:9aeced47b086b1116174ef9b9d7a98082d3a3d56fb409abbbdcf10ce78666d79\"},\"regulatory_tier\":\"restricted\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"height\":480,\"kind\":\"image\",\"media_type\":\"image/png\",\"width\":640},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}",
+      "source_text": null
+    },
+    {
+      "build": {
+        "abstention": {
+          "reason": "insufficient_evidence",
+          "stage": "post_process"
+        },
+        "capability": "visual_qa",
+        "claims": [],
+        "notice_id": null,
+        "regulatory_tier": "restricted",
+        "source": {
+          "digest": "sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9",
+          "height": 480,
+          "kind": "image",
+          "media_type": "image/png",
+          "width": 640
+        },
+        "verification": "none",
+        "withheld": {
+          "uncited": 1
+        }
+      },
+      "canonical_json": "{\"abstention\":{\"reason\":\"insufficient_evidence\",\"schema_version\":3,\"stage\":\"post_process\"},\"capability\":\"visual_qa\",\"claims\":[],\"notice\":{\"notice_id\":\"openmed.restricted\",\"version_digest\":\"sha256:fa1788f696f18cdd80866d9c9132fa2e799bd7ffe353493c52034396b954cdad\"},\"regulatory_tier\":\"restricted\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"height\":480,\"kind\":\"image\",\"media_type\":\"image/png\",\"width\":640},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":1,\"unresolved\":0}}",
+      "envelope_digest": "sha256:5a794315590fcda50f02b06ab4253ee7c8faf6138803bc6eef00c7661bfe20a6",
+      "expected": {
+        "abstention": {
+          "reason": "insufficient_evidence",
+          "schema_version": 3,
+          "stage": "post_process"
+        },
+        "capability": "visual_qa",
+        "claim_count": 0,
+        "claims": [],
+        "notice_id": "openmed.restricted",
+        "regulatory_tier": "restricted",
+        "released": false,
+        "source_kind": "image",
+        "source_length": null,
+        "verification": "none",
+        "withheld": {
+          "contradicted": 0,
+          "foreign_source": 0,
+          "quote_ambiguous": 0,
+          "quote_not_found": 0,
+          "uncited": 1,
+          "unresolved": 0
+        },
+        "withheld_total": 1
+      },
+      "id": "image-abstained",
+      "input_json": "{\"abstention\":{\"reason\":\"insufficient_evidence\",\"schema_version\":3,\"stage\":\"post_process\"},\"capability\":\"visual_qa\",\"claims\":[],\"notice\":{\"notice_id\":\"openmed.restricted\",\"version_digest\":\"sha256:fa1788f696f18cdd80866d9c9132fa2e799bd7ffe353493c52034396b954cdad\"},\"regulatory_tier\":\"restricted\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:8cb7dce53446f667242ec858bfc5caf8753dbea4a1bb25c2e0427b7721c768b9\",\"height\":480,\"kind\":\"image\",\"media_type\":\"image/png\",\"width\":640},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":1,\"unresolved\":0}}",
+      "source_text": null
+    },
+    {
+      "build": null,
+      "canonical_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"},{\"claim_digest\":\"sha256:39dd67b3759dcf89b5a74b8fd5bfe7fe75a08fbeb6407095c8f0bcd92f235b41\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:e86f283e8501229b3ac5c913c1e476c796ef74c316f388ae8eb65bb3e700c2d8\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":59,\"start\":30},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}",
+      "envelope_digest": "sha256:0f2db3a86ae9ae08bc0b00a48671c5cdde119ef0475303ae2cbc6c74d5ea7ac4",
+      "expected": {
+        "abstention": null,
+        "capability": "brief",
+        "claim_count": 2,
+        "claims": [
+          {
+            "claim_class": null,
+            "claim_digest": "sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98",
+            "evidence": [
+              {
+                "end": 28,
+                "kind": "text_span",
+                "start": 16,
+                "text": "denies fever",
+                "utf16_end": 28,
+                "utf16_start": 16,
+                "utf8_end": 28,
+                "utf8_start": 16
+              }
+            ],
+            "support": "unverified"
+          },
+          {
+            "claim_class": null,
+            "claim_digest": "sha256:39dd67b3759dcf89b5a74b8fd5bfe7fe75a08fbeb6407095c8f0bcd92f235b41",
+            "evidence": [
+              {
+                "end": 59,
+                "kind": "text_span",
+                "start": 30,
+                "text": "Mild dry cough for three days",
+                "utf16_end": 59,
+                "utf16_start": 30,
+                "utf8_end": 59,
+                "utf8_start": 30
+              }
+            ],
+            "support": "unverified"
+          }
+        ],
+        "notice_id": "openmed.clinical",
+        "regulatory_tier": "assistive_review",
+        "released": true,
+        "source_kind": "text",
+        "source_length": 100,
+        "verification": "none",
+        "withheld": {
+          "contradicted": 0,
+          "foreign_source": 0,
+          "quote_ambiguous": 0,
+          "quote_not_found": 0,
+          "uncited": 0,
+          "unresolved": 0
+        },
+        "withheld_total": 0
+      },
+      "id": "text-duplicate-evidence-collapsed",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}},{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"},{\"claim_digest\":\"sha256:39dd67b3759dcf89b5a74b8fd5bfe7fe75a08fbeb6407095c8f0bcd92f235b41\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:e86f283e8501229b3ac5c913c1e476c796ef74c316f388ae8eb65bb3e700c2d8\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":59,\"start\":30},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}",
+      "source_text": "Synthetic note: denies fever. Mild dry cough for three days. Started amoxicillin 500 mg twice daily."
+    },
+    {
+      "build": null,
+      "canonical_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"},{\"claim_digest\":\"sha256:39dd67b3759dcf89b5a74b8fd5bfe7fe75a08fbeb6407095c8f0bcd92f235b41\",\"evidence\":[{\"ref\":{\"digest\":\"hmac-sha256:06bb7071cda70bb0771dd3c24718b1a0a5406d281b7f70c165c22e8e3f18edb8\",\"evidence_schema\":\"openmed.synthetic_note.v1\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":59,\"start\":30},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"media_type\":\"text/plain\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}",
+      "envelope_digest": "sha256:e6cb5069fc514bfaf126adaabdab8e135bb150cd3ed1cb8d3fed7bcdab6b71c0",
+      "expected": {
+        "abstention": null,
+        "capability": "brief",
+        "claim_count": 2,
+        "claims": [
+          {
+            "claim_class": null,
+            "claim_digest": "sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98",
+            "evidence": [
+              {
+                "end": 28,
+                "kind": "text_span",
+                "start": 16,
+                "text": "denies fever",
+                "utf16_end": 28,
+                "utf16_start": 16,
+                "utf8_end": 28,
+                "utf8_start": 16
+              }
+            ],
+            "support": "unverified"
+          },
+          {
+            "claim_class": null,
+            "claim_digest": "sha256:39dd67b3759dcf89b5a74b8fd5bfe7fe75a08fbeb6407095c8f0bcd92f235b41",
+            "evidence": [
+              {
+                "end": 59,
+                "kind": "text_span",
+                "start": 30,
+                "text": "Mild dry cough for three days",
+                "utf16_end": 59,
+                "utf16_start": 30,
+                "utf8_end": 59,
+                "utf8_start": 30
+              }
+            ],
+            "support": "unverified"
+          }
+        ],
+        "notice_id": "openmed.clinical",
+        "regulatory_tier": "assistive_review",
+        "released": true,
+        "source_kind": "text",
+        "source_length": 100,
+        "verification": "none",
+        "withheld": {
+          "contradicted": 0,
+          "foreign_source": 0,
+          "quote_ambiguous": 0,
+          "quote_not_found": 0,
+          "uncited": 0,
+          "unresolved": 0
+        },
+        "withheld_total": 0
+      },
+      "id": "text-ref-optional-members",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":28,\"start\":16},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"},{\"claim_digest\":\"sha256:39dd67b3759dcf89b5a74b8fd5bfe7fe75a08fbeb6407095c8f0bcd92f235b41\",\"evidence\":[{\"ref\":{\"digest\":\"hmac-sha256:06bb7071cda70bb0771dd3c24718b1a0a5406d281b7f70c165c22e8e3f18edb8\",\"evidence_schema\":\"openmed.synthetic_note.v1\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":59,\"start\":30},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"media_type\":\"text/plain\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":100},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}",
+      "source_text": "Synthetic note: denies fever. Mild dry cough for three days. Started amoxicillin 500 mg twice daily."
+    },
+    {
+      "build": null,
+      "canonical_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9007199254740991,\"start\":9007199254740990},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":9007199254740991},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}",
+      "envelope_digest": "sha256:1f6dbdd00ff5f4a05336a10d4c8ff1c4342f350d1e828ce1afbc35a81788cdf5",
+      "expected": {
+        "abstention": null,
+        "capability": "brief",
+        "claim_count": 1,
+        "claims": [
+          {
+            "claim_class": null,
+            "claim_digest": "sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98",
+            "evidence": [
+              {
+                "end": 9007199254740991,
+                "kind": "text_span",
+                "start": 9007199254740990
+              }
+            ],
+            "support": "unverified"
+          }
+        ],
+        "notice_id": "openmed.clinical",
+        "regulatory_tier": "assistive_review",
+        "released": true,
+        "source_kind": "text",
+        "source_length": 9007199254740991,
+        "verification": "none",
+        "withheld": {
+          "contradicted": 0,
+          "foreign_source": 0,
+          "quote_ambiguous": 0,
+          "quote_not_found": 0,
+          "uncited": 0,
+          "unresolved": 0
+        },
+        "withheld_total": 0
+      },
+      "id": "text-max-safe-integer-offsets",
+      "input_json": "{\"capability\":\"brief\",\"claims\":[{\"claim_digest\":\"sha256:61c0eda6f000b65549e6a56ade335223325166c874a733d79a7f793f3ba37b98\",\"evidence\":[{\"ref\":{\"digest\":\"sha256:ba6158316cb169f047939fc14a75ac284865da088eebe2004ee1f90ae36e68a9\",\"evidence_type\":\"text\",\"kind\":\"text_span\",\"location\":{\"end\":9007199254740991,\"start\":9007199254740990},\"locator\":\"src_ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"schema_version\":1}}],\"support\":\"unverified\"}],\"notice\":{\"notice_id\":\"openmed.clinical\",\"version_digest\":\"sha256:81a2c40b9c512914075b36c4e88bbe9be9018b712fc8279c55868059f25ecc87\"},\"regulatory_tier\":\"assistive_review\",\"review_required\":true,\"schema_version\":1,\"source\":{\"digest\":\"sha256:ff479be9b6b694bd2911ac37b72642df3e7bb8c26db915928983bbda4a9ec248\",\"kind\":\"text\",\"length\":9007199254740991},\"verification\":\"none\",\"withheld\":{\"contradicted\":0,\"foreign_source\":0,\"quote_ambiguous\":0,\"quote_not_found\":0,\"uncited\":0,\"unresolved\":0}}",
+      "source_text": null
+    }
+  ],
+  "verification_modes": [
+    "none",
+    "local_nli"
+  ],
+  "version": 1,
+  "withheld_reasons": [
+    "contradicted",
+    "foreign_source",
+    "quote_ambiguous",
+    "quote_not_found",
+    "uncited",
+    "unresolved"
+  ]
+}

@@ -436,6 +436,53 @@ clinical text cannot be silently rewritten. The runtime pins the public checkpoi
 after spans are validated or repaired against the source document, and
 relations with unverified endpoints are dropped.
 
+## Grounded-generation envelopes
+
+`OpenMedGroundedGeneration` is the Swift form of the Python
+[grounded-generation envelope](clinical/grounded-generation.md). It parses
+and builds the same value-free JSON: released claims bound to Unicode-scalar
+text spans or image regions in one source, withheld-claim counts, an
+abstention record when nothing is released, the regulatory tier and its
+published notice, and `reviewRequired`, which is always true.
+
+```swift
+import OpenMedKit
+
+let envelope = try OpenMedGroundedGeneration(json: envelopeData)
+for claim in envelope.claims {
+    for reference in claim.evidence where reference.kind == .textSpan {
+        let quote = try reference.coveredText(in: sourceText)
+        let range = try reference.utf16Range(in: sourceText)  // for NSString/UIKit
+        // Show `quote` and highlight `range` for reviewer confirmation.
+    }
+}
+let canonical = envelope.canonicalJSON()  // byte-identical to Python to_json()
+```
+
+`init(json:)` applies the Python checks in the same order and fails with the
+Python `reason_code` as an `OpenMedGroundedGenerationError`: duplicate keys,
+fractions, unknown, missing or `null` members, offsets past the declared source
+length, references into another source and claims released without evidence
+are all refused. `coveredText(in:)` and `utf16Range(in:)` first check that the
+text is the referenced source and fail with `reference_mismatch` otherwise.
+
+To build an envelope on device, describe the source with
+`OpenMedGroundingSource.text(_:)` or `.image(digest:width:height:mediaType:)`,
+create references with `OpenMedGroundedEvidence.textSpan(in:start:end:)` or
+`.imageRegion(of:box:)`, and pass `OpenMedGroundedClaim(text:evidence:)` values
+to the validating initializer. Claim text stays in memory: it is never encoded,
+and `description`, `debugDescription` and the reflection mirror report counts
+and support states only. A parsed claim has `text == nil`.
+
+The type conforms to `Encodable` but not `Decodable`: `JSONDecoder` cannot
+detect duplicate keys or tell `1` from `1.0`, so parse with `init(json:)`.
+Offsets are `Int`; on 32-bit watchOS an offset above `Int32.max` fails to
+parse. Python and Swift replay the same vectors in
+`tests/fixtures/parity/grounded_generation_v1.json`; regenerate them with
+`python scripts/parity/generate_grounded_generation_vectors.py --write`.
+Nothing here calls a model or the network, and an envelope never triggers a
+clinical action: every released claim still needs human review.
+
 ## Quick Start: CoreML
 
 CoreML is still supported and remains the right path when you already have an Apple model bundle or need a non-MLX fallback.

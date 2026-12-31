@@ -452,6 +452,49 @@
       }
     },
     {
+      "id": "grounded_generation_v1",
+      "path": "tests/fixtures/parity/grounded_generation_v1.json",
+      "sha256": "13d873690309983139660874b5c8864179e5d59f82dc896b5e3a9b34f8a53f64",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "valid",
+          "id_field": "id"
+        },
+        {
+          "key": "invalid",
+          "id_field": "id"
+        },
+        {
+          "key": "span_builds",
+          "id_field": "id"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/clinical/test_grounded_generation_vectors.py"
+          ]
+        },
+        "swift": {
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/OpenMedGroundedGenerationTests.swift"
+          ]
+        },
+        "kotlin": {
+          "status": "not_applicable",
+          "reason": "Android has no grounded-generation envelope parser yet."
+        },
+        "web": {
+          "status": "not_applicable",
+          "reason": "The web package has no grounded-generation envelope parser."
+        }
+      }
+    },
+    {
       "id": "identifier_validators_v1",
       "path": "tests/fixtures/parity/identifier_validators_v1.json",
       "sha256": "1a237cb51afb24ec5148aac5ab7eeec9fede4c775fd49ec1274970c0ded0d073",
