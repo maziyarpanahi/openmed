@@ -256,7 +256,7 @@ class GroundingSource:
         for name in ("width", "height"):
             if not _is_int(getattr(self, name), 1, _MAX_IMAGE_EDGE):
                 raise GroundedGenerationError("source_invalid", name)
-        if self.media_type not in _MEDIA_TYPES:
+        if type(self.media_type) is not str or self.media_type not in _MEDIA_TYPES:
             raise GroundedGenerationError("source_invalid", "media_type")
 
     @classmethod
@@ -1108,8 +1108,12 @@ def _notice_from_dict(payload: object) -> OpenMedDisclaimer:
     if not isinstance(payload, Mapping):
         raise GroundedGenerationError("notice_invalid", "notice")
     _require_keys(payload, {"notice_id", "version_digest"}, frozenset())
-    notice = _notice_catalog().get(payload["notice_id"])
-    if notice is None or notice.version_digest != payload["version_digest"]:
+    notice_id, version_digest = payload["notice_id"], payload["version_digest"]
+    # Check types before the catalog lookup: a list or object id is unhashable.
+    if type(notice_id) is not str or type(version_digest) is not str:
+        raise GroundedGenerationError("notice_invalid", "notice")
+    notice = _notice_catalog().get(notice_id)
+    if notice is None or notice.version_digest != version_digest:
         raise GroundedGenerationError("notice_invalid", "notice")
     return notice
 

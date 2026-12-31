@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from dataclasses import replace
 
@@ -444,3 +445,100 @@ def test_evidence_records_validate_their_shape():
     unlocated = EvidenceRef.for_text_span("sha256:" + "f" * 64, 0, 4)
     with pytest.raises(GroundedGenerationError, match="evidence_invalid"):
         GroundedEvidence(unlocated)
+
+
+def _image_envelope() -> GroundedGeneration:
+    image = GroundingSource.for_image(
+        "a" * 64, width=8, height=6, media_type="image/png"
+    )
+    return GroundedGeneration(
+        capability="visual_qa",
+        regulatory_tier=RegulatoryTier.RESTRICTED,
+        source=image,
+        claims=(
+            GroundedClaim(
+                text=CLAIM, evidence=(image_region_evidence(image, (1, 0, 8, 6)),)
+            ),
+        ),
+    )
+
+
+def _abstained_envelope() -> GroundedGeneration:
+    return GroundedGeneration(
+        capability="generate_text",
+        regulatory_tier=RegulatoryTier.ASSISTIVE_REVIEW,
+        source=GroundingSource.for_text(SOURCE),
+        withheld={"uncited": 1},
+        abstention=AbstentionRecord(
+            stage=AbstentionStage.POST_PROCESS,
+            reason=AbstentionReason.INSUFFICIENT_EVIDENCE,
+        ),
+    )
+
+
+@pytest.mark.parametrize("value", [["openmed.maple"], {"id": "openmed.maple"}])
+def test_from_json_refuses_non_string_notice_id_with_notice_invalid(value):
+    payload = _text_envelope().to_dict()
+    payload["notice"]["notice_id"] = value
+
+    with pytest.raises(GroundedGenerationError) as caught:
+        GroundedGeneration.from_json(json.dumps(payload))
+
+    assert caught.value.reason_code == "notice_invalid"
+    payload["notice"]["notice_id"] = _text_envelope().notice.notice_id
+    payload["notice"]["version_digest"] = [value]
+    with pytest.raises(GroundedGenerationError, match="notice_invalid"):
+        GroundedGeneration.from_dict(payload)
+
+
+@pytest.mark.parametrize("value", [["image/png"], {"type": "image/png"}])
+def test_from_json_refuses_non_string_media_type_with_source_invalid(value):
+    payload = _image_envelope().to_dict()
+    payload["source"]["media_type"] = value
+
+    with pytest.raises(GroundedGenerationError) as caught:
+        GroundedGeneration.from_json(json.dumps(payload))
+
+    assert (caught.value.reason_code, caught.value.field) == (
+        "source_invalid",
+        "media_type",
+    )
+    with pytest.raises(GroundedGenerationError, match="source_invalid"):
+        GroundingSource(
+            kind="image",
+            digest="sha256:" + "a" * 64,
+            width=8,
+            height=6,
+            media_type=value,
+        )
+
+
+def _member_paths(node, prefix=()):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield prefix + (key,)
+            yield from _member_paths(value, prefix + (key,))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield prefix + (index,)
+            yield from _member_paths(value, prefix + (index,))
+
+
+@pytest.mark.parametrize(
+    "envelope", [_text_envelope, _image_envelope, _abstained_envelope]
+)
+def test_from_dict_reports_reason_codes_for_wrongly_typed_members(envelope):
+    base = envelope().to_dict()
+    for path in _member_paths(base):
+        for value in ([], {}, ["x"], {"x": 1}, 1.5, True, -1, "x", b"x"):
+            payload = copy.deepcopy(base)
+            target = payload
+            for step in path[:-1]:
+                target = target[step]
+            target[path[-1]] = value
+            try:
+                GroundedGeneration.from_dict(payload)
+            except GroundedGenerationError as error:
+                assert error.reason_code in GROUNDED_GENERATION_ERROR_CODES
+            except Exception as error:  # pragma: no cover - the regression
+                pytest.fail(f"{'/'.join(map(str, path))}: {type(error).__name__}")
