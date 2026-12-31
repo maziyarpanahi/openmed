@@ -96,11 +96,13 @@ __all__ = [
     "WITHHELD_REASONS",
     "AnswerCitation",
     "ClaimDraft",
+    "DEFAULT_MAX_PREMISE_CHARACTERS",
     "GroundedClaim",
     "GroundedEvidence",
     "GroundedGeneration",
     "GroundedGenerationError",
     "GroundingSource",
+    "LocalNLIVerifier",
     "build_grounded_generation",
     "draft_claims_from_answer",
     "grounded_from_brief_generation",
@@ -170,6 +172,13 @@ MAX_EVIDENCE_PER_CLAIM: Final = 64
 _MAX_CLAIM_CHARS: Final = 65_536
 _MAX_IMAGE_EDGE: Final = 65_536
 
+DEFAULT_MAX_PREMISE_CHARACTERS: Final = 1024
+"""Default inclusive ceiling for one NLI premise window, in characters."""
+
+_NLI_SUPPORT: Final = MappingProxyType(
+    {"entailment": "supported", "contradiction": "contradicted"}
+)
+
 GROUNDED_GENERATION_ERROR_CODES: Final = frozenset(
     {
         "abstention_invalid",
@@ -204,6 +213,7 @@ GROUNDED_GENERATION_ERROR_CODES: Final = frozenset(
         "source_invalid",
         "support_invalid",
         "task_not_supported",
+        "verification_failed",
         "verification_invalid",
         "withheld_invalid",
     }
@@ -871,6 +881,163 @@ class GroundedGeneration:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class LocalNLIVerifier:
+    """A caller-supplied local NLI check for bound claims.
+
+    OpenMed ships no default verifier: without one, released claims stay
+    ``unverified``. With one, each bound claim is checked against the minimal
+    premise window covering its cited spans, scored by ``backend`` and decided
+    by :class:`~openmed.clinical.nli_gate.ClinicalNLIGate`.
+
+    Attributes:
+        backend: A local NLI backend, excluded from ``repr``. It is either an
+            object with ``predict_scores(premise, hypothesis)`` returning
+            calibrated ``entailment``, ``contradiction`` and ``neutral``
+            probabilities (as
+            :class:`~openmed.clinical.nli_backends.EncoderNLIBackend` does),
+            or an object with ``predict(premise, hypothesis)``, or a callable,
+            returning such a mapping or a ``label``/``score`` mapping. Use
+            :func:`~openmed.clinical.nli_backends.resolve_nli_backend` to
+            obtain a registered local model; strings are refused here.
+        deidentified: Explicit assertion that the source text passed the
+            de-identification boundary. Premise windows are refused without
+            it, and the affected claims are withheld as ``unresolved``.
+        thresholds: Calibrated gate thresholds. ``None`` uses the backend's
+            ``thresholds`` when it has them, else the gate defaults.
+        max_premise_characters: Inclusive ceiling for each premise window.
+    """
+
+    backend: Any = field(repr=False)
+    deidentified: bool
+    thresholds: Any = None
+    max_premise_characters: int = DEFAULT_MAX_PREMISE_CHARACTERS
+
+    def __post_init__(self) -> None:
+        from openmed.clinical.nli_gate import ClinicalNLIGate
+
+        backend = self.backend
+        if isinstance(backend, (str, bytes)) or not (
+            callable(getattr(backend, "predict_scores", None))
+            or callable(getattr(backend, "predict", None))
+            or callable(backend)
+        ):
+            raise GroundedGenerationError("verification_invalid", "backend")
+        if type(self.deidentified) is not bool:
+            raise GroundedGenerationError("verification_invalid", "deidentified")
+        if not _is_int(self.max_premise_characters, 1, _MAX_CLAIM_CHARS):
+            raise GroundedGenerationError(
+                "verification_invalid", "max_premise_characters"
+            )
+        thresholds = self.thresholds
+        if thresholds is None:
+            thresholds = getattr(backend, "thresholds", None)
+        try:
+            gate = ClinicalNLIGate(thresholds)
+        except (TypeError, ValueError):
+            raise GroundedGenerationError(
+                "verification_invalid", "thresholds"
+            ) from None
+        object.__setattr__(self, "thresholds", gate.thresholds)
+
+    def support(
+        self,
+        source_text: str,
+        evidence: Sequence[GroundedEvidence],
+        claim_text: str,
+        *,
+        claim_id: str = "claim",
+    ) -> str:
+        """Decide one claim against its cited spans.
+
+        Args:
+            source_text: The source text the evidence spans index.
+            evidence: Text-span evidence the claim cites.
+            claim_text: The claim, used as the NLI hypothesis.
+            claim_id: Opaque reference for the gate's trace link.
+
+        Returns:
+            ``supported`` for a calibrated entailment, ``contradicted`` for a
+            calibrated contradiction, and ``unresolved`` for a gate
+            abstention, a refused premise window or a pair past the
+            backend's context limit.
+
+        Raises:
+            GroundedGenerationError: ``verification_failed`` when the backend
+                fails or returns scores the gate cannot read.
+        """
+
+        from openmed.clinical.nli_backends import NLIContextLimitError
+        from openmed.clinical.nli_gate import ClinicalNLIGate, EvidenceLink, hash_text
+        from openmed.clinical.nli_premise_window import (
+            PremiseWindowError,
+            select_minimal_premise_window,
+        )
+        from openmed.core.offline import network_blocked_if_offline
+
+        if type(source_text) is not str:
+            raise GroundedGenerationError("source_invalid", "source_text")
+        if type(claim_text) is not str or not claim_text.strip():
+            raise GroundedGenerationError("claim_text_invalid", "text")
+        if any(type(item) is not GroundedEvidence for item in evidence):
+            raise GroundedGenerationError("evidence_invalid", "evidence")
+        if any(item.ref.kind != EVIDENCE_REF_KIND_TEXT_SPAN for item in evidence):
+            raise GroundedGenerationError("reference_kind_mismatch", "evidence")
+        try:
+            window = select_minimal_premise_window(
+                source_text,
+                [(item.start, item.end) for item in evidence],
+                max_characters=self.max_premise_characters,
+                deidentified=self.deidentified,
+            )
+        except PremiseWindowError:
+            raise GroundedGenerationError(
+                "reference_out_of_bounds", "evidence"
+            ) from None
+        premise = window.premise
+        if not window.verification_allowed or not premise or not premise.strip():
+            return "unresolved"
+        failed = False
+        scores: object = None
+        try:
+            # Block egress for the backend call, including caller-owned ones.
+            with network_blocked_if_offline(local_only=True):
+                scores = _nli_scores(self.backend, premise, claim_text)
+        except NLIContextLimitError:
+            return "unresolved"
+        except Exception:
+            failed = True
+        if failed:
+            raise GroundedGenerationError("verification_failed", "backend")
+        try:
+            result = ClinicalNLIGate(self.thresholds).evaluate(
+                scores,  # type: ignore[arg-type]
+                EvidenceLink(
+                    source_id="grounding_source",
+                    claim_id=claim_id,
+                    start=window.window_start,
+                    end=window.window_end,
+                    source_hash=hash_text(premise),
+                    claim_hash=hash_text(claim_text),
+                ),
+            )
+        except Exception:
+            failed = True
+        if failed:
+            raise GroundedGenerationError("verification_failed", "scores")
+        return _NLI_SUPPORT.get(result.outcome, "unresolved")
+
+
+def _nli_scores(backend: Any, premise: str, hypothesis: str) -> object:
+    predict_scores = getattr(backend, "predict_scores", None)
+    if callable(predict_scores):
+        return predict_scores(premise, hypothesis)
+    predict = getattr(backend, "predict", None)
+    if callable(predict):
+        return predict(premise, hypothesis)
+    return backend(premise, hypothesis)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ClaimDraft:
     """One generated claim before structural withholding.
 
@@ -991,33 +1158,45 @@ def build_grounded_generation(
     regulatory_tier: RegulatoryTier | str,
     source_text: str | None = None,
     notice: OpenMedDisclaimer | None = None,
+    verifier: LocalNLIVerifier | None = None,
 ) -> GroundedGeneration:
-    """Withhold unbound claims and release the rest in one envelope.
+    """Withhold unbound or unsupported claims and release the rest.
 
     Each draft is checked in order: a draft citing any reference outside
     ``source`` is withheld as ``foreign_source``; a draft with a quote that
     does not resolve to exactly one location is withheld as
     ``quote_ambiguous`` (if any quote is ambiguous) or ``quote_not_found``;
-    a draft left with no reference is withheld as ``uncited``. Every other
-    draft is released as an ``unverified`` claim. When nothing is released
-    the envelope abstains with ``insufficient_evidence``.
+    a draft left with no reference is withheld as ``uncited``.
+
+    Without ``verifier``, every other draft is released as an ``unverified``
+    claim and the envelope's ``verification`` is ``none``. With one, each
+    bound draft is checked by :meth:`LocalNLIVerifier.support`: only
+    ``supported`` claims are released, ``contradicted`` and ``unresolved``
+    claims are withheld under those reasons, and ``verification`` is
+    ``local_nli``.
+
+    When nothing is released the envelope abstains: ``unsupported_claim``
+    when a bound claim failed the NLI check, else ``insufficient_evidence``.
 
     Args:
         source: The one artifact claims may cite.
         drafts: Claim drafts in output order.
         capability: Capability code of the generator.
         regulatory_tier: Declared regulatory tier. Required.
-        source_text: Exact source text; required when a draft has quotes and
-            checked against ``source``.
+        source_text: Exact source text; required when a draft has quotes or a
+            verifier is given, and checked against ``source``.
         notice: Published notice for the tier; the tier's notice by default.
+        verifier: Optional caller-supplied local NLI check. Text sources only.
 
     Returns:
         A releasing or abstaining envelope with withheld counts by reason.
 
     Raises:
         GroundedGenerationError: For malformed drafts, a missing or
-            mismatched ``source_text``, or a same-source reference past the
-            end of the source.
+            mismatched ``source_text``, a same-source reference past the end
+            of the source, a verifier on an image source
+            (``verification_invalid``) or a failing verifier backend
+            (``verification_failed``).
     """
 
     if type(source) is not GroundingSource:
@@ -1025,33 +1204,62 @@ def build_grounded_generation(
     items = _sequence(drafts, "drafts")
     if any(type(draft) is not ClaimDraft for draft in items):
         raise GroundedGenerationError("claims_invalid", "drafts")
-    if any(draft.quotes for draft in items) and (
+    if verifier is not None:
+        if type(verifier) is not LocalNLIVerifier:
+            raise GroundedGenerationError("verification_invalid", "verifier")
+        if source.kind != SOURCE_KIND_TEXT:
+            raise GroundedGenerationError("verification_invalid", "source")
+    if (verifier is not None or any(draft.quotes for draft in items)) and (
         source.kind != SOURCE_KIND_TEXT
         or type(source_text) is not str
         or GroundingSource.for_text(source_text) != source
     ):
         raise GroundedGenerationError("reference_mismatch", "source_text")
+    tier = _tier(regulatory_tier)
     withheld = dict.fromkeys(WITHHELD_REASONS, 0)
     claims = []
-    for draft in items:
+    for index, draft in enumerate(items):
         reason, evidence = _bind_draft(draft, source, source_text)
+        if reason is None and verifier is not None:
+            assert source_text is not None
+            support = verifier.support(
+                source_text, evidence, draft.text, claim_id=f"claim_{index}"
+            )
+            reason = None if support == "supported" else support
         if reason is not None:
             withheld[reason] += 1
             continue
         claims.append(
             GroundedClaim(
-                text=draft.text, evidence=evidence, claim_class=draft.claim_class
+                text=draft.text,
+                evidence=evidence,
+                support="unverified" if verifier is None else "supported",
+                claim_class=draft.claim_class,
             )
         )
-    tier = _tier(regulatory_tier)
+    verification = "none" if verifier is None else "local_nli"
     if not claims:
-        return _abstain(capability, tier, source, withheld, notice=notice)
+        unsupported = withheld["contradicted"] + withheld["unresolved"]
+        return _abstain(
+            capability,
+            tier,
+            source,
+            withheld,
+            notice=notice,
+            reason=(
+                AbstentionReason.UNSUPPORTED_CLAIM
+                if unsupported
+                else AbstentionReason.INSUFFICIENT_EVIDENCE
+            ),
+            verification=verification,
+        )
     return GroundedGeneration(
         capability=capability,
         regulatory_tier=tier,
         source=source,
         claims=tuple(claims),
         withheld=withheld,
+        verification=verification,
         notice=notice,
     )
 
@@ -1091,6 +1299,7 @@ def grounded_from_brief_generation(
     *,
     capability: str = "brief",
     regulatory_tier: RegulatoryTier | str | None = None,
+    verifier: LocalNLIVerifier | None = None,
 ) -> GroundedGeneration:
     """Build an envelope from a bound brief generation result.
 
@@ -1106,9 +1315,12 @@ def grounded_from_brief_generation(
         capability: Capability code; ``brief`` by default.
         regulatory_tier: Override for the tier declared for ``capability``
             in the intended-use registry.
+        verifier: Optional local NLI check, as in
+            :func:`build_grounded_generation`.
 
     Returns:
-        An envelope releasing every brief claim as ``unverified``.
+        An envelope releasing every brief claim as ``unverified``, or with a
+        verifier, only the ``supported`` ones.
 
     Raises:
         GroundedGenerationError: ``adapter_input_invalid`` for a malformed
@@ -1140,17 +1352,19 @@ def grounded_from_brief_generation(
             raise GroundedGenerationError("reference_mismatch", "evidence")
         if spans.setdefault(record.reference_id, item) != item:
             raise GroundedGenerationError("adapter_input_invalid", "evidence")
-    claims = []
+    drafts = []
     for claim in result.claims:
         reference = spans.get(claim.reference_ids[0])
         if reference is None:
             raise GroundedGenerationError("reference_unknown", "reference_ids")
-        claims.append(GroundedClaim(text=claim.text, evidence=(reference,)))
-    return GroundedGeneration(
+        drafts.append(ClaimDraft(text=claim.text, evidence=(reference,)))
+    return build_grounded_generation(
+        source,
+        drafts,
         capability=capability,
         regulatory_tier=_declared_tier(capability, regulatory_tier),
-        source=source,
-        claims=tuple(claims),
+        source_text=source_text,
+        verifier=verifier,
     )
 
 
@@ -1161,6 +1375,7 @@ def grounded_from_maple_result(
     capability: str = "generate_text",
     regulatory_tier: RegulatoryTier | str | None = None,
     language: str = "en",
+    verifier: LocalNLIVerifier | None = None,
 ) -> GroundedGeneration:
     """Build an envelope from a validated Maple task result.
 
@@ -1181,6 +1396,8 @@ def grounded_from_maple_result(
         capability: Capability code; ``generate_text`` by default.
         regulatory_tier: Override for the declared tier of ``capability``.
         language: Language tag used to segment answers.
+        verifier: Optional local NLI check, as in
+            :func:`build_grounded_generation`.
 
     Returns:
         A releasing or abstaining envelope.
@@ -1225,7 +1442,9 @@ def grounded_from_maple_result(
         drafts,
         capability=capability,
         regulatory_tier=tier,
+        source_text=source_text,
         notice=notice,
+        verifier=verifier,
     )
 
 
@@ -1325,16 +1544,16 @@ def _abstain(
     withheld: Mapping[str, int],
     *,
     notice: OpenMedDisclaimer | None = None,
+    reason: AbstentionReason = AbstentionReason.INSUFFICIENT_EVIDENCE,
+    verification: str = "none",
 ) -> GroundedGeneration:
     return GroundedGeneration(
         capability=capability,
         regulatory_tier=tier,
         source=source,
         withheld=withheld,
-        abstention=AbstentionRecord(
-            stage=AbstentionStage.POST_PROCESS,
-            reason=AbstentionReason.INSUFFICIENT_EVIDENCE,
-        ),
+        abstention=AbstentionRecord(stage=AbstentionStage.POST_PROCESS, reason=reason),
+        verification=verification,
         notice=notice,
     )
 

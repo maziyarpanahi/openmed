@@ -59,9 +59,10 @@ checked in order:
    `quote_not_found`. Quotes need `source_text`.
 3. A draft left with no reference is withheld as `uncited`.
 
-Released drafts become `unverified` claims. When nothing is released, the
-envelope abstains with the shared `insufficient_evidence` code
-(`post_process` stage), and `withheld` still reports why.
+Released drafts become `unverified` claims unless a verifier is given (see
+below). When nothing is released, the envelope abstains with the shared
+`insufficient_evidence` code (`post_process` stage), and `withheld` still
+reports why.
 
 `draft_claims_from_answer(answer, citations, *, answer_evidence=())` splits a
 free-form answer into atomic claims with `segment_summary_claims`. A claim
@@ -93,6 +94,59 @@ assert len(envelope.claims) == 1 and envelope.withheld["uncited"] == 1
 Segments the segmenter marks for review (compound clauses, non-English text)
 are still released when bound; `review_required` stays true on every
 envelope.
+
+## Checking support with local NLI
+
+A citation can point at real text that does not support the claim. Pass a
+`LocalNLIVerifier` to `build_grounded_generation`,
+`grounded_from_maple_result` or `grounded_from_brief_generation` to check
+each bound claim against its cited spans:
+
+```python
+from openmed.clinical.grounded_generation import LocalNLIVerifier
+from openmed.clinical.nli_backends import resolve_nli_backend
+
+verifier = LocalNLIVerifier(
+    backend=resolve_nli_backend("local"),  # a registered local checkpoint
+    deidentified=True,  # the source passed the de-identification boundary
+)
+envelope = build_grounded_generation(
+    GroundingSource.for_text(source_text),
+    drafts,
+    capability="generate_text",
+    regulatory_tier="assistive_review",
+    source_text=source_text,
+    verifier=verifier,
+)
+```
+
+For each claim, the premise is the minimal window covering every cited span,
+selected by `select_minimal_premise_window` with the verifier's
+`max_premise_characters` ceiling (1,024 by default). The backend scores the
+premise against the claim inside a network block, and `ClinicalNLIGate`
+decides with calibrated thresholds (the backend's own, or the gate defaults):
+
+| Gate outcome | Claim support | Released? |
+|--------------|---------------|-----------|
+| entailment | `supported` | yes |
+| contradiction | `contradicted` | no, counted under `withheld.contradicted` |
+| abstain | `unresolved` | no, counted under `withheld.unresolved` |
+
+A refused premise window (wider than the ceiling, or a source not marked
+`deidentified=True`) and a pair past the backend's context limit are also
+`unresolved`. Any other backend failure raises `verification_failed`. With a
+verifier, `verification` is `local_nli`; if every bound claim fails the check,
+the envelope abstains with `unsupported_claim`.
+
+OpenMed ships no default verifier. Without one, claims stay `unverified`,
+`verification` is `none`, and `review_required` is true as on every envelope.
+A `supported` claim still needs human review: the gate is a selective
+consistency check, not a clinical judgement. Image sources cannot be checked
+and a verifier on one raises `verification_invalid`. Backends may be objects
+with `predict_scores` (calibrated `entailment`/`contradiction`/`neutral`
+probabilities, as `EncoderNLIBackend` returns), objects with `predict`, or
+callables returning a `label`/`score` mapping. Strings are refused, so remote
+names never reach the builder.
 
 ## Resolving quoted evidence
 
