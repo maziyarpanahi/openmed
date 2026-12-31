@@ -25,6 +25,7 @@ from typing import Any, Final
 
 from .abstention import (
     _ALLOWED_REASONS,
+    ABSTENTION_LATEST_SCHEMA_VERSION,
     ABSTENTION_SCHEMA_VERSION,
     AbstentionReason,
     AbstentionStage,
@@ -140,7 +141,11 @@ _REASONS_BY_STAGE: Final = {
     stage.value: tuple(sorted(reason.value for reason in reasons))
     for stage, reasons in _ALLOWED_REASONS.items()
 }
-_ABSTENTION_VERSIONS: Final = (ABSTENTION_SCHEMA_VERSION, 2)
+_ABSTENTION_VERSIONS: Final = (
+    ABSTENTION_SCHEMA_VERSION,
+    2,
+    ABSTENTION_LATEST_SCHEMA_VERSION,
+)
 _PROVIDER_V2_CODES: Final = tuple(
     code.value
     for code in ProviderAbstentionCode

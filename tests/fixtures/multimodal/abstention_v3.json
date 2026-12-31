@@ -1,0 +1,1423 @@
+{
+  "schema": "openmed.multimodal.abstention_vectors",
+  "version": 3,
+  "synthetic": true,
+  "latest_schema_version": 3,
+  "stages": [
+    "preflight",
+    "decode",
+    "inference",
+    "post_process"
+  ],
+  "reasons": [
+    {
+      "reason": "unsupported_media",
+      "schema_version": 1,
+      "stages": [
+        "preflight"
+      ]
+    },
+    {
+      "reason": "malformed_media",
+      "schema_version": 1,
+      "stages": [
+        "decode"
+      ]
+    },
+    {
+      "reason": "resource_limit",
+      "schema_version": 1,
+      "stages": [
+        "preflight",
+        "decode",
+        "inference",
+        "post_process"
+      ]
+    },
+    {
+      "reason": "low_quality",
+      "schema_version": 1,
+      "stages": [
+        "decode",
+        "inference",
+        "post_process"
+      ]
+    },
+    {
+      "reason": "phi_uncertainty",
+      "schema_version": 1,
+      "stages": [
+        "inference",
+        "post_process"
+      ]
+    },
+    {
+      "reason": "speaker_uncertainty",
+      "schema_version": 1,
+      "stages": [
+        "inference",
+        "post_process"
+      ]
+    },
+    {
+      "reason": "temporal_instability",
+      "schema_version": 1,
+      "stages": [
+        "inference",
+        "post_process"
+      ]
+    },
+    {
+      "reason": "provider_unavailable",
+      "schema_version": 1,
+      "stages": [
+        "preflight",
+        "inference"
+      ]
+    },
+    {
+      "reason": "consent_unavailable",
+      "schema_version": 2,
+      "stages": [
+        "preflight"
+      ]
+    },
+    {
+      "reason": "consent_withdrawn",
+      "schema_version": 2,
+      "stages": [
+        "preflight",
+        "decode",
+        "inference",
+        "post_process"
+      ]
+    },
+    {
+      "reason": "capture_interrupted",
+      "schema_version": 2,
+      "stages": [
+        "decode",
+        "inference",
+        "post_process"
+      ]
+    },
+    {
+      "reason": "language_unsupported",
+      "schema_version": 2,
+      "stages": [
+        "preflight",
+        "inference",
+        "post_process"
+      ]
+    },
+    {
+      "reason": "language_uncertain",
+      "schema_version": 2,
+      "stages": [
+        "inference",
+        "post_process"
+      ]
+    },
+    {
+      "reason": "policy_refused",
+      "schema_version": 2,
+      "stages": [
+        "preflight",
+        "inference",
+        "post_process"
+      ]
+    },
+    {
+      "reason": "insufficient_evidence",
+      "schema_version": 3,
+      "stages": [
+        "inference",
+        "post_process"
+      ]
+    },
+    {
+      "reason": "unsupported_claim",
+      "schema_version": 3,
+      "stages": [
+        "inference",
+        "post_process"
+      ]
+    },
+    {
+      "reason": "schema_incomplete",
+      "schema_version": 3,
+      "stages": [
+        "inference",
+        "post_process"
+      ]
+    },
+    {
+      "reason": "schema_violation",
+      "schema_version": 3,
+      "stages": [
+        "inference",
+        "post_process"
+      ]
+    },
+    {
+      "reason": "context_exceeded",
+      "schema_version": 3,
+      "stages": [
+        "inference",
+        "post_process"
+      ]
+    },
+    {
+      "reason": "provider_unqualified",
+      "schema_version": 3,
+      "stages": [
+        "inference",
+        "post_process"
+      ]
+    }
+  ],
+  "records": [
+    {
+      "id": "r3/preflight/unsupported_media",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"preflight\",\"reason\":\"unsupported_media\"}",
+      "schema_version": 1,
+      "stage": "preflight",
+      "reason": "unsupported_media"
+    },
+    {
+      "id": "r3/preflight/resource_limit",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"preflight\",\"reason\":\"resource_limit\"}",
+      "schema_version": 1,
+      "stage": "preflight",
+      "reason": "resource_limit"
+    },
+    {
+      "id": "r3/preflight/provider_unavailable",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"preflight\",\"reason\":\"provider_unavailable\"}",
+      "schema_version": 1,
+      "stage": "preflight",
+      "reason": "provider_unavailable"
+    },
+    {
+      "id": "r3/decode/malformed_media",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"decode\",\"reason\":\"malformed_media\"}",
+      "schema_version": 1,
+      "stage": "decode",
+      "reason": "malformed_media"
+    },
+    {
+      "id": "r3/decode/resource_limit",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"decode\",\"reason\":\"resource_limit\"}",
+      "schema_version": 1,
+      "stage": "decode",
+      "reason": "resource_limit"
+    },
+    {
+      "id": "r3/decode/low_quality",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"decode\",\"reason\":\"low_quality\"}",
+      "schema_version": 1,
+      "stage": "decode",
+      "reason": "low_quality"
+    },
+    {
+      "id": "r3/inference/resource_limit",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"resource_limit\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "resource_limit"
+    },
+    {
+      "id": "r3/inference/low_quality",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"low_quality\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "low_quality"
+    },
+    {
+      "id": "r3/inference/phi_uncertainty",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"phi_uncertainty\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "phi_uncertainty"
+    },
+    {
+      "id": "r3/inference/speaker_uncertainty",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"speaker_uncertainty\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "speaker_uncertainty"
+    },
+    {
+      "id": "r3/inference/temporal_instability",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"temporal_instability\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "temporal_instability"
+    },
+    {
+      "id": "r3/inference/provider_unavailable",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"provider_unavailable\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "provider_unavailable"
+    },
+    {
+      "id": "r3/post_process/resource_limit",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"resource_limit\"}",
+      "schema_version": 1,
+      "stage": "post_process",
+      "reason": "resource_limit"
+    },
+    {
+      "id": "r3/post_process/low_quality",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"low_quality\"}",
+      "schema_version": 1,
+      "stage": "post_process",
+      "reason": "low_quality"
+    },
+    {
+      "id": "r3/post_process/phi_uncertainty",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"phi_uncertainty\"}",
+      "schema_version": 1,
+      "stage": "post_process",
+      "reason": "phi_uncertainty"
+    },
+    {
+      "id": "r3/post_process/speaker_uncertainty",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"speaker_uncertainty\"}",
+      "schema_version": 1,
+      "stage": "post_process",
+      "reason": "speaker_uncertainty"
+    },
+    {
+      "id": "r3/post_process/temporal_instability",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"temporal_instability\"}",
+      "schema_version": 1,
+      "stage": "post_process",
+      "reason": "temporal_instability"
+    },
+    {
+      "id": "r3/preflight/consent_unavailable",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"preflight\",\"reason\":\"consent_unavailable\"}",
+      "schema_version": 2,
+      "stage": "preflight",
+      "reason": "consent_unavailable"
+    },
+    {
+      "id": "r3/preflight/consent_withdrawn",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"preflight\",\"reason\":\"consent_withdrawn\"}",
+      "schema_version": 2,
+      "stage": "preflight",
+      "reason": "consent_withdrawn"
+    },
+    {
+      "id": "r3/decode/consent_withdrawn",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"decode\",\"reason\":\"consent_withdrawn\"}",
+      "schema_version": 2,
+      "stage": "decode",
+      "reason": "consent_withdrawn"
+    },
+    {
+      "id": "r3/inference/consent_withdrawn",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"consent_withdrawn\"}",
+      "schema_version": 2,
+      "stage": "inference",
+      "reason": "consent_withdrawn"
+    },
+    {
+      "id": "r3/post_process/consent_withdrawn",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"post_process\",\"reason\":\"consent_withdrawn\"}",
+      "schema_version": 2,
+      "stage": "post_process",
+      "reason": "consent_withdrawn"
+    },
+    {
+      "id": "r3/decode/capture_interrupted",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"decode\",\"reason\":\"capture_interrupted\"}",
+      "schema_version": 2,
+      "stage": "decode",
+      "reason": "capture_interrupted"
+    },
+    {
+      "id": "r3/inference/capture_interrupted",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"capture_interrupted\"}",
+      "schema_version": 2,
+      "stage": "inference",
+      "reason": "capture_interrupted"
+    },
+    {
+      "id": "r3/post_process/capture_interrupted",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"post_process\",\"reason\":\"capture_interrupted\"}",
+      "schema_version": 2,
+      "stage": "post_process",
+      "reason": "capture_interrupted"
+    },
+    {
+      "id": "r3/preflight/language_unsupported",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"preflight\",\"reason\":\"language_unsupported\"}",
+      "schema_version": 2,
+      "stage": "preflight",
+      "reason": "language_unsupported"
+    },
+    {
+      "id": "r3/inference/language_unsupported",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"language_unsupported\"}",
+      "schema_version": 2,
+      "stage": "inference",
+      "reason": "language_unsupported"
+    },
+    {
+      "id": "r3/post_process/language_unsupported",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"post_process\",\"reason\":\"language_unsupported\"}",
+      "schema_version": 2,
+      "stage": "post_process",
+      "reason": "language_unsupported"
+    },
+    {
+      "id": "r3/inference/language_uncertain",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"language_uncertain\"}",
+      "schema_version": 2,
+      "stage": "inference",
+      "reason": "language_uncertain"
+    },
+    {
+      "id": "r3/post_process/language_uncertain",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"post_process\",\"reason\":\"language_uncertain\"}",
+      "schema_version": 2,
+      "stage": "post_process",
+      "reason": "language_uncertain"
+    },
+    {
+      "id": "r3/preflight/policy_refused",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"preflight\",\"reason\":\"policy_refused\"}",
+      "schema_version": 2,
+      "stage": "preflight",
+      "reason": "policy_refused"
+    },
+    {
+      "id": "r3/inference/policy_refused",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"policy_refused\"}",
+      "schema_version": 2,
+      "stage": "inference",
+      "reason": "policy_refused"
+    },
+    {
+      "id": "r3/post_process/policy_refused",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"post_process\",\"reason\":\"policy_refused\"}",
+      "schema_version": 2,
+      "stage": "post_process",
+      "reason": "policy_refused"
+    },
+    {
+      "id": "r3/inference/insufficient_evidence",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"insufficient_evidence\"}",
+      "schema_version": 3,
+      "stage": "inference",
+      "reason": "insufficient_evidence"
+    },
+    {
+      "id": "r3/post_process/insufficient_evidence",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"post_process\",\"reason\":\"insufficient_evidence\"}",
+      "schema_version": 3,
+      "stage": "post_process",
+      "reason": "insufficient_evidence"
+    },
+    {
+      "id": "r3/inference/unsupported_claim",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"unsupported_claim\"}",
+      "schema_version": 3,
+      "stage": "inference",
+      "reason": "unsupported_claim"
+    },
+    {
+      "id": "r3/post_process/unsupported_claim",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"post_process\",\"reason\":\"unsupported_claim\"}",
+      "schema_version": 3,
+      "stage": "post_process",
+      "reason": "unsupported_claim"
+    },
+    {
+      "id": "r3/inference/schema_incomplete",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"schema_incomplete\"}",
+      "schema_version": 3,
+      "stage": "inference",
+      "reason": "schema_incomplete"
+    },
+    {
+      "id": "r3/post_process/schema_incomplete",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"post_process\",\"reason\":\"schema_incomplete\"}",
+      "schema_version": 3,
+      "stage": "post_process",
+      "reason": "schema_incomplete"
+    },
+    {
+      "id": "r3/inference/schema_violation",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"schema_violation\"}",
+      "schema_version": 3,
+      "stage": "inference",
+      "reason": "schema_violation"
+    },
+    {
+      "id": "r3/post_process/schema_violation",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"post_process\",\"reason\":\"schema_violation\"}",
+      "schema_version": 3,
+      "stage": "post_process",
+      "reason": "schema_violation"
+    },
+    {
+      "id": "r3/inference/context_exceeded",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"context_exceeded\"}",
+      "schema_version": 3,
+      "stage": "inference",
+      "reason": "context_exceeded"
+    },
+    {
+      "id": "r3/post_process/context_exceeded",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"post_process\",\"reason\":\"context_exceeded\"}",
+      "schema_version": 3,
+      "stage": "post_process",
+      "reason": "context_exceeded"
+    },
+    {
+      "id": "r3/inference/provider_unqualified",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"provider_unqualified\"}",
+      "schema_version": 3,
+      "stage": "inference",
+      "reason": "provider_unqualified"
+    },
+    {
+      "id": "r3/post_process/provider_unqualified",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"post_process\",\"reason\":\"provider_unqualified\"}",
+      "schema_version": 3,
+      "stage": "post_process",
+      "reason": "provider_unqualified"
+    },
+    {
+      "id": "r2/preflight/unsupported_media",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"preflight\",\"reason\":\"unsupported_media\"}",
+      "schema_version": 1,
+      "stage": "preflight",
+      "reason": "unsupported_media"
+    },
+    {
+      "id": "r2/preflight/resource_limit",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"preflight\",\"reason\":\"resource_limit\"}",
+      "schema_version": 1,
+      "stage": "preflight",
+      "reason": "resource_limit"
+    },
+    {
+      "id": "r2/preflight/provider_unavailable",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"preflight\",\"reason\":\"provider_unavailable\"}",
+      "schema_version": 1,
+      "stage": "preflight",
+      "reason": "provider_unavailable"
+    },
+    {
+      "id": "r2/decode/malformed_media",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"decode\",\"reason\":\"malformed_media\"}",
+      "schema_version": 1,
+      "stage": "decode",
+      "reason": "malformed_media"
+    },
+    {
+      "id": "r2/decode/resource_limit",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"decode\",\"reason\":\"resource_limit\"}",
+      "schema_version": 1,
+      "stage": "decode",
+      "reason": "resource_limit"
+    },
+    {
+      "id": "r2/decode/low_quality",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"decode\",\"reason\":\"low_quality\"}",
+      "schema_version": 1,
+      "stage": "decode",
+      "reason": "low_quality"
+    },
+    {
+      "id": "r2/inference/resource_limit",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"resource_limit\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "resource_limit"
+    },
+    {
+      "id": "r2/inference/low_quality",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"low_quality\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "low_quality"
+    },
+    {
+      "id": "r2/inference/phi_uncertainty",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"phi_uncertainty\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "phi_uncertainty"
+    },
+    {
+      "id": "r2/inference/speaker_uncertainty",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"speaker_uncertainty\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "speaker_uncertainty"
+    },
+    {
+      "id": "r2/inference/temporal_instability",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"temporal_instability\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "temporal_instability"
+    },
+    {
+      "id": "r2/inference/provider_unavailable",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"provider_unavailable\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "provider_unavailable"
+    },
+    {
+      "id": "r2/post_process/resource_limit",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"resource_limit\"}",
+      "schema_version": 1,
+      "stage": "post_process",
+      "reason": "resource_limit"
+    },
+    {
+      "id": "r2/post_process/low_quality",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"low_quality\"}",
+      "schema_version": 1,
+      "stage": "post_process",
+      "reason": "low_quality"
+    },
+    {
+      "id": "r2/post_process/phi_uncertainty",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"phi_uncertainty\"}",
+      "schema_version": 1,
+      "stage": "post_process",
+      "reason": "phi_uncertainty"
+    },
+    {
+      "id": "r2/post_process/speaker_uncertainty",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"speaker_uncertainty\"}",
+      "schema_version": 1,
+      "stage": "post_process",
+      "reason": "speaker_uncertainty"
+    },
+    {
+      "id": "r2/post_process/temporal_instability",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"temporal_instability\"}",
+      "schema_version": 1,
+      "stage": "post_process",
+      "reason": "temporal_instability"
+    },
+    {
+      "id": "r2/preflight/consent_unavailable",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"preflight\",\"reason\":\"consent_unavailable\"}",
+      "schema_version": 2,
+      "stage": "preflight",
+      "reason": "consent_unavailable"
+    },
+    {
+      "id": "r2/preflight/consent_withdrawn",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"preflight\",\"reason\":\"consent_withdrawn\"}",
+      "schema_version": 2,
+      "stage": "preflight",
+      "reason": "consent_withdrawn"
+    },
+    {
+      "id": "r2/decode/consent_withdrawn",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"decode\",\"reason\":\"consent_withdrawn\"}",
+      "schema_version": 2,
+      "stage": "decode",
+      "reason": "consent_withdrawn"
+    },
+    {
+      "id": "r2/inference/consent_withdrawn",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"consent_withdrawn\"}",
+      "schema_version": 2,
+      "stage": "inference",
+      "reason": "consent_withdrawn"
+    },
+    {
+      "id": "r2/post_process/consent_withdrawn",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"post_process\",\"reason\":\"consent_withdrawn\"}",
+      "schema_version": 2,
+      "stage": "post_process",
+      "reason": "consent_withdrawn"
+    },
+    {
+      "id": "r2/decode/capture_interrupted",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"decode\",\"reason\":\"capture_interrupted\"}",
+      "schema_version": 2,
+      "stage": "decode",
+      "reason": "capture_interrupted"
+    },
+    {
+      "id": "r2/inference/capture_interrupted",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"capture_interrupted\"}",
+      "schema_version": 2,
+      "stage": "inference",
+      "reason": "capture_interrupted"
+    },
+    {
+      "id": "r2/post_process/capture_interrupted",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"post_process\",\"reason\":\"capture_interrupted\"}",
+      "schema_version": 2,
+      "stage": "post_process",
+      "reason": "capture_interrupted"
+    },
+    {
+      "id": "r2/preflight/language_unsupported",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"preflight\",\"reason\":\"language_unsupported\"}",
+      "schema_version": 2,
+      "stage": "preflight",
+      "reason": "language_unsupported"
+    },
+    {
+      "id": "r2/inference/language_unsupported",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"language_unsupported\"}",
+      "schema_version": 2,
+      "stage": "inference",
+      "reason": "language_unsupported"
+    },
+    {
+      "id": "r2/post_process/language_unsupported",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"post_process\",\"reason\":\"language_unsupported\"}",
+      "schema_version": 2,
+      "stage": "post_process",
+      "reason": "language_unsupported"
+    },
+    {
+      "id": "r2/inference/language_uncertain",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"language_uncertain\"}",
+      "schema_version": 2,
+      "stage": "inference",
+      "reason": "language_uncertain"
+    },
+    {
+      "id": "r2/post_process/language_uncertain",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"post_process\",\"reason\":\"language_uncertain\"}",
+      "schema_version": 2,
+      "stage": "post_process",
+      "reason": "language_uncertain"
+    },
+    {
+      "id": "r2/preflight/policy_refused",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"preflight\",\"reason\":\"policy_refused\"}",
+      "schema_version": 2,
+      "stage": "preflight",
+      "reason": "policy_refused"
+    },
+    {
+      "id": "r2/inference/policy_refused",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"policy_refused\"}",
+      "schema_version": 2,
+      "stage": "inference",
+      "reason": "policy_refused"
+    },
+    {
+      "id": "r2/post_process/policy_refused",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"post_process\",\"reason\":\"policy_refused\"}",
+      "schema_version": 2,
+      "stage": "post_process",
+      "reason": "policy_refused"
+    },
+    {
+      "id": "r1/preflight/unsupported_media",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"preflight\",\"reason\":\"unsupported_media\"}",
+      "schema_version": 1,
+      "stage": "preflight",
+      "reason": "unsupported_media"
+    },
+    {
+      "id": "r1/preflight/resource_limit",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"preflight\",\"reason\":\"resource_limit\"}",
+      "schema_version": 1,
+      "stage": "preflight",
+      "reason": "resource_limit"
+    },
+    {
+      "id": "r1/preflight/provider_unavailable",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"preflight\",\"reason\":\"provider_unavailable\"}",
+      "schema_version": 1,
+      "stage": "preflight",
+      "reason": "provider_unavailable"
+    },
+    {
+      "id": "r1/decode/malformed_media",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"decode\",\"reason\":\"malformed_media\"}",
+      "schema_version": 1,
+      "stage": "decode",
+      "reason": "malformed_media"
+    },
+    {
+      "id": "r1/decode/resource_limit",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"decode\",\"reason\":\"resource_limit\"}",
+      "schema_version": 1,
+      "stage": "decode",
+      "reason": "resource_limit"
+    },
+    {
+      "id": "r1/decode/low_quality",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"decode\",\"reason\":\"low_quality\"}",
+      "schema_version": 1,
+      "stage": "decode",
+      "reason": "low_quality"
+    },
+    {
+      "id": "r1/inference/resource_limit",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"resource_limit\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "resource_limit"
+    },
+    {
+      "id": "r1/inference/low_quality",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"low_quality\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "low_quality"
+    },
+    {
+      "id": "r1/inference/phi_uncertainty",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"phi_uncertainty\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "phi_uncertainty"
+    },
+    {
+      "id": "r1/inference/speaker_uncertainty",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"speaker_uncertainty\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "speaker_uncertainty"
+    },
+    {
+      "id": "r1/inference/temporal_instability",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"temporal_instability\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "temporal_instability"
+    },
+    {
+      "id": "r1/inference/provider_unavailable",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"provider_unavailable\"}",
+      "schema_version": 1,
+      "stage": "inference",
+      "reason": "provider_unavailable"
+    },
+    {
+      "id": "r1/post_process/resource_limit",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"resource_limit\"}",
+      "schema_version": 1,
+      "stage": "post_process",
+      "reason": "resource_limit"
+    },
+    {
+      "id": "r1/post_process/low_quality",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"low_quality\"}",
+      "schema_version": 1,
+      "stage": "post_process",
+      "reason": "low_quality"
+    },
+    {
+      "id": "r1/post_process/phi_uncertainty",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"phi_uncertainty\"}",
+      "schema_version": 1,
+      "stage": "post_process",
+      "reason": "phi_uncertainty"
+    },
+    {
+      "id": "r1/post_process/speaker_uncertainty",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"speaker_uncertainty\"}",
+      "schema_version": 1,
+      "stage": "post_process",
+      "reason": "speaker_uncertainty"
+    },
+    {
+      "id": "r1/post_process/temporal_instability",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"temporal_instability\"}",
+      "schema_version": 1,
+      "stage": "post_process",
+      "reason": "temporal_instability"
+    }
+  ],
+  "refusals": [
+    {
+      "id": "stage/preflight/malformed_media",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"preflight\",\"reason\":\"malformed_media\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/preflight/low_quality",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"preflight\",\"reason\":\"low_quality\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/preflight/phi_uncertainty",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"preflight\",\"reason\":\"phi_uncertainty\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/preflight/speaker_uncertainty",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"preflight\",\"reason\":\"speaker_uncertainty\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/preflight/temporal_instability",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"preflight\",\"reason\":\"temporal_instability\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/preflight/capture_interrupted",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"preflight\",\"reason\":\"capture_interrupted\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/preflight/language_uncertain",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"preflight\",\"reason\":\"language_uncertain\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/preflight/insufficient_evidence",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"preflight\",\"reason\":\"insufficient_evidence\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/preflight/unsupported_claim",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"preflight\",\"reason\":\"unsupported_claim\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/preflight/schema_incomplete",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"preflight\",\"reason\":\"schema_incomplete\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/preflight/schema_violation",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"preflight\",\"reason\":\"schema_violation\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/preflight/context_exceeded",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"preflight\",\"reason\":\"context_exceeded\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/preflight/provider_unqualified",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"preflight\",\"reason\":\"provider_unqualified\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/decode/unsupported_media",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"decode\",\"reason\":\"unsupported_media\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/decode/phi_uncertainty",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"decode\",\"reason\":\"phi_uncertainty\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/decode/speaker_uncertainty",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"decode\",\"reason\":\"speaker_uncertainty\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/decode/temporal_instability",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"decode\",\"reason\":\"temporal_instability\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/decode/provider_unavailable",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"decode\",\"reason\":\"provider_unavailable\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/decode/consent_unavailable",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"decode\",\"reason\":\"consent_unavailable\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/decode/language_unsupported",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"decode\",\"reason\":\"language_unsupported\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/decode/language_uncertain",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"decode\",\"reason\":\"language_uncertain\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/decode/policy_refused",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"decode\",\"reason\":\"policy_refused\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/decode/insufficient_evidence",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"decode\",\"reason\":\"insufficient_evidence\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/decode/unsupported_claim",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"decode\",\"reason\":\"unsupported_claim\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/decode/schema_incomplete",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"decode\",\"reason\":\"schema_incomplete\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/decode/schema_violation",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"decode\",\"reason\":\"schema_violation\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/decode/context_exceeded",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"decode\",\"reason\":\"context_exceeded\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/decode/provider_unqualified",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"decode\",\"reason\":\"provider_unqualified\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/inference/unsupported_media",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"unsupported_media\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/inference/malformed_media",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"malformed_media\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/inference/consent_unavailable",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"consent_unavailable\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/post_process/unsupported_media",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"unsupported_media\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/post_process/malformed_media",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"malformed_media\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/post_process/provider_unavailable",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"post_process\",\"reason\":\"provider_unavailable\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "stage/post_process/consent_unavailable",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"post_process\",\"reason\":\"consent_unavailable\"}",
+      "error": "reason_not_valid_for_stage"
+    },
+    {
+      "id": "relabelled/v1/insufficient_evidence",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"insufficient_evidence\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "relabelled/v2/insufficient_evidence",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"insufficient_evidence\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "relabelled/v1/unsupported_claim",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"unsupported_claim\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "relabelled/v2/unsupported_claim",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"unsupported_claim\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "relabelled/v1/schema_incomplete",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"schema_incomplete\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "relabelled/v2/schema_incomplete",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"schema_incomplete\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "relabelled/v1/schema_violation",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"schema_violation\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "relabelled/v2/schema_violation",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"schema_violation\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "relabelled/v1/context_exceeded",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"context_exceeded\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "relabelled/v2/context_exceeded",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"context_exceeded\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "relabelled/v1/provider_unqualified",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":1,\"stage\":\"inference\",\"reason\":\"provider_unqualified\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "relabelled/v2/provider_unqualified",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"provider_unqualified\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "reader2/inference/insufficient_evidence",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"insufficient_evidence\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/post_process/insufficient_evidence",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":3,\"stage\":\"post_process\",\"reason\":\"insufficient_evidence\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/inference/unsupported_claim",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"unsupported_claim\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/post_process/unsupported_claim",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":3,\"stage\":\"post_process\",\"reason\":\"unsupported_claim\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/inference/schema_incomplete",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"schema_incomplete\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/post_process/schema_incomplete",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":3,\"stage\":\"post_process\",\"reason\":\"schema_incomplete\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/inference/schema_violation",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"schema_violation\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/post_process/schema_violation",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":3,\"stage\":\"post_process\",\"reason\":\"schema_violation\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/inference/context_exceeded",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"context_exceeded\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/post_process/context_exceeded",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":3,\"stage\":\"post_process\",\"reason\":\"context_exceeded\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/inference/provider_unqualified",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"provider_unqualified\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/post_process/provider_unqualified",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":3,\"stage\":\"post_process\",\"reason\":\"provider_unqualified\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/relabelled/insufficient_evidence",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"insufficient_evidence\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/relabelled/unsupported_claim",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"unsupported_claim\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/relabelled/schema_incomplete",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"schema_incomplete\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/relabelled/schema_violation",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"schema_violation\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/relabelled/context_exceeded",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"context_exceeded\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/relabelled/provider_unqualified",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":2,\"stage\":\"inference\",\"reason\":\"provider_unqualified\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader1/consent_unavailable",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":2,\"stage\":\"preflight\",\"reason\":\"consent_unavailable\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader1/schema_violation",
+      "reader_schema_version": 1,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"schema_violation\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader3/future_version",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":4,\"stage\":\"inference\",\"reason\":\"low_quality\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "reader2/future_code",
+      "reader_schema_version": 2,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"synthetic_future_code\"}",
+      "error": "schema_version_newer_than_reader"
+    },
+    {
+      "id": "unknown_reason",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"synthetic_future_code\"}",
+      "error": "reason_unsupported"
+    },
+    {
+      "id": "unknown_stage",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"synthetic_stage\",\"reason\":\"schema_violation\"}",
+      "error": "stage_unsupported"
+    },
+    {
+      "id": "boolean_version",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":true,\"stage\":\"inference\",\"reason\":\"low_quality\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "string_version",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":\"3\",\"stage\":\"inference\",\"reason\":\"schema_violation\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "float_version",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3.0,\"stage\":\"inference\",\"reason\":\"schema_violation\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "duplicate_stage",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"stage\":\"decode\",\"reason\":\"schema_violation\"}",
+      "error": "fields_invalid"
+    },
+    {
+      "id": "null_version",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":null,\"stage\":\"inference\",\"reason\":\"schema_violation\"}",
+      "error": "schema_version_unsupported"
+    },
+    {
+      "id": "extra_field",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\",\"reason\":\"schema_violation\",\"message\":\"SYNTHETIC_SENTINEL\"}",
+      "error": "fields_invalid"
+    },
+    {
+      "id": "missing_reason",
+      "reader_schema_version": 3,
+      "wire": "{\"schema_version\":3,\"stage\":\"inference\"}",
+      "error": "fields_invalid"
+    },
+    {
+      "id": "array_payload",
+      "reader_schema_version": 3,
+      "wire": "[]",
+      "error": "payload_invalid"
+    },
+    {
+      "id": "not_json",
+      "reader_schema_version": 3,
+      "wire": "not-json",
+      "error": "payload_invalid"
+    }
+  ]
+}
