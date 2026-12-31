@@ -13,11 +13,15 @@ from openmed.clinical.brief import build_clinical_brief
 from openmed.clinical.grounded_generation import (
     GROUNDED_GENERATION_ERROR_CODES,
     WITHHELD_REASONS,
+    AnswerCitation,
+    ClaimDraft,
     GroundedClaim,
     GroundedEvidence,
     GroundedGeneration,
     GroundedGenerationError,
     GroundingSource,
+    build_grounded_generation,
+    draft_claims_from_answer,
     grounded_from_brief_generation,
     grounded_from_maple_result,
     grounded_from_vlm_result,
@@ -444,3 +448,170 @@ def test_evidence_records_validate_their_shape():
     unlocated = EvidenceRef.for_text_span("sha256:" + "f" * 64, 0, 4)
     with pytest.raises(GroundedGenerationError, match="evidence_invalid"):
         GroundedEvidence(unlocated)
+
+
+WITHHOLD_SOURCE = "Synthetic note. Aspirin is taken daily. Hiking is enjoyed."
+CITED = "Aspirin is taken daily."
+UNCITED = f"{SENTINEL} enjoys hiking."
+
+
+def _build(drafts, **extra):
+    return build_grounded_generation(
+        GroundingSource.for_text(WITHHOLD_SOURCE),
+        drafts,
+        capability="generate_text",
+        regulatory_tier="assistive_review",
+        **extra,
+    )
+
+
+def _aspirin_evidence():
+    start = WITHHOLD_SOURCE.index("Aspirin")
+    return text_span_evidence(WITHHOLD_SOURCE, start, start + len(CITED))
+
+
+def test_withhold_uncited_sentence_releases_only_the_cited_sentence():
+    answer = f"{CITED} {UNCITED}"
+    citation = AnswerCitation(0, len(CITED), _aspirin_evidence())
+
+    envelope = _build(draft_claims_from_answer(answer, (citation,)))
+
+    assert [claim.text for claim in envelope.claims] == [CITED]
+    assert envelope.claims[0].evidence == (citation.evidence,)
+    assert envelope.withheld["uncited"] == 1 and envelope.withheld_total == 1
+    assert envelope.abstention is None
+    _assert_value_free(envelope, SENTINEL, UNCITED, CITED, WITHHOLD_SOURCE)
+
+
+def test_withhold_uncited_vlm_sentence_by_output_range():
+    first, second = "Opacity at left base.", f"{SENTINEL} looks fine."
+    text = f"{first} {second}"
+    request = _vlm_request(text)
+    result = _vlm_result(
+        request,
+        text=text,
+        evidence=(VisualEvidence(region=request.regions[0], start=0, end=len(first)),),
+    )
+
+    envelope = grounded_from_vlm_result(result, request)
+
+    assert [claim.text for claim in envelope.claims] == [first]
+    assert envelope.withheld["uncited"] == 1
+    _assert_value_free(envelope, SENTINEL, first)
+
+
+def test_withhold_reference_to_another_document_digest():
+    other_text = WITHHOLD_SOURCE + " Another synthetic document."
+    foreign = text_span_evidence(other_text, 0, 9)
+    drafts = (
+        ClaimDraft(text=CITED, evidence=(_aspirin_evidence(),)),
+        ClaimDraft(text=UNCITED, evidence=(foreign,)),
+        ClaimDraft(text="Mixed citation.", evidence=(_aspirin_evidence(), foreign)),
+    )
+
+    envelope = _build(drafts)
+
+    assert [claim.text for claim in envelope.claims] == [CITED]
+    assert envelope.withheld["foreign_source"] == 2
+    assert envelope.withheld_total == 2
+    _assert_value_free(envelope, SENTINEL, UNCITED)
+
+
+def test_withhold_vlm_region_from_another_image():
+    request = _vlm_request()
+    other = _vlm_request("another synthetic image")
+    result = _vlm_result(
+        request,
+        evidence=(VisualEvidence(region=other.regions[0], start=0, end=len(SENTINEL)),),
+    )
+
+    envelope = grounded_from_vlm_result(result, request)
+
+    assert envelope.claims == ()
+    assert envelope.withheld["foreign_source"] == 1
+    assert envelope.abstention.reason is AbstentionReason.INSUFFICIENT_EVIDENCE
+
+
+def test_withhold_every_claim_of_an_unbound_answer_into_an_abstention():
+    answer = f"{CITED} {UNCITED}"
+
+    envelope = _build(draft_claims_from_answer(answer))
+
+    assert envelope.claims == ()
+    assert envelope.abstention == AbstentionRecord(
+        stage=AbstentionStage.POST_PROCESS,
+        reason=AbstentionReason.INSUFFICIENT_EVIDENCE,
+    )
+    assert envelope.withheld["uncited"] == 2
+    payload = _assert_value_free(envelope, SENTINEL, CITED)
+    assert payload["abstention"]["reason"] == "insufficient_evidence"
+    maple = parse_maple_task_response(
+        "summarize",
+        json.dumps({"answer": answer, "uncertainties": [], "evidence": []}),
+        WITHHOLD_SOURCE,
+    )
+    abstained = grounded_from_maple_result(maple, WITHHOLD_SOURCE)
+    assert abstained.claims == () and abstained.withheld["uncited"] == 2
+    assert _build(()).abstention is not None
+
+
+def test_withhold_unresolved_quotes_by_fixed_reason():
+    drafts = (
+        ClaimDraft(text=CITED, quotes=("Aspirin is taken daily",)),
+        ClaimDraft(text="Ambiguous claim.", quotes=("a",)),
+        ClaimDraft(text=UNCITED, quotes=("not in the source",)),
+        ClaimDraft(text="Mixed quotes.", quotes=("Hiking", "not in the source")),
+    )
+
+    envelope = _build(drafts, source_text=WITHHOLD_SOURCE)
+
+    (claim,) = envelope.claims
+    assert claim.text == CITED
+    start = WITHHOLD_SOURCE.index("Aspirin")
+    assert (claim.evidence[0].start, claim.evidence[0].end) == (start, start + 22)
+    assert envelope.withheld["quote_ambiguous"] == 1
+    assert envelope.withheld["quote_not_found"] == 2
+    with pytest.raises(GroundedGenerationError, match="reference_mismatch"):
+        _build(drafts)
+    with pytest.raises(GroundedGenerationError, match="reference_mismatch"):
+        _build(drafts, source_text=WITHHOLD_SOURCE + " ")
+
+
+def test_withhold_maple_answer_binds_answer_level_evidence_to_every_claim():
+    answer = f"{CITED} Hiking is enjoyed."
+    maple = parse_maple_task_response(
+        "summarize",
+        json.dumps(
+            {
+                "answer": answer,
+                "uncertainties": [],
+                "evidence": [{"text": "Aspirin is taken daily."}],
+            }
+        ),
+        WITHHOLD_SOURCE,
+    )
+
+    envelope = grounded_from_maple_result(maple, WITHHOLD_SOURCE)
+
+    assert [claim.text for claim in envelope.claims] == [CITED, "Hiking is enjoyed."]
+    assert all(len(claim.evidence) == 1 for claim in envelope.claims)
+    assert envelope.withheld_total == 0
+
+
+def test_withhold_rejects_malformed_drafts_value_free():
+    with pytest.raises(GroundedGenerationError, match="claim_text_invalid"):
+        ClaimDraft(text="   ")
+    with pytest.raises(GroundedGenerationError, match="evidence_invalid"):
+        ClaimDraft(text=CITED, evidence=("not evidence",))
+    with pytest.raises(GroundedGenerationError, match="claim_invalid"):
+        AnswerCitation(4, 4, _aspirin_evidence())
+    with pytest.raises(GroundedGenerationError, match="claims_invalid"):
+        _build(("free text",))
+    with pytest.raises(GroundedGenerationError, match="regulatory_tier_missing"):
+        build_grounded_generation(
+            GroundingSource.for_text(WITHHOLD_SOURCE),
+            (),
+            capability="generate_text",
+            regulatory_tier=None,
+        )
+    assert SENTINEL not in repr(ClaimDraft(text=UNCITED, quotes=(SENTINEL,)))
