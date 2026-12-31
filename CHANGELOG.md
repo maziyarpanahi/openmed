@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   release-policy raw values match the Python contract, and requests and
   results never print prompt or output text. `OpenMedFakeGenerativeRuntime`
   replays scripted chunks for tests (#4987).
+- OpenMedKit adds `OpenMedFoundationModelsAvailability`, a value-free probe of
+  the on-device Apple Foundation Models system model: `available`,
+  `deviceNotEligible`, `appleIntelligenceNotEnabled`, `modelNotReady`,
+  `unsupportedLanguage` (checked against the model's supported languages) and
+  `frameworkUnavailable` when the module or OS version is missing. The probe is
+  injectable, never starts a session and never downloads anything (#5006).
 
 ## [4.3.0] - 2026-12-29
 
