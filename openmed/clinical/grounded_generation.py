@@ -40,6 +40,12 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
+from openmed.core.decoding.quotes import (
+    QUOTE_AMBIGUOUS,
+    QUOTE_NOT_FOUND,
+    QuoteResolutionCode,
+    resolve_quote_span,
+)
 from openmed.core.disclaimer import OpenMedDisclaimer, multimodal_disclaimers
 from openmed.core.disclaimer import notice_catalog as _notice_catalog
 from openmed.core.errors import LegacyRootedError
@@ -79,6 +85,10 @@ __all__ = [
     "GROUNDED_GENERATION_SCHEMA_VERSION",
     "MAX_CLAIMS",
     "MAX_EVIDENCE_PER_CLAIM",
+    "QUOTE_AMBIGUOUS",
+    "QUOTE_NOT_FOUND",
+    "QUOTE_RESOLUTION_CODES",
+    "QUOTE_WITHHELD_REASONS",
     "RELEASED_SUPPORT_STATES",
     "SOURCE_KINDS",
     "SUPPORT_STATES",
@@ -94,6 +104,7 @@ __all__ = [
     "grounded_from_vlm_result",
     "image_region_evidence",
     "locator_for_digest",
+    "resolve_quoted_evidence",
     "text_span_evidence",
 ]
 
@@ -141,6 +152,14 @@ reference points into another artifact. ``quote_ambiguous`` and
 source location. ``contradicted`` and ``unresolved``: the local NLI check did
 not find the cited spans entail the claim.
 """
+
+QUOTE_RESOLUTION_CODES: Final = (QUOTE_AMBIGUOUS, QUOTE_NOT_FOUND)
+"""Fixed codes :func:`resolve_quoted_evidence` returns instead of a reference."""
+
+QUOTE_WITHHELD_REASONS: Final = MappingProxyType(
+    {QUOTE_AMBIGUOUS: "quote_ambiguous", QUOTE_NOT_FOUND: "quote_not_found"}
+)
+"""Withheld-claim reason for each quote resolution code."""
 
 MAX_CLAIMS: Final = 256
 MAX_EVIDENCE_PER_CLAIM: Final = 64
@@ -510,6 +529,51 @@ def image_region_evidence(
     )
     _check_evidence(evidence, source)
     return evidence
+
+
+def resolve_quoted_evidence(
+    source: str,
+    quote: str,
+    *,
+    hint: int | None = None,
+    exclude: Iterable[tuple[int, int]] = (),
+) -> EvidenceRef | QuoteResolutionCode:
+    """Resolve model-quoted evidence text to an exact source reference.
+
+    The quote is matched exactly first and then under Unicode NFC
+    normalization only, never fuzzily. Offsets always index the original,
+    unnormalized ``source`` and are snapped outward to extended grapheme
+    cluster boundaries, so combining marks and emoji sequences are never
+    split. When the quote occurs more than once, ``hint`` picks the occurrence
+    whose start is nearest; without a hint, or on an equal-distance tie, the
+    result is ``"ambiguous"``. A quote that does not occur is ``"not_found"``.
+    The quote and source text are never stored or echoed.
+
+    Args:
+        source: Exact source text the model quoted from.
+        quote: Text the model copied.
+        hint: Optional Unicode scalar offset used only to break ties.
+        exclude: Half-open ranges already claimed; occurrences overlapping
+            them are ignored.
+
+    Returns:
+        A ``text_span`` :class:`EvidenceRef` carrying the source locator and
+        the SHA-256 of the covered text, or a code from
+        :data:`QUOTE_RESOLUTION_CODES`. :data:`QUOTE_WITHHELD_REASONS` maps
+        each code to its withheld-claim reason.
+
+    Raises:
+        GroundedGenerationError: ``source_invalid`` when ``source`` or
+            ``quote`` is not a string or ``hint`` is not a non-negative int.
+    """
+
+    try:
+        resolved = resolve_quote_span(source, quote, hint=hint, exclude=exclude)
+    except TypeError:
+        raise GroundedGenerationError("source_invalid", "quote") from None
+    if isinstance(resolved, str):
+        return resolved
+    return text_span_evidence(source, *resolved).ref
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

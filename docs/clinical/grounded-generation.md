@@ -48,6 +48,46 @@ Maple `pii` and `relations` results are refused with `task_not_supported`.
 You can also build envelopes directly from `GroundingSource`,
 `text_span_evidence`, `image_region_evidence` and `GroundedClaim`.
 
+## Resolving quoted evidence
+
+Models copy evidence text instead of computing offsets.
+`resolve_quoted_evidence(source, quote, *, hint=None)` turns a copied quote
+into a `text_span` `EvidenceRef` for the envelope, or returns a fixed code:
+
+- The quote is matched exactly first, then under Unicode NFC normalization
+  only. Matching is never fuzzy, case-insensitive or whitespace-tolerant.
+- Offsets always index the original, unnormalized source, so a quote that
+  differs only in normalization resolves to the source's own offsets.
+- Results are snapped outward to extended grapheme clusters, so combining
+  marks, emoji ZWJ and modifier sequences, flags and Indic conjuncts are
+  never split.
+- When the quote occurs more than once, `hint` picks the occurrence whose
+  start is nearest; with no hint, or two equally near occurrences, the result
+  is `"ambiguous"` with no offsets. A quote that does not occur is
+  `"not_found"`.
+
+```python
+from openmed.clinical.grounded_generation import (
+    QUOTE_WITHHELD_REASONS,
+    GroundedEvidence,
+    resolve_quoted_evidence,
+)
+
+resolved = resolve_quoted_evidence("aspirin then aspirin", "aspirin")
+assert resolved == "ambiguous"
+print(QUOTE_WITHHELD_REASONS[resolved])  # quote_ambiguous
+
+ref = resolve_quoted_evidence("aspirin then aspirin", "aspirin", hint=12)
+evidence = GroundedEvidence(ref)  # offsets 13..20
+```
+
+`QUOTE_WITHHELD_REASONS` maps each code to its withheld-claim reason. The
+offset search itself is `openmed.core.decoding.quotes.resolve_quote_span`,
+which the Maple parser now uses too. Copied offsets that do not match the
+source are never used as a tie-break, so an ambiguous repair still fails.
+Text-only Maple spans keep taking the earliest unclaimed occurrence in
+document order.
+
 ## Invariants
 
 Construction fails closed with a value-free `GroundedGenerationError` whose
