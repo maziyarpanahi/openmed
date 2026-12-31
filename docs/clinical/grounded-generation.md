@@ -19,8 +19,8 @@ Adapters build envelopes from existing results without changing their APIs:
 | Adapter | Input | Claims |
 | --- | --- | --- |
 | `grounded_from_brief_generation` | `BriefGenerationResult` plus the `BriefGenerationEvidence` the generator received | One claim per brief claim, citing its reviewed span |
-| `grounded_from_maple_result` | `MapleTaskResult` and its source text | `summarize`/`reasoning`: the answer citing every evidence span; `entities`: one claim per entity, classed by label |
-| `grounded_from_vlm_result` | `VLMResult` and its `VLMRequest` | The draft citing every linked image region |
+| `grounded_from_maple_result` | `MapleTaskResult` and its source text | `summarize`/`reasoning`: one claim per atomic sentence or clause, each citing every evidence span (Maple cites the whole answer); `entities`: one claim per entity, classed by label |
+| `grounded_from_vlm_result` | `VLMResult` and its `VLMRequest` | One claim per atomic sentence or clause, citing the image regions linked to its output range |
 
 ```python
 from openmed.clinical.grounded_generation import grounded_from_maple_result
@@ -40,13 +40,59 @@ print(envelope.to_json())  # offsets, digests, counts and codes only
 
 Adapters take the regulatory tier declared for their capability code in the
 intended-use registry (`brief`, `generate_text` and `visual_qa` by default)
-unless the caller passes `regulatory_tier`. An answer or visual draft with no
-evidence is withheld as `uncited` and the envelope abstains with
-`insufficient_evidence`; a provider abstention is carried through unchanged.
-Maple `pii` and `relations` results are refused with `task_not_supported`.
+unless the caller passes `regulatory_tier`. A provider abstention is carried
+through unchanged. Maple `pii` and `relations` results are refused with
+`task_not_supported`.
 
-You can also build envelopes directly from `GroundingSource`,
-`text_span_evidence`, `image_region_evidence` and `GroundedClaim`.
+## Withholding unbound claims
+
+`build_grounded_generation(source, drafts, *, capability, regulatory_tier)`
+releases only bound claims. Each `ClaimDraft` holds protected text, the
+evidence the generator attached and any evidence text it quoted. Drafts are
+checked in order:
+
+1. A draft citing any reference outside the source (another document's digest
+   or another image) is withheld as `foreign_source`, even if it also cites
+   the source.
+2. A draft with a quote that does not resolve to exactly one location is
+   withheld as `quote_ambiguous` (if any quote is ambiguous) or
+   `quote_not_found`. Quotes need `source_text`.
+3. A draft left with no reference is withheld as `uncited`.
+
+Released drafts become `unverified` claims. When nothing is released, the
+envelope abstains with the shared `insufficient_evidence` code
+(`post_process` stage), and `withheld` still reports why.
+
+`draft_claims_from_answer(answer, citations, *, answer_evidence=())` splits a
+free-form answer into atomic claims with `segment_summary_claims`. A claim
+cites each `AnswerCitation` whose output range overlaps it, plus any
+`answer_evidence` the generator attached to the whole answer.
+
+```python
+from openmed.clinical.grounded_generation import (
+    AnswerCitation,
+    GroundingSource,
+    build_grounded_generation,
+    draft_claims_from_answer,
+    text_span_evidence,
+)
+
+source_text = "Synthetic note. Aspirin is taken daily."
+answer = "Aspirin is taken daily. The patient enjoys hiking."
+evidence = text_span_evidence(source_text, 16, 39)
+drafts = draft_claims_from_answer(answer, [AnswerCitation(0, 23, evidence)])
+envelope = build_grounded_generation(
+    GroundingSource.for_text(source_text),
+    drafts,
+    capability="generate_text",
+    regulatory_tier="assistive_review",
+)
+assert len(envelope.claims) == 1 and envelope.withheld["uncited"] == 1
+```
+
+Segments the segmenter marks for review (compound clauses, non-English text)
+are still released when bound; `review_required` stays true on every
+envelope.
 
 ## Resolving quoted evidence
 

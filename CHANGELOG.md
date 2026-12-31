@@ -37,6 +37,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   location is found. The Maple parser now uses the shared
   `openmed.core.decoding.quotes.resolve_quote_span`, so quotes that differ
   from the source only in normalization resolve there too (#5022).
+- Withhold generated claims that carry no citation or cite outside the source.
+  `openmed.clinical.grounded_generation.build_grounded_generation()` checks
+  each `ClaimDraft` and releases only bound claims. It counts withheld claims
+  as `uncited`, `foreign_source`, `quote_ambiguous` or `quote_not_found`, and
+  abstains with `insufficient_evidence` when nothing remains.
+  `draft_claims_from_answer()` splits free-form answers into atomic claims
+  with `segment_summary_claims` before binding. The Maple and VLM adapters
+  now release one claim per atomic sentence or clause, and a VLM region from
+  another image is withheld instead of raising (#5023).
 
 ## [4.3.0] - 2026-12-29
 

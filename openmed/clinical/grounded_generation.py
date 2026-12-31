@@ -94,11 +94,15 @@ __all__ = [
     "SUPPORT_STATES",
     "VERIFICATION_MODES",
     "WITHHELD_REASONS",
+    "AnswerCitation",
+    "ClaimDraft",
     "GroundedClaim",
     "GroundedEvidence",
     "GroundedGeneration",
     "GroundedGenerationError",
     "GroundingSource",
+    "build_grounded_generation",
+    "draft_claims_from_answer",
     "grounded_from_brief_generation",
     "grounded_from_maple_result",
     "grounded_from_vlm_result",
@@ -866,6 +870,220 @@ class GroundedGeneration:
         return cls.from_dict(strict_json_object(text, error=GroundedGenerationError))
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ClaimDraft:
+    """One generated claim before structural withholding.
+
+    Attributes:
+        text: Protected claim text, excluded from ``repr``.
+        evidence: Evidence references the generator attached, possibly empty.
+        quotes: Evidence text the model copied; each quote is resolved with
+            :func:`resolve_quoted_evidence` against the source text.
+        claim_class: Optional controlled token for the field or evidence
+            class the claim fills.
+    """
+
+    text: str = field(repr=False)
+    evidence: tuple[GroundedEvidence, ...] = ()
+    quotes: tuple[str, ...] = field(default=(), repr=False)
+    claim_class: str | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.text) is not str or not self.text.strip():
+            raise GroundedGenerationError("claim_text_invalid", "text")
+        for name in ("evidence", "quotes"):
+            value = getattr(self, name)
+            if not isinstance(value, (tuple, list)):
+                raise GroundedGenerationError("claim_invalid", name)
+            object.__setattr__(self, name, tuple(value))
+        if any(type(item) is not GroundedEvidence for item in self.evidence):
+            raise GroundedGenerationError("evidence_invalid", "evidence")
+        if any(type(item) is not str for item in self.quotes):
+            raise GroundedGenerationError("claim_invalid", "quotes")
+
+
+@dataclass(frozen=True, slots=True)
+class AnswerCitation:
+    """Evidence a generator linked to a ``[start, end)`` range of its output.
+
+    Attributes:
+        start: Inclusive Unicode scalar offset in the generated answer.
+        end: Exclusive Unicode scalar offset, greater than ``start``.
+        evidence: The evidence reference that range cites.
+    """
+
+    start: int
+    end: int
+    evidence: GroundedEvidence
+
+    def __post_init__(self) -> None:
+        if not (
+            _is_int(self.start, 0, MAX_SAFE_INTEGER)
+            and _is_int(self.end, 1, MAX_SAFE_INTEGER)
+            and self.start < self.end
+        ):
+            raise GroundedGenerationError("claim_invalid", "citation")
+        if type(self.evidence) is not GroundedEvidence:
+            raise GroundedGenerationError("evidence_invalid", "evidence")
+
+
+def draft_claims_from_answer(
+    answer: str,
+    citations: Sequence[AnswerCitation] = (),
+    *,
+    answer_evidence: Sequence[GroundedEvidence] = (),
+    language: str = "en",
+) -> tuple[ClaimDraft, ...]:
+    """Split a free-form answer into atomic claim drafts and bind evidence.
+
+    The answer is segmented with
+    :func:`~openmed.clinical.summary_claim_segments.segment_summary_claims`.
+    A segment cites every :class:`AnswerCitation` whose output range overlaps
+    it, plus every ``answer_evidence`` reference the generator gave for the
+    whole answer. A segment that cites nothing becomes an uncited draft, which
+    :func:`build_grounded_generation` withholds.
+
+    Args:
+        answer: Generated answer text, held in memory only.
+        citations: Output-range evidence links, for example VLM region links.
+        answer_evidence: Evidence the generator attached to the whole answer
+            rather than to one sentence; it binds every segment.
+        language: Language tag for segmentation; English enables clause
+            splitting.
+
+    Returns:
+        Drafts in answer order; empty when the answer has no segment.
+    """
+
+    from openmed.clinical.summary_claim_segments import (
+        SummaryClaimSegmentationError,
+        segment_summary_claims,
+    )
+
+    if type(answer) is not str:
+        raise GroundedGenerationError("claim_text_invalid", "answer")
+    links = tuple(_sequence(citations, "citations"))
+    shared = tuple(_sequence(answer_evidence, "answer_evidence"))
+    if any(type(link) is not AnswerCitation for link in links):
+        raise GroundedGenerationError("claim_invalid", "citations")
+    if any(type(item) is not GroundedEvidence for item in shared):
+        raise GroundedGenerationError("evidence_invalid", "answer_evidence")
+    try:
+        segments = segment_summary_claims(answer, language=language).segments
+    except (SummaryClaimSegmentationError, TypeError):
+        raise GroundedGenerationError("claim_text_invalid", "answer") from None
+    drafts = []
+    for segment in segments:
+        bound = tuple(
+            link.evidence
+            for link in links
+            if link.start < segment.end and segment.start < link.end
+        )
+        drafts.append(ClaimDraft(text=segment.text, evidence=bound + shared))
+    return tuple(drafts)
+
+
+def build_grounded_generation(
+    source: GroundingSource,
+    drafts: Sequence[ClaimDraft],
+    *,
+    capability: str,
+    regulatory_tier: RegulatoryTier | str,
+    source_text: str | None = None,
+    notice: OpenMedDisclaimer | None = None,
+) -> GroundedGeneration:
+    """Withhold unbound claims and release the rest in one envelope.
+
+    Each draft is checked in order: a draft citing any reference outside
+    ``source`` is withheld as ``foreign_source``; a draft with a quote that
+    does not resolve to exactly one location is withheld as
+    ``quote_ambiguous`` (if any quote is ambiguous) or ``quote_not_found``;
+    a draft left with no reference is withheld as ``uncited``. Every other
+    draft is released as an ``unverified`` claim. When nothing is released
+    the envelope abstains with ``insufficient_evidence``.
+
+    Args:
+        source: The one artifact claims may cite.
+        drafts: Claim drafts in output order.
+        capability: Capability code of the generator.
+        regulatory_tier: Declared regulatory tier. Required.
+        source_text: Exact source text; required when a draft has quotes and
+            checked against ``source``.
+        notice: Published notice for the tier; the tier's notice by default.
+
+    Returns:
+        A releasing or abstaining envelope with withheld counts by reason.
+
+    Raises:
+        GroundedGenerationError: For malformed drafts, a missing or
+            mismatched ``source_text``, or a same-source reference past the
+            end of the source.
+    """
+
+    if type(source) is not GroundingSource:
+        raise GroundedGenerationError("source_invalid", "source")
+    items = _sequence(drafts, "drafts")
+    if any(type(draft) is not ClaimDraft for draft in items):
+        raise GroundedGenerationError("claims_invalid", "drafts")
+    if any(draft.quotes for draft in items) and (
+        source.kind != SOURCE_KIND_TEXT
+        or type(source_text) is not str
+        or GroundingSource.for_text(source_text) != source
+    ):
+        raise GroundedGenerationError("reference_mismatch", "source_text")
+    withheld = dict.fromkeys(WITHHELD_REASONS, 0)
+    claims = []
+    for draft in items:
+        reason, evidence = _bind_draft(draft, source, source_text)
+        if reason is not None:
+            withheld[reason] += 1
+            continue
+        claims.append(
+            GroundedClaim(
+                text=draft.text, evidence=evidence, claim_class=draft.claim_class
+            )
+        )
+    tier = _tier(regulatory_tier)
+    if not claims:
+        return _abstain(capability, tier, source, withheld, notice=notice)
+    return GroundedGeneration(
+        capability=capability,
+        regulatory_tier=tier,
+        source=source,
+        claims=tuple(claims),
+        withheld=withheld,
+        notice=notice,
+    )
+
+
+def _bind_draft(
+    draft: ClaimDraft, source: GroundingSource, source_text: str | None
+) -> tuple[str | None, tuple[GroundedEvidence, ...]]:
+    for item in draft.evidence:
+        if item.ref.locator != source.locator or (
+            item.ref.kind == EVIDENCE_REF_KIND_DIGEST
+            and item.ref.digest != source.digest
+        ):
+            return "foreign_source", ()
+    evidence = list(draft.evidence)
+    codes = []
+    for quote in draft.quotes:
+        assert source_text is not None
+        resolved = resolve_quoted_evidence(source_text, quote)
+        if isinstance(resolved, str):
+            codes.append(resolved)
+        else:
+            evidence.append(GroundedEvidence(resolved))
+    if codes:
+        code = QUOTE_AMBIGUOUS if QUOTE_AMBIGUOUS in codes else QUOTE_NOT_FOUND
+        return QUOTE_WITHHELD_REASONS[code], ()
+    if not evidence:
+        return "uncited", ()
+    for item in evidence:
+        _check_evidence(item, source)
+    return None, tuple(evidence)
+
+
 def grounded_from_brief_generation(
     result: BriefGenerationResult,
     evidence: Sequence[BriefGenerationEvidence],
@@ -942,11 +1160,14 @@ def grounded_from_maple_result(
     *,
     capability: str = "generate_text",
     regulatory_tier: RegulatoryTier | str | None = None,
+    language: str = "en",
 ) -> GroundedGeneration:
     """Build an envelope from a validated Maple task result.
 
-    ``summarize`` and ``reasoning`` results release their answer as one claim
-    citing every evidence span; an answer without evidence is withheld as
+    ``summarize`` and ``reasoning`` answers are split into atomic claims with
+    :func:`draft_claims_from_answer`. Maple attaches its evidence spans to the
+    whole answer, not to one sentence, so every atomic claim cites every
+    evidence span; an answer without evidence has each claim withheld as
     ``uncited`` and the envelope abstains with ``insufficient_evidence``.
     ``entities`` results release one claim per entity span, classed by its
     lower-case label and citing its own span. ``pii`` and ``relations``
@@ -959,6 +1180,7 @@ def grounded_from_maple_result(
         source_text: The exact source text the result's spans index.
         capability: Capability code; ``generate_text`` by default.
         regulatory_tier: Override for the declared tier of ``capability``.
+        language: Language tag used to segment answers.
 
     Returns:
         A releasing or abstaining envelope.
@@ -980,14 +1202,12 @@ def grounded_from_maple_result(
             text_span_evidence(source_text, span.start, span.end, source=source)
             for span in result.evidence
         )
-        if not evidence:
-            return _abstain(capability, tier, source, {"uncited": 1}, notice=notice)
-        claims: tuple[GroundedClaim, ...] = (
-            GroundedClaim(text=result.answer, evidence=evidence),
+        drafts = draft_claims_from_answer(
+            result.answer, answer_evidence=evidence, language=language
         )
     elif result.task is MapleTask.ENTITIES:
-        claims = tuple(
-            GroundedClaim(
+        drafts = tuple(
+            ClaimDraft(
                 text=source_text[span.start : span.end],
                 evidence=(
                     text_span_evidence(
@@ -998,15 +1218,13 @@ def grounded_from_maple_result(
             )
             for span in result.entities
         )
-        if not claims:
-            return _abstain(capability, tier, source, {}, notice=notice)
     else:
         raise GroundedGenerationError("task_not_supported", "task")
-    return GroundedGeneration(
+    return build_grounded_generation(
+        source,
+        drafts,
         capability=capability,
         regulatory_tier=tier,
-        source=source,
-        claims=claims,
         notice=notice,
     )
 
@@ -1017,12 +1235,16 @@ def grounded_from_vlm_result(
     *,
     capability: str = "visual_qa",
     regulatory_tier: RegulatoryTier | str | None = None,
+    language: str = "en",
 ) -> GroundedGeneration:
     """Build an envelope from a validated edge-VLM result.
 
     A provider abstention is carried through unchanged. Otherwise the draft
-    is released as one claim citing every linked image region; a draft with
-    no region link is withheld as ``uncited`` and the envelope abstains with
+    is split into atomic claims with :func:`draft_claims_from_answer`, and
+    each claim cites the image regions whose generated-text range overlaps
+    it. A claim with no region link is withheld as ``uncited``, a claim
+    linked to a region of another image is withheld as ``foreign_source``,
+    and when nothing is released the envelope abstains with
     ``insufficient_evidence``. The notice is the published visual-description
     notice. ``VLMResult``'s public API is unchanged.
 
@@ -1032,14 +1254,14 @@ def grounded_from_vlm_result(
             digest, geometry and media type.
         capability: Capability code; ``visual_qa`` by default.
         regulatory_tier: Override for the declared tier of ``capability``.
+        language: Language tag used to segment the draft.
 
     Returns:
         A releasing or abstaining envelope.
 
     Raises:
         GroundedGenerationError: ``request_mismatch`` when ``result`` answers
-            another request, ``reference_foreign_source`` for a region of
-            another image, ``reference_out_of_bounds`` for a region outside
+            another request, ``reference_out_of_bounds`` for a region outside
             the image.
     """
 
@@ -1069,21 +1291,29 @@ def grounded_from_vlm_result(
             abstention=result.abstention,
             notice=notice,
         )
-    evidence = []
+    citations = []
     for link in result.evidence:
         region = link.region
-        if region.image_digest != image.digest:
-            raise GroundedGenerationError("reference_foreign_source", "region")
-        evidence.append(
-            image_region_evidence(source, (region.x0, region.y0, region.x1, region.y1))
-        )
-    if not evidence:
-        return _abstain(capability, tier, source, {"uncited": 1}, notice=notice)
-    return GroundedGeneration(
+        box = (region.x0, region.y0, region.x1, region.y1)
+        if region.image_digest == image.digest:
+            evidence = image_region_evidence(source, box)
+        else:
+            # Keep the foreign reference so the builder withholds the claim.
+            foreign = f"sha256:{region.image_digest}"
+            evidence = GroundedEvidence(
+                EvidenceRef.for_digest(
+                    IMAGE_EVIDENCE_TYPE,
+                    foreign,
+                    locator=locator_for_digest(foreign),
+                ),
+                box,
+            )
+        citations.append(AnswerCitation(link.start, link.end, evidence))
+    return build_grounded_generation(
+        source,
+        draft_claims_from_answer(result.text, citations, language=language),
         capability=capability,
         regulatory_tier=tier,
-        source=source,
-        claims=(GroundedClaim(text=result.text, evidence=tuple(evidence)),),
         notice=notice,
     )
 
