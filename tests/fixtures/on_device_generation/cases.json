@@ -1,0 +1,124 @@
+{
+  "description": "Synthetic fixtures for scripts/security/check_on_device_generation.py. Each fixture is copied to 'path' inside an empty temporary tree and scanned on its own; 'expected' lists [code, line] findings.",
+  "cases": [
+    {
+      "id": "swift-fm-urlsession",
+      "fixture": "swift_fm_urlsession.swift.txt",
+      "path": "swift/OpenMedKit/Sources/OpenMedKit/OpenMedFoundationModelsRuntime.swift",
+      "expected": [["on_device_network_client", 10], ["on_device_network_client", 11]]
+    },
+    {
+      "id": "swift-fm-outside-allowlist",
+      "fixture": "swift_fm_outside_allowlist.swift.txt",
+      "path": "swift/OpenMedKit/Sources/OpenMedKit/SyntheticSummaryHelper.swift",
+      "expected": [["on_device_import_not_allowlisted", 2]]
+    },
+    {
+      "id": "swift-fm-network-and-cloudkit-imports",
+      "fixture": "swift_fm_network_import.swift.txt",
+      "path": "swift/OpenMedKit/Sources/OpenMedKit/OpenMedFoundationModelsBridge.swift",
+      "expected": [
+        ["on_device_network_import", 3],
+        ["on_device_network_import", 4],
+        ["on_device_network_client", 7],
+        ["on_device_network_client", 8]
+      ]
+    },
+    {
+      "id": "swift-fm-private-cloud-and-endpoint",
+      "fixture": "swift_fm_private_cloud.swift.txt",
+      "path": "swift/OpenMedKit/Sources/OpenMedKit/OpenMedFoundationModelsOptions.swift",
+      "expected": [
+        ["on_device_cloud_identifier", 4],
+        ["on_device_cloud_identifier", 5],
+        ["on_device_remote_endpoint", 6]
+      ]
+    },
+    {
+      "id": "swift-session-reference-without-import",
+      "fixture": "swift_session_reference.swift.txt",
+      "path": "swift/OpenMedKit/Sources/OpenMedIntents/SyntheticSessionWrapper.swift",
+      "expected": [["on_device_network_client", 6]]
+    },
+    {
+      "id": "python-fm-remote-fallback",
+      "fixture": "python_fm_remote_fallback.py.txt",
+      "path": "openmed/clinical/synthetic_apple_bridge.py",
+      "expected": [
+        ["on_device_network_import", 3],
+        ["on_device_remote_endpoint", 6],
+        ["on_device_remote_fallback", 6],
+        ["on_device_remote_fallback", 10]
+      ]
+    },
+    {
+      "id": "kotlin-fm-remote-fallback",
+      "fixture": "kotlin_fm_remote_fallback.kt.txt",
+      "path": "android/openmedkit/src/main/kotlin/com/openmed/openmedkit/synthetic/SyntheticFoundationModelsBridge.kt",
+      "expected": [
+        ["on_device_network_client", 3],
+        ["on_device_network_import", 3],
+        ["on_device_network_client", 7],
+        ["on_device_remote_fallback", 8]
+      ]
+    },
+    {
+      "id": "typescript-fm-remote-fallback",
+      "fixture": "typescript_fm_remote_fallback.ts.txt",
+      "path": "js/openmedkit-web/src/syntheticFoundationModels.ts",
+      "expected": [
+        ["on_device_remote_fallback", 3],
+        ["on_device_network_client", 6],
+        ["on_device_remote_endpoint", 6]
+      ]
+    },
+    {
+      "id": "swift-fm-clean-adapter",
+      "fixture": "swift_fm_clean.swift.txt",
+      "path": "swift/OpenMedKit/Sources/OpenMedKit/OpenMedFoundationModelsRuntime.swift",
+      "expected": []
+    },
+    {
+      "id": "swift-network-without-fm",
+      "fixture": "swift_network_without_fm.swift.txt",
+      "path": "swift/OpenMedKit/Sources/OpenMedKit/SyntheticModelDownloader.swift",
+      "expected": []
+    },
+    {
+      "id": "swift-fm-named-only-in-comments-and-strings",
+      "fixture": "swift_fm_comment_only.swift.txt",
+      "path": "swift/OpenMedKit/Sources/OpenMedKit/SyntheticDescriptor.swift",
+      "expected": []
+    },
+    {
+      "id": "swift-test-target-not-scanned",
+      "fixture": "swift_test_import.swift.txt",
+      "path": "swift/OpenMedKit/Tests/OpenMedKitTests/SyntheticFoundationModelsTests.swift",
+      "expected": []
+    },
+    {
+      "id": "python-fm-refusal-descriptor",
+      "fixture": "python_fm_refusal.py.txt",
+      "path": "openmed/clinical/synthetic_apple_descriptor.py",
+      "expected": []
+    },
+    {
+      "id": "python-network-without-fm",
+      "fixture": "python_network_without_fm.py.txt",
+      "path": "openmed/clinical/synthetic_downloader.py",
+      "expected": []
+    },
+    {
+      "id": "kotlin-fm-refusal-descriptor",
+      "fixture": "kotlin_fm_refusal.kt.txt",
+      "path": "android/openmedkit/src/main/kotlin/com/openmed/openmedkit/synthetic/SyntheticFoundationModelsDescriptor.kt",
+      "expected": []
+    },
+    {
+      "id": "typescript-network-without-fm",
+      "fixture": "typescript_network_without_fm.ts.txt",
+      "path": "js/openmedkit-web/src/syntheticDownload.ts",
+      "expected": []
+    }
+  ]
+}

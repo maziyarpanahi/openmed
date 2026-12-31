@@ -1,0 +1,7 @@
+export const runtime = "FoundationModels";
+
+export const options = { serverFallback: true };
+
+export async function generate(prompt: string): Promise<Response> {
+  return fetch("https://generation.example.invalid/v1", { method: "POST", body: prompt });
+}

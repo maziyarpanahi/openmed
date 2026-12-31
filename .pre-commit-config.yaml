@@ -7,6 +7,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: on-device-generation
+        name: Apple Foundation Models code has no cloud fallback
+        entry: python3 scripts/security/check_on_device_generation.py --check
+        language: system
+        pass_filenames: false
+        always_run: true
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0

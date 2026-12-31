@@ -34,6 +34,7 @@ lint: ## Run Ruff lint checks
 	@echo "🔎 Running Ruff lint checks..."
 	$(UV) run --frozen --extra dev ruff check .
 	$(UV) run --frozen --extra dev python scripts/security/check_effect_paths.py --check
+	$(UV) run --frozen --extra dev python scripts/security/check_on_device_generation.py --check
 
 type-check: ## Type-check the annotated public-module scope
 	@echo "🔎 Running scoped mypy checks..."
@@ -51,6 +52,7 @@ format-check: ## Check Ruff formatting without modifying files
 lint-swift: ## Run Swift format lint checks for OpenMedKit
 	@echo "🔎 Running Swift format lint checks..."
 	scripts/lint_swift.sh
+	python3 scripts/security/check_on_device_generation.py --check
 
 format-swift: ## Apply Swift formatting for OpenMedKit
 	@echo "🎨 Formatting Swift code with swift-format..."

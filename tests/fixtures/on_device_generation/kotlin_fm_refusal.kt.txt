@@ -1,0 +1,7 @@
+package com.openmed.openmedkit.synthetic
+
+// Apple Foundation Models output is mirrored here; there is no remote fallback.
+class SyntheticFoundationModelsDescriptor {
+    val runtime = "foundation_models"
+    val cloudFallbackAllowed = false
+}

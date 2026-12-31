@@ -255,6 +255,10 @@ jobs:
       run: |
         uv run python scripts/security/check_effect_paths.py --check
 
+    - name: Check Apple Foundation Models code has no cloud fallback
+      run: |
+        uv run python scripts/security/check_on_device_generation.py --check
+
     - name: Check generated portable policy resources are current
       run: |
         uv run python scripts/parity/generate_portable_policies.py --check

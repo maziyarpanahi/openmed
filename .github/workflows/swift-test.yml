@@ -10,6 +10,7 @@ on:
       - 'scripts/check_swift_root_consumer.sh'
       - 'scripts/format_swift.sh'
       - 'scripts/lint_swift.sh'
+      - 'scripts/security/check_on_device_generation.py'
       - 'scripts/manifest/export_intended_use.py'
       - 'openmed/core/data/intended_use.json'
       - 'tests/fixtures/parity/safety_primitives_v1.json'
@@ -56,6 +57,7 @@ on:
       - 'scripts/check_swift_root_consumer.sh'
       - 'scripts/format_swift.sh'
       - 'scripts/lint_swift.sh'
+      - 'scripts/security/check_on_device_generation.py'
       - 'scripts/manifest/export_intended_use.py'
       - 'openmed/core/data/intended_use.json'
       - 'tests/fixtures/parity/safety_primitives_v1.json'
@@ -111,6 +113,9 @@ jobs:
 
     - name: Lint Swift formatting
       run: scripts/lint_swift.sh
+
+    - name: Check Apple Foundation Models code has no cloud fallback
+      run: python3 scripts/security/check_on_device_generation.py --check
 
     - name: Check bundled intended-use declarations
       run: |

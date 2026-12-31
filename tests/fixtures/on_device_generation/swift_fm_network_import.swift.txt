@@ -1,0 +1,9 @@
+import Foundation
+import FoundationModels
+import Network
+import CloudKit
+
+struct SyntheticRemoteBridge {
+    let connection = NWConnection(host: "203.0.113.7", port: 443, using: .tls)
+    let container = CKContainer.default()
+}

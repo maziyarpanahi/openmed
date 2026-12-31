@@ -43,6 +43,34 @@ new paths receive no implicit classification. Built-in agent-facing dependencies
 must not reach the legacy FHIR/OpenMRS writers. See the
 [effect-path inventory](security/agent-threat-model.md#effect-path-inventory).
 
+Apple Foundation Models paths stay on-device. `make lint`, `make lint-swift`,
+the local pre-commit `on-device-generation` hook, the CI lint job and the Swift
+package workflow run `python scripts/security/check_on_device_generation.py --check`.
+It reads sources without building them and fails when:
+
+- `import FoundationModels` appears outside the allowlist, which is
+  `swift/OpenMedKit/Sources/OpenMedKit/OpenMedFoundationModels*.swift`
+  (`on_device_import_not_allowlisted`);
+- a Swift file that imports the framework, matches the allowlist or names
+  `LanguageModelSession`, `SystemLanguageModel` or a `FoundationModels` symbol
+  imports `Network`, `CloudKit` or `FoundationNetworking`
+  (`on_device_network_import`), uses `URLSession`, `URLRequest`, `NW*` or
+  `CK*` APIs (`on_device_network_client`), contains an `http`, `https`, `ws`
+  or `wss` URL literal (`on_device_remote_endpoint`), or declares an
+  identifier naming `PrivateCloud`, `cloudFallback`, `remoteFallback` or
+  `serverFallback` (`on_device_cloud_identifier`);
+- Python under `openmed/`, Kotlin under an Android module's `src/main`, or
+  TypeScript under `js/*/src` that names Apple Foundation Models imports or
+  calls a network client, contains a URL literal, or names a fallback to a
+  remote, cloud or server provider without a refusal word such as `forbidden`,
+  `disabled`, `never` or `False` on the line (`on_device_remote_fallback`).
+
+The scan covers `swift/OpenMedKit/Sources` and the root `Package.swift`
+non-test targets; test targets are not scanned because guard tests must name the
+paths they refuse. Comments and triple-quoted Python strings are ignored, so
+prose that explains the rule does not trip it. Output is the failure code with a
+repository-relative file and line only.
+
 Swift package code uses Apple `swift-format` with the checked-in `.swift-format` configuration. For changes under
 `swift/OpenMedKit`, run:
 

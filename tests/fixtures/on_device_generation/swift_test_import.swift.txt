@@ -1,0 +1,6 @@
+import XCTest
+import FoundationModels
+
+final class SyntheticFoundationModelsTests: XCTestCase {
+    func testNothing() {}
+}

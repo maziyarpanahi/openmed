@@ -1,0 +1,9 @@
+package com.openmed.openmedkit.synthetic
+
+import okhttp3.OkHttpClient
+
+class SyntheticFoundationModelsBridge {
+    private val runtime = "foundation_models"
+    private val client = OkHttpClient()
+    val remoteFallback = true
+}
