@@ -1416,6 +1416,7 @@ class Pipeline:
                 lang=route.lang,
                 locale=locale,
                 normalize_accents=self.normalize_accents,
+                preserve_whitespace=self.preserve_whitespace,
                 loader=self.loader,
                 abdm=self._indian_multi_id_enabled_for(
                     lang=route.lang,
