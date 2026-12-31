@@ -732,6 +732,39 @@
       }
     },
     {
+      "id": "pose_sequence_v1",
+      "path": "tests/fixtures/parity/pose_sequence_v1.json",
+      "sha256": "32d7ca6856b8a35925816bf85c2ac3342a2f30e7693ef97f7579bb6e93879eb8",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "cases",
+          "id_field": "name"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/multimodal/pose/test_sequence.py"
+          ]
+        },
+        "swift": {
+          "status": "not_applicable",
+          "reason": "OpenMedKit Swift has no pose sequence contract yet; the mirror is tracked in #4686."
+        },
+        "kotlin": {
+          "status": "not_applicable",
+          "reason": "Android has no pose sequence contract yet; the mirror is tracked in #4690."
+        },
+        "web": {
+          "status": "not_applicable",
+          "reason": "The web package has no pose sequence contract."
+        }
+      }
+    },
+    {
       "id": "portable_policy_vectors",
       "path": "tests/fixtures/parity/portable_policy_vectors.json",
       "sha256": "2206f78a3473d454399bc98a3d36285f7b77c63c8d0ec0cfefc3a50ac944414a",
