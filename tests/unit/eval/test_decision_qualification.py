@@ -613,3 +613,244 @@ def test_qualification_opens_no_network_connections(monkeypatch):
 
     assert run(DeterministicDecisionBackend()).qualified
     assert run(synthetic_encoder_backend()).qualified
+
+
+# --- Question sets: one fit per set, floors per question -------------------
+
+SET_NOTE = "Synthetic set sentinel note"
+
+
+def reviewed_question_set():
+    """Load the bundled documentation set with a synthetic review record."""
+    from openmed.structured.decision_question_sets import (
+        ClinicianReviewRecord,
+        load_question_set,
+        read_question_set_digest,
+    )
+
+    return load_question_set(
+        clinician_review=ClinicianReviewRecord(
+            reviewed_digest=read_question_set_digest(),
+            review_ref="synthetic-review-0001",
+            reviewed_on="2026-12-31",
+        )
+    )
+
+
+def phrase_scorer(text: str, options: tuple[str, ...], mode: DecisionMode):
+    """Pick the option whose exact phrase appears in the synthetic note."""
+    lowered = text.casefold()
+    hits = [option for option in options if option.casefold() in lowered]
+    if len(hits) != 1:
+        return [1 / len(options)] * len(options)
+    rest = 0.08 / (len(options) - 1)
+    return [0.92 if option in hits else rest for option in options]
+
+
+def set_backend(scorer=phrase_scorer) -> EncoderDecisionBackend:
+    return EncoderDecisionBackend(
+        backend_id="synthetic.set_encoder.v1",
+        model_id="synthetic/set-encoder",
+        revision="0.0.0",
+        license_id="Apache-2.0",
+        scorer=scorer,
+    )
+
+
+def write_set_splits(tmp_path: Path, question_set, count: int = 12):
+    paths = []
+    for split in ("development", "evaluation"):
+        rows = []
+        for index in range(count):
+            expected = {
+                question.question_id: question.options[
+                    (index + position) % len(question.options)
+                ]
+                for position, question in enumerate(question_set.questions)
+            }
+            text = f"{SET_NOTE} {split} {index}. " + ". ".join(expected.values())
+            rows.append(
+                {"input_text": text, "expected": expected, "id": f"{split}-{index}"}
+            )
+        paths.append(write_jsonl(tmp_path / f"{split}.jsonl", rows))
+    return paths[0], paths[1]
+
+
+def run_set(tmp_path: Path, backend=None, **options):
+    question_set = reviewed_question_set()
+    development, evaluation = write_set_splits(tmp_path, question_set)
+    options.setdefault("policy", LENIENT)
+    report = qualify_decision_backend(
+        backend or set_backend(),
+        development=development,
+        evaluation=evaluation,
+        calibration_id="site.documentation",
+        question_set=question_set,
+        **options,
+    )
+    return question_set, report
+
+
+def test_question_set_qualification_reports_per_question_metrics(tmp_path):
+    question_set, report = run_set(tmp_path)
+    payload = report.to_dict()
+
+    assert report.qualified and payload["reasons"] == []
+    assert set(payload["questions"]) == set(question_set.question_ids)
+    for question in question_set.questions:
+        entry = payload["questions"][question.question_id]
+        assert (
+            entry["definition_digest"]
+            == (question.safe_metadata()["definition_digest"])
+        )
+        assert entry["evaluation"]["total"] == 12
+        assert entry["evaluation"]["accuracy"] == 1.0
+        assert entry["evaluation"]["coverage"] == 1.0
+        assert len(entry["options"]) == len(question.options)
+    assert payload["question_set"]["content_digest"] == question_set.content_digest
+    (profile,) = report.profiles().values()
+    assert profile.calibration_id == "site.documentation.question_set"
+    assert profile.in_domain_digest == question_set.content_digest
+    assert profile.out_of_domain_digest == payload["inputs"]["evaluation"]["digest"]
+    assert profile.method == "question_set_development_max_coverage"
+    assert payload["human_review_required"] is True
+    assert payload["autonomous_action"] is False
+
+
+def test_question_set_fails_when_one_question_misses_its_floor(tmp_path):
+    def smoking_always_stated(text, options, mode):
+        if "smoking status stated" in options:
+            return [
+                0.92 if option == "smoking status stated" else 0.08
+                for option in options
+            ]
+        return phrase_scorer(text, options, mode)
+
+    question_set, report = run_set(tmp_path, set_backend(smoking_always_stated))
+    payload = report.to_dict()
+
+    assert not report.qualified
+    assert payload["status"] == "not_qualified"
+    assert payload["reasons"] == [
+        "evaluation_accuracy_floor_unmet_question_smoking_status"
+    ]
+    assert payload["questions"]["smoking_status"]["evaluation"]["accuracy"] == 0.5
+    assert payload["questions"]["allergy_list"]["evaluation"]["accuracy"] == 1.0
+    assert payload["profiles"] == {}
+    assert report.profiles() == {}
+
+
+def test_question_set_report_contains_no_note_text_or_option_wording(tmp_path):
+    question_set, report = run_set(tmp_path)
+    rendered = report.to_json()
+
+    assert SET_NOTE not in rendered
+    assert str(tmp_path) not in rendered
+    for question in question_set.questions:
+        for option in question.options:
+            assert option not in rendered
+    assert "development-0" not in rendered
+    assert json.loads(rendered)["contains_source_text"] is False
+
+
+def test_question_set_scores_each_record_once_and_freezes_before_evaluation(
+    tmp_path,
+):
+    seen: list[str] = []
+
+    def counting(text, options, mode):
+        seen.append(text_digest(text))
+        return phrase_scorer(text, options, mode)
+
+    question_set, report = run_set(tmp_path, set_backend(counting))
+    per_record = len(question_set.questions)
+    development = records(tmp_path / "development.jsonl")
+    evaluation = records(tmp_path / "evaluation.jsonl")
+
+    assert report.qualified
+    assert len(seen) == per_record * (len(development) + len(evaluation))
+    first_evaluation = seen.index(text_digest(evaluation[0]["input_text"]))
+    assert first_evaluation == per_record * len(development)
+
+
+def test_question_set_support_floor_withholds_the_profile(tmp_path):
+    _, report = run_set(
+        tmp_path, policy=DecisionQualificationPolicy(min_examples_per_option=20)
+    )
+
+    assert report.status == "insufficient"
+    assert report.profiles() == {}
+    assert all(
+        reason.startswith("evaluation_insufficient_option_support_question_")
+        for reason in report.to_dict()["reasons"]
+    )
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {"input_text": "Synthetic note.", "expected": {"allergy_list": "x"}},
+        {"input_text": "Synthetic note.", "expected": "allergy list documented"},
+        {"input_text": "Synthetic note."},
+        {"input_text": 7, "expected": {}},
+    ],
+    ids=["partial-or-unknown-option", "not-a-mapping", "missing", "not-text"],
+)
+def test_question_set_records_are_strict(tmp_path, row):
+    question_set = reviewed_question_set()
+    development, evaluation = write_set_splits(tmp_path, question_set)
+    bad = write_jsonl(tmp_path / "bad.jsonl", [row])
+
+    with pytest.raises(DecisionQualificationError) as excinfo:
+        qualify_decision_backend(
+            set_backend(),
+            development=bad,
+            evaluation=evaluation,
+            calibration_id="site.documentation",
+            question_set=question_set,
+        )
+    assert excinfo.value.code == "invalid_record"
+    assert "Synthetic" not in str(excinfo.value)
+
+
+def test_question_set_qualification_validates_set_and_scope(tmp_path):
+    question_set = reviewed_question_set()
+    development, evaluation = write_set_splits(tmp_path, question_set)
+    with pytest.raises(DecisionQualificationError, match="invalid_question_set"):
+        qualify_decision_backend(
+            set_backend(),
+            development=development,
+            evaluation=evaluation,
+            calibration_id="site.documentation",
+            question_set=object(),
+        )
+
+    import contextvars
+
+    with pytest.raises(DecisionQualificationError, match="clinician_mode_required"):
+        contextvars.Context().run(
+            qualify_decision_backend,
+            set_backend(),
+            development=development,
+            evaluation=evaluation,
+            calibration_id="site.documentation",
+            question_set=question_set,
+        )
+
+
+def test_question_set_split_overlap_is_insufficient(tmp_path):
+    question_set = reviewed_question_set()
+    development, _ = write_set_splits(tmp_path, question_set)
+
+    report = qualify_decision_backend(
+        set_backend(),
+        development=development,
+        evaluation=development,
+        calibration_id="site.documentation",
+        policy=LENIENT,
+        question_set=question_set,
+    )
+
+    assert report.status == "insufficient"
+    assert "split_overlap" in report.to_dict()["reasons"]
+    assert report.profiles() == {}

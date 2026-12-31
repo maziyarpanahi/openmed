@@ -6,6 +6,11 @@ counts, metrics, controlled reason codes and SHA-256 digests; they never hold
 input text, option values, record identifiers or file paths. A qualified report
 attests only to the supplied files and policy. It is not clinical validation,
 and emitted calibration profiles are never registered as defaults.
+
+With ``question_set=``, one threshold pair is fit for a whole reviewed
+question set and evaluation reports metrics per question. Every question must
+meet the floors on its own, and the emitted profile records the set's content
+digest so it cannot be used with any other set or wording.
 """
 
 from __future__ import annotations
@@ -20,7 +25,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from openmed.core.clinician_mode import ClinicianModeError, require_clinician_mode
 from openmed.structured.decision import (
@@ -40,6 +45,9 @@ from openmed.structured.decision import (
     evaluate_decision_calibration,
 )
 
+if TYPE_CHECKING:
+    from openmed.structured.decision_question_sets import DecisionQuestionSet
+
 DECISION_QUALIFICATION_SCHEMA_VERSION: Final = "1.0.0"
 DECISION_QUALIFICATION_METHOD: Final = "development_max_coverage"
 QUALIFIABLE_DECISION_MODES: Final = (
@@ -55,6 +63,9 @@ _REQUIRED_FIELDS: Final = frozenset(
     {"mode", "input_text", "options", "expected_choices"}
 )
 _RECORD_FIELDS: Final = _REQUIRED_FIELDS | {"id"}
+_SET_REQUIRED_FIELDS: Final = frozenset({"input_text", "expected"})
+_SET_RECORD_FIELDS: Final = _SET_REQUIRED_FIELDS | {"id"}
+QUESTION_SET_CALIBRATION_SUFFIX: Final = "question_set"
 # Leave room for the longest ``.<mode>`` suffix inside the 128-character limit.
 _CALIBRATION_ID_RE = re.compile(r"^[a-z][a-z0-9_.:/-]{0,107}$")
 _VERSION_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
@@ -259,6 +270,7 @@ def qualify_decision_backend(
     calibration_id: str,
     calibration_version: str = "1.0.0",
     policy: DecisionQualificationPolicy = DecisionQualificationPolicy(),
+    question_set: DecisionQuestionSet | None = None,
 ) -> DecisionQualificationReport:
     """Fit thresholds on development data and report held-out evaluation.
 
@@ -268,6 +280,17 @@ def qualify_decision_backend(
     every policy check passes, and are returned to the caller, never
     registered.
 
+    With ``question_set``, each line instead holds ``input_text`` and
+    ``expected``, a mapping from every question identifier of the set to one
+    of that question's options, plus an optional ``id``. One profile named
+    ``<calibration_id>.question_set`` is fit for the whole set; the report
+    lists metrics per question, and the backend qualifies only when every
+    question meets the accuracy, coverage and option-support floors. The
+    profile's ``in_domain_digest`` is the set's content digest and its method
+    is ``question_set_development_max_coverage``, which
+    :func:`openmed.structured.decision_question_sets.run_question_set`
+    requires.
+
     Args:
         backend: Explicit local decision backend. There is no default.
         development: Caller-owned JSONL used only for threshold fitting.
@@ -276,10 +299,13 @@ def qualify_decision_backend(
             ``<calibration_id>.<mode>``. The ``openmed`` namespace is reserved.
         calibration_version: Semantic version recorded in emitted profiles.
         policy: Support, accuracy and coverage floors.
+        question_set: A loaded, clinician-reviewed question set to qualify
+            per question.
 
     Returns:
-        Value-free report with input digests, per-mode metrics, per-option
-        support and recall keyed by option digest, and controlled reasons.
+        Value-free report with input digests, per-mode (or per-question)
+        metrics, per-option support and recall keyed by option digest, and
+        controlled reasons.
 
     Raises:
         DecisionQualificationError: If inputs are unreadable or malformed, or
@@ -295,6 +321,16 @@ def qualify_decision_backend(
         or _VERSION_RE.fullmatch(calibration_version) is None
     ):
         raise DecisionQualificationError("invalid_calibration_version")
+    if question_set is not None:
+        return _qualify_question_set(
+            backend,
+            question_set,
+            development=development,
+            evaluation=evaluation,
+            prefix=prefix,
+            calibration_version=calibration_version,
+            policy=policy,
+        )
     dev = _read_split(development, prefix)
     held_out = _read_split(evaluation, prefix)
     dev_groups, eval_groups = _by_mode(dev.examples), _by_mode(held_out.examples)
@@ -410,6 +446,409 @@ def qualify_decision_backend(
     return DecisionQualificationReport(_canonical(payload))
 
 
+@dataclass(frozen=True)
+class _SetExample:
+    request: DecisionRequest = field(repr=False)
+    expected: Mapping[str, str] = field(repr=False)
+
+
+@dataclass(frozen=True)
+class _SetSplit:
+    digest: str
+    examples: tuple[_SetExample, ...] = field(repr=False)
+    keys: frozenset[str] = field(repr=False)
+    ids: frozenset[str] = field(repr=False)
+
+
+class _CachingBackend:
+    """Call the wrapped backend once per distinct request and replay it after.
+
+    Question-set requests reach a backend either whole through
+    ``score_questions`` or one question at a time through ``score``, so the
+    outcome is cached at whichever call :func:`decide` makes.
+    """
+
+    def __init__(self, backend: DecisionBackend) -> None:
+        self.identity = backend.identity
+        self._backend = backend
+        self._outcomes: dict[tuple[str, DecisionRequest], Any] = {}
+
+    def score(self, request: DecisionRequest) -> Any:
+        return self._call("score", request)
+
+    def _call(self, method: str, request: DecisionRequest) -> Any:
+        key = (method, request)
+        if key not in self._outcomes:
+            started = time.monotonic()
+            try:
+                outcome = getattr(self._backend, method)(request)
+            except DecisionUnsupportedError:
+                outcome = DecisionUnsupportedError
+            except DecisionConflictError:
+                outcome = DecisionConflictError
+            except TimeoutError:
+                outcome = TimeoutError
+            except Exception:
+                # Keep only the failure class; backend messages may echo inputs.
+                outcome = RuntimeError
+            else:
+                if (time.monotonic() - started) * 1000.0 > request.timeout_ms:
+                    outcome = TimeoutError
+            self._outcomes[key] = outcome
+        outcome = self._outcomes[key]
+        if isinstance(outcome, type) and issubclass(outcome, BaseException):
+            raise outcome("recorded backend outcome")
+        return outcome
+
+
+class _CachingQuestionSetBackend(_CachingBackend):
+    def score_questions(self, request: DecisionRequest) -> Any:
+        return self._call("score_questions", request)
+
+
+def _qualify_question_set(
+    backend: DecisionBackend,
+    question_set: DecisionQuestionSet,
+    *,
+    development: str | Path,
+    evaluation: str | Path,
+    prefix: str,
+    calibration_version: str,
+    policy: DecisionQualificationPolicy,
+) -> DecisionQualificationReport:
+    from openmed.structured.decision_question_sets import (
+        QUESTION_SET_CALIBRATION_METHOD,
+        DecisionQuestionSet,
+    )
+
+    if not isinstance(question_set, DecisionQuestionSet):
+        raise DecisionQualificationError("invalid_question_set")
+    calibration_id = f"{prefix}.{QUESTION_SET_CALIBRATION_SUFFIX}"
+    dev = _read_set_split(development, question_set, calibration_id)
+    held_out = _read_set_split(evaluation, question_set, calibration_id)
+    _require_clinician_scope()
+    reasons: list[str] = []
+    if dev.keys & held_out.keys or dev.ids & held_out.ids:
+        reasons.append("split_overlap")
+    cached: _CachingBackend = (
+        _CachingQuestionSetBackend(backend)
+        if callable(getattr(backend, "score_questions", None))
+        else _CachingBackend(backend)
+    )
+    probe = DecisionCalibrationProfile(
+        calibration_id=calibration_id,
+        method="development_probe",
+        minimum_confidence=0.0,
+        minimum_margin=0.0,
+        multi_label_threshold=0.0,
+        in_domain_digest=question_set.content_digest,
+        out_of_domain_digest=dev.digest,
+    )
+    # Zero thresholds expose every raw score through the shared contract.
+    probed = [
+        decide(
+            example.request,
+            backend=cached,
+            calibration_profiles={calibration_id: probe},
+        )
+        for example in dev.examples
+    ]
+    rows: list[tuple[float, float, bool]] = []
+    development_errors = 0
+    for example, result in zip(dev.examples, probed, strict=True):
+        for item in _set_question_results(result, question_set):
+            if item.state is DecisionState.SUCCESS:
+                rows.append(
+                    (
+                        float(item.confidence),
+                        float(item.margin),
+                        item.choice == example.expected[item.question_id],
+                    )
+                )
+            else:
+                development_errors += 1
+    thresholds, candidates = _select_single_choice(rows, policy)
+    if development_errors:
+        reasons.append("development_backend_errors_question_set")
+    if thresholds is None:
+        reasons.append("development_accuracy_floor_unmet_question_set")
+
+    profile = None
+    development_results: list[DecisionResult] = []
+    evaluation_results: list[DecisionResult] = []
+    if thresholds is not None:
+        profile = DecisionCalibrationProfile(
+            calibration_id=calibration_id,
+            version=calibration_version,
+            method=QUESTION_SET_CALIBRATION_METHOD,
+            minimum_confidence=thresholds["minimum_confidence"],
+            minimum_margin=thresholds["minimum_margin"],
+            multi_label_threshold=1.0,
+            in_domain_digest=question_set.content_digest,
+            out_of_domain_digest=held_out.digest,
+        )
+        profiles = {calibration_id: profile}
+        # Development outcomes replay from the cache; evaluation records reach
+        # the backend only now, after the thresholds are frozen.
+        development_results = [
+            decide(example.request, backend=cached, calibration_profiles=profiles)
+            for example in dev.examples
+        ]
+        evaluation_results = [
+            decide(example.request, backend=cached, calibration_profiles=profiles)
+            for example in held_out.examples
+        ]
+
+    questions: dict[str, Any] = {}
+    for question in question_set.questions:
+        question_id = question.question_id
+        developed = (
+            _question_metrics(question_id, dev.examples, development_results)
+            if development_results
+            else None
+        )
+        evaluated = (
+            _question_metrics(question_id, held_out.examples, evaluation_results)
+            if evaluation_results
+            else None
+        )
+        options = _question_option_report(
+            question, dev.examples, held_out.examples, evaluation_results, policy
+        )
+        if not all(item["sufficient"] for item in options):
+            reasons.append(
+                f"evaluation_insufficient_option_support_question_{question_id}"
+            )
+        if evaluated is not None:
+            if set(evaluated["states"]) - {"success", "abstained"}:
+                reasons.append(f"evaluation_backend_errors_question_{question_id}")
+            if (
+                not evaluated["covered"]
+                or evaluated["accuracy"] < policy.accuracy_floor
+            ):
+                reasons.append(
+                    f"evaluation_accuracy_floor_unmet_question_{question_id}"
+                )
+            if evaluated["coverage"] < policy.coverage_floor:
+                reasons.append(
+                    f"evaluation_coverage_floor_unmet_question_{question_id}"
+                )
+        questions[question_id] = {
+            "definition_digest": question.safe_metadata()["definition_digest"],
+            "development": developed,
+            "evaluation": evaluated,
+            "options": options,
+        }
+
+    qualified = not reasons
+    if qualified:
+        status = "qualified"
+    elif any(marker in reason for reason in reasons for marker in _DATA_REASON_MARKERS):
+        status = "insufficient"
+    else:
+        status = "not_qualified"
+    payload = {
+        "schema_version": DECISION_QUALIFICATION_SCHEMA_VERSION,
+        "decision_schema_version": DECISION_SCHEMA_VERSION,
+        "status": status,
+        "qualified": qualified,
+        "reasons": reasons,
+        "human_review_required": True,
+        "autonomous_action": False,
+        "contains_source_text": False,
+        "backend": backend.identity.to_dict(),
+        "policy": asdict(policy),
+        "question_set": {
+            "set_id": question_set.set_id,
+            "version": question_set.version,
+            "content_digest": question_set.content_digest,
+            "questions_scope_digest": question_set.questions_scope_digest,
+            "question_count": len(question_set.questions),
+        },
+        "inputs": {
+            "development": {"digest": dev.digest, "records": len(dev.examples)},
+            "evaluation": {
+                "digest": held_out.digest,
+                "records": len(held_out.examples),
+            },
+        },
+        "fit": {
+            "split": "development",
+            "input_digest": dev.digest,
+            "method": QUESTION_SET_CALIBRATION_METHOD,
+            "thresholds": thresholds,
+            "candidates": candidates,
+            "backend_errors": development_errors,
+        },
+        "questions": questions,
+        "profiles": (
+            {calibration_id: profile.to_dict()}
+            if qualified and profile is not None
+            else {}
+        ),
+    }
+    return DecisionQualificationReport(_canonical(payload))
+
+
+def _read_set_split(
+    path: str | Path,
+    question_set: DecisionQuestionSet,
+    calibration_id: str,
+) -> _SetSplit:
+    data, lines = _read_lines(path)
+    options = {item.question_id: set(item.options) for item in question_set.questions}
+    examples: list[_SetExample] = []
+    keys: set[str] = set()
+    ids: set[str] = set()
+    for line in lines:
+        if not line.strip():
+            continue
+        if len(examples) >= MAX_SPLIT_RECORDS:
+            raise DecisionQualificationError("split_too_large")
+        try:
+            record = json.loads(line)
+            if (
+                type(record) is not dict
+                or not _SET_REQUIRED_FIELDS <= set(record)
+                or not set(record) <= _SET_RECORD_FIELDS
+            ):
+                raise ValueError
+            expected = record["expected"]
+            if (
+                type(expected) is not dict
+                or set(expected) != set(options)
+                or any(
+                    not isinstance(value, str) or value not in options[key]
+                    for key, value in expected.items()
+                )
+            ):
+                raise ValueError
+            identifier = record.get("id")
+            if identifier is not None and (
+                not isinstance(identifier, str) or not identifier.strip()
+            ):
+                raise ValueError
+            request = question_set.build_request(
+                record["input_text"], calibration_id=calibration_id
+            )
+        except (DecisionError, TypeError, ValueError):
+            raise DecisionQualificationError("invalid_record") from None
+        if identifier is not None:
+            if identifier in ids:
+                raise DecisionQualificationError("duplicate_id")
+            ids.add(identifier)
+        keys.add(_digest(_normalize(request.input_text)))
+        examples.append(_SetExample(request=request, expected=dict(expected)))
+    if not examples:
+        raise DecisionQualificationError("empty_split")
+    return _SetSplit(
+        digest=_digest(data),
+        examples=tuple(examples),
+        keys=frozenset(keys),
+        ids=frozenset(ids),
+    )
+
+
+def _set_question_results(
+    result: DecisionResult, question_set: DecisionQuestionSet
+) -> tuple[Any, ...]:
+    items = result.questions
+    if tuple(item.question_id for item in items) != question_set.question_ids:
+        # Denied or failed requests carry no per-question results.
+        return tuple(
+            _MissingQuestion(question_id) for question_id in question_set.question_ids
+        )
+    return items
+
+
+@dataclass(frozen=True)
+class _MissingQuestion:
+    question_id: str
+    state: DecisionState = DecisionState.FAILURE
+    choice: str | None = None
+    confidence: float | None = None
+    margin: float | None = None
+
+
+def _question_metrics(
+    question_id: str,
+    examples: Sequence[_SetExample],
+    results: Sequence[DecisionResult],
+) -> dict[str, Any]:
+    states: Counter[str] = Counter()
+    covered = correct = 0
+    for example, result in zip(examples, results, strict=True):
+        item = next(
+            (entry for entry in result.questions if entry.question_id == question_id),
+            None,
+        )
+        state = item.state if item is not None else DecisionState.FAILURE
+        states[state.value] += 1
+        if state is DecisionState.SUCCESS:
+            covered += 1
+            correct += item.choice == example.expected[question_id]
+    total = len(examples)
+    return {
+        "total": total,
+        "covered": covered,
+        "coverage": covered / total if total else 0.0,
+        "accuracy": correct / covered if covered else 0.0,
+        "abstention_rate": (
+            states[DecisionState.ABSTAINED.value] / total if total else 0.0
+        ),
+        "states": dict(sorted(states.items())),
+    }
+
+
+def _question_option_report(
+    question: Any,
+    dev_examples: Sequence[_SetExample],
+    eval_examples: Sequence[_SetExample],
+    eval_results: Sequence[DecisionResult],
+    policy: DecisionQualificationPolicy,
+) -> list[dict[str, Any]]:
+    question_id = question.question_id
+    dev_support = Counter(example.expected[question_id] for example in dev_examples)
+    eval_support = Counter(example.expected[question_id] for example in eval_examples)
+    recalled: Counter[str] = Counter()
+    for example, result in zip(eval_examples, eval_results):
+        item = next(
+            (entry for entry in result.questions if entry.question_id == question_id),
+            None,
+        )
+        expected = example.expected[question_id]
+        if (
+            item is not None
+            and item.state is DecisionState.SUCCESS
+            and item.choice == expected
+        ):
+            recalled[expected] += 1
+    entries = [
+        {
+            "option_digest": _digest(_normalize(option)),
+            "development_examples": dev_support[option],
+            "evaluation_examples": eval_support[option],
+            "evaluation_recall": (
+                recalled[option] / eval_support[option]
+                if eval_results and eval_support[option]
+                else None
+            ),
+            "sufficient": eval_support[option] >= policy.min_examples_per_option,
+        }
+        for option in question.options
+    ]
+    return sorted(entries, key=lambda entry: entry["option_digest"])
+
+
+def _require_clinician_scope() -> None:
+    # Refuse before scoring: outside the scope every decision would be denied
+    # and the report would read as a misleading ``not_qualified``.
+    try:
+        require_clinician_mode("decisions")
+    except ClinicianModeError:
+        raise DecisionQualificationError("clinician_mode_required") from None
+
+
 def _require_backend(backend: Any) -> None:
     if not isinstance(backend, DecisionBackend) or not isinstance(
         getattr(backend, "identity", None), DecisionBackendIdentity
@@ -426,7 +865,7 @@ def _calibration_prefix(value: Any) -> str:
     return value
 
 
-def _read_split(path: str | Path, prefix: str) -> _Split:
+def _read_lines(path: str | Path) -> tuple[bytes, list[str]]:
     try:
         with Path(path).open("rb") as handle:
             data = handle.read(MAX_SPLIT_BYTES + 1)
@@ -438,6 +877,11 @@ def _read_split(path: str | Path, prefix: str) -> _Split:
         lines = data.decode("utf-8").splitlines()
     except UnicodeDecodeError:
         raise DecisionQualificationError("invalid_record") from None
+    return data, lines
+
+
+def _read_split(path: str | Path, prefix: str) -> _Split:
+    data, lines = _read_lines(path)
     examples: list[DecisionCalibrationExample] = []
     keys: set[str] = set()
     ids: set[str] = set()
@@ -544,12 +988,7 @@ def _by_mode(
 def _record(
     backend: DecisionBackend, examples: Sequence[DecisionCalibrationExample]
 ) -> dict[DecisionRequest, Any]:
-    # Refuse before scoring: outside the scope every decision would be denied
-    # and the report would read as a misleading ``not_qualified``.
-    try:
-        require_clinician_mode("decisions")
-    except ClinicianModeError:
-        raise DecisionQualificationError("clinician_mode_required") from None
+    _require_clinician_scope()
     outcomes: dict[DecisionRequest, Any] = {}
     for example in examples:
         request = example.request
@@ -590,6 +1029,13 @@ def _fit_single_choice(
         for example, result in zip(group, results, strict=True)
         if result.state is DecisionState.SUCCESS
     ]
+    return _select_single_choice(rows, policy)
+
+
+def _select_single_choice(
+    rows: Sequence[tuple[float, float, bool]],
+    policy: DecisionQualificationPolicy,
+) -> tuple[dict[str, float] | None, int]:
     confidences = _candidates([0.0, *(row[0] for row in rows)])
     margins = _candidates([0.0, *(row[1] for row in rows)])
     best: tuple[int, float, float, float] | None = None
@@ -807,6 +1253,7 @@ __all__ = [
     "MAX_SPLIT_BYTES",
     "MAX_SPLIT_RECORDS",
     "QUALIFIABLE_DECISION_MODES",
+    "QUESTION_SET_CALIBRATION_SUFFIX",
     "DecisionQualificationError",
     "DecisionQualificationPolicy",
     "DecisionQualificationReport",
