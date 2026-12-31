@@ -3368,6 +3368,236 @@ public final class com/openmed/openmedkit/export/DocumentRedactionRequest {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/openmed/openmedkit/generative/FakeGenerativeRuntime : com/openmed/openmedkit/generative/GenerativeRuntime {
+	public static final field Companion Lcom/openmed/openmedkit/generative/FakeGenerativeRuntime$Companion;
+	public fun <init> (Ljava/util/List;Lcom/openmed/openmedkit/generative/FakeGenerativeRuntime$Ending;ILcom/openmed/openmedkit/generative/GenerativeRuntimeMetadata;Lkotlin/jvm/functions/Function2;)V
+	public synthetic fun <init> (Ljava/util/List;Lcom/openmed/openmedkit/generative/FakeGenerativeRuntime$Ending;ILcom/openmed/openmedkit/generative/GenerativeRuntimeMetadata;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun generate (Lcom/openmed/openmedkit/generative/GenerationRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getDecodedChunkCount ()I
+	public fun getMetadata ()Lcom/openmed/openmedkit/generative/GenerativeRuntimeMetadata;
+	public final fun getOpenCount ()I
+	public final fun getReleaseCount ()I
+	public final fun getStreamCallCount ()I
+	public fun stream (Lcom/openmed/openmedkit/generative/GenerationRequest;)Lkotlinx/coroutines/flow/Flow;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/generative/FakeGenerativeRuntime$Companion {
+	public final fun getSYNTHETIC_METADATA ()Lcom/openmed/openmedkit/generative/GenerativeRuntimeMetadata;
+}
+
+public abstract class com/openmed/openmedkit/generative/FakeGenerativeRuntime$Ending {
+}
+
+public final class com/openmed/openmedkit/generative/FakeGenerativeRuntime$Ending$Abstain : com/openmed/openmedkit/generative/FakeGenerativeRuntime$Ending {
+	public fun <init> (Lcom/openmed/openmedkit/multimodal/AbstentionReason;)V
+	public final fun getReason ()Lcom/openmed/openmedkit/multimodal/AbstentionReason;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/generative/FakeGenerativeRuntime$Ending$Fail : com/openmed/openmedkit/generative/FakeGenerativeRuntime$Ending {
+	public fun <init> (Ljava/lang/Throwable;)V
+	public final fun getError ()Ljava/lang/Throwable;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/generative/FakeGenerativeRuntime$Ending$Finish : com/openmed/openmedkit/generative/FakeGenerativeRuntime$Ending {
+	public fun <init> (Lcom/openmed/openmedkit/generative/FinishReason;)V
+	public final fun getReason ()Lcom/openmed/openmedkit/generative/FinishReason;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/generative/FinishReason : java/lang/Enum {
+	public static final field ABSTAINED Lcom/openmed/openmedkit/generative/FinishReason;
+	public static final field BUDGET_EXCEEDED Lcom/openmed/openmedkit/generative/FinishReason;
+	public static final field CANCELLED Lcom/openmed/openmedkit/generative/FinishReason;
+	public static final field Companion Lcom/openmed/openmedkit/generative/FinishReason$Companion;
+	public static final field DEADLINE_EXCEEDED Lcom/openmed/openmedkit/generative/FinishReason;
+	public static final field LENGTH Lcom/openmed/openmedkit/generative/FinishReason;
+	public static final field STOP Lcom/openmed/openmedkit/generative/FinishReason;
+	public final fun getCarriesText ()Z
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWireName ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/FinishReason;
+	public static fun values ()[Lcom/openmed/openmedkit/generative/FinishReason;
+}
+
+public final class com/openmed/openmedkit/generative/FinishReason$Companion {
+	public final fun fromWireName (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/FinishReason;
+}
+
+public abstract class com/openmed/openmedkit/generative/GenerationEvent {
+}
+
+public final class com/openmed/openmedkit/generative/GenerationEvent$Delta : com/openmed/openmedkit/generative/GenerationEvent {
+	public fun <init> (Ljava/lang/String;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/generative/GenerationEvent$Final : com/openmed/openmedkit/generative/GenerationEvent {
+	public fun <init> (Lcom/openmed/openmedkit/generative/GenerationResult;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getResult ()Lcom/openmed/openmedkit/generative/GenerationResult;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/generative/GenerationMessage {
+	public fun <init> (Lcom/openmed/openmedkit/generative/GenerationRole;Ljava/lang/String;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getContent ()Ljava/lang/String;
+	public final fun getRole ()Lcom/openmed/openmedkit/generative/GenerationRole;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/generative/GenerationRequest {
+	public static final field Companion Lcom/openmed/openmedkit/generative/GenerationRequest$Companion;
+	public static final field DEFAULT_MAX_OUTPUT_BYTES I
+	public static final field DEFAULT_MAX_OUTPUT_TOKENS I
+	public static final field MAX_TEXT_BYTES I
+	public static final field MAX_TOKENS I
+	public fun <init> (Ljava/lang/String;IILcom/openmed/openmedkit/generative/ReleasePolicy;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;IILcom/openmed/openmedkit/generative/ReleasePolicy;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/util/List;IILjava/lang/Long;Ljava/util/List;ZLcom/openmed/openmedkit/generative/ReleasePolicy;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/util/List;IILjava/lang/Long;Ljava/util/List;ZLcom/openmed/openmedkit/generative/ReleasePolicy;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDeterministic ()Z
+	public final fun getLanguage ()Ljava/lang/String;
+	public final fun getMaxOutputBytes ()I
+	public final fun getMaxOutputTokens ()I
+	public final fun getMessages ()Ljava/util/List;
+	public final fun getPromptBytes ()I
+	public final fun getReleasePolicy ()Lcom/openmed/openmedkit/generative/ReleasePolicy;
+	public final fun getSeed ()Ljava/lang/Long;
+	public final fun getStop ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/generative/GenerationRequest$Companion {
+}
+
+public final class com/openmed/openmedkit/generative/GenerationResult {
+	public static final field Companion Lcom/openmed/openmedkit/generative/GenerationResult$Companion;
+	public fun <init> (Lcom/openmed/openmedkit/generative/GenerativeRuntimeMetadata;Lcom/openmed/openmedkit/generative/FinishReason;IILjava/lang/String;Lcom/openmed/openmedkit/multimodal/AbstentionReason;)V
+	public synthetic fun <init> (Lcom/openmed/openmedkit/generative/GenerativeRuntimeMetadata;Lcom/openmed/openmedkit/generative/FinishReason;IILjava/lang/String;Lcom/openmed/openmedkit/multimodal/AbstentionReason;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAbstention ()Lcom/openmed/openmedkit/multimodal/AbstentionReason;
+	public final fun getFinishReason ()Lcom/openmed/openmedkit/generative/FinishReason;
+	public final fun getOutputBytes ()I
+	public final fun getOutputSha256 ()Ljava/lang/String;
+	public final fun getOutputTokens ()I
+	public final fun getPromptTokens ()I
+	public final fun getReviewRequired ()Z
+	public final fun getRuntime ()Lcom/openmed/openmedkit/generative/GenerativeRuntimeMetadata;
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/generative/GenerationResult$Companion {
+	public final fun abstained (Lcom/openmed/openmedkit/multimodal/AbstentionReason;Lcom/openmed/openmedkit/generative/GenerativeRuntimeMetadata;I)Lcom/openmed/openmedkit/generative/GenerationResult;
+	public static synthetic fun abstained$default (Lcom/openmed/openmedkit/generative/GenerationResult$Companion;Lcom/openmed/openmedkit/multimodal/AbstentionReason;Lcom/openmed/openmedkit/generative/GenerativeRuntimeMetadata;IILjava/lang/Object;)Lcom/openmed/openmedkit/generative/GenerationResult;
+	public final fun stopped (Lcom/openmed/openmedkit/generative/FinishReason;Lcom/openmed/openmedkit/generative/GenerativeRuntimeMetadata;I)Lcom/openmed/openmedkit/generative/GenerationResult;
+	public static synthetic fun stopped$default (Lcom/openmed/openmedkit/generative/GenerationResult$Companion;Lcom/openmed/openmedkit/generative/FinishReason;Lcom/openmed/openmedkit/generative/GenerativeRuntimeMetadata;IILjava/lang/Object;)Lcom/openmed/openmedkit/generative/GenerationResult;
+}
+
+public final class com/openmed/openmedkit/generative/GenerationRole : java/lang/Enum {
+	public static final field ASSISTANT Lcom/openmed/openmedkit/generative/GenerationRole;
+	public static final field SYSTEM Lcom/openmed/openmedkit/generative/GenerationRole;
+	public static final field USER Lcom/openmed/openmedkit/generative/GenerationRole;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWireName ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/GenerationRole;
+	public static fun values ()[Lcom/openmed/openmedkit/generative/GenerationRole;
+}
+
+public final class com/openmed/openmedkit/generative/GenerativeBackend : java/lang/Enum {
+	public static final field COREML Lcom/openmed/openmedkit/generative/GenerativeBackend;
+	public static final field Companion Lcom/openmed/openmedkit/generative/GenerativeBackend$Companion;
+	public static final field FOUNDATION_MODELS Lcom/openmed/openmedkit/generative/GenerativeBackend;
+	public static final field LLAMA_CPP Lcom/openmed/openmedkit/generative/GenerativeBackend;
+	public static final field MLX Lcom/openmed/openmedkit/generative/GenerativeBackend;
+	public static final field ONNX Lcom/openmed/openmedkit/generative/GenerativeBackend;
+	public static final field SYNTHETIC Lcom/openmed/openmedkit/generative/GenerativeBackend;
+	public static final field TORCH Lcom/openmed/openmedkit/generative/GenerativeBackend;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWireName ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/GenerativeBackend;
+	public static fun values ()[Lcom/openmed/openmedkit/generative/GenerativeBackend;
+}
+
+public final class com/openmed/openmedkit/generative/GenerativeBackend$Companion {
+	public final fun fromWireName (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/GenerativeBackend;
+}
+
+public abstract interface class com/openmed/openmedkit/generative/GenerativeRuntime {
+	public abstract fun generate (Lcom/openmed/openmedkit/generative/GenerationRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun getMetadata ()Lcom/openmed/openmedkit/generative/GenerativeRuntimeMetadata;
+	public abstract fun stream (Lcom/openmed/openmedkit/generative/GenerationRequest;)Lkotlinx/coroutines/flow/Flow;
+}
+
+public final class com/openmed/openmedkit/generative/GenerativeRuntime$DefaultImpls {
+	public static fun generate (Lcom/openmed/openmedkit/generative/GenerativeRuntime;Lcom/openmed/openmedkit/generative/GenerationRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/openmed/openmedkit/generative/GenerativeRuntimeError : java/lang/Enum {
+	public static final field INVALID_METADATA Lcom/openmed/openmedkit/generative/GenerativeRuntimeError;
+	public static final field INVALID_REQUEST Lcom/openmed/openmedkit/generative/GenerativeRuntimeError;
+	public static final field INVALID_RESULT Lcom/openmed/openmedkit/generative/GenerativeRuntimeError;
+	public static final field MISSING_FINAL_EVENT Lcom/openmed/openmedkit/generative/GenerativeRuntimeError;
+	public static final field OUTPUT_LIMIT_EXCEEDED Lcom/openmed/openmedkit/generative/GenerativeRuntimeError;
+	public final fun getCode ()Ljava/lang/String;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getErrorCode ()Lcom/openmed/openmedkit/OpenMedErrorCode;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/GenerativeRuntimeError;
+	public static fun values ()[Lcom/openmed/openmedkit/generative/GenerativeRuntimeError;
+}
+
+public final class com/openmed/openmedkit/generative/GenerativeRuntimeException : java/lang/IllegalArgumentException, com/openmed/openmedkit/OpenMedCodedError {
+	public fun <init> (Lcom/openmed/openmedkit/generative/GenerativeRuntimeError;)V
+	public final fun getError ()Lcom/openmed/openmedkit/generative/GenerativeRuntimeError;
+	public fun getErrorCode ()Lcom/openmed/openmedkit/OpenMedErrorCode;
+}
+
+public final class com/openmed/openmedkit/generative/GenerativeRuntimeMetadata {
+	public fun <init> (Lcom/openmed/openmedkit/generative/GenerativeBackend;Ljava/lang/String;Ljava/lang/String;ZZ)V
+	public synthetic fun <init> (Lcom/openmed/openmedkit/generative/GenerativeBackend;Ljava/lang/String;Ljava/lang/String;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/openmed/openmedkit/generative/GenerativeBackend;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Z
+	public final fun component5 ()Z
+	public final fun copy (Lcom/openmed/openmedkit/generative/GenerativeBackend;Ljava/lang/String;Ljava/lang/String;ZZ)Lcom/openmed/openmedkit/generative/GenerativeRuntimeMetadata;
+	public static synthetic fun copy$default (Lcom/openmed/openmedkit/generative/GenerativeRuntimeMetadata;Lcom/openmed/openmedkit/generative/GenerativeBackend;Ljava/lang/String;Ljava/lang/String;ZZILjava/lang/Object;)Lcom/openmed/openmedkit/generative/GenerativeRuntimeMetadata;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBackend ()Lcom/openmed/openmedkit/generative/GenerativeBackend;
+	public final fun getLocalOnly ()Z
+	public final fun getModelDigest ()Ljava/lang/String;
+	public final fun getRequiresNetwork ()Z
+	public final fun getTokenizerDigest ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openmed/openmedkit/generative/ReleasePolicy : java/lang/Enum {
+	public static final field Companion Lcom/openmed/openmedkit/generative/ReleasePolicy$Companion;
+	public static final field HOLD_UNTIL_VALIDATED Lcom/openmed/openmedkit/generative/ReleasePolicy;
+	public static final field VISIBLE_AFTER_REASONING Lcom/openmed/openmedkit/generative/ReleasePolicy;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWireName ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/ReleasePolicy;
+	public static fun values ()[Lcom/openmed/openmedkit/generative/ReleasePolicy;
+}
+
+public final class com/openmed/openmedkit/generative/ReleasePolicy$Companion {
+	public final fun fromWireName (Ljava/lang/String;)Lcom/openmed/openmedkit/generative/ReleasePolicy;
+}
+
 public final class com/openmed/openmedkit/intake/BitmapDocumentImageSource : com/openmed/openmedkit/intake/DocumentImageSource {
 	public fun <init> ()V
 	public fun load (Landroid/content/Context;Landroid/net/Uri;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

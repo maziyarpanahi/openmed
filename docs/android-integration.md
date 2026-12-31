@@ -668,6 +668,68 @@ working in the background, for example from a foreground service. Bridges such
 as the React Native module use `OpenMedHostScope`, which owns the bridge's
 coroutine scope and runtime and cancels both when the host is invalidated.
 
+## Generative runtime interface
+
+`com.openmed.openmedkit.generative` defines the contract a local generative
+backend implements. It ships the interface, its value types and
+`FakeGenerativeRuntime` for tests. The Maple ONNX decoder still lives in the
+demo app. Every runtime declares `GenerativeRuntimeMetadata`, whose
+`localOnly` must be `true` and `requiresNetwork` `false`, and exposes a cold
+`stream(request): Flow<GenerationEvent>` plus a suspend `generate(request)`.
+
+```kotlin
+import com.openmed.openmedkit.generative.FakeGenerativeRuntime
+import com.openmed.openmedkit.generative.FinishReason
+import com.openmed.openmedkit.generative.GenerationEvent
+import com.openmed.openmedkit.generative.GenerationRequest
+import com.openmed.openmedkit.generative.ReleasePolicy
+
+val runtime = FakeGenerativeRuntime(chunks = listOf("Synthetic ", "summary."))
+val request = GenerationRequest(
+    prompt = "Summarize the synthetic note.",
+    maxOutputTokens = 256,
+    releasePolicy = ReleasePolicy.VISIBLE_AFTER_REASONING,
+)
+
+runtime.stream(request).collect { event ->
+    when (event) {
+        is GenerationEvent.Delta -> showDraft(event.text)
+        is GenerationEvent.Final -> if (event.result.finishReason == FinishReason.STOP) {
+            queueForReview(event.result)
+        }
+    }
+}
+```
+
+`FinishReason`, `ReleasePolicy` and `GenerativeBackend` carry a `wireName`
+equal to the Python `openmed.core.generative` value, for example
+`deadline_exceeded` or `hold_until_validated`. The stream rules are:
+
+- Under the default `HOLD_UNTIL_VALIDATED` policy no `Delta` is emitted; the
+  text arrives only in the final result. `VISIBLE_AFTER_REASONING` streams
+  visible text as `Delta` events.
+- A completed run ends with exactly one `Final` event, and nothing follows it.
+- Cancelling the collecting coroutine, or stopping early with `first()` or
+  `take()`, is the `cancelled` finish reason. The runtime stops before its next
+  decode step, releases native resources in `finally` and records a value-free
+  `cancelled` outcome. The `CancellationException` still propagates.
+- `generate` returns the final result. If the calling coroutine is cancelled it
+  returns a text-free `cancelled` result instead of throwing; the caller's job
+  stays cancelled.
+- `stop` and `length` results carry text. `cancelled`, `deadline_exceeded`,
+  `budget_exceeded` and `abstained` results carry no text and no output
+  tokens, and only `abstained` names an `AbstentionReason`.
+- `reviewRequired` is always `true`. Generated text is a draft and must not
+  trigger a clinical action without a human review step.
+
+`toString()` on requests, messages, events and results prints counts, limits
+and codes only, never prompts, stop sequences or generated text. Contract
+failures throw `GenerativeRuntimeException`, whose message is a fixed code such
+as `generation_request_invalid` or `generation_missing_final_event`, and whose
+`errorCode` is the shared `OpenMedErrorCode`. Runtime diagnostics go through
+the kit's internal PHI-safe logging boundary and contain only the backend,
+release policy, finish reason and token and byte counts.
+
 ## Storage, eviction, and logging
 
 `ModelCache` defaults to a 2 GiB budget. When a completed download would exceed
