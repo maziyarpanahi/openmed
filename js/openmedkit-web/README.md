@@ -550,6 +550,56 @@ subpath captures no audio and runs no recognizer. Decoder confidence is
 uncalibrated and is not clinical certainty. See the
 [offline ASR provider contract](../../docs/multimodal/streaming/offline-asr-contract.md).
 
+## Generative Runtime Contract
+
+`GenerativeRuntime` is the interface a local generative backend implements,
+with the same names as Python's `openmed.core.generative` and the OpenMedKit
+Swift and Kotlin runtimes. The package ships the interface, its value types and
+`FakeGenerativeRuntime` for tests; the browser Maple and LFM demos are not yet
+ported to it. `stream()` returns an `AsyncIterable` of events and takes an
+`AbortSignal`:
+
+```ts
+import { FakeGenerativeRuntime, GenerationRequest } from "openmed";
+
+const runtime = new FakeGenerativeRuntime({ chunks: ["Synthetic ", "summary."] });
+const request = new GenerationRequest({
+  prompt: noteText,
+  maxOutputTokens: 256,
+  releasePolicy: "visible_after_reasoning",
+});
+const controller = new AbortController();
+
+for await (const event of runtime.stream(request, { signal: controller.signal })) {
+  if (event.type === "delta") showDraft(event.text);
+  else queueForReview(event.result); // event.result.finishReason: "stop", "cancelled", ...
+}
+```
+
+- Under the default `hold_until_validated` policy no `delta` is yielded; the
+  text arrives only in the final result. `visible_after_reasoning` yields
+  visible text as `delta` events.
+- Every run that is not left early ends with exactly one `final` event.
+- Aborting the signal stops decoding before the next step, releases the
+  runtime's sessions and ends the stream with a `cancelled` final event (or
+  `deadline_exceeded` when the abort reason is a `TimeoutError`, as from
+  `AbortSignal.timeout`). Leaving the loop with `break` also releases them.
+  `generate()` resolves to that result instead of rejecting.
+- `stop` and `length` results carry text. `cancelled`, `deadline_exceeded`,
+  `budget_exceeded` and `abstained` results carry no text and no output
+  tokens. `reviewRequired` is always `true`: generated text is a draft and must
+  not trigger a clinical action without a human review step.
+- `GenerativeRuntimeMetadata` refuses `localOnly: false` and
+  `requiresNetwork: true`.
+
+`JSON.stringify`, `String()` and `util.inspect` of requests, events and results
+show counts, limits, codes and an `output_digest` (SHA-256 of the text) instead
+of prompts, stop sequences or generated text; a result's JSON has the fields of
+Python's `GenerationResult.to_json()` plus `abstention_code` and
+`review_required`. Invalid values throw `GenerationContractError`, an
+`OpenMedError` whose `code` is a fixed `generation_*` code and whose `field`
+names the offending field, never the value.
+
 ## Verifying Signed Audit Reports
 
 `verifyAuditReport(json, key)` checks an audit report that Python's

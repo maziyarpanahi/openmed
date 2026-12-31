@@ -4,6 +4,9 @@
 
 ```ts
 
+// @public
+export function abortFinishReason(signal: AbortSignal): "cancelled" | "deadline_exceeded";
+
 // @public (undocumented)
 export type AcceleratorKind = (typeof PROVIDER_ACCELERATORS)[ExecutionProvider];
 
@@ -435,6 +438,9 @@ export function clearOrtWebSessionCache(cache?: OrtWebSessionCache): Promise<voi
 
 // @public
 export function coarseOsVersion(value: string | null | undefined): string | null;
+
+// @public
+export function collectGenerationResult(runtime: GenerativeRuntime, request: GenerationRequest, options?: GenerationOptions): Promise<GenerationResult>;
 
 // @public
 export function computePlanKey(bundleContentId: string, profileDigest: string, constraintsDigest: string, verificationDigestValue: string, resolverVersion?: number): Promise<string>;
@@ -1209,6 +1215,44 @@ export interface ExtractPiiOptions {
     threshold?: number;
 }
 
+// @public
+export type FakeGenerationEnding = {
+    readonly finish: FinishReason;
+} | {
+    readonly abstain: GenerationAbstentionCode;
+} | {
+    readonly fail: unknown;
+};
+
+// @public
+export class FakeGenerativeRuntime implements GenerativeRuntime {
+    constructor(options: FakeGenerativeRuntimeOptions);
+    get decodedChunkCount(): number;
+    // (undocumented)
+    generate(request: GenerationRequest, options?: GenerationOptions): Promise<GenerationResult>;
+    // (undocumented)
+    readonly metadata: GenerativeRuntimeMetadata;
+    get openCount(): number;
+    get releaseCount(): number;
+    // (undocumented)
+    stream(request: GenerationRequest, options?: GenerationOptions): AsyncIterable<GenerationEvent>;
+    static readonly syntheticMetadata: GenerativeRuntimeMetadata;
+    // (undocumented)
+    toString(): string;
+}
+
+// @public
+export interface FakeGenerativeRuntimeOptions {
+    readonly beforeChunk?: (index: number, signal: AbortSignal) => void | Promise<void>;
+    readonly chunks: readonly string[];
+    readonly ending?: FakeGenerationEnding;
+    readonly metadata?: GenerativeRuntimeMetadata;
+    readonly promptTokens?: number;
+}
+
+// @public (undocumented)
+export type FinishReason = (typeof GENERATION_FINISH_REASONS)[number];
+
 // @public (undocumented)
 export function flattenTokenClassificationOutput(output: TokenClassificationOutput): TokenClassificationEntity[];
 
@@ -1220,6 +1264,262 @@ export const FORMAT_PROVIDERS: Readonly<Record<string, readonly ExecutionProvide
 
 // @public
 export function formatGLiClassInput(text: string, labels: readonly string[], configuration?: GLiClassDecisionConfiguration): string;
+
+// @public
+export const GENERATION_ABSTENTION_CODES: typeof MULTIMODAL_ABSTENTION_CODES;
+
+// @public
+export const GENERATION_ERROR_CODES: readonly ["generation_request_invalid", "generation_metadata_invalid", "generation_result_invalid", "generation_output_limit_exceeded", "generation_missing_final_event"];
+
+// @public
+export const GENERATION_FINISH_REASONS: readonly ["stop", "length", "cancelled", "deadline_exceeded", "budget_exceeded", "abstained"];
+
+// @public
+export const GENERATION_LIMITS: Readonly<{
+    defaultMaxOutputTokens: 512;
+    defaultMaxOutputBytes: 65536;
+    maxTokens: 131072;
+    maxTextBytes: 1048576;
+    maxMessages: 256;
+    maxStopSequences: 64;
+    maxStopBytes: 1024;
+    maxSeed: 4294967295;
+}>;
+
+// @public
+export const GENERATION_RELEASE_POLICIES: readonly ["hold_until_validated", "visible_after_reasoning"];
+
+// @public
+export const GENERATION_RESULT_SCHEMA = "openmed.generative.result.v1";
+
+// @public
+export const GENERATION_ROLES: readonly ["system", "user", "assistant"];
+
+// @public (undocumented)
+export type GenerationAbstentionCode = MultimodalAbstentionCode;
+
+// @public
+export class GenerationContractError extends OpenMedError {
+    constructor(code: GenerationErrorCode, field: string);
+    // (undocumented)
+    readonly code: GenerationErrorCode;
+    readonly field: string;
+}
+
+// @public
+export class GenerationDelta {
+    constructor(text: string);
+    get text(): string;
+    readonly textBytes: number;
+    // (undocumented)
+    toJSON(): {
+        type: "delta";
+        text_bytes: number;
+    };
+    // (undocumented)
+    toString(): string;
+    // (undocumented)
+    readonly type: "delta";
+}
+
+// @public (undocumented)
+export type GenerationErrorCode = (typeof GENERATION_ERROR_CODES)[number];
+
+// @public
+export type GenerationEvent = GenerationDelta | GenerationFinal;
+
+// @public
+export class GenerationFinal {
+    constructor(result: GenerationResult);
+    // (undocumented)
+    readonly result: GenerationResult;
+    // (undocumented)
+    toJSON(): {
+        type: "final";
+        result: {
+            schema_version: string;
+            backend: "onnx" | "coreml" | "mlx" | "torch" | "llama_cpp" | "foundation_models" | "synthetic";
+            model_digest: string;
+            tokenizer_digest: string;
+            local_only: boolean;
+            requires_network: boolean;
+            finish_reason: "length" | "budget_exceeded" | "stop" | "abstained" | "cancelled" | "deadline_exceeded";
+            prompt_tokens: number;
+            output_tokens: number;
+            output_digest: string | null;
+            abstention_code: "unsupported_media" | "malformed_media" | "resource_limit" | "low_quality" | "phi_uncertainty" | "speaker_uncertainty" | "temporal_instability" | "consent_unavailable" | "consent_withdrawn" | "capture_interrupted" | "language_unsupported" | "language_uncertain" | "policy_refused" | null;
+            review_required: boolean;
+        };
+    };
+    // (undocumented)
+    toString(): string;
+    // (undocumented)
+    readonly type: "final";
+}
+
+// @public
+export interface GenerationMessage {
+    // (undocumented)
+    readonly content: string;
+    // (undocumented)
+    readonly role: GenerationRole;
+}
+
+// @public
+export interface GenerationOptions {
+    readonly signal?: AbortSignal;
+}
+
+// @public
+export class GenerationRequest {
+    constructor(init: GenerationRequestInit);
+    // (undocumented)
+    readonly deterministic: boolean;
+    // (undocumented)
+    readonly language: string | null;
+    // (undocumented)
+    readonly maxOutputBytes: number;
+    // (undocumented)
+    readonly maxOutputTokens: number;
+    readonly messageCount: number;
+    get messages(): readonly GenerationMessage[];
+    readonly promptBytes: number;
+    // (undocumented)
+    readonly releasePolicy: ReleasePolicy;
+    // (undocumented)
+    readonly seed: number | null;
+    get stop(): readonly string[];
+    readonly stopCount: number;
+    toJSON(): {
+        message_count: number;
+        prompt_bytes: number;
+        max_output_tokens: number;
+        max_output_bytes: number;
+        seeded: boolean;
+        stop_count: number;
+        deterministic: boolean;
+        release_policy: "hold_until_validated" | "visible_after_reasoning";
+        language: string | null;
+    };
+    // (undocumented)
+    toString(): string;
+}
+
+// @public
+export interface GenerationRequestInit {
+    readonly deterministic?: boolean;
+    readonly language?: string | null;
+    readonly maxOutputBytes?: number;
+    readonly maxOutputTokens?: number;
+    readonly messages?: readonly GenerationMessage[];
+    readonly prompt?: string;
+    readonly releasePolicy?: ReleasePolicy;
+    readonly seed?: number | null;
+    readonly stop?: readonly string[];
+}
+
+// @public
+export class GenerationResult {
+    constructor(init: GenerationResultInit);
+    static abstained(abstention: GenerationAbstentionCode, runtime: GenerativeRuntimeMetadata, promptTokens?: number): GenerationResult;
+    // (undocumented)
+    readonly abstention: GenerationAbstentionCode | null;
+    // (undocumented)
+    readonly finishReason: FinishReason;
+    readonly outputBytes: number;
+    get outputDigest(): string | null;
+    // (undocumented)
+    readonly outputTokens: number;
+    // (undocumented)
+    readonly promptTokens: number;
+    readonly reviewRequired: true;
+    // (undocumented)
+    readonly runtime: GenerativeRuntimeMetadata;
+    static stopped(reason: StoppedFinishReason, runtime: GenerativeRuntimeMetadata, promptTokens?: number): GenerationResult;
+    get text(): string | null;
+    toJSON(): {
+        schema_version: string;
+        backend: "onnx" | "coreml" | "mlx" | "torch" | "llama_cpp" | "foundation_models" | "synthetic";
+        model_digest: string;
+        tokenizer_digest: string;
+        local_only: boolean;
+        requires_network: boolean;
+        finish_reason: "length" | "budget_exceeded" | "stop" | "abstained" | "cancelled" | "deadline_exceeded";
+        prompt_tokens: number;
+        output_tokens: number;
+        output_digest: string | null;
+        abstention_code: "unsupported_media" | "malformed_media" | "resource_limit" | "low_quality" | "phi_uncertainty" | "speaker_uncertainty" | "temporal_instability" | "consent_unavailable" | "consent_withdrawn" | "capture_interrupted" | "language_unsupported" | "language_uncertain" | "policy_refused" | null;
+        review_required: boolean;
+    };
+    // (undocumented)
+    toString(): string;
+}
+
+// @public
+export interface GenerationResultInit {
+    readonly abstention?: GenerationAbstentionCode | null;
+    // (undocumented)
+    readonly finishReason: FinishReason;
+    // (undocumented)
+    readonly outputTokens?: number;
+    // (undocumented)
+    readonly promptTokens?: number;
+    // (undocumented)
+    readonly runtime: GenerativeRuntimeMetadata;
+    readonly text?: string | null;
+}
+
+// @public (undocumented)
+export type GenerationRole = (typeof GENERATION_ROLES)[number];
+
+// @public
+export const GENERATIVE_BACKENDS: readonly ["mlx", "coreml", "onnx", "torch", "llama_cpp", "foundation_models", "synthetic"];
+
+// @public (undocumented)
+export type GenerativeBackend = (typeof GENERATIVE_BACKENDS)[number];
+
+// @public
+export interface GenerativeRuntime {
+    generate(request: GenerationRequest, options?: GenerationOptions): Promise<GenerationResult>;
+    readonly metadata: GenerativeRuntimeMetadata;
+    stream(request: GenerationRequest, options?: GenerationOptions): AsyncIterable<GenerationEvent>;
+}
+
+// @public
+export class GenerativeRuntimeMetadata {
+    constructor(init: GenerativeRuntimeMetadataInit);
+    // (undocumented)
+    readonly backend: GenerativeBackend;
+    equals(other: GenerativeRuntimeMetadata): boolean;
+    // (undocumented)
+    readonly localOnly: true;
+    // (undocumented)
+    readonly modelDigest: string;
+    // (undocumented)
+    readonly requiresNetwork: false;
+    // (undocumented)
+    toJSON(): {
+        backend: "onnx" | "coreml" | "mlx" | "torch" | "llama_cpp" | "foundation_models" | "synthetic";
+        model_digest: string;
+        tokenizer_digest: string;
+        local_only: boolean;
+        requires_network: boolean;
+    };
+    // (undocumented)
+    readonly tokenizerDigest: string;
+    // (undocumented)
+    toString(): string;
+}
+
+// @public
+export interface GenerativeRuntimeMetadataInit {
+    // (undocumented)
+    readonly backend: GenerativeBackend;
+    readonly localOnly?: boolean;
+    readonly modelDigest: string;
+    readonly requiresNetwork?: boolean;
+    readonly tokenizerDigest: string;
+}
 
 // @public
 export function getIntendedUse(capability: string): IntendedUse | undefined;
@@ -2796,6 +3096,9 @@ export function regulatoryObligations(tier: unknown): readonly string[];
 export type RegulatoryTier = "non_clinical" | "informational" | "assistive_review" | "restricted";
 
 // @public (undocumented)
+export type ReleasePolicy = (typeof GENERATION_RELEASE_POLICIES)[number];
+
+// @public (undocumented)
 export function requireCapabilityAccess(capability: string, review?: ReviewOptions): OpenMedDisclaimer;
 
 // @public
@@ -2939,6 +3242,9 @@ export interface StableDateShiftOffsetOptions {
     patientKey: string | Uint8Array;
     secret: string | Uint8Array;
 }
+
+// @public
+export type StoppedFinishReason = "cancelled" | "deadline_exceeded" | "budget_exceeded";
 
 // @public (undocumented)
 export const SUPPORTED_DECISION_SCHEMA_VERSIONS: readonly ["1.0.0", "1.1.0", "1.2.0"];

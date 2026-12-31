@@ -34,6 +34,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Coroutine cancellation ends a run as `cancelled`, releases native resources
   in `finally` and returns no text; `HOLD_UNTIL_VALIDATED` streams no partial
   text; `toString()` and diagnostics carry codes and counts only (#5005).
+- The `openmed` web package exports a `GenerativeRuntime` interface whose
+  `stream()` returns an `AsyncIterable` of `delta` and `final` events and stops
+  on an `AbortSignal`, value types whose finish reasons, release policies and
+  backends match the Python names, `collectGenerationResult` for `generate()`,
+  and a `FakeGenerativeRuntime`. An abort ends the run as `cancelled` (or
+  `deadline_exceeded` for a timeout), releases its sessions and yields no text;
+  `hold_until_validated` yields no partial text; `JSON.stringify`, `String()`
+  and `util.inspect` show counts, codes and an output digest only (#5050).
 
 ## [4.3.0] - 2026-12-29
 
