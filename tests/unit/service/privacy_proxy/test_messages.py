@@ -247,14 +247,40 @@ def test_other_top_level_string_fields_are_redacted() -> None:
     assert transport.payload["metadata"]["user_id"].startswith("<<OPENMED_PHI_")
 
 
+TOOLS = [
+    {
+        "name": "lookup",
+        "description": "Find a chart by number.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"unit": {"type": "string", "enum": ["cm", "in"]}},
+        },
+    }
+]
+
+
+def test_tool_definitions_are_forwarded_byte_identical() -> None:
+    transport = RecordingTransport()
+    choice = {"type": "tool", "name": "lookup"}
+    with _client(transport) as client:
+        response = client.post(
+            "/v1/messages", json=_request(tools=TOOLS, tool_choice=choice)
+        )
+
+    assert response.status_code == 200
+    assert transport.payload["tools"] == TOOLS
+    assert transport.payload["tool_choice"] == choice
+    assert SYNTHETIC_NAME not in json.dumps(transport.payload)
+
+
 @pytest.mark.parametrize(
     "extra",
     [
         {"tools": [{"name": "lookup", "description": f"Find {SYNTHETIC_NAME}"}]},
-        {"tool_choice": {"type": "auto"}},
+        {"tool_choice": {"type": "tool", "name": f"call {SYNTHETIC_PHONE}"}},
     ],
 )
-def test_tool_fields_fail_closed_instead_of_being_rewritten(
+def test_an_identifier_in_tool_fields_fails_closed_instead_of_being_rewritten(
     extra: dict[str, Any],
 ) -> None:
     transport = RecordingTransport()
@@ -262,8 +288,10 @@ def test_tool_fields_fail_closed_instead_of_being_rewritten(
         response = client.post("/v1/messages", json=_request(**extra))
 
     assert response.status_code == 400
-    assert response.json()["error"]["details"]["reason"] == "tools_unsupported"
-    assert SYNTHETIC_NAME not in response.text
+    reason = response.json()["error"]["details"]["reason"]
+    assert reason == "tool_definition_contains_identifier"
+    for value in (SYNTHETIC_NAME, SYNTHETIC_PHONE):
+        assert value not in response.text
     assert transport.calls == []
 
 

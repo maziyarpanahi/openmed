@@ -4,9 +4,11 @@ Validates a ``POST /v1/messages`` request and redacts its ``system`` text and
 ``text`` content blocks through the same detector, tripwire and placeholder
 map as the chat-completions route.  ``model``, ``role``, ``type``,
 ``stop_sequences`` and numeric fields are forwarded unchanged; other string
-fields such as ``metadata`` are redacted like the chat route.  Non-text
-content blocks are refused until their redaction rules exist, so no
-unredacted image, document, tool or thinking payload reaches a transport.
+fields such as ``metadata`` are redacted like the chat route.  Top-level
+``tools`` and ``tool_choice`` are forwarded byte-identical and refused if they
+hold an identifier (#5518).  Non-text content blocks are refused until their
+redaction rules exist, so no unredacted image, document, tool or thinking
+payload reaches a transport.
 """
 
 from __future__ import annotations
@@ -19,9 +21,11 @@ from .app import (
     PrivacyProxy,
     PrivacyProxyRequestError,
     RedactedChatRequest,
+    _call_detector,
     _enforce_request_limits,
     _transport_content,
     _walk_json_strings,
+    coerce_gateway_entities,
 )
 
 MESSAGES_PATH = "/v1/messages"
@@ -30,7 +34,8 @@ MESSAGES_API = "messages"
 _ROLES = frozenset({"user", "assistant"})
 # Forwarded verbatim; every other top-level string leaf is redacted.
 _UNTOUCHED_FIELDS = frozenset({"model", "stop_sequences", "stream"})
-# Tool definitions are contract, not content (#5124); refused until #5518's rule lands here.
+# Tool definitions are contract, not content (#5124, #5518): forwarded byte-identical,
+# and refused if they hold an identifier.
 _TOOL_FIELDS = ("tools", "tool_choice")
 
 
@@ -52,8 +57,6 @@ def validate_messages_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     if stream:
         # Messages streaming restoration is tracked separately; fail closed.
         raise PrivacyProxyRequestError(reason_code="stream_unsupported")
-    if any(field in payload for field in _TOOL_FIELDS):
-        raise PrivacyProxyRequestError(reason_code="tools_unsupported")
 
     messages = payload.get("messages")
     if not isinstance(messages, list) or not messages:
@@ -81,6 +84,11 @@ def prepare_messages_request(
     """Validate and redact one Messages request for the injected transport."""
     normalized = validate_messages_payload(payload)
     _enforce_request_limits(normalized, proxy.limits)
+    for field in _TOOL_FIELDS:
+        if field in normalized and _contains_identifier(proxy, normalized[field]):
+            raise PrivacyProxyRequestError(
+                reason_code="tool_definition_contains_identifier"
+            )
     placeholder_map: dict[str, str] = {}
 
     def redact(value: str, path: tuple[str, ...]) -> str:
@@ -93,7 +101,7 @@ def prepare_messages_request(
 
     redacted = {
         key: value
-        if key in _UNTOUCHED_FIELDS or key in {"system", "messages"}
+        if key in _UNTOUCHED_FIELDS or key in {"system", "messages", *_TOOL_FIELDS}
         else _walk_json_strings(value, redact, (key,))
         for key, value in normalized.items()
     }
@@ -121,6 +129,30 @@ def prepare_messages_request(
         placeholder_map=placeholder_map,
         api=MESSAGES_API,
     )
+
+
+# ponytail: mirrors #5518's PrivacyProxy._config_contains_identifier; call that once it merges.
+def _contains_identifier(proxy: PrivacyProxy, value: Any) -> bool:
+    """Return whether any string leaf of ``value`` holds an identifier, rewriting nothing."""
+    found = False
+
+    def check(text: str, path: tuple[str, ...]) -> str:
+        nonlocal found
+        if text and not found:
+            detected = _call_detector(
+                proxy.extractor,
+                text,
+                model_name=proxy.redaction_model,
+                confidence_threshold=proxy.policy.detector_confidence_floor,
+                use_smart_merging=True,
+                lang="en",
+                normalize_accents=None,
+            )
+            found = bool(coerce_gateway_entities(detected, text))
+        return text
+
+    _walk_json_strings(value, check)
+    return found
 
 
 def messages_response(restored: Any, prepared: RedactedChatRequest) -> Any:

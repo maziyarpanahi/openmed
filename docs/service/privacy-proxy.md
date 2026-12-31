@@ -165,16 +165,18 @@ The proxy requires `model`, a positive integer `max_tokens`, and a non-empty
 be a string or a list of `text` blocks. The `system` text and every text block
 go through the same detector, outbound tripwire and placeholder map as the
 chat route. `model`, `role`, `type`, `stop_sequences` and numeric fields are
-forwarded unchanged. Other string fields, such as `metadata`, are redacted the
-same way as on the chat route. Transport metadata carries `"api": "messages"`.
+forwarded unchanged. Top-level `tools` and `tool_choice` are tool contract, not
+content: they are forwarded byte-identical, and a request whose tool fields hold
+an identifier fails closed (`tool_definition_contains_identifier`), the same
+boundary as the chat route (#5518). Other string fields, such as `metadata`, are
+redacted the same way as on the chat route. Transport metadata carries
+`"api": "messages"`.
 
 Invalid requests return HTTP 400 with a stable `reason` such as
 `max_tokens_invalid`, `messages_required` or `message_role_invalid`, and no
 request text. Until their redaction rules exist, the route fails closed on
-non-text content blocks (`content_block_unsupported`), on
-`"stream": true` (`stream_unsupported`) and on top-level `tools` or
-`tool_choice` (`tools_unsupported`), so a tool schema is never rewritten by
-the detector. The message-count and text-length limits apply here too.
+non-text content blocks (`content_block_unsupported`) and on
+`"stream": true` (`stream_unsupported`). The message-count and text-length limits apply here too.
 Inbound `x-api-key` and `Authorization` headers are never passed to the
 transport.
 
