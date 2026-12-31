@@ -12,6 +12,8 @@ import pytest
 
 from openmed.structured.decision import (
     DEFAULT_CALIBRATION_ID,
+    DEFAULT_CALIBRATION_PROFILE,
+    DecisionAccessPolicy,
     DecisionBackendIdentity,
     DecisionBackendKind,
     DecisionBackendOutput,
@@ -507,6 +509,33 @@ def test_shadow_scores_only_the_challenger_for_a_decided_result() -> None:
         runner.shadow(_single("multi_label"), result)
     with pytest.raises(TypeError):
         runner.shadow(request, result.to_dict())  # type: ignore[arg-type]
+
+
+def test_shadow_accepts_per_call_challenger_configuration() -> None:
+    runner = ShadowDecisionRunner(_champion(), _agreeing(), digest_key=DIGEST_KEY)
+    request = _single()
+    result = decide(request, backend=_champion())
+
+    denied = runner.shadow(
+        request,
+        result,
+        challenger_policy=DecisionAccessPolicy(allowed_purposes=frozenset({"quality"})),
+    )
+    default = runner.shadow(request, result, challenger_policy=None)
+    unavailable = runner.shadow(
+        request,
+        result,
+        challenger_calibration_profiles={"site.other": DEFAULT_CALIBRATION_PROFILE},
+    )
+
+    assert denied.record.questions[0].challenger.state is DecisionState.DENIED
+    assert denied.record.agreement is False
+    assert default.record.agreement is True
+    assert unavailable.record.questions[0].challenger.state is (
+        DecisionState.UNSUPPORTED
+    )
+    with pytest.raises(TypeError):
+        runner.shadow(request, result, challenger_policy="permissive")
 
 
 def test_snapshot_counts_are_cumulative_and_value_free() -> None:

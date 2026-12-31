@@ -80,8 +80,25 @@ def protect_and_decide(
     policy: Any,
     profiles: Any,
     audit_key: bytes,
+    observer: Callable[[Any, Any], Any] | None = None,
 ) -> dict[str, Any]:
-    """Screen all model-bound text and adapt safe scores back to caller-owned IDs."""
+    """Screen all model-bound text and adapt safe scores back to caller-owned IDs.
+
+    Args:
+        body: System One request body with ``state`` and ``questions``.
+        cleaner: Local de-identifier applied to every model-bound string.
+        backend: Local decision backend.
+        policy: Decision access policy.
+        profiles: Decision calibration profiles.
+        audit_key: Key for value-free audit digests.
+        observer: Optional callable that receives the de-identified request
+            and its result after scoring, for example to queue opt-in decision
+            shadowing. It never sees caller text that was not screened, and
+            its errors never change the response.
+
+    Returns:
+        The System One response with answers keyed by caller question IDs.
+    """
     try:
         if set(body) != {"state", "questions"}:
             raise SystemOneInputError()
@@ -166,6 +183,11 @@ def protect_and_decide(
         )
         raise SystemOnePrivacyError() from None
     result = decide(safe, backend=backend, policy=policy, calibration_profiles=profiles)
+    if observer is not None:
+        try:
+            observer(safe, result)
+        except Exception:
+            pass
     wire = to_system_one_response(safe, result)
     answers = {}
     audit = []
