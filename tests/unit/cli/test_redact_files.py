@@ -197,7 +197,10 @@ def _fake_deidentify(text: str, **kwargs: object) -> DeidentificationResult:
 
 def _load_line_ending_fixtures() -> list[dict]:
     manifest_path = (
-        Path(__file__).resolve().parents[2] / "fixtures" / "redact_files" / "manifest.json"
+        Path(__file__).resolve().parents[2]
+        / "fixtures"
+        / "redact_files"
+        / "manifest.json"
     )
     return json.loads(manifest_path.read_text(encoding="utf-8"))
 
