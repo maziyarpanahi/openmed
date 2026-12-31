@@ -11,6 +11,7 @@ internal enum class SafeLogOperation {
     EXTRACT_PII,
     EXTRACT_PII_CHUNKED,
     DEIDENTIFY,
+    GENERATE,
 }
 
 /**
@@ -35,10 +36,37 @@ internal data class SafeLogSpan(
     }
 }
 
+/**
+ * The value-free outcome of one generative run: closed codes and counts only,
+ * never prompts, stop sequences or generated text.
+ */
+internal data class SafeLogGeneration(
+    val backend: String,
+    val releasePolicy: String,
+    val finishReason: String,
+    val promptTokens: Int,
+    val outputTokens: Int,
+    val outputBytes: Int,
+) {
+    init {
+        require(backend.matches(SAFE_CODE_PATTERN)) { "backend is not PHI-safe metadata" }
+        require(releasePolicy.matches(SAFE_CODE_PATTERN)) { "releasePolicy is not PHI-safe metadata" }
+        require(finishReason.matches(SAFE_CODE_PATTERN)) { "finishReason is not PHI-safe metadata" }
+        require(promptTokens >= 0 && outputTokens >= 0 && outputBytes >= 0) {
+            "counts must be non-negative"
+        }
+    }
+
+    private companion object {
+        val SAFE_CODE_PATTERN = Regex("[a-z0-9_]{1,64}")
+    }
+}
+
 /** A complete PHI-free diagnostic event. */
 internal data class SafeLogEvent(
     val operation: SafeLogOperation,
     val spans: List<SafeLogSpan>,
+    val generation: SafeLogGeneration? = null,
 )
 
 /** Sink seam kept internal so telemetry remains disabled by default. */
@@ -59,9 +87,10 @@ internal object SafeLog {
     fun record(
         operation: SafeLogOperation,
         spans: List<SafeLogSpan>,
+        generation: SafeLogGeneration? = null,
     ) {
         val activeSink = sink.get() ?: return
-        activeSink.write(SafeLogEvent(operation, spans.toList()))
+        activeSink.write(SafeLogEvent(operation, spans.toList(), generation))
     }
 
     /** Replace the sink for an isolated test and return the previous value. */

@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fixed codes with file and line only and runs in `make lint`,
   `make lint-swift`, pre-commit, the CI lint job and the Swift package
   workflow (#4990).
+- OpenMedKit Android adds `com.openmed.openmedkit.generative`: a
+  `GenerativeRuntime` interface with `metadata`, a cold
+  `stream(request): Flow<GenerationEvent>` and a suspend `generate(request)`,
+  local-only metadata, bounded requests, finish reasons and release policies
+  whose wire names match the Python contract, and a `FakeGenerativeRuntime`.
+  Coroutine cancellation ends a run as `cancelled`, releases native resources
+  in `finally` and returns no text; `HOLD_UNTIL_VALIDATED` streams no partial
+  text; `toString()` and diagnostics carry codes and counts only (#5005).
 
 ## [4.3.0] - 2026-12-29
 
