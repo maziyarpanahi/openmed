@@ -618,7 +618,7 @@ nav:
           - Processing Summary Diffs: multimodal/processing-diffs.md
       - Providers and Review:
           - Local Edge VLM Provider: multimodal/edge-vlm-provider.md
-          - VLM Qualification Profiles: multimodal/vlm-qualification.md
+          - VLM Qualification: multimodal/vlm-qualification.md
           - Offline Edge-VLM Provider Contract: multimodal/vision/edge-vlm-provider-contract.md
           - Edge-VLM Execution Memory Plans: multimodal/vision/vlm-resource-planning.md
           - VLM Preprocessing Conformance: multimodal/preprocessing-conformance.md

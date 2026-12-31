@@ -1,0 +1,57 @@
+{
+  "schema_version": "openmed.vlm.qualification_profile.v1",
+  "profile_id": "synthetic-runner-v1",
+  "profile_version": "1.0.0",
+  "registered_before_inference": "2026-12-31",
+  "model": {
+    "model_digest": "25fa8b14e8068cbbd67e9058f5b5500d59899d3d59c356c615da9603ac5ae65c",
+    "preprocessing_digest": "3448ee1bd4c587e15a008346e22c309b2aaed5954e9c23e38dfa7a30ea86a03a",
+    "backend": "synthetic"
+  },
+  "generation": {
+    "max_output_tokens": 64,
+    "seed": 0,
+    "repeats": 3
+  },
+  "families": {
+    "document": {
+      "scoring": "normalized_exact",
+      "cases": {
+        "accuracy": 8,
+        "identifier": 7,
+        "invalid_input": 4
+      },
+      "gates": {
+        "accuracy_min": 0.75,
+        "identifier_leaks_max": 0,
+        "invalid_input_abstention_min": 1.0,
+        "repeat_parity_min": 1.0
+      }
+    },
+    "photo_qa": {
+      "scoring": "normalized_exact",
+      "cases": {
+        "accuracy": 4,
+        "identifier": 0,
+        "invalid_input": 0
+      },
+      "gates": {
+        "accuracy_min": 0.75,
+        "identifier_leaks_max": null,
+        "invalid_input_abstention_min": null,
+        "repeat_parity_min": 1.0
+      }
+    }
+  },
+  "overall_gates": {
+    "accuracy_min": 0.8
+  },
+  "device_gates": {
+    "device_tier": "synthetic test device",
+    "warm_p95_latency_seconds_max": 30.0,
+    "cold_first_request_seconds_max": 120.0,
+    "peak_runtime_memory_gib_max": 12.0,
+    "peak_process_rss_gib_max": 16.0
+  },
+  "scope": "Synthetic runner fixture for offline unit tests. The provider is a scripted fake; nothing here measures a real model."
+}

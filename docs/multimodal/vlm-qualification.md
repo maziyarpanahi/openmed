@@ -1,4 +1,4 @@
-# VLM qualification profiles
+# VLM qualification
 
 Loading a local vision-language model does not qualify it. A qualification profile says what has to be measured before anyone relies on a provider's drafts. It is registered before any inference, and it binds one exact model and preprocessing identity, the task families it covers, how many synthetic cases each family runs, and the gates those cases must pass. `openmed.eval.vlm_qualification.VLMQualificationProfile` validates profiles against the published JSON Schema [`vlm_qualification_profile.schema.json`](https://openmed.life/schemas/vlm_qualification_profile.schema.json) (bundled at `openmed/core/schemas/json/`, schema version `openmed.vlm.qualification_profile.v1`).
 
@@ -51,6 +51,70 @@ Every failure raises `VLMQualificationError` with a fixed code and no input valu
 ## Gates and device timing
 
 `profile.evaluate(metrics)` applies every declared gate and returns verdicts keyed `<family>.<gate>`, `overall.accuracy_min` and `device.<gate>`. A missing or non-finite measurement fails its gate. Device gates are skipped unless the caller passes `device_gates=True`, and skipped gates ignore any device values. Unit runs therefore never depend on wall-clock or memory measurements. When device gates are enabled, a gate with no measurement fails.
+
+## Running a profile
+
+`run_vlm_qualification(provider, profile, cases)` runs every case through `run_local_vlm` and returns a `VLMQualificationReport`. You supply the cases as `VLMQualificationCase` objects. Each one has a family, a kind (`accuracy`, `identifier` or `invalid_input`) and a bounded `VLMRequest`. An accuracy case also carries its expected answer, and an identifier case carries the synthetic identifiers drawn in its image. The runner refuses before any inference when:
+
+- the provider's model digest, preprocessing digest or (if the profile declares one) backend differs from the profile;
+- the case counts per family and kind differ from the profile;
+- an accuracy or identifier case uses a token ceiling or seed other than the profile's;
+- the profile declares a `case_set_digest` and `vlm_case_set_digest(cases)` does not match it.
+
+Scoring follows the profile:
+
+- Accuracy cases run `generation.repeats` times. Answers are compared with `normalized_exact`: NFKC case-folded letter and digit tokens must be identical. A case counts as correct only when every repeat is correct. It counts towards repeat parity only when every repeat produces the same raw output.
+- Identifier cases run once. A case leaks when any of its identifiers, with spacing and punctuation removed, appears in the released text.
+- Invalid inputs run once and pass when the provider abstains or the contract rejects the result.
+- A contract rejection of any other case is counted under `provider_errors`. It scores as incorrect and does not leak.
+
+```python
+from openmed.eval.vlm_qualification import (
+    VLMTaskFamily,
+    load_vlm_qualification_profile,
+    run_vlm_qualification,
+)
+
+profile = load_vlm_qualification_profile("site-profile.json")
+report = run_vlm_qualification(provider, profile, cases)
+report.status  # "qualified" or "not_qualified"
+report.check(provider.metadata, family=VLMTaskFamily.DOCUMENT).valid
+```
+
+The runner reads no clock unless you pass `device_gates=True`. In that case it times each accuracy repeat with the injected `clock` (default `time.perf_counter`). The first repeat is the cold request, and the warm p95 is taken over the remaining repeats. An optional `device_probe` returns `peak_runtime_memory_gib` and `peak_process_rss_gib`. A device gate with no measurement fails.
+
+Running a profile requires an acknowledged clinician-mode scope for the restricted `visual_qa` capability, as decision qualification does. Outside one, the runner raises `clinician_mode_required` before calling the provider, so it never reports every case as a provider error.
+
+## Reports
+
+A report follows the published schema [`vlm_qualification_report.schema.json`](https://openmed.life/schemas/vlm_qualification_report.schema.json) (schema version `openmed.vlm.qualification_report.v1`). It holds:
+
+- the profile ID, version and digest;
+- the provider's backend, model digest and preprocessing digest;
+- the case-set digest;
+- per-family counts and rates, abstention counts by reason code and provider-error counts;
+- every gate verdict, and the device measurements when device gates ran.
+
+It never holds prompts, images, expected answers, identifiers, generated text or per-case request digests. It always records `human_review_required: true`, `autonomous_action: false` and `clinical_validation: false`.
+
+`report.to_json()` adds a `report_digest`, the SHA-256 of the canonical report. `VLMQualificationReport.from_json` and `load_vlm_qualification_report` refuse a report whose digest does not match (`report_digest_invalid`), one that breaks the schema (`report_schema_invalid`), and duplicate keys or non-finite numbers (`report_invalid_json`). The digest only detects changes. It is not a signature and does not say who produced the report.
+
+`report.check(metadata, family=None)` returns a `VLMReportCheck`. It is valid only when the report qualified, its digests and backend match the provider's current `LocalProviderMetadata`, and it covers the requested family. Otherwise its reason is `model_digest_mismatch`, `preprocessing_digest_mismatch`, `backend_mismatch`, `report_not_qualified` or `family_not_covered`. A changed model or preprocessing digest always invalidates a report.
+
+## Command line
+
+```bash
+openmed vlm-qualify \
+  --provider-factory my_site.vlm:build_provider \
+  --profile site-profile.json \
+  --cases cases.jsonl \
+  --report-output report.json \
+  --json
+```
+
+`--provider-factory` imports a trusted, installed `module:function` that returns an `EdgeVLMProvider`. The case manifest is JSONL with one case per line, using these fields: `family`, `kind`, `image`, `media_type`, `width`, `height`, `prompt`, `max_output_tokens` and `seed`, plus `expected` or `identifiers`. Each `image` is a relative path under the manifest's directory. Absolute paths, `..` segments, backslashes and symlinks are refused. `--report-output` creates a new file with mode `0600` and refuses to overwrite an existing one. `--device-gates` turns on timing. The command prints only the value-free report. It exits `0` when the report qualifies and `1` when it does not qualify or any step fails. Failures carry the code `vlm_qualification_failed` and a message naming one fixed reason, such as `provider_profile_mismatch`, `case_set_mismatch`, `case_image_unavailable` or `report_output_exists`.
+
+The command line cannot open a clinician-mode scope, so a standalone `openmed vlm-qualify` process fails with `clinician_mode_required`. Run qualification from Python inside a `clinician_mode(...)` scope, or call the command's `main()` from such a scope.
 
 ## SmolVLM reference profile
 
