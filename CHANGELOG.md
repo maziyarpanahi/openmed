@@ -41,6 +41,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every result requires review and carries the assistive-review notice. The
   adapter compiles out where the `FoundationModels` module is missing and is
   tested only through an injected fake session (#4988).
+- OpenMedKit's Apple Foundation Models adapter fails closed on any path that is
+  not on-device: it builds only `SystemLanguageModel.default` through an
+  allowlisted initializer, refuses tools and server, cloud or Private Cloud
+  Compute options with value-free `OpenMedFoundationModelsRuntimeError` codes
+  before a session exists, and ends every failure in a terminal abstention with
+  no second attempt (#4989).
 
 ## [4.3.0] - 2026-12-29
 
