@@ -72,3 +72,78 @@ uv run --frozen --extra dev pytest tests/unit/multimodal/test_audio_windows.py -
 Fixtures are synthetic. Tests pin exact division, short input, a
 one-millisecond tail, merged and dropped tails, overlap, zero duration,
 gap-free coverage across many parameter pairs, and every failure category.
+
+
+## Review-only audio event classification
+
+The opt-in `openmed.multimodal.audio_events` contract reuses
+`plan_audio_windows` for already-decoded, caller-owned mono PCM. It does not
+decode audio, acquire models, download assets or choose a classifier. The
+caller supplies a local `AudioEventClassifier` and a static
+`AudioEventDeclaration`. For example, a synthetic control:
+
+```python
+from openmed.multimodal.audio_events import (
+    AudioEventDeclaration,
+    classify_audio_events,
+    register_audio_event_declarations,
+)
+
+class SyntheticControl:
+    declaration = AudioEventDeclaration(
+        provider_id="synthetic.control",
+        labels=("event_a",),
+        sample_rate_hz=1000,
+        window_ms=8,
+        hop_ms=4,
+        requires_network=False,
+    )
+
+    def classify(self, samples):
+        return {"event_a": 0.8}
+
+classifier = SyntheticControl()
+catalog = register_audio_event_declarations([classifier.declaration])
+result = classify_audio_events(
+    classifier,
+    (0.0,) * 13,
+    sample_rate_hz=1000,
+    source_digest="sha256:" + "1" * 64,
+    minimum_score=0.5,
+)
+assert result.report()["label_counts"] == {"event_a": 1}
+assert result.review_required
+```
+
+The digest above is synthetic test metadata. A real caller supplies its
+own protected source digest; the contract validates its shape but does not
+authenticate or independently verify the source. Declarations are registered
+and enumerated by provider ID without loading providers, and their canonical
+SHA-256 digests are bound to results. The shared
+`tests/fixtures/parity/audio_events_v1.json` contains the declaration, result,
+and report metadata for cross-runtime enumeration and comparison; it contains
+no PCM. No concrete models or native/CLI adapters are registered by this slice.
+
+The sample rate must match the declaration, and the sample clock must
+represent the duration, window and hop in whole milliseconds exactly.
+Frames contain finite normalized samples in [-1, 1]. Frames are capped at
+one million samples, and the existing planner limits total duration and number
+of windows. The final frame is clipped (never padded) and shorter frames remain
+the backend's responsibility. Label scores must be finite numbers in [0, 1]
+for declared labels. The caller chooses a positive threshold; consecutive
+qualifying windows that touch or overlap merge independently per label.
+An abstained or nonqualifying window breaks a candidate, even if another
+positive window overlaps it. Empty scores mean no labels, not abstention.
+Candidate offsets delimit supporting windows, not ground-truth onset times;
+scores are not calibrated clinical probabilities.
+
+Protected result metadata contains per-window scores and candidate intervals;
+`report()` excludes those values and retains only label counts, abstention
+codes/counts, fixed review metadata and digest-only provenance. Neither
+result contains PCM, and backend failures use fixed, value-free reasons.
+The provider declaration is not a network sandbox: callers must independently
+verify that injected implementations run locally and do not log, persist or
+transfer PCM. Every result carries the existing immutable measurement-review
+notice identifier and `review_required=True`. It must not trigger an alert,
+diagnosis or other clinical action. Independent review of protected source
+evidence is required before any consequential use.
