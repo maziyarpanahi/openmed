@@ -19,6 +19,70 @@ struct OpenMedFoundationModelsSessionTool: Sendable, Equatable {
     let name: String
 }
 
+/// The model a session would run on. Only ``systemDefault`` is allowlisted.
+struct OpenMedFoundationModelsModelDescriptor: Sendable, Equatable {
+    /// Stable model source identifier.
+    let identifier: String
+    /// Whether the model runs on this device.
+    let isOnDevice: Bool
+
+    /// `SystemLanguageModel.default`, the on-device system model.
+    static let systemDefault = OpenMedFoundationModelsModelDescriptor(
+        identifier: "apple.system_language_model.default",
+        isOnDevice: true
+    )
+}
+
+/// Everything that decides where and how a session runs.
+struct OpenMedFoundationModelsSessionConfiguration: Sendable, Equatable {
+    var model: OpenMedFoundationModelsModelDescriptor = .systemDefault
+    var tools: [OpenMedFoundationModelsSessionTool] = []
+    var options: [String: String] = [:]
+}
+
+/// Refusals of any Apple Foundation Models path that is not the on-device
+/// system model. The raw value is the code; no case carries a value.
+public enum OpenMedFoundationModelsRuntimeError: String, Error, LocalizedError, Sendable, CaseIterable {
+    /// A model source other than the on-device system model, or an option
+    /// that names an off-device route.
+    case offDevicePathRefused = "off_device_path_refused"
+    /// A session would register tools; OpenMedKit sessions register none.
+    case toolsRefused = "tools_refused"
+    /// A configuration option the on-device adapter does not support.
+    case optionUnsupported = "option_unsupported"
+
+    public var errorDescription: String? { rawValue }
+}
+
+/// Fails closed on every Foundation Models path that is not on-device.
+enum OpenMedFoundationModelsGuard {
+    /// Fragments that mark an option as an off-device route.
+    static let offDeviceMarkers = [
+        "server", "cloud", "pcc", "remote", "network", "http", "url", "endpoint", "host",
+    ]
+
+    /// Accepts only the allowlisted on-device model, no tools and no options.
+    ///
+    /// - Throws: ``OpenMedFoundationModelsRuntimeError``.
+    static func validate(_ configuration: OpenMedFoundationModelsSessionConfiguration) throws {
+        guard configuration.model == .systemDefault else {
+            throw OpenMedFoundationModelsRuntimeError.offDevicePathRefused
+        }
+        guard configuration.tools.isEmpty else {
+            throw OpenMedFoundationModelsRuntimeError.toolsRefused
+        }
+        for (key, value) in configuration.options {
+            let text = (key + " " + value).lowercased()
+            if offDeviceMarkers.contains(where: { text.contains($0) }) {
+                throw OpenMedFoundationModelsRuntimeError.offDevicePathRefused
+            }
+        }
+        guard configuration.options.isEmpty else {
+            throw OpenMedFoundationModelsRuntimeError.optionUnsupported
+        }
+    }
+}
+
 /// One Foundation Models session, reduced to cumulative text snapshots.
 ///
 /// The system implementation wraps `LanguageModelSession`; tests inject fakes
@@ -33,8 +97,9 @@ protocol OpenMedFoundationModelsTextSession: Sendable {
 
 /// Creates sessions for the adapter.
 protocol OpenMedFoundationModelsSessionFactory: Sendable {
-    /// Creates a session with fixed instructions and the given tools.
+    /// Creates a session on a validated model with fixed instructions and the given tools.
     func makeSession(
+        model: OpenMedFoundationModelsModelDescriptor,
         instructions: String,
         tools: [OpenMedFoundationModelsSessionTool]
     ) throws -> any OpenMedFoundationModelsTextSession
@@ -55,7 +120,14 @@ protocol OpenMedFoundationModelsSessionFactory: Sendable {
     ///
     /// Every result requires review and carries the assistive-review notice
     /// (``noticeCapability``). Nothing is logged, persisted or sent off the
-    /// device, and a failed request is never retried elsewhere.
+    /// device.
+    ///
+    /// The adapter fails closed: it accepts only the on-device system model
+    /// built through an allowlisted initializer, registers no tools, refuses
+    /// options that name any off-device route
+    /// (``OpenMedFoundationModelsRuntimeError``), and ends every failed
+    /// request with a terminal abstention. It never retries a request, on
+    /// this model or on any other provider.
     @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
     public final class OpenMedFoundationModelsRuntime: OpenMedGenerativeRuntime {
         /// The runtime identifier in ``OpenMedGenerativeRuntimeMetadata``.
@@ -77,13 +149,16 @@ protocol OpenMedFoundationModelsSessionFactory: Sendable {
             """
 
         public let metadata: OpenMedGenerativeRuntimeMetadata
+        private let configuration: OpenMedFoundationModelsSessionConfiguration
         private let sessionFactory: any OpenMedFoundationModelsSessionFactory
         private let probe: any OpenMedFoundationModelsProbe
         private let notice: OpenMedDisclaimer?
 
         /// Creates the adapter over the on-device system model.
         public convenience init() {
+            // The default configuration is the allowlisted on-device model.
             self.init(
+                validated: OpenMedFoundationModelsSessionConfiguration(),
                 sessionFactory: OpenMedSystemFoundationModelsSessionFactory(),
                 probe: OpenMedSystemFoundationModelsProbe(),
                 contextTokenLimit: SystemLanguageModel.default.contextSize
@@ -91,11 +166,31 @@ protocol OpenMedFoundationModelsSessionFactory: Sendable {
         }
 
         /// Dependency injection for tests: fakes never call the real model.
-        init(
+        ///
+        /// - Throws: ``OpenMedFoundationModelsRuntimeError`` before any session
+        ///   exists when the configuration is not the on-device system model.
+        convenience init(
+            configuration: OpenMedFoundationModelsSessionConfiguration = OpenMedFoundationModelsSessionConfiguration(),
+            sessionFactory: any OpenMedFoundationModelsSessionFactory,
+            probe: any OpenMedFoundationModelsProbe,
+            contextTokenLimit: Int?
+        ) throws {
+            try OpenMedFoundationModelsGuard.validate(configuration)
+            self.init(
+                validated: configuration,
+                sessionFactory: sessionFactory,
+                probe: probe,
+                contextTokenLimit: contextTokenLimit
+            )
+        }
+
+        private init(
+            validated configuration: OpenMedFoundationModelsSessionConfiguration,
             sessionFactory: any OpenMedFoundationModelsSessionFactory,
             probe: any OpenMedFoundationModelsProbe,
             contextTokenLimit: Int?
         ) {
+            self.configuration = configuration
             self.sessionFactory = sessionFactory
             self.probe = probe
             self.notice = try? OpenMedDisclaimer.forCapability(Self.noticeCapability)
@@ -112,6 +207,7 @@ protocol OpenMedFoundationModelsSessionFactory: Sendable {
             let notice = notice
             let probe = probe
             let sessionFactory = sessionFactory
+            let configuration = configuration
             return OpenMedGenerationStreamDriver.stream(request: request, metadata: metadata) { sink in
                 let availability = OpenMedFoundationModelsAvailability.current(language: request.language, probe: probe)
                 if let code = availability.abstention {
@@ -123,8 +219,14 @@ protocol OpenMedFoundationModelsSessionFactory: Sendable {
                     greedy: request.deterministic,
                     maximumResponseTokens: request.maxOutputTokens
                 )
+                // One attempt per request: every failure below is terminal.
                 do {
-                    let session = try sessionFactory.makeSession(instructions: Self.instructions, tools: [])
+                    try OpenMedFoundationModelsGuard.validate(configuration)
+                    let session = try sessionFactory.makeSession(
+                        model: configuration.model,
+                        instructions: Self.instructions,
+                        tools: configuration.tools
+                    )
                     var released = ""
                     var latest = ""
                     var truncated = false
@@ -150,6 +252,9 @@ protocol OpenMedFoundationModelsSessionFactory: Sendable {
                     )
                 } catch {
                     if Task.isCancelled || error is CancellationError { throw CancellationError() }
+                    if error is OpenMedFoundationModelsRuntimeError {
+                        return .abstained(.policyRefused, metadata: metadata, notice: notice)
+                    }
                     // The framework error and its description are dropped here.
                     return .abstained(.providerUnavailable, metadata: metadata, notice: notice)
                 }
@@ -173,12 +278,20 @@ protocol OpenMedFoundationModelsSessionFactory: Sendable {
     @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
     struct OpenMedSystemFoundationModelsSessionFactory: OpenMedFoundationModelsSessionFactory {
         func makeSession(
+            model: OpenMedFoundationModelsModelDescriptor,
             instructions: String,
             tools: [OpenMedFoundationModelsSessionTool]
         ) throws -> any OpenMedFoundationModelsTextSession {
-            OpenMedSystemFoundationModelsTextSession(
-                session: LanguageModelSession(model: SystemLanguageModel.default, tools: [], instructions: instructions)
+            guard tools.isEmpty else { throw OpenMedFoundationModelsRuntimeError.toolsRefused }
+            return OpenMedSystemFoundationModelsTextSession(
+                session: LanguageModelSession(model: try Self.systemModel(for: model), tools: [], instructions: instructions)
             )
+        }
+
+        /// The allowlisted initializer: only the on-device system model is built.
+        static func systemModel(for descriptor: OpenMedFoundationModelsModelDescriptor) throws -> SystemLanguageModel {
+            guard descriptor == .systemDefault else { throw OpenMedFoundationModelsRuntimeError.offDevicePathRefused }
+            return SystemLanguageModel.default
         }
     }
 

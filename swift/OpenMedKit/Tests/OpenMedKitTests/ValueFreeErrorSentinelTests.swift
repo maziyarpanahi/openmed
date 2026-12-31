@@ -703,6 +703,7 @@ final class ValueFreeErrorSentinelTests: XCTestCase {
         try addRawCases(OpenMedClinicalContextError.self)
         try addRawCases(OpenMedDateShiftError.self)
         try addRawCases(OpenMedDecisionEncoderError.self)
+        try addRawCases(OpenMedFoundationModelsRuntimeError.self)
         try addRawCases(OpenMedGenerativeRuntimeError.self)
         try addRawCases(OpenMedSecretProviderError.self)
         try addRawCases(OpenMedTaskPackError.self)

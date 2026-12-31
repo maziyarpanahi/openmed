@@ -565,6 +565,27 @@ if #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) {
 - Every result requires review and carries the assistive-review notice for the
   `generate_text` capability (`OpenMedDisclaimer.forCapability("generate_text")`).
 
+### On-device guard
+
+The adapter fails closed on every path that is not the on-device system model:
+
+- Only `SystemLanguageModel.default` is built, through one allowlisted
+  initializer. Any other model source, including a server-hosted or Private
+  Cloud Compute model, is refused with `off_device_path_refused` before a
+  session exists.
+- Sessions register no tools; a configuration with tools is refused with
+  `tools_refused`. Options that name a server, cloud, Private Cloud Compute,
+  endpoint, host or URL are refused with `off_device_path_refused`; any other
+  option with `option_unsupported`. These codes are the raw values of
+  `OpenMedFoundationModelsRuntimeError`, which carries no values.
+- Each request gets one attempt. Every failure ends in a terminal, text-free
+  abstention; the adapter never opens a second session, never regenerates, and
+  never hands the request to another provider. A fallback to a provisioned
+  on-device MLX model is an explicit, separate step.
+- The adapter and availability sources reference no networking API
+  (`URLSession`, `URLRequest`, `Network`); a test reads the sources to keep it
+  that way.
+
 ## Quick Start: CoreML
 
 CoreML is still supported and remains the right path when you already have an Apple model bundle or need a non-MLX fallback.
@@ -1426,7 +1447,7 @@ path, to a role-based case.
 | `PlatformModelError` | `noCompatibleModel(OpenMedApplePlatform)`, `invalidInputShape`, `sequenceTooLong(actual:maximum:)`. |
 | `OpenMedModelCatalogError` | `resourceMissing`, `invalidEncoding`, `invalidEntry(line:)` (a 1-based line number, never the row). |
 | `EDFError`, `OpenMedAECGError`, `BigTiffPreflightError` | A fixed snake_case `code`, `reasonCode` or `category`. |
-| String-backed refusals | The raw value is the code: `AgentGovernanceError`, `AmbientAudioCaptureError`, `AmbientSessionError`, `AudioSampleConversionError`, `ClinicalBriefError`, `ClinicalBriefFHIRDocumentError`, `MultimodalAbstentionRecordError`, `MultimodalContractRefusal`, `MultimodalReviewError`, `OpenMedClinicalContextError`, `OpenMedGenerativeRuntimeError`, `OpenMedTaskPackError`, `PreprocessingConformanceError`, `ReviewAdmissionRefusal`, `StreamingSpeechError`, `TranscriptLanguageError`. `SpeechEndpointError` and `MultimodalThermalError` cases have no payload. |
+| String-backed refusals | The raw value is the code: `AgentGovernanceError`, `AmbientAudioCaptureError`, `AmbientSessionError`, `AudioSampleConversionError`, `ClinicalBriefError`, `ClinicalBriefFHIRDocumentError`, `MultimodalAbstentionRecordError`, `MultimodalContractRefusal`, `MultimodalReviewError`, `OpenMedClinicalContextError`, `OpenMedGenerativeRuntimeError`, `OpenMedFoundationModelsRuntimeError`, `OpenMedTaskPackError`, `PreprocessingConformanceError`, `ReviewAdmissionRefusal`, `StreamingSpeechError`, `TranscriptLanguageError`. `SpeechEndpointError` and `MultimodalThermalError` cases have no payload. |
 
 Internal MLX errors follow the same rule and surface through the public
 loaders: a Privacy Filter unknown token reports `unknownToken(index:)`, the

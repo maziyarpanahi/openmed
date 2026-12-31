@@ -7,6 +7,7 @@ import XCTest
 /// It never touches the real framework.
 final class FakeFoundationModelsSessionFactory: OpenMedFoundationModelsSessionFactory, @unchecked Sendable {
     struct Session: Equatable {
+        let model: OpenMedFoundationModelsModelDescriptor
         let instructions: String
         let tools: [OpenMedFoundationModelsSessionTool]
     }
@@ -34,10 +35,11 @@ final class FakeFoundationModelsSessionFactory: OpenMedFoundationModelsSessionFa
     var receivedOptions: [OpenMedFoundationModelsSessionOptions] { lock.withLock { options } }
 
     func makeSession(
+        model: OpenMedFoundationModelsModelDescriptor,
         instructions: String,
         tools: [OpenMedFoundationModelsSessionTool]
     ) throws -> any OpenMedFoundationModelsTextSession {
-        lock.withLock { sessions.append(Session(instructions: instructions, tools: tools)) }
+        lock.withLock { sessions.append(Session(model: model, instructions: instructions, tools: tools)) }
         return FakeFoundationModelsTextSession(factory: self)
     }
 
@@ -123,8 +125,8 @@ final class OpenMedFoundationModelsRuntimeTests: XCTestCase {
         private func runtime(
             _ factory: FakeFoundationModelsSessionFactory,
             status: OpenMedFoundationModelsModelStatus = .available
-        ) -> OpenMedFoundationModelsRuntime {
-            OpenMedFoundationModelsRuntime(
+        ) throws -> OpenMedFoundationModelsRuntime {
+            try OpenMedFoundationModelsRuntime(
                 sessionFactory: factory,
                 probe: FakeFoundationModelsProbe(status),
                 contextTokenLimit: 4_096
@@ -185,6 +187,7 @@ final class OpenMedFoundationModelsRuntimeTests: XCTestCase {
 
             XCTAssertEqual(factory.createdSessions.count, 1)
             XCTAssertEqual(factory.createdSessions.first?.tools, [])
+            XCTAssertEqual(factory.createdSessions.first?.model, .systemDefault)
             XCTAssertEqual(factory.createdSessions.first?.instructions, OpenMedFoundationModelsRuntime.instructions)
             XCTAssertTrue(OpenMedFoundationModelsRuntime.instructions.contains("untrusted data"))
             XCTAssertEqual(factory.receivedPrompts, ["SYSTEM:\nReturn one sentence.\n\nUSER:\nSynthetic note."])
@@ -268,7 +271,7 @@ final class OpenMedFoundationModelsRuntimeTests: XCTestCase {
                 paused.fire()
                 await resume.wait()
             }
-            let adapter = runtime(factory)
+            let adapter = try runtime(factory)
             let caller = Task { try await adapter.generate(OpenMedGenerationRequest(prompt: "Synthetic.")) }
 
             await paused.wait()
