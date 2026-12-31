@@ -432,7 +432,21 @@ def test_publish_workflow_verifies_and_publishes_npm_package():
     assert "actions/setup-node@" in content
     assert "node-version: '24'" in content
     assert "package-manager-cache: false" in content
-    assert "npm audit --audit-level=low" in content
+    npm_verify_steps = {step.get("name"): step for step in npm_verify["steps"]}
+    shipped_audit = npm_verify_steps["Audit shipped npm dependencies"]
+    tooling_audit = npm_verify_steps["Audit npm build tooling"]
+    assert shipped_audit["run"] == "npm audit --omit=dev --audit-level=low"
+    assert tooling_audit["run"] == "npm audit --audit-level=high"
+    for step in (shipped_audit, tooling_audit):
+        assert step["working-directory"] == "js/openmedkit-web"
+        assert "continue-on-error" not in step
+    step_names = list(npm_verify_steps)
+    assert step_names.index("Install npm dependencies") < step_names.index(
+        "Audit shipped npm dependencies"
+    )
+    assert step_names.index("Audit npm build tooling") < step_names.index(
+        "Build, typecheck, and test npm package"
+    )
     assert "npm test" in content
     assert "npm pack --dry-run" in content
     assert "NPM_VERSION" in content
@@ -450,8 +464,14 @@ def test_publish_workflow_verifies_and_publishes_npm_package():
     assert "NPM_ACCESS_TOKEN" not in content
     assert "NODE_AUTH_TOKEN" not in content
     assert publish_step["run"] == (
-        "npm publish --ignore-scripts --access public --provenance"
+        'npm publish --ignore-scripts --access public --provenance --tag "$DIST_TAG"'
     )
+    dist_tag_step = next(
+        step for step in npm_publish["steps"] if step.get("id") == "npm-dist-tag"
+    )
+    assert dist_tag_step["if"] == "steps.npm-release.outputs.exists != 'true'"
+    assert 'https://registry.npmjs.org/openmed"' in dist_tag_step["run"]
+    assert "scripts/release/npm_dist_tag.py" in dist_tag_step["run"]
     assert existing_release_step["id"] == "npm-release"
     assert "registry_git_head" in existing_release_step["run"]
     assert "downloaded_shasum" in existing_release_step["run"]
@@ -459,7 +479,7 @@ def test_publish_workflow_verifies_and_publishes_npm_package():
     assert "diff --recursive --brief --no-dereference" in existing_release_step["run"]
     assert 'echo "exists=true" >> "$GITHUB_OUTPUT"' in existing_release_step["run"]
     assert publish_step["if"] == "steps.npm-release.outputs.exists != 'true'"
-    assert "env" not in publish_step
+    assert publish_step["env"] == {"DIST_TAG": "${{ steps.npm-dist-tag.outputs.tag }}"}
     assert npm_publish["steps"][0]["with"]["ref"] == ("${{ inputs.tag || github.ref }}")
     assert sbom["needs"] == ["publish", "npm-publish"]
 
@@ -558,11 +578,16 @@ def test_publish_workflow_verifies_and_gates_the_rest_client_package():
     assert release_step["id"] == "rest-client-release"
     assert release_step["working-directory"] == "clients/typescript"
     assert publish_step["run"] == (
-        "npm publish --ignore-scripts --access public --provenance"
+        'npm publish --ignore-scripts --access public --provenance --tag "$DIST_TAG"'
     )
     assert publish_step["if"] == "steps.rest-client-release.outputs.exists != 'true'"
     assert publish_step["working-directory"] == "clients/typescript"
-    assert "env" not in publish_step
+    assert publish_step["env"] == {
+        "DIST_TAG": "${{ steps.rest-client-dist-tag.outputs.tag }}"
+    }
+    dist_tag_step = steps["Choose the REST client dist-tag"]
+    assert dist_tag_step["if"] == "steps.rest-client-release.outputs.exists != 'true'"
+    assert 'https://registry.npmjs.org/$registry_name"' in dist_tag_step["run"]
     content = json.dumps(publish)
     for secret in ("NPM_TOKEN", "NPM_ACCESS_TOKEN", "NODE_AUTH_TOKEN", "secrets."):
         assert secret not in content, secret

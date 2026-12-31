@@ -66,9 +66,16 @@ jobs:
         working-directory: js/openmedkit-web
         run: npm ci
 
-      - name: Audit npm dependencies
+      # Any advisory in the shipped (non-dev) dependency tree blocks the release.
+      # Build-only tooling never enters the tarball, so there only high or
+      # critical advisories block it.
+      - name: Audit shipped npm dependencies
         working-directory: js/openmedkit-web
-        run: npm audit --audit-level=low
+        run: npm audit --omit=dev --audit-level=low
+
+      - name: Audit npm build tooling
+        working-directory: js/openmedkit-web
+        run: npm audit --audit-level=high
 
       - name: Build, typecheck, and test npm package
         working-directory: js/openmedkit-web
@@ -227,11 +234,41 @@ jobs:
           echo "Matching openmed@$npm_version is already published; skipping npm upload."
           echo "exists=true" >> "$GITHUB_OUTPUT"
 
+      - name: Choose the npm dist-tag
+        id: npm-dist-tag
+        if: steps.npm-release.outputs.exists != 'true'
+        working-directory: js/openmedkit-web
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm_version=$(node -p "require('./package.json').version")
+          registry_tags="$RUNNER_TEMP/npm-dist-tag.json"
+          # Abbreviated package metadata: 404 until the first publish.
+          http_status=$(curl --silent --show-error --location \
+            --header 'Accept: application/vnd.npm.install-v1+json' \
+            --output "$registry_tags" --write-out '%{http_code}' \
+            "https://registry.npmjs.org/openmed")
+          latest=""
+          if [ "$http_status" = "200" ]; then
+            latest=$(REGISTRY_TAGS="$registry_tags" node -p \
+              "(JSON.parse(require('fs').readFileSync(process.env.REGISTRY_TAGS, 'utf8'))['dist-tags'] || {}).latest || ''")
+          elif [ "$http_status" != "404" ]; then
+            echo "Unexpected npm registry response: HTTP $http_status"
+            exit 1
+          fi
+          # An older release line must not move latest (see scripts/release/npm_dist_tag.py).
+          dist_tag=$(python3 "$GITHUB_WORKSPACE/scripts/release/npm_dist_tag.py" \
+            --version "$npm_version" --latest "$latest")
+          echo "Publishing $npm_version under the $dist_tag dist-tag (latest is ${latest:-unset})."
+          echo "tag=$dist_tag" >> "$GITHUB_OUTPUT"
+
       - name: Publish npm package with provenance
         if: steps.npm-release.outputs.exists != 'true'
         working-directory: js/openmedkit-web
+        env:
+          DIST_TAG: ${{ steps.npm-dist-tag.outputs.tag }}
         # npm exchanges this job's GitHub OIDC identity with the trusted publisher.
-        run: npm publish --ignore-scripts --access public --provenance
+        run: npm publish --ignore-scripts --access public --provenance --tag "$DIST_TAG"
 
   # The TypeScript REST client (@openmed/rest-client) is verified on every
   # release but published only after a maintainer has configured its npm
@@ -422,11 +459,44 @@ jobs:
           echo "Matching $package_name@$npm_version is already published; skipping npm upload."
           echo "exists=true" >> "$GITHUB_OUTPUT"
 
+      - name: Choose the REST client dist-tag
+        id: rest-client-dist-tag
+        if: steps.rest-client-release.outputs.exists != 'true'
+        working-directory: clients/typescript
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm_version=$(node -p "require('./package.json').version")
+          package_name=$(node -p "require('./package.json').name")
+          # Scoped package names are URL-encoded in registry paths.
+          registry_name=${package_name/\//%2f}
+          registry_tags="$RUNNER_TEMP/rest-client-dist-tag.json"
+          # Abbreviated package metadata: 404 until the first publish.
+          http_status=$(curl --silent --show-error --location \
+            --header 'Accept: application/vnd.npm.install-v1+json' \
+            --output "$registry_tags" --write-out '%{http_code}' \
+            "https://registry.npmjs.org/$registry_name")
+          latest=""
+          if [ "$http_status" = "200" ]; then
+            latest=$(REGISTRY_TAGS="$registry_tags" node -p \
+              "(JSON.parse(require('fs').readFileSync(process.env.REGISTRY_TAGS, 'utf8'))['dist-tags'] || {}).latest || ''")
+          elif [ "$http_status" != "404" ]; then
+            echo "Unexpected npm registry response: HTTP $http_status"
+            exit 1
+          fi
+          # An older release line must not move latest (see scripts/release/npm_dist_tag.py).
+          dist_tag=$(python3 "$GITHUB_WORKSPACE/scripts/release/npm_dist_tag.py" \
+            --version "$npm_version" --latest "$latest")
+          echo "Publishing $npm_version under the $dist_tag dist-tag (latest is ${latest:-unset})."
+          echo "tag=$dist_tag" >> "$GITHUB_OUTPUT"
+
       - name: Publish REST client with provenance
         if: steps.rest-client-release.outputs.exists != 'true'
         working-directory: clients/typescript
+        env:
+          DIST_TAG: ${{ steps.rest-client-dist-tag.outputs.tag }}
         # npm exchanges this job's GitHub OIDC identity with the trusted publisher.
-        run: npm publish --ignore-scripts --access public --provenance
+        run: npm publish --ignore-scripts --access public --provenance --tag "$DIST_TAG"
 
   evidence:
     name: Sign and attach release evidence

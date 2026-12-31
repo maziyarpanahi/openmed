@@ -149,3 +149,28 @@ python scripts/manifest/regenerate_surfaces.py
 
 This step reads only local committed inputs. Remote Hugging Face discovery is
 limited to the explicit refresh command above.
+
+### Intended use
+
+The optional `regulatory_tier` field accepts `non_clinical`, `informational`,
+`assistive_review` or `restricted`. The optional `capability` field identifies a
+stable code from the packaged intended-use registry, such as `deidentify`.
+Omit a field when its value is undeclared. Both fields survive manifest reads
+and appear in `openmed models info` output. For older rows, the SDK reports
+`regulatory_tier="unknown"` and applies the full restricted obligation set.
+The existing `tier` field continues to describe the model's size tier.
+
+Three individually reviewed `General/unknown` models use the `visual_qa`
+capability and its `restricted` tier. These decisions are keyed by repository ID.
+Other models with an unknown family/task pair still require individual review.
+
+To preview the reviewed family/task rules against the current manifest, run
+`python -m scripts.manifest.backfill_regulatory_tier --dry-run`. The report shows
+the rule version, counts per tier and the IDs requiring individual review. Omit
+`--dry-run` to fill missing declarations and then run
+`python -m scripts.manifest.regenerate_surfaces` to refresh the derived catalog.
+
+Generated model cards and evaluation datasheets show the capability, regulatory
+tier, exclusions and oversight from the local registry. The effective safeguards
+include the requirements of both the model and its capability. Missing tier or
+capability metadata produces restricted safeguards and clinician review.
