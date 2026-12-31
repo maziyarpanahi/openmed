@@ -58,6 +58,11 @@ preprocessing configuration, and actual device behavior. Measured durations may
 vary across identical runs. Contract serialization and validation are
 deterministic; cross-device floating-point model output is not certified.
 
+`run_local_vlm` checks the contract, not qualification. Tasks that need a
+qualified provider go through `run_qualified_vlm`, which withholds drafts unless
+a matching [qualification report](../vlm-qualification.md#admission-by-qualification)
+or a permitted opt-out admits the provider.
+
 ## Protected content and reporting
 
 Image bytes, prompts and draft text remain protected in memory and are excluded
