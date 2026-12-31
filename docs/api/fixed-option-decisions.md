@@ -635,6 +635,78 @@ for pairs you label after review; it is not part of the record. The runner
 records evidence only: it never promotes a backend, and both results still
 require human review.
 
+## Export encoder backends to ONNX
+
+`export_decision_onnx` in `openmed.onnx.decision_export` exports a local
+encoder or cross-encoder decision model to ONNX for CPU and edge runtimes. It
+keeps the graph only when it decides the same way as the source model. Install
+the `onnx` extra. The GLiClass backend keeps its own runner for the upstream
+graph.
+
+You supply the PyTorch module and a `DecisionGraphAdapter`. The adapter turns
+one request into the graph's integer tensors and turns the graph's `logits`
+back into option scores:
+
+```python
+from openmed.onnx.decision_export import DecisionGraphAdapter, export_decision_onnx
+
+adapter = DecisionGraphAdapter(
+    kind="cross_encoder",
+    encode=encode_pairs,  # (input_text, options, mode) -> {"input_ids": ..., "attention_mask": ...}
+    postprocess=to_option_scores,  # (logits, options, mode) -> scores in [0, 1]
+)
+result = export_decision_onnx(
+    model,
+    adapter,
+    "exports/triage-cross-encoder",
+    backend_id="site.triage.cross_encoder",
+    model_id="site/triage-cross-encoder",
+    revision="0123456789abcdef0123456789abcdef01234567",
+    license_id="Apache-2.0",
+)
+```
+
+The graph has fixed input names (`input_ids`, `attention_mask` and,
+optionally, `token_type_ids`), one `logits` output and dynamic batch and
+sequence axes. The export traces into a private staging directory, opens the
+graph on `CPUExecutionProvider` and checks its tensor names. It then decides
+every parity fixture twice with `decide`, once through the PyTorch module and
+once through the ONNX graph. Parity requires, for every question:
+
+- the same state and code;
+- the same choices, and for `ordered_preference` the same ranking except
+  between options the source scored within the tolerance;
+- option and level scores, confidence, margin, scalar score and expected level
+  within `tolerance` (default `1e-4`).
+
+The default fixtures (`synthetic_decision_parity_fixtures()`) cover every
+option mode and levelled `scalar_score`. Pass `fixtures=` to use your own
+synthetic requests. A source model that fails, is denied or is unsupported on
+a fixture stops the export with `reference_not_scored`, so parity cannot pass
+vacuously. Like `decide`, the check needs an acknowledged clinician-review
+scope.
+
+Only on parity does the export move `decision.onnx` (and any external-data
+sidecar) into the output directory and write `openmed-decision-onnx.json`.
+The manifest holds:
+
+- the backend identity and kind;
+- graph names, opset and execution provider;
+- the SHA-256 digest and size of each file;
+- the fixture count, modes and digest;
+- the parity summary: examples, questions, state, choice and score matches,
+  the largest score difference, the tolerance and any mismatched fixture
+  indices.
+
+It holds no fixture text or option values. When parity fails, the graph is
+deleted, nothing is written, and `DecisionExportError` is raised with code
+`decision_parity_failed` and the report attached. Other fixed codes are
+`output_exists` (existing files are never overwritten), `export_failed`,
+`session_failed`, `io_contract_mismatch`, `invalid_fixtures`,
+`invalid_tolerance`, `invalid_opset` and `clinician_mode_required`. A
+qualified export means only that the two runtimes agree on the fixtures. It is
+not clinical validation.
+
 ## Limits and privacy
 
 - input text is capped at 8,192 characters and 32,768 UTF-8 bytes unless
