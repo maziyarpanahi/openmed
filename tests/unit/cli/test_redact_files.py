@@ -177,8 +177,7 @@ def test_text_file_redaction_no_offsets_omits_offsets_and_preserves_counts(
     monkeypatch.setattr("openmed.core.pii.deidentify", _fake_deidentify)
 
     assert (
-        main_module.main(["redact-files", str(input_path), str(with_offsets_out)])
-        == 0
+        main_module.main(["redact-files", str(input_path), str(with_offsets_out)]) == 0
     )
     with_payload = json.loads(capsys.readouterr().out)
 

@@ -98,7 +98,9 @@ class FileRedactionSummary:
             "redacted_documents": self.redacted_documents,
             "total_spans": self.total_spans,
             "per_label_counts": counts,
-            "offsets": [offset.to_dict() for offset in self.offsets] if include_offsets else [],
+            "offsets": [offset.to_dict() for offset in self.offsets]
+            if include_offsets
+            else [],
             "offsets_omitted": not include_offsets,
         }
 
