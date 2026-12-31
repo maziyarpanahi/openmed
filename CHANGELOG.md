@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Extend the offline restricted vocabulary license gate to detect content
+  signatures in the checkout, wheel and source distribution; permit only
+  reviewed exact digests for synthetic fixtures (#4562).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

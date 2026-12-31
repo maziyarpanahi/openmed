@@ -4,14 +4,17 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.metadata
 import json
+import os
 import re
 import sys
+import tarfile
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import BinaryIO, Iterator, Mapping, Sequence
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -238,6 +241,49 @@ RESTRICTED_VOCAB_DATA_SUFFIXES = frozenset(
 )
 
 
+# Read only a bounded prefix, regardless of the filename or media type. The
+# extra byte distinguishes a complete small fixture from a truncated prefix.
+VOCAB_PREFIX_BYTES = 64 * 1024
+REVIEWED_SYNTHETIC_VOCAB_DIGESTS: Mapping[str, str] = {}
+# All checked-in Docker recipes use the repository as their build context.
+# Keep generated environments and build output out of the working-tree scan;
+# the explicitly supplied release archives are audited separately.
+VOCAB_SCAN_EXCLUDED_DIRS = frozenset(
+    {
+        ".git",
+        ".venv",
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".mypy_cache",
+        ".hypothesis",
+        ".build",
+        "node_modules",
+    }
+)
+VOCAB_SCAN_EXCLUDED_ROOTS = frozenset(
+    {"dist", "build", "site", "docs/site", "tmp", "vulnerability-reports"}
+)
+RF2_HEADER = b"id\teffectiveTime\tactive\tmoduleId"
+RESTRICTED_RRF_SAB_PREFIXES = ("SNOMEDCT", "CPT", "CPT4", "UMLS")
+CPT_CODE_HEADER_FIELDS = frozenset({"CPT", "CPT4", "CPT_CODE", "CPT4_CODE", "CPTCODE"})
+CPT_DESCRIPTION_HEADER_FIELDS = frozenset(
+    {
+        "DESCRIPTION",
+        "DESCRIPTOR",
+        "SHORT_DESCRIPTION",
+        "LONG_DESCRIPTION",
+        "MEDIUM_DESCRIPTION",
+        "SHORT_DESCRIPTOR",
+        "LONG_DESCRIPTOR",
+        "MEDIUM_DESCRIPTOR",
+        "SHORT_DESC",
+        "LONG_DESC",
+        "MEDIUM_DESC",
+    }
+)
+
+
 @dataclass(frozen=True)
 class RequirementEntry:
     """A direct requirement declared in project metadata."""
@@ -409,47 +455,162 @@ def audit_pyproject(
     return results
 
 
-def audit_restricted_vocab_data(project_root: Path = ROOT) -> list[Path]:
-    """Return package data files that look like restricted vocabulary dumps."""
+def _restricted_vocab_name(name: str) -> bool:
+    normalized = name.lower().replace("\\", "/")
+    return Path(normalized).suffix in RESTRICTED_VOCAB_DATA_SUFFIXES and any(
+        marker in normalized for marker in RESTRICTED_VOCAB_DATA_MARKERS
+    )
 
-    package_root = project_root / "openmed"
-    if not package_root.exists():
-        return []
 
-    findings: list[Path] = []
-    for path in package_root.rglob("*"):
-        if (
-            not path.is_file()
-            or path.suffix.lower() not in RESTRICTED_VOCAB_DATA_SUFFIXES
-        ):
+def _restricted_vocab_signature(prefix: bytes) -> bool:
+    """Recognize RF2, restricted MRCONSO sources and CPT descriptor tables."""
+    # These are text record formats. Do not decode binary payloads or report
+    # their contents. A UTF-8 BOM and CRLF do not change the classification.
+    lines = prefix.removeprefix(b"\xef\xbb\xbf").splitlines()
+    first = next((line.strip() for line in lines if line.strip()), b"")
+    if first == RF2_HEADER or first.startswith(RF2_HEADER + b"\t"):
+        return True
+
+    for line in lines:
+        if line.count(b"|") not in (17, 18):
             continue
+        fields = line.split(b"|")
+        if len(fields) == 19 and fields[-1] == b"":
+            fields.pop()
+        if len(fields) != 18:
+            continue
+        sab = fields[11].decode("ascii", errors="ignore").strip().upper()
+        if any(
+            sab == source or sab.startswith(source + "_")
+            for source in RESTRICTED_RRF_SAB_PREFIXES
+        ):
+            return True
+
+    # Require a CPT-specific column and a descriptor column. Generic
+    # numeric-code/description tables (e.g. postal or public vocabulary
+    # lists) are not evidence of CPT data.
+    header = {
+        re.sub(r"[ -]+", "_", field.strip(' "').upper())
+        for field in re.split(r"[\t,|]", first.decode("utf-8", errors="ignore"))
+    }
+    if header & CPT_CODE_HEADER_FIELDS and header & CPT_DESCRIPTION_HEADER_FIELDS:
+        return True
+
+    # Recognize headerless descriptor exports too, without guessing from a
+    # single generic numeric code. Repeated aligned 28/48-character fields
+    # are characteristic of the fixed-field format; a repeated delimited
+    # five-character code layout that includes a CPT-style F/T/U suffix is
+    # characteristic of the tab/pipe format.
+    records = 0
+    suffixed = False
+    fixed_widths: dict[int, int] = {}
+    for line in lines:
+        match = re.fullmatch(rb"(\d{4}[\dFTU])[\t| ]+([^\t|]+)", line)
+        if match and re.search(rb"[A-Za-z]", match[2]):
+            records += 1
+            suffixed |= match[1].endswith((b"F", b"T", b"U"))
+            # Fixed records have uniform field widths, including padding.
+            if line[5:6] == b" " and len(line) in (5 + 1 + 28, 5 + 1 + 48):
+                width = len(line)
+                fixed_widths[width] = fixed_widths.get(width, 0) + 1
+        else:
+            records = 0
+            suffixed = False
+            fixed_widths.clear()
+        if records >= 3 and (
+            suffixed or any(count >= 3 for count in fixed_widths.values())
+        ):
+            return True
+    return False
+
+
+def _restricted_vocab_entry(name: str, handle: BinaryIO) -> bool:
+    prefix = handle.read(VOCAB_PREFIX_BYTES + 1)
+    restricted = _restricted_vocab_name(name) or _restricted_vocab_signature(prefix)
+    if not restricted:
+        return False
+    # Hash a complete small file only, never an arbitrary prefix of a larger
+    # payload. The exact reviewed bytes may travel between a checkout and an
+    # archive, but an appended or modified record must be reviewed again.
+    return not (
+        len(prefix) <= VOCAB_PREFIX_BYTES
+        and hashlib.sha256(prefix).hexdigest() in REVIEWED_SYNTHETIC_VOCAB_DIGESTS
+    )
+
+
+def _raise_vocab_scan_error(error: OSError) -> None:
+    raise error
+
+
+def _iter_vocab_files(project_root: Path) -> Iterator[Path]:
+    # The root Docker build context also contains files outside openmed,
+    # tests/fixtures, docs and examples, so scan the checkout as a whole.
+    # Do not follow links to files/directories outside the checkout.
+    for directory, dirs, files in os.walk(
+        project_root, followlinks=False, onerror=_raise_vocab_scan_error
+    ):
+        current = Path(directory)
+        dirs[:] = sorted(
+            name
+            for name in dirs
+            if name not in VOCAB_SCAN_EXCLUDED_DIRS
+            and not name.startswith(".venv")
+            and (current / name).relative_to(project_root).as_posix()
+            not in VOCAB_SCAN_EXCLUDED_ROOTS
+        )
+        for name in sorted(files):
+            path = current / name
+            if path.is_symlink() or path.is_file():
+                yield path
+
+
+def audit_restricted_vocab_data(project_root: Path = ROOT) -> list[Path]:
+    """Return checkout files that look like restricted vocabulary dumps."""
+    findings: list[Path] = []
+    for path in _iter_vocab_files(project_root):
         relative = path.relative_to(project_root)
-        normalized = str(relative).lower().replace("\\", "/")
-        if any(marker in normalized for marker in RESTRICTED_VOCAB_DATA_MARKERS):
-            findings.append(relative)
-    return findings
+        if path.is_symlink():
+            # Retain the name check without opening a link outside the
+            # checkout. A regular target in the checkout is scanned itself.
+            if _restricted_vocab_name(relative.as_posix()):
+                findings.append(relative)
+            continue
+        with path.open("rb") as handle:
+            if _restricted_vocab_entry(relative.as_posix(), handle):
+                findings.append(relative)
+    return sorted(findings)
 
 
 def audit_restricted_vocab_wheel(wheel_path: Path) -> list[str]:
-    """Return restricted vocabulary data entries found in a built wheel.
-
-    Args:
-        wheel_path: Built wheel archive to inspect.
-
-    Returns:
-        Sorted archive entry paths that violate the restricted-data policy.
-    """
-
+    """Return restricted vocabulary data entries found in a built wheel."""
     if not wheel_path.is_file():
         raise FileNotFoundError(f"wheel does not exist: {wheel_path}")
     findings: list[str] = []
     with zipfile.ZipFile(wheel_path) as archive:
-        for name in archive.namelist():
-            normalized = name.lower().replace("\\", "/")
-            if Path(normalized).suffix not in RESTRICTED_VOCAB_DATA_SUFFIXES:
+        for entry in archive.infolist():
+            if entry.is_dir():
                 continue
-            if any(marker in normalized for marker in RESTRICTED_VOCAB_DATA_MARKERS):
-                findings.append(name)
+            with archive.open(entry) as handle:
+                if _restricted_vocab_entry(entry.filename, handle):
+                    findings.append(entry.filename)
+    return sorted(findings)
+
+
+def audit_restricted_vocab_sdist(sdist_path: Path) -> list[str]:
+    """Return restricted vocabulary data entries found in a built sdist."""
+    if not sdist_path.is_file():
+        raise FileNotFoundError(f"sdist does not exist: {sdist_path}")
+    findings: list[str] = []
+    with tarfile.open(sdist_path, mode="r|*") as archive:
+        for entry in archive:
+            if not entry.isfile():
+                continue
+            handle = archive.extractfile(entry)
+            if handle is None:
+                raise ValueError("could not read source distribution archive entry")
+            with handle:
+                if _restricted_vocab_entry(entry.name, handle):
+                    findings.append(entry.name)
     return sorted(findings)
 
 
@@ -552,6 +713,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=[],
         help="Built wheel to scan for UMLS, SNOMED CT, or CPT data entries.",
     )
+    parser.add_argument(
+        "--sdist",
+        action="append",
+        type=Path,
+        default=[],
+        help="Built source distribution to scan for restricted vocabulary data.",
+    )
     return parser.parse_args(argv)
 
 
@@ -575,6 +743,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("Restricted vocabulary wheel policy failed:", file=sys.stderr)
         for wheel, entry in restricted_wheel_data:
             print(f"- {wheel}: {entry}", file=sys.stderr)
+    restricted_sdist_data: list[tuple[Path, str]] = []
+    for sdist in args.sdist:
+        restricted_sdist_data.extend(
+            (sdist, entry) for entry in audit_restricted_vocab_sdist(sdist)
+        )
+    if restricted_sdist_data:
+        print("Restricted vocabulary sdist policy failed:", file=sys.stderr)
+        for sdist, entry in restricted_sdist_data:
+            print(f"- {sdist}: {entry}", file=sys.stderr)
     bundled_notice_failures = audit_bundled_license_notices(args.project_root)
     if bundled_notice_failures:
         print("Bundled license notice policy failed:", file=sys.stderr)
@@ -585,6 +762,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if any(not result.allowed for result in results)
         or restricted_data
         or restricted_wheel_data
+        or restricted_sdist_data
         or bundled_notice_failures
         else 0
     )
