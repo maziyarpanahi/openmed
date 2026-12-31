@@ -54,6 +54,58 @@ public enum OpenMedFoundationModelsRuntimeError: String, Error, LocalizedError, 
     public var errorDescription: String? { rawValue }
 }
 
+/// Value-free classes of Foundation Models generation failures.
+///
+/// The framework error, its description and any underlying error are
+/// discarded when a failure is classified; only this code remains.
+enum OpenMedFoundationModelsFailure: String, Error, LocalizedError, Sendable, CaseIterable {
+    case contextExceeded = "context_exceeded"
+    case guardrailViolation = "guardrail_violation"
+    case refusal = "refusal"
+    case unsupportedLanguage = "unsupported_language"
+    case assetsUnavailable = "assets_unavailable"
+    case rateLimited = "rate_limited"
+    case concurrentRequests = "concurrent_requests"
+    case decodingFailure = "decoding_failure"
+    case unsupportedGuide = "unsupported_guide"
+    case unrecognized = "unrecognized"
+
+    var errorDescription: String? { rawValue }
+
+    /// The OpenMed abstention code a failure ends in.
+    var abstention: MultimodalAbstentionReason {
+        switch self {
+        case .contextExceeded: .contextExceeded
+        case .guardrailViolation, .refusal: .policyRefused
+        case .unsupportedLanguage: .languageUnsupported
+        case .rateLimited: .resourceLimit
+        case .decodingFailure, .unsupportedGuide: .schemaViolation
+        case .assetsUnavailable, .concurrentRequests, .unrecognized: .providerUnavailable
+        }
+    }
+}
+
+/// A conservative prompt-size estimate for the context preflight.
+enum OpenMedFoundationModelsContextEstimate {
+    /// UTF-8 bytes assumed per token. Tokenizers usually pack more bytes into
+    /// a token, so this overestimates.
+    static let bytesPerToken = 3
+    /// Tokens reserved for the chat template around instructions and prompt.
+    static let templateOverheadTokens = 32
+
+    /// Estimated tokens for the instructions and prompt, rounded up.
+    static func promptTokens(instructions: String, prompt: String) -> Int {
+        let bytes = instructions.utf8.count + prompt.utf8.count
+        return (bytes + bytesPerToken - 1) / bytesPerToken + templateOverheadTokens
+    }
+
+    /// Whether the estimated prompt plus the output ceiling exceeds the limit.
+    static func exceeds(limit: Int?, instructions: String, prompt: String, maxOutputTokens: Int) -> Bool {
+        guard let limit else { return false }
+        return promptTokens(instructions: instructions, prompt: prompt) + maxOutputTokens > limit
+    }
+}
+
 /// Fails closed on every Foundation Models path that is not on-device.
 enum OpenMedFoundationModelsGuard {
     /// Fragments that mark an option as a remote path.
@@ -215,6 +267,16 @@ protocol OpenMedFoundationModelsSessionFactory: Sendable {
                 }
                 // A result without its notice is never released.
                 guard let notice else { return .abstained(.policyRefused, metadata: metadata) }
+                let prompt = Self.prompt(for: request)
+                // Abstain instead of truncating a source that may not fit.
+                if OpenMedFoundationModelsContextEstimate.exceeds(
+                    limit: metadata.contextTokenLimit,
+                    instructions: Self.instructions,
+                    prompt: prompt,
+                    maxOutputTokens: request.maxOutputTokens
+                ) {
+                    return .abstained(.contextExceeded, metadata: metadata, notice: notice)
+                }
                 let options = OpenMedFoundationModelsSessionOptions(
                     greedy: request.deterministic,
                     maximumResponseTokens: request.maxOutputTokens
@@ -230,7 +292,7 @@ protocol OpenMedFoundationModelsSessionFactory: Sendable {
                     var released = ""
                     var latest = ""
                     var truncated = false
-                    for try await snapshot in session.streamResponse(to: Self.prompt(for: request), options: options) {
+                    for try await snapshot in session.streamResponse(to: prompt, options: options) {
                         try Task.checkCancellation()
                         latest = snapshot
                         // Snapshots are cumulative; a snapshot that rewrites earlier
@@ -255,9 +317,27 @@ protocol OpenMedFoundationModelsSessionFactory: Sendable {
                     if error is OpenMedFoundationModelsRuntimeError {
                         return .abstained(.policyRefused, metadata: metadata, notice: notice)
                     }
-                    // The framework error and its description are dropped here.
-                    return .abstained(.providerUnavailable, metadata: metadata, notice: notice)
+                    // Only the value-free class survives; the error itself is dropped.
+                    return .abstained(Self.failure(for: error).abstention, metadata: metadata, notice: notice)
                 }
+            }
+        }
+
+        /// Classifies a generation failure without keeping any of its content.
+        static func failure(for error: any Error) -> OpenMedFoundationModelsFailure {
+            if let failure = error as? OpenMedFoundationModelsFailure { return failure }
+            guard let generationError = error as? LanguageModelSession.GenerationError else { return .unrecognized }
+            switch generationError {
+            case .exceededContextWindowSize: return .contextExceeded
+            case .guardrailViolation: return .guardrailViolation
+            case .refusal: return .refusal
+            case .unsupportedLanguageOrLocale: return .unsupportedLanguage
+            case .assetsUnavailable: return .assetsUnavailable
+            case .rateLimited: return .rateLimited
+            case .concurrentRequests: return .concurrentRequests
+            case .decodingFailure: return .decodingFailure
+            case .unsupportedGuide: return .unsupportedGuide
+            @unknown default: return .unrecognized
             }
         }
 
@@ -316,8 +396,11 @@ protocol OpenMedFoundationModelsSessionFactory: Sendable {
                             continuation.yield(snapshot.content)
                         }
                         continuation.finish()
+                    } catch is CancellationError {
+                        continuation.finish(throwing: CancellationError())
                     } catch {
-                        continuation.finish(throwing: error)
+                        // Framework errors never cross the seam: only their class does.
+                        continuation.finish(throwing: OpenMedFoundationModelsRuntime.failure(for: error))
                     }
                 }
                 continuation.onTermination = { _ in task.cancel() }
