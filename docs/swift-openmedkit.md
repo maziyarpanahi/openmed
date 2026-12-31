@@ -489,6 +489,45 @@ func draft(with runtime: some OpenMedGenerativeRuntime, note: String) async thro
 `OpenMedFakeGenerativeRuntime` replays scripted chunks without loading a model,
 for app tests and previews.
 
+### Maple as a generative runtime
+
+`OpenMedMaple` conforms to `OpenMedGenerativeRuntime`, so it can be used
+wherever a generative runtime is expected:
+
+```swift
+let runtime: any OpenMedGenerativeRuntime = maple
+for try await event in maple.stream(
+    OpenMedMapleRequest(task: .chat, document: deidentifiedText, question: "What follow-up is documented?")
+) {
+    switch event {
+    case .delta(let text): streamedAnswer.append(text)
+    case .final(let result): show(result.text, notice: result.notice)
+    }
+}
+await runtime.release()  // unloads the model
+```
+
+- `stream(_: OpenMedMapleRequest, maxOutputBytes:)` runs one Maple task.
+  De-identification, entity extraction, relation extraction and brief tasks use
+  `holdUntilValidated`: nothing streams, and the final text is the validated
+  response (canonical JSON with sorted keys, spans repaired against the
+  source; brief releases its validated answer). Reasoning and chat use
+  `visibleAfterReasoning`: final-answer text streams after Maple closes its
+  private reasoning segment, and the final text is the parsed answer.
+- `stream(_: OpenMedGenerationRequest)` treats a free-form request as a chat
+  turn: Maple's fixed `OpenMedMaplePrompt.systemPolicy` comes first, followed by
+  the request as one user prompt (caller system messages stay inside it). The
+  request's release policy applies.
+- Generation stays greedy and is capped at 4,096 output tokens. A generation
+  that hits the token limit or the byte ceiling finishes with `length`;
+  cancellation finishes with `cancelled`; output that fails parsing or
+  validation abstains with `schema_violation`; an unloaded runtime abstains with
+  `provider_unavailable`. Structured output larger than the byte ceiling
+  abstains with `resource_limit` instead of releasing truncated JSON.
+- Every result requires review and carries the `generate_text` assistive-review
+  notice. `metadata.estimatedMemoryBytes` is the size of the pinned weights.
+- `complete(_:onFinalAnswerChunk:)` is unchanged and remains available.
+
 ## Apple Foundation Models
 
 ### Availability

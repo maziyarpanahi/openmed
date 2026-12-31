@@ -344,13 +344,7 @@ protocol OpenMedFoundationModelsSessionFactory: Sendable {
         /// Renders request messages as one prompt. A single user message is
         /// passed unchanged; otherwise each message is labelled with its role.
         static func prompt(for request: OpenMedGenerationRequest) -> String {
-            if request.messages.count == 1, let only = request.messages.first, only.role == .user {
-                return only.content
-            }
-            return request.messages.map { message in
-                "\(message.role.rawValue.uppercased()):\n\(message.content)"
-            }
-            .joined(separator: "\n\n")
+            request.renderedPrompt
         }
     }
 

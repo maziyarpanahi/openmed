@@ -648,10 +648,91 @@
         }
     }
 
+    /// One event from a Maple text generator.
+    enum OpenMedMapleGenerationChunk: Sendable, Equatable {
+        /// Newly generated raw text, including any private reasoning.
+        case text(String)
+        /// Token counts reported when generation ends.
+        case completed(promptTokens: Int, outputTokens: Int, reachedTokenLimit: Bool)
+    }
+
+    /// Produces raw Maple text for role-tagged messages.
+    ///
+    /// `ModelContainer` conforms; tests inject fakes because MLX cannot run
+    /// in the SwiftPM command-line test bundle.
+    protocol OpenMedMapleTextGenerating: Sendable {
+        /// Whether unloading should clear the shared MLX memory cache.
+        var clearsRuntimeMemoryOnUnload: Bool { get }
+
+        /// Generates greedily for at most `maximumTokens` tokens.
+        func mapleGeneration(
+            messages: [OpenMedMapleMessage],
+            maximumTokens: Int
+        ) async throws -> AsyncStream<OpenMedMapleGenerationChunk>
+    }
+
+    extension ModelContainer: OpenMedMapleTextGenerating {
+        var clearsRuntimeMemoryOnUnload: Bool { true }
+
+        func mapleGeneration(
+            messages: [OpenMedMapleMessage],
+            maximumTokens: Int
+        ) async throws -> AsyncStream<OpenMedMapleGenerationChunk> {
+            let chat = messages.map { message in
+                switch message.role {
+                case .system:
+                    return Chat.Message.system(message.content)
+                case .user:
+                    return Chat.Message.user(message.content)
+                case .assistant:
+                    return Chat.Message.assistant(message.content)
+                }
+            }
+            let input = try await prepare(input: UserInput(prompt: .chat(chat)))
+            let parameters = GenerateParameters(
+                maxTokens: maximumTokens,
+                temperature: 0,
+                topP: 1,
+                topK: 0,
+                prefill: PrefillParameters(stepSize: 256, chunking: .remainder),
+                seed: 0
+            )
+            let generation = try await generate(input: input, parameters: parameters)
+            return AsyncStream { continuation in
+                let task = Task {
+                    for await event in generation {
+                        switch event {
+                        case .chunk(let text):
+                            continuation.yield(.text(text))
+                        case .info(let info):
+                            continuation.yield(
+                                .completed(
+                                    promptTokens: info.promptTokenCount,
+                                    outputTokens: info.generationTokenCount,
+                                    reachedTokenLimit: info.stopReason == .length
+                                )
+                            )
+                        default:
+                            break
+                        }
+                    }
+                    continuation.finish()
+                }
+                continuation.onTermination = { _ in task.cancel() }
+            }
+        }
+    }
+
     /// Local-only Maple text generation backed by MLX on Apple silicon.
     ///
     /// The runtime never downloads, logs, or persists prompts. Callers must
     /// prepare a complete local model directory before initialization.
+    ///
+    /// `OpenMedMaple` is also an ``OpenMedGenerativeRuntime``: structured
+    /// tasks stream under ``OpenMedGenerationReleasePolicy/holdUntilValidated``
+    /// and chat or reasoning tasks may stream final-answer text under
+    /// ``OpenMedGenerationReleasePolicy/visibleAfterReasoning``. `release()`
+    /// unloads the model.
     public actor OpenMedMaple {
         public static let repositoryID = "deepgrove/maple-preview-2bit-mlx"
         public static let pinnedRevision = "361db5da5e74ff6fcdd852d478e1f266ce11013a"
@@ -677,11 +758,11 @@
             "vocab.json",
         ]
 
-        private var container: ModelContainer?
+        private var container: (any OpenMedMapleTextGenerating)?
         private var modelDirectoryURL: URL?
 
         /// Internal dependency injection for runtime lifecycle contract tests.
-        init(container: ModelContainer?, modelDirectoryURL: URL? = nil) {
+        init(container: (any OpenMedMapleTextGenerating)?, modelDirectoryURL: URL? = nil) {
             self.container = container
             self.modelDirectoryURL = modelDirectoryURL
         }
@@ -734,59 +815,77 @@
         ) async throws
             -> OpenMedMapleResponse
         {
-            guard let container else {
-                throw OpenMedMapleRuntimeError.invalidConfiguration(
-                    "the runtime has been unloaded"
-                )
-            }
-            let messages = OpenMedMaplePrompt.messages(for: request).map { message in
-                switch message.role {
-                case .system:
-                    return Chat.Message.system(message.content)
-                case .user:
-                    return Chat.Message.user(message.content)
-                case .assistant:
-                    return Chat.Message.assistant(message.content)
+            var forwardChunk: (@Sendable (String) async -> Bool)?
+            if request.task == .reasoning || request.task == .chat, let onFinalAnswerChunk {
+                forwardChunk = { @Sendable chunk in
+                    await onFinalAnswerChunk(chunk)
+                    return true
                 }
             }
-            let input = try await container.prepare(
-                input: UserInput(prompt: .chat(messages))
+            let generated = try await generateText(
+                messages: OpenMedMaplePrompt.messages(for: request),
+                maximumTokens: request.maximumTokens,
+                onFinalAnswerChunk: forwardChunk
             )
-            let parameters = GenerateParameters(
-                maxTokens: min(request.maximumTokens, 4_096),
-                temperature: 0,
-                topP: 1,
-                topK: 0,
-                prefill: PrefillParameters(stepSize: 256, chunking: .remainder),
-                seed: 0
-            )
-            let stream = try await container.generate(
-                input: input,
-                parameters: parameters
-            )
-            var generatedText = ""
-            var finalAnswerFilter = OpenMedMapleFinalAnswerFilter()
-            let streamsFinalAnswer = request.task == .reasoning || request.task == .chat
-            for await event in stream {
-                try Task.checkCancellation()
-                if case .chunk(let text) = event {
-                    generatedText.append(text)
-                    if streamsFinalAnswer,
-                        let onFinalAnswerChunk,
-                        let finalAnswerChunk = finalAnswerFilter.consume(text)
-                    {
-                        await onFinalAnswerChunk(finalAnswerChunk)
-                    }
-                }
-            }
-            finalAnswerFilter.finish()
             return try OpenMedMapleOutputParser.parse(
-                generatedText,
+                generated.text,
                 task: request.task,
                 sourceDocument: request.document,
                 allowedEntityLabels: request.entityLabels,
                 allowedRelationLabels: request.relationLabels
             )
+        }
+
+        /// Raw generated text with the counts the generator reported.
+        private struct GeneratedText {
+            var text = ""
+            var promptTokens: Int?
+            var outputTokens: Int?
+            var reachedTokenLimit = false
+            var stoppedEarly = false
+        }
+
+        /// Runs one greedy generation. Final-answer chunks reach
+        /// `onFinalAnswerChunk` only after Maple closes its private reasoning
+        /// segment; returning `false` stops generation.
+        private func generateText(
+            messages: [OpenMedMapleMessage],
+            maximumTokens: Int,
+            onFinalAnswerChunk: (@Sendable (String) async -> Bool)?
+        ) async throws -> GeneratedText {
+            guard let container else {
+                throw OpenMedMapleRuntimeError.invalidConfiguration(
+                    "the runtime has been unloaded"
+                )
+            }
+            let stream = try await container.mapleGeneration(
+                messages: messages,
+                maximumTokens: min(maximumTokens, 4_096)
+            )
+            var generated = GeneratedText()
+            var finalAnswerFilter = OpenMedMapleFinalAnswerFilter()
+            for await event in stream {
+                try Task.checkCancellation()
+                switch event {
+                case .text(let text):
+                    generated.text.append(text)
+                    if let onFinalAnswerChunk, let finalAnswerChunk = finalAnswerFilter.consume(text) {
+                        guard await onFinalAnswerChunk(finalAnswerChunk) else {
+                            generated.stoppedEarly = true
+                            break
+                        }
+                    }
+                case .completed(let promptTokens, let outputTokens, let reachedTokenLimit):
+                    generated.promptTokens = promptTokens
+                    generated.outputTokens = outputTokens
+                    generated.reachedTokenLimit = reachedTokenLimit
+                }
+                if generated.stoppedEarly { break }
+            }
+            // A cancelled generator ends its stream early; never parse that partial text.
+            try Task.checkCancellation()
+            finalAnswerFilter.finish()
+            return generated
         }
 
         /// Generate and verify a local brief before exposing any output.
@@ -819,9 +918,9 @@
         /// Releases model ownership. Call before switching to another large
         /// on-device model.
         public func unload() {
-            guard container != nil else { return }
+            guard let clearsMemory = container?.clearsRuntimeMemoryOnUnload else { return }
             container = nil
-            OpenMed.clearRuntimeMemoryCache()
+            if clearsMemory { OpenMed.clearRuntimeMemoryCache() }
         }
 
         private nonisolated static func missingRequiredFiles(in directory: URL) -> [String] {
@@ -831,6 +930,196 @@
                 let values = try? url.resourceValues(forKeys: [.fileSizeKey])
                 return (values?.fileSize ?? 0) <= 0
             }
+        }
+    }
+
+    // MARK: - Generative runtime
+
+    extension OpenMedMaple: OpenMedGenerativeRuntime {
+        /// The runtime identifier in ``OpenMedGenerativeRuntimeMetadata``.
+        public static let runtimeID = "openmed.maple"
+        /// The capability whose notice every generative result carries.
+        public static let noticeCapability = "generate_text"
+
+        /// Static description of the pinned Maple model. The memory estimate is
+        /// the size of the downloaded weights, which stay resident while loaded.
+        public static let runtimeMetadata = OpenMedGenerativeRuntimeMetadata(
+            runtimeID: runtimeID,
+            modelID: repositoryID,
+            modelRevision: pinnedRevision,
+            estimatedMemoryBytes: estimatedDownloadBytes,
+            regulatoryTier: .assistiveReview
+        )
+
+        public nonisolated var metadata: OpenMedGenerativeRuntimeMetadata { Self.runtimeMetadata }
+
+        /// Streams a free-form request as a Maple chat turn.
+        ///
+        /// The model sees Maple's fixed system policy
+        /// (``OpenMedMaplePrompt/systemPolicy``) followed by the request as one
+        /// user prompt; caller system messages stay inside that prompt. Under
+        /// ``OpenMedGenerationReleasePolicy/visibleAfterReasoning`` final-answer
+        /// text streams after Maple closes its private reasoning segment.
+        public nonisolated func stream(_ request: OpenMedGenerationRequest) -> AsyncThrowingStream<
+            OpenMedGenerationEvent, Error
+        > {
+            let messages = [
+                OpenMedMapleMessage(role: .system, content: OpenMedMaplePrompt.systemPolicy),
+                OpenMedMapleMessage(role: .user, content: request.renderedPrompt),
+            ]
+            let task = OpenMedMapleRequest(task: .chat, document: "", maximumTokens: request.maxOutputTokens)
+            return OpenMedGenerationStreamDriver.stream(request: request, metadata: Self.runtimeMetadata) { sink in
+                try await self.produce(messages: messages, task: task, generation: request, sink: sink)
+            }
+        }
+
+        /// Streams one Maple task through the generative runtime contract.
+        ///
+        /// De-identification, entity and relation extraction and brief tasks
+        /// always use ``OpenMedGenerationReleasePolicy/holdUntilValidated``:
+        /// nothing is released until the output is parsed and its spans and
+        /// labels are validated. Their final text is canonical JSON with sorted
+        /// keys (brief releases its validated answer). Reasoning and chat tasks
+        /// use ``OpenMedGenerationReleasePolicy/visibleAfterReasoning`` and
+        /// release the parsed answer.
+        ///
+        /// - Parameters:
+        ///   - request: The Maple task.
+        ///   - maxOutputBytes: Output byte ceiling in UTF-8 bytes.
+        public nonisolated func stream(
+            _ request: OpenMedMapleRequest,
+            maxOutputBytes: Int = OpenMedGenerationRequest.defaultMaxOutputBytes
+        ) -> AsyncThrowingStream<OpenMedGenerationEvent, Error> {
+            let messages = OpenMedMaplePrompt.messages(for: request)
+            let generation = OpenMedGenerationRequest(
+                messages: messages.map { message in
+                    OpenMedGenerationMessage(
+                        role: OpenMedGenerationMessage.Role(rawValue: message.role.rawValue) ?? .user,
+                        content: message.content
+                    )
+                },
+                maxOutputTokens: min(request.maximumTokens, 4_096),
+                maxOutputBytes: maxOutputBytes,
+                releasePolicy: Self.releasePolicy(for: request.task)
+            )
+            return OpenMedGenerationStreamDriver.stream(request: generation, metadata: Self.runtimeMetadata) { sink in
+                try await self.produce(messages: messages, task: request, generation: generation, sink: sink)
+            }
+        }
+
+        /// Unloads the model.
+        public func release() async {
+            unload()
+        }
+
+        /// The release policy a Maple task streams under.
+        public nonisolated static func releasePolicy(for task: OpenMedMapleTask) -> OpenMedGenerationReleasePolicy {
+            switch task {
+            case .reasoning, .chat: .visibleAfterReasoning
+            case .deidentify, .entityExtraction, .relationExtraction, .brief: .holdUntilValidated
+            }
+        }
+
+        private func produce(
+            messages: [OpenMedMapleMessage],
+            task request: OpenMedMapleRequest,
+            generation: OpenMedGenerationRequest,
+            sink: OpenMedGenerationSink
+        ) async throws -> OpenMedGenerationResult {
+            let metadata = Self.runtimeMetadata
+            guard let notice = try? OpenMedDisclaimer.forCapability(Self.noticeCapability) else {
+                return .abstained(.policyRefused, metadata: metadata)
+            }
+            guard container != nil else {
+                return .abstained(.providerUnavailable, metadata: metadata, notice: notice)
+            }
+            let streamsFinalAnswer = request.task == .reasoning || request.task == .chat
+            let generated: GeneratedText
+            do {
+                generated = try await generateText(
+                    messages: messages,
+                    maximumTokens: generation.maxOutputTokens,
+                    onFinalAnswerChunk: streamsFinalAnswer ? { @Sendable chunk in sink.emit(chunk) } : nil
+                )
+            } catch {
+                if Task.isCancelled || error is CancellationError { throw CancellationError() }
+                // MLX errors are dropped; only the code survives.
+                return .abstained(.providerUnavailable, metadata: metadata, notice: notice)
+            }
+            let promptTokens = generated.promptTokens
+            guard
+                let response = try? OpenMedMapleOutputParser.parse(
+                    generated.text,
+                    task: request.task,
+                    sourceDocument: request.document,
+                    allowedEntityLabels: request.entityLabels,
+                    allowedRelationLabels: request.relationLabels
+                ),
+                let text = Self.releasedText(of: response, task: request.task)
+            else {
+                return .abstained(.schemaViolation, metadata: metadata, promptTokenCount: promptTokens, notice: notice)
+            }
+            let outputTokens = min(generated.outputTokens ?? 0, generation.maxOutputTokens)
+            var released = text
+            var truncated = generated.stoppedEarly || sink.reachedOutputLimit || generated.reachedTokenLimit
+            if released.utf8.count > generation.maxOutputBytes {
+                // Truncated JSON is not valid output, so structured tasks abstain.
+                guard streamsFinalAnswer else {
+                    return .abstained(.resourceLimit, metadata: metadata, promptTokenCount: promptTokens, notice: notice)
+                }
+                released = Self.prefix(of: released, maxBytes: generation.maxOutputBytes)
+                truncated = true
+            }
+            return try OpenMedGenerationResult(
+                text: released,
+                finishReason: truncated ? .length : .stop,
+                promptTokenCount: promptTokens,
+                outputTokenCount: outputTokens,
+                metadata: metadata,
+                notice: notice
+            )
+        }
+
+        /// The validated output a task releases: the answer for brief,
+        /// reasoning and chat, canonical JSON for span tasks.
+        nonisolated static func releasedText(of response: OpenMedMapleResponse, task: OpenMedMapleTask) -> String? {
+            switch task {
+            case .reasoning, .chat, .brief:
+                guard let answer = response.answer, !answer.isEmpty else { return nil }
+                return answer
+            case .deidentify, .entityExtraction, .relationExtraction:
+                var object: [String: Any] = [
+                    "entities": response.entities.map { entity in
+                        ["label": entity.label, "text": entity.text, "start": entity.start, "end": entity.end] as [String: Any]
+                    }
+                ]
+                if task == .deidentify { object["redacted_text"] = response.redactedText ?? "" }
+                if task == .relationExtraction {
+                    object["relations"] = response.relations.map { relation in
+                        ["label": relation.label, "head": relation.head, "tail": relation.tail]
+                    }
+                }
+                guard
+                    let data = try? JSONSerialization.data(
+                        withJSONObject: object,
+                        options: [.sortedKeys, .withoutEscapingSlashes]
+                    )
+                else { return nil }
+                return String(data: data, encoding: .utf8)
+            }
+        }
+
+        /// The longest prefix of `text` that fits in `maxBytes` UTF-8 bytes.
+        private nonisolated static func prefix(of text: String, maxBytes: Int) -> String {
+            var result = ""
+            var bytes = 0
+            for character in text {
+                let size = String(character).utf8.count
+                guard bytes + size <= maxBytes else { break }
+                result.append(character)
+                bytes += size
+            }
+            return result
         }
     }
 #endif

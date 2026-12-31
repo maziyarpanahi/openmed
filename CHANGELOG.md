@@ -53,6 +53,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   code and drops the framework error and its description. A conservative
   prompt-size preflight abstains with `context_exceeded` before the model is
   called instead of truncating the source (#5007).
+- OpenMedKit's `OpenMedMaple` actor conforms to `OpenMedGenerativeRuntime`.
+  Structured tasks stream under `holdUntilValidated` and release validated
+  canonical JSON; chat and reasoning stream final-answer text under
+  `visibleAfterReasoning`; cancellation yields `cancelled`; `release()` unloads
+  the model. `complete(_:onFinalAnswerChunk:)` keeps its behavior, except that a
+  cancelled generation now throws instead of parsing partial text (#5015).
 
 ## [4.3.0] - 2026-12-29
 
