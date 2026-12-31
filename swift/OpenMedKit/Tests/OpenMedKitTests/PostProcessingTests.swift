@@ -34,6 +34,98 @@ final class PostProcessingTests: XCTestCase {
         XCTAssertEqual(entities[1].label, "phone")
     }
 
+    func testBeginEndTokensFormOneEntity() {
+        let text = "Patient Jane Roe visited"
+        let tokens: [PostProcessing.TokenPrediction] = [
+            .init(labelId: 1, label: "B-PERSON", score: 0.9, startOffset: 8, endOffset: 12),
+            .init(labelId: 3, label: "E-PERSON", score: 0.8, startOffset: 13, endOffset: 16),
+        ]
+        let entities = PostProcessing.decodeEntities(tokens: tokens, text: text)
+
+        XCTAssertEqual(entities.map(\.label), ["PERSON"])
+        XCTAssertEqual(entities.map(\.text), ["Jane Roe"])
+        XCTAssertEqual(entities[0].start, 8)
+        XCTAssertEqual(entities[0].end, 16)
+        XCTAssertEqual(entities[0].confidence, 0.85, accuracy: 0.01)
+    }
+
+    func testBeginInsideEndTokensFormOneEntity() {
+        let text = "Jane Ann Roe"
+        let tokens: [PostProcessing.TokenPrediction] = [
+            .init(labelId: 1, label: "B-PERSON", score: 0.95, startOffset: 0, endOffset: 4),
+            .init(labelId: 2, label: "I-PERSON", score: 0.9, startOffset: 5, endOffset: 8),
+            .init(labelId: 3, label: "E-PERSON", score: 0.85, startOffset: 9, endOffset: 12),
+        ]
+        let entities = PostProcessing.decodeEntities(tokens: tokens, text: text)
+
+        XCTAssertEqual(entities.map(\.label), ["PERSON"])
+        XCTAssertEqual(entities.map(\.text), ["Jane Ann Roe"])
+    }
+
+    func testSingleTokenFormsOneEntity() {
+        let text = "Call Jane today"
+        let tokens: [PostProcessing.TokenPrediction] = [
+            .init(labelId: 0, label: "O", score: 0.99, startOffset: 0, endOffset: 4),
+            .init(labelId: 4, label: "S-PERSON", score: 0.95, startOffset: 5, endOffset: 9),
+            .init(labelId: 0, label: "O", score: 0.99, startOffset: 10, endOffset: 15),
+        ]
+        let entities = PostProcessing.decodeEntities(tokens: tokens, text: text)
+
+        XCTAssertEqual(entities.map(\.label), ["PERSON"])
+        XCTAssertEqual(entities.map(\.text), ["Jane"])
+    }
+
+    func testAdjacentSingleTokensStaySeparate() {
+        let text = "Jane Omar"
+        let tokens: [PostProcessing.TokenPrediction] = [
+            .init(labelId: 4, label: "S-PERSON", score: 0.95, startOffset: 0, endOffset: 4),
+            .init(labelId: 4, label: "S-PERSON", score: 0.9, startOffset: 5, endOffset: 9),
+        ]
+        let entities = PostProcessing.decodeEntities(tokens: tokens, text: text)
+
+        XCTAssertEqual(entities.map(\.label), ["PERSON", "PERSON"])
+        XCTAssertEqual(entities.map(\.text), ["Jane", "Omar"])
+    }
+
+    func testEndTokenWithoutOpenEntityStartsOne() {
+        let text = "Call Roe today"
+        let tokens: [PostProcessing.TokenPrediction] = [
+            .init(labelId: 0, label: "O", score: 0.99, startOffset: 0, endOffset: 4),
+            .init(labelId: 3, label: "E-PERSON", score: 0.9, startOffset: 5, endOffset: 8),
+            .init(labelId: 0, label: "O", score: 0.99, startOffset: 9, endOffset: 14),
+        ]
+        let entities = PostProcessing.decodeEntities(tokens: tokens, text: text)
+
+        XCTAssertEqual(entities.map(\.label), ["PERSON"])
+        XCTAssertEqual(entities.map(\.text), ["Roe"])
+    }
+
+    func testEndTokenOfAnotherTypeStartsNewEntity() {
+        let text = "Jane Oslo"
+        let tokens: [PostProcessing.TokenPrediction] = [
+            .init(labelId: 1, label: "B-PERSON", score: 0.95, startOffset: 0, endOffset: 4),
+            .init(labelId: 7, label: "E-CITY", score: 0.9, startOffset: 5, endOffset: 9),
+        ]
+        let entities = PostProcessing.decodeEntities(tokens: tokens, text: text)
+
+        XCTAssertEqual(entities.map(\.label), ["PERSON", "CITY"])
+        XCTAssertEqual(entities.map(\.text), ["Jane", "Oslo"])
+    }
+
+    func testEndAndSingleTokensCloseTheEntity() {
+        let text = "Jane Roe Omar"
+        for closing in ["E-PERSON", "S-PERSON"] {
+            let tokens: [PostProcessing.TokenPrediction] = [
+                .init(labelId: 1, label: closing, score: 0.95, startOffset: 0, endOffset: 8),
+                .init(labelId: 2, label: "I-PERSON", score: 0.9, startOffset: 9, endOffset: 13),
+            ]
+            let entities = PostProcessing.decodeEntities(tokens: tokens, text: text)
+
+            XCTAssertEqual(entities.map(\.label), ["PERSON", "PERSON"], closing)
+            XCTAssertEqual(entities.map(\.text), ["Jane Roe", "Omar"], closing)
+        }
+    }
+
     func testAverageAggregation() {
         let text = "John Doe"
         let tokens: [PostProcessing.TokenPrediction] = [

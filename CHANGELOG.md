@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `PostProcessing.decodeEntities` in OpenMedKit groups `E-` and `S-` tagged
+  tokens like the Kotlin and Python decoders. `B-PERSON`, `E-PERSON` now gives
+  one `PERSON` entity instead of `PERSON` and `E-PERSON` (#6037).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
