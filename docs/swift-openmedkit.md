@@ -489,6 +489,44 @@ func draft(with runtime: some OpenMedGenerativeRuntime, note: String) async thro
 `OpenMedFakeGenerativeRuntime` replays scripted chunks without loading a model,
 for app tests and previews.
 
+## Apple Foundation Models
+
+### Availability
+
+`OpenMedFoundationModelsAvailability.current(language:)` tells an app, before a
+user starts, whether the on-device Apple Foundation Models system model can
+serve a request. It never starts a session, downloads anything or uses the
+network.
+
+```swift
+switch OpenMedFoundationModelsAvailability.current(language: "en") {
+case .available:
+    offerFoundationModels()
+case .deviceNotEligible, .appleIntelligenceNotEnabled, .modelNotReady, .frameworkUnavailable:
+    prepareProvisionedMLXFallback()
+case .unsupportedLanguage:
+    abstain()
+}
+```
+
+| Case | Raw value | Meaning |
+|---|---|---|
+| `available` | `available` | The system model is ready and supports the request language. |
+| `deviceNotEligible` | `device_not_eligible` | The device cannot run Apple Intelligence. |
+| `appleIntelligenceNotEnabled` | `apple_intelligence_not_enabled` | Apple Intelligence is turned off. |
+| `modelNotReady` | `model_not_ready` | The system model is not ready yet, for example still downloading. |
+| `unsupportedLanguage` | `unsupported_language` | The model is ready but does not support the request language. |
+| `frameworkUnavailable` | `framework_unavailable` | The `FoundationModels` module or iOS 26, macOS 26 or visionOS 26 is missing, or the framework reported a reason this release does not know. |
+
+Framework state is checked before the language, and the language check uses
+`SystemLanguageModel.supportsLocale(_:)`. A `nil` language skips the language
+check; an empty code is unsupported. `abstention` gives the matching generative
+abstention code: `language_unsupported` for an unsupported language and
+`provider_unavailable` for every other unavailable state. The probe is
+injectable through `OpenMedFoundationModelsProbe`, so app tests can script each
+state. The framework is weak-linked: OpenMedKit still builds and runs on
+iOS 17, macOS 14 and visionOS 1, where the probe reports `frameworkUnavailable`.
+
 ## Quick Start: CoreML
 
 CoreML is still supported and remains the right path when you already have an Apple model bundle or need a non-MLX fallback.
