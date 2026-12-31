@@ -60,6 +60,7 @@ SHADOW_ERROR_CODE: Final = "shadow_error"
 SHADOW_BUSY_CODE: Final = "shadow_busy"
 _REQUEST_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 _MIN_DIGEST_KEY_BYTES: Final = 16
+_UNSET: Final = object()
 
 
 class DecisionShadowOutcome(str, Enum):
@@ -473,6 +474,8 @@ class ShadowDecisionRunner:
         champion_result: DecisionResult,
         *,
         request_ref: str | None = None,
+        challenger_policy: Any = _UNSET,
+        challenger_calibration_profiles: Any = _UNSET,
     ) -> DecisionShadowComparison:
         """Score only the challenger for a champion result decided elsewhere.
 
@@ -483,6 +486,13 @@ class ShadowDecisionRunner:
             request: The request the champion decided.
             champion_result: The champion's result for ``request``.
             request_ref: Optional opaque reference, as for :meth:`compare`.
+            challenger_policy: Access policy for this call's challenger, for
+                hosts whose configuration changes after the runner is built.
+                Omit to use the runner's challenger policy; ``None`` selects
+                the default policy, as in :func:`decide`.
+            challenger_calibration_profiles: Calibration profiles for this
+                call's challenger. Omit to use the runner's; ``None`` selects
+                the bundled default, as in :func:`decide`.
 
         Returns:
             ``champion_result`` unchanged, the paired record and the in-memory
@@ -500,8 +510,20 @@ class ShadowDecisionRunner:
             raise TypeError("champion_result must be a DecisionResult")
         if champion_result.mode is not normalized.mode:
             raise DecisionError("champion_result does not answer the request")
+        policy = (
+            self._challenger_policy
+            if challenger_policy is _UNSET
+            else challenger_policy
+        )
+        if policy is not None and not isinstance(policy, DecisionAccessPolicy):
+            raise TypeError("challenger_policy must be a DecisionAccessPolicy")
+        profiles = (
+            self._challenger_profiles
+            if challenger_calibration_profiles is _UNSET
+            else challenger_calibration_profiles
+        )
         started = self._clock()
-        pending = self._start(normalized)
+        pending = self._start(normalized, policy=policy, profiles=profiles)
         return self._finish(normalized, champion_result, pending, started, request_ref)
 
     def snapshot(self) -> dict[str, int]:
@@ -510,7 +532,17 @@ class ShadowDecisionRunner:
         with self._lock:
             return dict(self._counts)
 
-    def _start(self, request: DecisionRequest) -> Future | None:
+    def _start(
+        self,
+        request: DecisionRequest,
+        *,
+        policy: Any = _UNSET,
+        profiles: Any = _UNSET,
+    ) -> Future | None:
+        if policy is _UNSET:
+            policy = self._challenger_policy
+        if profiles is _UNSET:
+            profiles = self._challenger_profiles
         if not self._slots.acquire(blocking=False):
             return None
         future: Future = Future()
@@ -524,8 +556,8 @@ class ShadowDecisionRunner:
                         decide,
                         request,
                         backend=self._challenger,
-                        policy=self._challenger_policy,
-                        calibration_profiles=self._challenger_profiles,
+                        policy=policy,
+                        calibration_profiles=profiles,
                     ),
                 )
             except BaseException:

@@ -93,6 +93,9 @@ DRAINING_NAME = "openmed_service_draining"
 DRAIN_PARTICIPANT_TOTAL_NAME = "openmed_service_drain_participant_total"
 DRAIN_UNFINISHED_NAME = "openmed_service_drain_unfinished"
 _DRAIN_LABEL_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
+_DECISION_SHADOW_EVENTS = frozenset(
+    {"sampled", "agreed", "disagreed", "challenger_failures", "dropped"}
+)
 
 _ENABLED_VALUES = {"1", "true", "yes", "on", "enabled"}
 _DISABLED_VALUES = {"0", "false", "no", "off", "disabled"}
@@ -155,6 +158,7 @@ class PrometheusMetricsRegistry:
         self._duration_count: dict[str, int] = {}
         self._duration_sum: dict[str, float] = {}
         self._shadow_counts: dict[str, int] = {}
+        self._decision_shadow_counts: dict[str, int] = {}
         self._inflight_requests = 0
         self._orphaned_work = 0
         self._job_queue_depth = 0
@@ -289,6 +293,22 @@ class PrometheusMetricsRegistry:
             self._shadow_counts[outcome] = self._shadow_counts.get(outcome, 0) + max(
                 0, count
             )
+
+    def record_decision_shadow(self, event: str, count: int = 1) -> None:
+        """Record a controlled decision-shadow event count.
+
+        Args:
+            event: One of ``sampled``, ``agreed``, ``disagreed``,
+                ``challenger_failures`` or ``dropped``; other values are
+                ignored.
+            count: Non-negative increment.
+        """
+        if event not in _DECISION_SHADOW_EVENTS:
+            return
+        with self._lock:
+            self._decision_shadow_counts[event] = self._decision_shadow_counts.get(
+                event, 0
+            ) + max(0, count)
 
     def record_model_load(self, count: int = 1) -> None:
         """Record model resource loads performed by the warm-pool."""
@@ -615,6 +635,7 @@ class PrometheusMetricsRegistry:
         """Render metrics using the Prometheus 0.0.4 text format."""
         with self._lock:
             shadow_counts = dict(self._shadow_counts)
+            decision_shadow_counts = dict(self._decision_shadow_counts)
             request_total = dict(self._request_total)
             duration_bucket_counts = {
                 route: list(counts)
@@ -682,6 +703,17 @@ class PrometheusMetricsRegistry:
             )
             for outcome, count in sorted(shadow_counts.items()):
                 lines.append(f"{name}{_label_suffix({'outcome': outcome})} {count}")
+        if decision_shadow_counts:
+            name = "openmed_service_decision_shadow_total"
+            _append_family_header(
+                lines,
+                name,
+                "Local decision shadow events: sampled, agreed, disagreed, "
+                "challenger failures and dropped work.",
+                "counter",
+            )
+            for event, count in sorted(decision_shadow_counts.items()):
+                lines.append(f"{name}{_label_suffix({'event': event})} {count}")
         _append_family_header(
             lines,
             REQUEST_TOTAL_NAME,

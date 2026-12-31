@@ -1553,3 +1553,48 @@ samples, and applies the requesting principal's admission and concurrency limits
 When metrics are enabled, `openmed_service_shadow_total` counts comparisons,
 exact and overlapping spans, active-only and candidate-only spans, missed
 direct identifiers, and skipped or failed comparisons. Its labels are fixed.
+
+### Decision shadow evaluation
+
+A host that embeds the service can score a challenger decision backend on a
+share of real local `POST /v1/decisions` and `POST /v1/systemone` traffic
+without changing any response. Pass a zero-argument factory that returns the
+challenger, and set `OPENMED_SERVICE_DECISION_SHADOW_SAMPLE_RATE` to a
+fraction from 0 to 1:
+
+```python
+from openmed.service.app import create_app
+
+app = create_app(
+    decision_shadow_challenger=build_challenger_backend,
+    decision_shadow_sink=records.append,  # optional, in-process only
+)
+```
+
+The default rate is 0. With the rate at 0 the factory is never called and no
+challenger is constructed. A rate above 0 without a factory fails at startup.
+
+The service decides every request with its configured backend and returns
+that result. A keyed hash of the request id (the `X-Request-ID` value, or the
+id the service generated) selects a stable share of requests. The key is
+random per process, so callers cannot choose ids that are, or are not,
+shadowed. A selected request and its already-returned result go onto a queue
+holding at most `OPENMED_SERVICE_DECISION_SHADOW_QUEUE_SIZE` requests
+(default 32). One background worker scores the challenger with
+`ShadowDecisionRunner` (see the
+[fixed-option decision API](api/fixed-option-decisions.md#shadow-a-challenger-backend)),
+using the service's current access policy and calibration profiles and the
+request's clinician-review scope. The challenger budget is the request's
+`timeout_ms`. A full queue drops the sample and counts it, so shadowing never
+slows a response. System One requests are shadowed only after
+de-identification, so the challenger sees the same screened text as the
+champion.
+
+When metrics are enabled, `openmed_service_decision_shadow_total` counts
+these events: `sampled`, `agreed`, `disagreed`, `challenger_failures` (failed,
+timed-out or undecidable challengers) and `dropped` (a full queue, a
+still-running challenger or work discarded at shutdown). Value-free paired
+records go only to the optional sink. Nothing about shadowing is logged or
+persisted. On shutdown, queued shadow work is discarded rather than awaited.
+Verdicts and promotion stay offline, and shadowing never changes which
+backend serves.

@@ -490,6 +490,25 @@
           "x-secret": false,
           "x-module": "openmed.service.security_headers"
         },
+        "OPENMED_SERVICE_DECISION_SHADOW_QUEUE_SIZE": {
+          "description": "Most sampled decision requests waiting for the shadow challenger; further samples are dropped and counted.",
+          "type": "integer",
+          "default": 32,
+          "minimum": 1,
+          "maximum": 1024,
+          "x-secret": false,
+          "x-module": "openmed.service.decision_shadow"
+        },
+        "OPENMED_SERVICE_DECISION_SHADOW_SAMPLE_RATE": {
+          "description": "Share of decision requests, selected by a keyed hash of the request id, that a host-supplied challenger backend also scores off the response path; 0 disables shadowing.",
+          "type": "number",
+          "default": 0.0,
+          "minimum": 0,
+          "maximum": 1,
+          "x-default-note": "0 disables decision shadowing and constructs no challenger.",
+          "x-secret": false,
+          "x-module": "openmed.service.decision_shadow"
+        },
         "OPENMED_SERVICE_DEFAULT_MODEL_FOOTPRINT_BYTES": {
           "description": "Assumed per-model memory footprint for admission when a model reports none.",
           "type": "integer",

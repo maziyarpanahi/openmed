@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   delta, agreement and both backend identities; challenger errors, timeouts
   and busy slots are recorded with fixed failure codes and never change the
   response (#5037).
+- The REST service can shadow a configured share of `POST /v1/decisions` and
+  `POST /v1/systemone` traffic with a host-supplied challenger backend
+  (`create_app(decision_shadow_challenger=...)` plus
+  `OPENMED_SERVICE_DECISION_SHADOW_SAMPLE_RATE`, off by default). A keyed
+  hash of the request id selects requests, a bounded queue
+  (`OPENMED_SERVICE_DECISION_SHADOW_QUEUE_SIZE`) runs challengers off the
+  response path and drops work when full, and
+  `openmed_service_decision_shadow_total` counts sampled, agreed, disagreed,
+  challenger-failure and dropped events; responses never change (#5040).
 
 ## [4.3.0] - 2026-12-29
 

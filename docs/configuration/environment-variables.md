@@ -61,7 +61,7 @@ Library settings that map onto OpenMedConfig fields declared in config.schema.js
 
 REST, gRPC and GraphQL service settings read under openmed/service/.
 
-150 settings.
+152 settings.
 
 | Variable | Description | Type | Default | Bounds | Secret | Module |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -105,6 +105,8 @@ REST, gRPC and GraphQL service settings read under openmed/service/.
 | `OPENMED_SERVICE_COALESCING_ENABLED` | Coalesce identical concurrent model requests. | boolean | `false` | - | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_CONCURRENCY_WAIT_SECONDS` | Seconds a request waits for a concurrency slot before rejection. | number | `0.05` | minimum 0 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_CORS_ORIGINS` | Comma-separated exact CORS origins; wildcards are rejected. | list (comma-separated) | empty | - | no | `openmed.service.security_headers` |
+| `OPENMED_SERVICE_DECISION_SHADOW_QUEUE_SIZE` | Most sampled decision requests waiting for the shadow challenger; further samples are dropped and counted. | integer | `32` | minimum 1; maximum 1024 | no | `openmed.service.decision_shadow` |
+| `OPENMED_SERVICE_DECISION_SHADOW_SAMPLE_RATE` | Share of decision requests, selected by a keyed hash of the request id, that a host-supplied challenger backend also scores off the response path; 0 disables shadowing. Default: 0 disables decision shadowing and constructs no challenger. | number | `0.0` | minimum 0; maximum 1 | no | `openmed.service.decision_shadow` |
 | `OPENMED_SERVICE_DEFAULT_MODEL_FOOTPRINT_BYTES` | Assumed per-model memory footprint for admission when a model reports none. | integer (byte size) | `536870912` | minimum 1 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_DIGEST_KEY` | Deployment secret, at least 32 bytes, for keyed digests of identifiers in job records and audits. | string | secret, no default | at least 32 characters | yes | `openmed.service.keyed_digest` |
 | `OPENMED_SERVICE_DIGEST_KEY_FILE` | File holding `OPENMED_SERVICE_DIGEST_KEY`, such as a mounted secret. | string (path) | unset | - | no | `openmed.service.keyed_digest` |

@@ -109,6 +109,7 @@ from .compatibility import (
     local_descriptor,
     peer_contract_decision,
 )
+from .decision_shadow import decision_shadow_from_env
 from .drain import (
     BackgroundJobsDrainParticipant,
     BatcherDrainParticipant,
@@ -649,6 +650,32 @@ def _decide_with_service_state(
     )
 
 
+def _submit_decision_shadow(
+    state: Any,
+    decision_request: CoreDecisionRequest,
+    result: DecisionResult,
+) -> None:
+    """Queue a decided request for opt-in shadowing; never affects the response."""
+
+    shadow = getattr(state, "decision_shadow", None)
+    if shadow is None:
+        return
+    try:
+        shadow.submit(
+            current_request_id(),
+            decision_request,
+            result,
+            challenger_policy=getattr(
+                state, "decision_access_policy", DecisionAccessPolicy()
+            ),
+            challenger_calibration_profiles=getattr(
+                state, "decision_calibration_profiles", None
+            ),
+        )
+    except Exception:
+        return
+
+
 async def _openai_compatible_decision(
     payload: OpenAIDecisionsRequest,
     request: Request,
@@ -683,6 +710,7 @@ async def _openai_compatible_decision(
         request.app.state,
         decision_request,
     )
+    _submit_decision_shadow(request.app.state, decision_request, result)
     return to_openai_decisions_response(
         decision_request,
         result,
@@ -1522,6 +1550,18 @@ async def _stop_openhim_mediator(state: Any) -> None:
         await mediator.stop()
 
 
+def _stop_decision_shadow(state: Any) -> None:
+    shadow = getattr(state, "decision_shadow", None)
+    if shadow is not None:
+        # Shadow evidence is optional: queued work is discarded, never awaited.
+        shadow.stop()
+
+
+def _decision_shadow_outstanding(state: Any) -> int:
+    shadow = getattr(state, "decision_shadow", None)
+    return 0 if shadow is None else int(shadow.outstanding())
+
+
 def _shutdown_tracing(state: Any) -> None:
     tracing = getattr(state, "tracing", None)
     if tracing is not None:
@@ -1557,6 +1597,16 @@ def _install_drain_coordinator(
                 outstanding=lambda: int(
                     state.shadow_task is not None and not state.shadow_task.done()
                 ),
+            )
+        )
+    if getattr(state, "decision_shadow", None) is not None:
+        state.decision_shadow.resume()
+        coordinator.register(
+            CallbackDrainParticipant(
+                "decision_shadow",
+                priority=20,
+                stop_admission=lambda _ctx: _stop_decision_shadow(state),
+                outstanding=lambda: _decision_shadow_outstanding(state),
             )
         )
     for participant in (
@@ -1644,6 +1694,8 @@ def create_app(
     journey_access_context_provider: Optional[JourneyAccessContextProvider] = None,
     job_payload_key_provider: Optional[KeyProvider] = None,
     receipt_signing_keyring: Optional[SigningKeyResolver] = None,
+    decision_shadow_challenger: Optional[Callable[[], Any]] = None,
+    decision_shadow_sink: Optional[Callable[[Any], Any]] = None,
 ) -> FastAPI:
     """Create the REST app, optionally enabling single-asset preflight.
 
@@ -1667,6 +1719,13 @@ def create_app(
             ``OPENMED_SERVICE_RECEIPT_SIGNING_*`` variables (see
             :mod:`openmed.service.receipts`); without either, opt-in receipts
             are unsigned.
+        decision_shadow_challenger: Zero-argument factory for a challenger
+            decision backend. It is called once, and only when
+            ``OPENMED_SERVICE_DECISION_SHADOW_SAMPLE_RATE`` is above 0; the
+            challenger then scores the sampled share of decision requests off
+            the response path (see :mod:`openmed.service.decision_shadow`).
+        decision_shadow_sink: Optional in-process callable that receives each
+            value-free shadow record.
 
     Returns:
         Configured application, without starting its lifespan or an effect executor.
@@ -1807,6 +1866,11 @@ def create_app(
     app.state.decision_backend = DETERMINISTIC_DECISION_BACKEND
     app.state.decision_access_policy = DecisionAccessPolicy()
     app.state.decision_calibration_profiles = None
+    app.state.decision_shadow = decision_shadow_from_env(
+        challenger_factory=decision_shadow_challenger,
+        sink=decision_shadow_sink,
+        metrics_provider=lambda: getattr(app.state, "metrics", None),
+    )
 
     if experimental_multimodal_preflight:
 
@@ -2486,6 +2550,7 @@ def create_app(
             request.app.state,
             decision_request,
         )
+        _submit_decision_shadow(request.app.state, decision_request, result)
         if receipt_requested:
             return _with_decision_receipt(request.app.state, result.to_dict())
         return result.to_dict()
@@ -2571,6 +2636,9 @@ def create_app(
                 policy=app_state.decision_access_policy,
                 profiles=app_state.decision_calibration_profiles,
                 audit_key=app_state.system_one_audit_key,
+                observer=lambda safe_request, result: _submit_decision_shadow(
+                    app_state, safe_request, result
+                ),
             )
         except SystemOneInputError:
             return _error_response(400, "bad_request", "Invalid System One request.")
