@@ -1,0 +1,283 @@
+{
+  "$id": "https://openmed.life/schemas/grounded_generation.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenMedGroundedGeneration",
+  "description": "Value-free grounded-generation envelope: released generated claims bound to evidence references in one source artifact, withheld-claim counts by reason, an optional abstention, the declared regulatory tier and its notice. It never carries claim text, source text, a path or a URL.",
+  "schema_version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "capability",
+    "claims",
+    "notice",
+    "regulatory_tier",
+    "review_required",
+    "schema_version",
+    "source",
+    "verification",
+    "withheld"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "capability": {
+      "description": "Controlled capability code, for example brief, generate_text or visual_qa.",
+      "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[a-z][a-z0-9_]{0,63})?$",
+      "type": "string"
+    },
+    "regulatory_tier": {
+      "enum": [
+        "non_clinical",
+        "informational",
+        "assistive_review",
+        "restricted"
+      ]
+    },
+    "notice": {
+      "additionalProperties": false,
+      "description": "Published notice for the regulatory tier, by id and version digest.",
+      "properties": {
+        "notice_id": {
+          "pattern": "^[a-z][a-z0-9_.]{0,127}$",
+          "type": "string"
+        },
+        "version_digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "notice_id",
+        "version_digest"
+      ],
+      "type": "object"
+    },
+    "review_required": {
+      "const": true
+    },
+    "verification": {
+      "description": "none: released claims are unverified; local_nli: released claims are supported by a caller-supplied local NLI check.",
+      "enum": [
+        "none",
+        "local_nli"
+      ]
+    },
+    "source": {
+      "description": "The one artifact claims may cite: text by digest and Unicode scalar length, or an encoded image by digest, geometry and media type.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "digest": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "kind": {
+              "const": "text"
+            },
+            "length": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "digest",
+            "kind",
+            "length"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "digest": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "height": {
+              "maximum": 65536,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "image"
+            },
+            "media_type": {
+              "enum": [
+                "image/jpeg",
+                "image/png",
+                "image/webp"
+              ]
+            },
+            "width": {
+              "maximum": 65536,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "digest",
+            "height",
+            "kind",
+            "media_type",
+            "width"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "claims": {
+      "description": "Released claims in output order; empty exactly when abstention is present.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "claim_class": {
+            "description": "Optional controlled token naming the schema field or evidence class the claim fills.",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "claim_digest": {
+            "description": "SHA-256 of the UTF-8 claim text.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "box": {
+                  "description": "Half-open [x0, y0, x1, y1] pixel rectangle; present exactly for image references.",
+                  "items": {
+                    "maximum": 65536,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                "ref": {
+                  "$ref": "evidence_ref.schema.json"
+                }
+              },
+              "required": [
+                "ref"
+              ],
+              "type": "object"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "type": "array"
+          },
+          "support": {
+            "enum": [
+              "unverified",
+              "supported"
+            ]
+          }
+        },
+        "required": [
+          "claim_digest",
+          "evidence",
+          "support"
+        ],
+        "type": "object"
+      },
+      "maxItems": 256,
+      "type": "array"
+    },
+    "withheld": {
+      "additionalProperties": false,
+      "description": "Withheld-claim counts for every reason, zero-filled.",
+      "properties": {
+        "contradicted": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "foreign_source": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "quote_ambiguous": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "quote_not_found": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uncited": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unresolved": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "contradicted",
+        "foreign_source",
+        "quote_ambiguous",
+        "quote_not_found",
+        "uncited",
+        "unresolved"
+      ],
+      "type": "object"
+    },
+    "abstention": {
+      "additionalProperties": false,
+      "description": "Shared metadata-only abstention record; omitted when claims are released.",
+      "properties": {
+        "reason": {
+          "pattern": "^[a-z][a-z_]{0,63}$",
+          "type": "string"
+        },
+        "schema_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "stage": {
+          "enum": [
+            "preflight",
+            "decode",
+            "inference",
+            "post_process"
+          ]
+        }
+      },
+      "required": [
+        "reason",
+        "schema_version",
+        "stage"
+      ],
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "abstention"
+        ]
+      },
+      "then": {
+        "properties": {
+          "claims": {
+            "maxItems": 0
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "claims": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}
