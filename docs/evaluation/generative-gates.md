@@ -138,6 +138,48 @@ Details carry per-class counts keyed by `omission_class_id(name)`, an opaque
 SHA-256 identifier, so reports never contain class names, claims or source
 text.
 
+## Quantized variants
+
+A quantized generator can keep every identifier and still cite the wrong
+spans. `evaluate_quantized_citation_delta` compares a quantized variant with
+its full-precision reference on the same inputs:
+
+```python
+from openmed.eval.generative_gate import evaluate_quantized_citation_delta
+
+check = evaluate_quantized_citation_delta(
+    "generate_text",
+    reference_envelopes,
+    quantized_envelopes,  # item i answers the same input as reference item i
+    reference_adjudications,
+    quantized_adjudications,
+    format_name="mlx-4bit",
+)
+```
+
+The two sequences are aligned by position, and each pair must carry the same
+source digest. Different lengths, a reordered set or an envelope without a
+readable source digest are refused with `input_mismatch`. Both variants are
+scored with `evaluate_citation_fidelity` against their own adjudications. The
+`quantized_citation_delta` check then fails when:
+
+- an input whose reference envelope is intact has a failing quantized envelope
+  (`new_span_integrity_failure`); a failure the reference already had is not
+  new;
+- the claim support rate drops by the format's limit or more
+  (`support_rate_drop_exceeded`).
+
+The limit comes from `openmed.eval.quant_delta.limit_for_format`: 0.005 for
+8-bit formats and 0.010 for 4-bit formats, the same limits the quantized
+recall gate uses. `limit=` may tighten it. It is required for a format without
+a built-in limit, which is otherwise refused with `format_not_quantized`. A
+variant whose adjudication yields no support rate is refused with
+`reference_unscored` or `quantized_unscored`. Details carry counts, rates and
+the format limit only.
+
+The delta check does not replace the absolute checks: the quantized variant
+must also pass `evaluate_citation_fidelity` on its own.
+
 ## One call per capability
 
 `evaluate_generative_gate(capability, cases, adjudications, classes)` runs

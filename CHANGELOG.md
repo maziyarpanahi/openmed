@@ -71,6 +71,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails even when every other class is complete. Reports use opaque class
   identifiers and counts only. `evaluate_generative_gate()` runs the citation
   and omission checks together for one capability (#4993).
+- Gate quantized generative variants on citation-fidelity deltas.
+  `openmed.eval.generative_gate.evaluate_quantized_citation_delta()` scores a
+  quantized variant and its reference on position-aligned envelopes for the
+  same inputs, and refuses mismatched input sets. It fails on any new
+  span-integrity failure, and on a claim support drop at or above the
+  per-format limit from `openmed.eval.quant_delta` (#5044).
 
 ## [4.3.0] - 2026-12-29
 

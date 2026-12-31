@@ -25,6 +25,7 @@ from openmed.eval.generative_gate import (
     evaluate_citation_fidelity,
     evaluate_generative_gate,
     evaluate_generative_omissions,
+    evaluate_quantized_citation_delta,
     omission_class_id,
 )
 
@@ -617,3 +618,183 @@ def test_omission_and_citation_checks_run_together_per_capability():
     assert integrity.passed and support.passed and omission.passed
     _, missing, _ = evaluate_generative_gate("generate_text", cases, None, POLICIES)
     assert (missing.passed, missing.reason) == (False, "missing_adjudication")
+
+
+def _quantized_inputs():
+    reference = _pair()
+    quantized = (
+        _envelope(SOURCES[0], ("takes aspirin daily.",)),
+        _envelope(SOURCES[1], ("Metformin was started.",)),
+    )
+    return reference, quantized
+
+
+def test_quantized_equal_metrics_pass():
+    reference, quantized = _quantized_inputs()
+
+    check = evaluate_quantized_citation_delta(
+        "generate_text",
+        reference,
+        quantized,
+        _adjudicate(reference),
+        _adjudicate(quantized),
+        format_name="int8",
+        sources=SOURCES,
+    )
+
+    assert (check.gate, check.passed, check.reason) == (
+        "quantized_citation_delta",
+        True,
+        "ok",
+    )
+    assert check.details["support_rate_drop"] == 0.0
+    assert check.details["limit"] == 0.005
+    assert check.details["new_span_integrity_failure_count"] == 0
+    serialized = _assert_value_free(check)
+    assert "takes aspirin" not in serialized
+
+
+def test_quantized_one_new_span_integrity_failure_fails():
+    reference, quantized = _quantized_inputs()
+    broken = quantized[0].to_dict()
+    broken["claims"][0]["evidence"][0]["ref"]["location"]["end"] = len(SOURCES[0]) + 1
+
+    check = evaluate_quantized_citation_delta(
+        "generate_text",
+        reference,
+        [broken, quantized[1]],
+        _adjudicate(reference),
+        _adjudicate(quantized[1:]),
+        format_name="int4",
+    )
+
+    assert (check.passed, check.reason) == (False, "new_span_integrity_failure")
+    assert check.details["new_span_integrity_failure_count"] == 1
+    assert check.details["quantized_invalid_reasons"]["reference_out_of_bounds"] == 1
+    assert check.details["reference_invalid_envelope_count"] == 0
+
+
+def test_quantized_failure_already_in_the_reference_is_not_new():
+    reference, quantized = _quantized_inputs()
+    broken_ref = reference[0].to_dict()
+    broken_ref["claims"][0]["evidence"][0]["ref"]["location"]["end"] = 999
+    broken_quant = quantized[0].to_dict()
+    broken_quant["claims"][0]["evidence"][0]["ref"]["location"]["end"] = 999
+
+    check = evaluate_quantized_citation_delta(
+        "generate_text",
+        [broken_ref, reference[1]],
+        [broken_quant, quantized[1]],
+        _adjudicate(reference[1:]),
+        _adjudicate(quantized[1:]),
+        format_name="int8",
+    )
+
+    assert check.details["new_span_integrity_failure_count"] == 0
+    assert (check.passed, check.reason) == (True, "ok")
+
+
+def test_quantized_mismatched_input_sets_are_refused():
+    reference, quantized = _quantized_inputs()
+    adjudications = (_adjudicate(reference), _adjudicate(quantized))
+    other_source = _envelope(SOURCES[0], ("Walks every day.",))
+
+    for left, right in (
+        (reference, quantized[:1]),
+        (reference, tuple(reversed(quantized))),
+        (reference, (quantized[0], other_source)),
+        (reference, (quantized[0], "not json")),
+        (reference, (quantized[0], {"source": "missing"})),
+    ):
+        check = evaluate_quantized_citation_delta(
+            "generate_text", left, right, *adjudications, format_name="int8"
+        )
+        assert (check.passed, check.reason) == (False, "input_mismatch")
+    empty = evaluate_quantized_citation_delta(
+        "generate_text", [], [], None, None, format_name="int8"
+    )
+    assert (empty.passed, empty.reason) == (False, "missing_evidence")
+    bad = evaluate_quantized_citation_delta(
+        "generate_text", "envelopes", quantized, None, None, format_name="int8"
+    )
+    assert (bad.passed, bad.reason) == (False, "input_invalid")
+
+
+def _many(count):
+    source = " ".join(f"Finding {index:03d} noted." for index in range(count))
+    return _envelope(source, [f"Finding {index:03d} noted." for index in range(count)])
+
+
+def test_quantized_support_drop_is_held_to_the_per_format_limit():
+    envelope = _many(200)
+    reference = _adjudicate([envelope])
+    dropped = _adjudicate([envelope], overrides={0: "unclear"})
+
+    def run(format_name, **extra):
+        return evaluate_quantized_citation_delta(
+            "generate_text",
+            [envelope],
+            [envelope],
+            reference,
+            dropped,
+            format_name=format_name,
+            **extra,
+        )
+
+    int8, int4 = run("int8"), run("mlx-4bit")
+    assert int8.details["support_rate_drop"] == pytest.approx(0.005)
+    assert (int8.passed, int8.reason) == (False, "support_rate_drop_exceeded")
+    assert (int4.passed, int4.reason) == (True, "ok")
+    assert int4.details["limit"] == 0.010
+    tighter = run("int4", limit=0.004)
+    assert (tighter.passed, tighter.reason) == (False, "support_rate_drop_exceeded")
+
+
+def test_quantized_format_and_limit_are_validated():
+    reference, quantized = _quantized_inputs()
+    args = (
+        "generate_text",
+        reference,
+        quantized,
+        _adjudicate(reference),
+        _adjudicate(quantized),
+    )
+
+    fp16 = evaluate_quantized_citation_delta(*args, format_name="fp16")
+    assert (fp16.passed, fp16.reason) == (False, "format_not_quantized")
+    explicit = evaluate_quantized_citation_delta(*args, format_name="fp16", limit=0.01)
+    assert (explicit.passed, explicit.reason) == (True, "ok")
+    for name, limit, reason in (
+        ("int8", 0.02, "limit_invalid"),
+        ("int8", 0.0, "limit_invalid"),
+        ("int8", float("nan"), "limit_invalid"),
+        ("int8 build", None, "format_invalid"),
+        (f"{SENTINEL} int8", None, "format_invalid"),
+    ):
+        check = evaluate_quantized_citation_delta(*args, format_name=name, limit=limit)
+        assert (check.passed, check.reason) == (False, reason)
+
+
+def test_quantized_variant_without_scored_adjudication_is_refused():
+    reference, quantized = _quantized_inputs()
+
+    missing = evaluate_quantized_citation_delta(
+        "generate_text",
+        reference,
+        quantized,
+        _adjudicate(reference),
+        None,
+        format_name="int8",
+    )
+    partial = evaluate_quantized_citation_delta(
+        "generate_text",
+        reference,
+        quantized,
+        _adjudicate(reference)[:-1],
+        _adjudicate(quantized),
+        format_name="int8",
+    )
+
+    assert (missing.passed, missing.reason) == (False, "quantized_unscored")
+    assert missing.details["quantized_support_reason"] == "missing_adjudication"
+    assert (partial.passed, partial.reason) == (False, "reference_unscored")

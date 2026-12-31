@@ -22,11 +22,17 @@ omission budget to every generative capability: caller-annotated truth items
 (required schema fields and evidence classes) count as omitted when no
 released claim of their class covers them, and each class is held to its own
 non-compensable, severity-weighted budget.
+
+Quantized variants (:func:`evaluate_quantized_citation_delta`) are compared
+with their reference on the same inputs: any new span-integrity failure, or a
+claim support drop at or above the per-format limit from
+:mod:`openmed.eval.quant_delta`, fails the gate.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
@@ -60,11 +66,13 @@ from openmed.eval.citation_support_metrics import (
     CitationSupportError,
     ClinicianAdjudication,
 )
+from openmed.eval.quant_delta import limit_for_format
 from openmed.eval.release_gates import GateCheck
 
 CITATION_SPAN_INTEGRITY_GATE: Final = "citation_span_integrity"
 CITATION_SUPPORT_GATE: Final = "citation_support"
 OMISSION_BUDGET_GATE: Final = "omission_budget"
+QUANTIZED_CITATION_DELTA_GATE: Final = "quantized_citation_delta"
 
 SPAN_INTEGRITY_REASONS: Final = (
     "capability_mismatch",
@@ -87,6 +95,8 @@ _SPAN_CODES: Final = frozenset(
 )
 _TIER_ORDER: Final = tuple(RegulatoryTier)
 _CLASS_RE: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_FORMAT_RE: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+_UNSCORED: Final = frozenset({"adjudication_incomplete", "adjudication_mismatch"})
 _MAX_OFFSET: Final = 2**53 - 1
 
 
@@ -452,6 +462,170 @@ def _opaque(value: str) -> str:
     return "sha256:" + hashlib.sha256(value.encode("ascii")).hexdigest()
 
 
+def evaluate_quantized_citation_delta(
+    capability: str,
+    reference_envelopes: Iterable[GroundedGeneration | Mapping[str, Any] | str],
+    quantized_envelopes: Iterable[GroundedGeneration | Mapping[str, Any] | str],
+    reference_adjudications: Iterable[Mapping[str, Any] | ClinicianAdjudication] | None,
+    quantized_adjudications: Iterable[Mapping[str, Any] | ClinicianAdjudication] | None,
+    *,
+    format_name: str,
+    sources: Iterable[str] | None = None,
+    limit: float | None = None,
+) -> GateCheck:
+    """Gate a quantized generative variant on citation-fidelity deltas.
+
+    The two envelope sequences are aligned by position: item ``i`` of each
+    must answer the same input, which is checked through the source digest
+    each envelope carries. Both variants are scored with
+    :func:`evaluate_citation_fidelity` against their own adjudications.
+
+    Args:
+        capability: Capability code every envelope must carry.
+        reference_envelopes: Envelopes from the full-precision reference.
+        quantized_envelopes: Envelopes from the quantized variant, aligned
+            with ``reference_envelopes``.
+        reference_adjudications: Adjudications of the reference citations.
+        quantized_adjudications: Adjudications of the quantized citations.
+        format_name: Quantized format, for example ``int8`` or ``mlx-4bit``.
+            Its claim support drop limit comes from
+            :func:`openmed.eval.quant_delta.limit_for_format`.
+        sources: Optional source texts for span-digest checks.
+        limit: Optional stricter drop limit. It is required for a format
+            without a built-in limit and may never exceed the built-in one.
+
+    Returns:
+        A ``quantized_citation_delta`` check. It fails with
+        ``new_span_integrity_failure`` when an input whose reference envelope
+        is intact has a failing quantized envelope, and with
+        ``support_rate_drop_exceeded`` when the claim support rate drops by
+        the limit or more. It refuses ``input_mismatch``, ``missing_evidence``,
+        ``input_invalid``, ``format_invalid``, ``format_not_quantized``,
+        ``limit_invalid``, and ``reference_unscored`` or
+        ``quantized_unscored`` when a variant's adjudication does not yield a
+        support rate.
+    """
+
+    if type(format_name) is not str or not _FORMAT_RE.fullmatch(format_name):
+        return GateCheck(QUANTIZED_CITATION_DELTA_GATE, False, "format_invalid")
+    built_in = limit_for_format(format_name)
+    if limit is not None and (
+        type(limit) not in (int, float)
+        or not math.isfinite(limit)
+        or not 0 < limit <= (1.0 if built_in is None else built_in)
+    ):
+        return GateCheck(QUANTIZED_CITATION_DELTA_GATE, False, "limit_invalid")
+    effective = built_in if limit is None else float(limit)
+    base: dict[str, Any] = {"format": format_name}
+    if effective is None:
+        return GateCheck(
+            QUANTIZED_CITATION_DELTA_GATE, False, "format_not_quantized", base
+        )
+    base["limit"] = effective
+    reference = _collection(reference_envelopes)
+    quantized = _collection(quantized_envelopes)
+    texts = _sources(sources)
+    if (
+        type(capability) is not str
+        or reference is None
+        or quantized is None
+        or texts is False
+    ):
+        return GateCheck(QUANTIZED_CITATION_DELTA_GATE, False, "input_invalid", base)
+    if not reference and not quantized:
+        return GateCheck(QUANTIZED_CITATION_DELTA_GATE, False, "missing_evidence", base)
+    if len(reference) != len(quantized) or any(
+        _input_digest(left) is None or _input_digest(left) != _input_digest(right)
+        for left, right in zip(reference, quantized)
+    ):
+        return GateCheck(QUANTIZED_CITATION_DELTA_GATE, False, "input_mismatch", base)
+    new_failures = sum(
+        _envelope_status(left, capability, texts)[0] is not None
+        and _envelope_status(right, capability, texts)[0] is None
+        for left, right in zip(reference, quantized)
+    )
+    ref_integrity, ref_support = evaluate_citation_fidelity(
+        capability, reference, reference_adjudications, sources=sources
+    )
+    quant_integrity, quant_support = evaluate_citation_fidelity(
+        capability, quantized, quantized_adjudications, sources=sources
+    )
+    details = {
+        **base,
+        "input_count": len(reference),
+        "new_span_integrity_failure_count": new_failures,
+        "reference_invalid_envelope_count": ref_integrity.details.get(
+            "invalid_envelope_count", 0
+        ),
+        "quantized_invalid_envelope_count": quant_integrity.details.get(
+            "invalid_envelope_count", 0
+        ),
+        "reference_invalid_reasons": ref_integrity.details.get("invalid_reasons", {}),
+        "quantized_invalid_reasons": quant_integrity.details.get("invalid_reasons", {}),
+        "reference_support_reason": ref_support.reason,
+        "quantized_support_reason": quant_support.reason,
+    }
+    if new_failures:
+        return GateCheck(
+            QUANTIZED_CITATION_DELTA_GATE, False, "new_span_integrity_failure", details
+        )
+    for side, check in (("reference", ref_support), ("quantized", quant_support)):
+        if "claim_support_rate" not in check.details or check.reason in _UNSCORED:
+            return GateCheck(
+                QUANTIZED_CITATION_DELTA_GATE, False, f"{side}_unscored", details
+            )
+    ref_rate = ref_support.details["claim_support_rate"]
+    quant_rate = quant_support.details["claim_support_rate"]
+    drop = max(ref_rate - quant_rate, 0.0)
+    details.update(
+        {
+            "reference_claim_count": ref_support.details["claim_count"],
+            "quantized_claim_count": quant_support.details["claim_count"],
+            "reference_claim_support_rate": ref_rate,
+            "quantized_claim_support_rate": quant_rate,
+            "reference_citation_precision": ref_support.details["citation_precision"],
+            "quantized_citation_precision": quant_support.details["citation_precision"],
+            "support_rate_drop": drop,
+        }
+    )
+    if drop >= effective:
+        return GateCheck(
+            QUANTIZED_CITATION_DELTA_GATE, False, "support_rate_drop_exceeded", details
+        )
+    return GateCheck(QUANTIZED_CITATION_DELTA_GATE, True, "ok", details)
+
+
+def _envelope_status(
+    item: object, capability: str, texts: Mapping[str, str] | None
+) -> tuple[GroundedGeneration | None, str | None]:
+    envelope, code = _parse(item)
+    if envelope is None:
+        return None, code or "envelope_invalid"
+    if envelope.capability != capability:
+        return None, "capability_mismatch"
+    if texts is not None:
+        code = _check_source(envelope, texts)
+        if code is not None:
+            return None, code
+    return envelope, None
+
+
+def _input_digest(item: object) -> str | None:
+    if type(item) is GroundedGeneration:
+        return item.source.digest
+    payload = item
+    if isinstance(item, str):
+        try:
+            payload = json.loads(item)
+        except ValueError:
+            return None
+    if isinstance(payload, Mapping):
+        source = payload.get("source")
+        if isinstance(source, Mapping) and type(source.get("digest")) is str:
+            return source["digest"]
+    return None
+
+
 def _span_integrity(
     capability: object,
     envelopes: object,
@@ -470,13 +644,7 @@ def _span_integrity(
     claim_count = citation_count = duplicates = 0
     seen: set[str] = set()
     for item in items:
-        envelope, code = _parse(item)
-        if envelope is not None and envelope.capability != capability:
-            envelope, code = None, "capability_mismatch"
-        if envelope is not None and texts is not None:
-            code = _check_source(envelope, texts)
-            if code is not None:
-                envelope = None
+        envelope, code = _envelope_status(item, capability, texts)  # type: ignore[arg-type]
         if envelope is None:
             reasons[code or "envelope_invalid"] += 1
             continue
@@ -526,14 +694,11 @@ def _support(
         return GateCheck(CITATION_SUPPORT_GATE, False, "thresholds_invalid", base)
     base["thresholds"] = policy.to_dict()
     edges: dict[tuple[str, str], str] = {}
-    claims: list[str] = []
     for envelope in envelopes:
         for edge in citation_edges(envelope):
             edges[(edge.claim_id, edge.evidence_id)] = edge.claim_id
-        claims.extend(
-            f"{envelope.envelope_digest}/claims/{index}"
-            for index in range(len(envelope.claims))
-        )
+    # Every released claim cites at least one span, so edges cover all claims.
+    claims = list(dict.fromkeys(edges.values()))
     if not claims:
         return GateCheck(CITATION_SUPPORT_GATE, False, "no_released_claims", base)
     records = _adjudications(adjudications)
@@ -713,6 +878,7 @@ __all__ = [
     "CITATION_SUPPORT_GATE",
     "SPAN_INTEGRITY_REASONS",
     "OMISSION_BUDGET_GATE",
+    "QUANTIZED_CITATION_DELTA_GATE",
     "CitationEdge",
     "CitationFidelityThresholds",
     "OmissionCase",
@@ -722,5 +888,6 @@ __all__ = [
     "evaluate_citation_fidelity",
     "evaluate_generative_gate",
     "evaluate_generative_omissions",
+    "evaluate_quantized_citation_delta",
     "omission_class_id",
 ]
