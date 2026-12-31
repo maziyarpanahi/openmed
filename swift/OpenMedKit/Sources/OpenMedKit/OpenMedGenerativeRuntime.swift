@@ -181,6 +181,16 @@ public struct OpenMedGenerationRequest: Sendable, Equatable, CustomStringConvert
         messages.reduce(0) { $0 + $1.content.utf8.count }
     }
 
+    /// The messages as one prompt for runtimes with fixed instructions. A
+    /// single user message is returned unchanged; otherwise each message is
+    /// labelled with its role, so caller system text stays inside the prompt.
+    var renderedPrompt: String {
+        if messages.count == 1, let only = messages.first, only.role == .user {
+            return only.content
+        }
+        return messages.map { "\($0.role.rawValue.uppercased()):\n\($0.content)" }.joined(separator: "\n\n")
+    }
+
     public var description: String {
         "OpenMedGenerationRequest(messages: \(messages.count), prompt_bytes: \(promptByteCount), "
             + "max_output_tokens: \(maxOutputTokens), max_output_bytes: \(maxOutputBytes), "
