@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error instead of relabelling them. OpenMedKit adds the matching
   `MultimodalAbstentionRecord`, and both runtimes replay the shared vectors in
   `tests/fixtures/multimodal/abstention_v3.json` (#5026).
+- Add `openmed.clinical.grounded_generation`, one value-free envelope for
+  every generative capability. `GroundedGeneration` releases only claims that
+  cite in-bounds evidence in a single text or image source, counts withheld
+  claims by fixed reason, abstains with the shared abstention record when
+  nothing is released, requires a regulatory tier with its published notice
+  and always sets `review_required`. Evidence uses `EvidenceRef`, image regions
+  add a pixel box, and `to_json()`/`from_json()` follow the new
+  `grounded_generation` JSON Schema with no claim or source text. Adapters
+  build envelopes from `BriefGenerationResult`, `MapleTaskResult` and
+  `VLMResult` without changing their APIs (#4991).
 
 ## [4.3.0] - 2026-12-29
 

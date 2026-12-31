@@ -66,3 +66,6 @@ The module makes no model, filesystem-discovery, telemetry, or network call.
 Use synthetic or caller-controlled offline records in tests and examples. The
 output is an assistive review signal and must not be used to automate a
 diagnosis or treatment decision.
+
+Generated claims from briefs, Maple tasks and visual answers can also be
+bound to source evidence in one [grounded-generation envelope](grounded-generation.md).

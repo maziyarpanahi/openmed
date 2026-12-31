@@ -1,0 +1,140 @@
+# Grounded-generation envelope
+
+`openmed.clinical.grounded_generation` gives every generative capability one
+envelope. A `GroundedGeneration` releases generated claims only when each one
+cites evidence inside a single source artifact, counts withheld claims by a
+fixed reason, carries a shared abstention record when nothing is released, and
+declares its regulatory tier with the published notice for that tier.
+`review_required` is always `True`: the envelope is a draft for human review
+and never triggers a clinical decision.
+
+The envelope uses plain claim and evidence types, so it works with any local
+generator without a generative runtime protocol. It makes no network call and
+loads no model.
+
+## Building an envelope
+
+Adapters build envelopes from existing results without changing their APIs:
+
+| Adapter | Input | Claims |
+| --- | --- | --- |
+| `grounded_from_brief_generation` | `BriefGenerationResult` plus the `BriefGenerationEvidence` the generator received | One claim per brief claim, citing its reviewed span |
+| `grounded_from_maple_result` | `MapleTaskResult` and its source text | `summarize`/`reasoning`: the answer citing every evidence span; `entities`: one claim per entity, classed by label |
+| `grounded_from_vlm_result` | `VLMResult` and its `VLMRequest` | The draft citing every linked image region |
+
+```python
+from openmed.clinical.grounded_generation import grounded_from_maple_result
+from openmed.mlx.maple import parse_maple_task_response
+
+source = "[NAME] takes aspirin daily."
+result = parse_maple_task_response(
+    "reasoning",
+    '{"answer":"The note reports daily aspirin use.","uncertainties":[],'
+    '"evidence":[{"text":"aspirin daily"}]}',
+    source,
+)
+envelope = grounded_from_maple_result(result, source)
+assert envelope.review_required
+print(envelope.to_json())  # offsets, digests, counts and codes only
+```
+
+Adapters take the regulatory tier declared for their capability code in the
+intended-use registry (`brief`, `generate_text` and `visual_qa` by default)
+unless the caller passes `regulatory_tier`. An answer or visual draft with no
+evidence is withheld as `uncited` and the envelope abstains with
+`insufficient_evidence`; a provider abstention is carried through unchanged.
+Maple `pii` and `relations` results are refused with `task_not_supported`.
+
+You can also build envelopes directly from `GroundingSource`,
+`text_span_evidence`, `image_region_evidence` and `GroundedClaim`.
+
+## Invariants
+
+Construction fails closed with a value-free `GroundedGenerationError` whose
+`reason_code` is one of `GROUNDED_GENERATION_ERROR_CODES`:
+
+- `regulatory_tier` is a required keyword; `None` raises
+  `regulatory_tier_missing` and an unknown tier `regulatory_tier_invalid`.
+- Every released claim cites at least one reference (`claim_unbound`), every
+  reference carries the source locator (`reference_foreign_source`), and text
+  offsets or image boxes past the source raise `reference_out_of_bounds`.
+- An envelope releases claims or abstains, never both
+  (`abstention_with_claims`) and never neither (`abstention_required`).
+- Released claims carry `unverified` when `verification` is `none` and
+  `supported` when it is `local_nli`.
+- `notice` must be a published notice for the declared tier, and
+  `review_required` must be `True`.
+
+## JSON shape (schema version 1)
+
+`to_json()` returns RFC 8785 canonical JSON that validates against the
+packaged `openmed/core/schemas/json/grounded_generation.schema.json`
+(`openmed.core.schemas.load_packaged_schema(...)` with that path; evidence
+references point at the sibling `evidence_ref.schema.json`). It never
+contains claim text or source text. `from_json()` parses the same
+form strictly (unknown, missing or `null` members, duplicate keys and
+non-integer numbers are refused); parsed claims carry `text=None`.
+
+```json
+{
+  "capability": "generate_text",
+  "claims": [
+    {
+      "claim_digest": "sha256:<hex of the UTF-8 claim text>",
+      "evidence": [
+        {
+          "ref": {
+            "digest": "sha256:<hex of the covered source text>",
+            "evidence_type": "text",
+            "kind": "text_span",
+            "location": {"end": 26, "start": 13},
+            "locator": "src_<hex of the source digest>",
+            "schema_version": 1
+          }
+        }
+      ],
+      "support": "unverified"
+    }
+  ],
+  "notice": {"notice_id": "openmed.maple", "version_digest": "sha256:<hex>"},
+  "regulatory_tier": "assistive_review",
+  "review_required": true,
+  "schema_version": 1,
+  "source": {"digest": "sha256:<hex of the UTF-8 source>", "kind": "text", "length": 27},
+  "verification": "none",
+  "withheld": {
+    "contradicted": 0,
+    "foreign_source": 0,
+    "quote_ambiguous": 0,
+    "quote_not_found": 0,
+    "uncited": 0,
+    "unresolved": 0
+  }
+}
+```
+
+| Member | Meaning |
+| --- | --- |
+| `source` | `kind: "text"` with `digest` and Unicode scalar `length`, or `kind: "image"` with `digest`, `width`, `height` and `media_type` |
+| `claims[].evidence[].ref` | An `EvidenceRef` (schema `evidence_ref`). Text: `kind: "text_span"`, offsets in `location`, `digest` of the covered text. Image: `kind: "digest"`, `evidence_type: "image"`, `digest` equal to the source digest |
+| `claims[].evidence[].box` | `[x0, y0, x1, y1]` half-open pixel rectangle, present exactly for image references |
+| `claims[].claim_class` | Optional controlled token naming the field or evidence class the claim fills |
+| `withheld` | Counts for every reason in `WITHHELD_REASONS`, zero-filled |
+| `abstention` | The shared abstention record, present exactly when `claims` is empty |
+
+Every reference's `locator` is `src_` followed by the hex of the source
+digest, so a consumer detects a reference into another document by comparing
+locators.
+
+Withheld reasons are `uncited`, `foreign_source`, `quote_ambiguous`,
+`quote_not_found`, `contradicted` and `unresolved`. Support states are
+`unverified`, `supported`, `contradicted` and `unresolved`; only `unverified`
+and `supported` appear on released claims.
+
+## Privacy notes
+
+Claim text and source text stay in memory and are excluded from `repr`,
+`to_dict()` and `to_json()`. Evidence span digests are unkeyed SHA-256 of the
+covered source text, so someone who already holds a candidate span can
+confirm it. Treat envelopes as derived from protected data when they leave
+the device.

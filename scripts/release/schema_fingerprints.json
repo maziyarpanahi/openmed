@@ -1638,6 +1638,33 @@
     ],
     "schema_version": "1.0.0"
   },
+  "openmed/core/schemas/json/grounded_generation.schema.json": {
+    "fingerprint": "sha256:f4b32905702d2865fc497bf60a5e72ac532850ee43ce1781eef089925f1c9d0d",
+    "properties": [
+      "abstention",
+      "capability",
+      "claims",
+      "notice",
+      "regulatory_tier",
+      "review_required",
+      "schema_version",
+      "source",
+      "verification",
+      "withheld"
+    ],
+    "required": [
+      "capability",
+      "claims",
+      "notice",
+      "regulatory_tier",
+      "review_required",
+      "schema_version",
+      "source",
+      "verification",
+      "withheld"
+    ],
+    "schema_version": 1
+  },
   "openmed/core/schemas/json/identity_evidence.schema.json": {
     "fingerprint": "sha256:1afae12d3318cfb805844719cf7885f0d872244daa66df8f88a0825537067642",
     "properties": [
