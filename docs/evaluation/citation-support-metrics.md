@@ -277,3 +277,6 @@ disagreement resolution, diagnostic leakage and gate refusal.
 
 Direct artifact hashing also refuses malformed Unicode through a controlled,
 value-free error without retaining a chained decoder exception.
+
+To gate a generative capability on citation fidelity over grounded-generation
+envelopes, see [generative release gates](generative-gates.md).

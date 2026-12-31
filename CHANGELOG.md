@@ -55,6 +55,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   released, `contradicted` and `unresolved` claims are withheld and counted,
   and an envelope with nothing left abstains with `unsupported_claim`.
   Without a verifier, claims stay `unverified` (#5024).
+- Gate every generative capability on citation fidelity.
+  `openmed.eval.generative_gate.evaluate_citation_fidelity()` reads
+  grounded-generation envelopes and local clinician adjudications. It returns
+  a `citation_span_integrity` check (strict parsing, same-source offsets and,
+  with source texts, span digests) and a `citation_support` check (full
+  adjudication coverage, no contradicting citation, and claim support and
+  citation precision at regulatory-tier thresholds). Missing adjudication
+  fails closed, and reports carry counts and rates only (#4992).
 
 ## [4.3.0] - 2026-12-29
 
