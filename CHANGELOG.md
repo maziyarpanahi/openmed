@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   response path and drops work when full, and
   `openmed_service_decision_shadow_total` counts sampled, agreed, disagreed,
   challenger-failure and dropped events; responses never change (#5040).
+- `openmed.onnx.decision_export.export_decision_onnx` exports a local encoder
+  or cross-encoder decision model to ONNX with fixed input names, a `logits`
+  output and dynamic batch and sequence axes, then decides synthetic parity
+  fixtures through both PyTorch and ONNX Runtime. The graph is kept only when
+  every decision state and choice matches and calibrated scores stay within a
+  declared tolerance; `openmed-decision-onnx.json` records file digests, the
+  fixture digest and parity counts, and a mismatch deletes the graph and
+  raises `decision_parity_failed` (#5042).
 
 ## [4.3.0] - 2026-12-29
 
