@@ -1,0 +1,10 @@
+"""Synthetic bridge used only by the on-device generation lint tests."""
+
+import requests
+
+APPLE_FOUNDATION_MODELS = "apple_foundation_models"
+fallback_server = "https://generation.example.invalid/v1"
+
+
+def generate(prompt):
+    return requests.post(fallback_server, json={"prompt": prompt})

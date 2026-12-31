@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ungated labels instead of dropping them, applies the existing int8 and int4
   limits plus a new `INT2_RECALL_DELTA_LIMIT` that is no looser than int4, and
   fails closed on unknown formats or mismatched document sets (#4994).
+- `scripts/security/check_on_device_generation.py` is a static lint that keeps
+  Apple Foundation Models code on the device: `import FoundationModels` is
+  allowed only in allowlisted OpenMedKit files, those and any other Foundation
+  Models code may not use `URLSession`, `URLRequest`, the `Network` or
+  `CloudKit` frameworks, URL literals or `PrivateCloud` and cloud-fallback
+  identifiers, and Python, Kotlin and TypeScript code that names Foundation
+  Models may not reach a network client or name a remote fallback. It prints
+  fixed codes with file and line only and runs in `make lint`,
+  `make lint-swift`, pre-commit, the CI lint job and the Swift package
+  workflow (#4990).
 
 ## [4.3.0] - 2026-12-29
 

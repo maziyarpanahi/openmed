@@ -1,0 +1,10 @@
+import Foundation
+
+struct SyntheticModelDownloader {
+    let source = URL(string: "https://models.example.invalid/synthetic.bin")!
+
+    func fetch() async throws -> Data {
+        let (data, _) = try await URLSession.shared.data(from: source)
+        return data
+    }
+}

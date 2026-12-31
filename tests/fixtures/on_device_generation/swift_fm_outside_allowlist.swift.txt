@@ -1,0 +1,6 @@
+import Foundation
+@preconcurrency import FoundationModels
+
+struct SyntheticSummaryHelper {
+    let instructions = "Summarize the synthetic note."
+}

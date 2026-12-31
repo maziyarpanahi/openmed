@@ -1,0 +1,7 @@
+import urllib.request
+
+SOURCE = "https://models.example.invalid/synthetic.bin"
+
+
+def fetch():
+    return urllib.request.urlopen(SOURCE)

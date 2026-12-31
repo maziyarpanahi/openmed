@@ -1,0 +1,15 @@
+// swift-tools-version: 5.10
+
+import PackageDescription
+
+let package = Package(
+    name: "SyntheticKit",
+    targets: [
+        .target(name: "SyntheticKit", path: "custom/Sources/SyntheticKit"),
+        .testTarget(
+            name: "SyntheticKitTests",
+            dependencies: [.target(name: "SyntheticKit")],
+            path: "custom/Tests/SyntheticKitTests"
+        ),
+    ]
+)

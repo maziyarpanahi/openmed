@@ -1,0 +1,4 @@
+export async function download(url: string): Promise<ArrayBuffer> {
+  const response = await fetch(url);
+  return response.arrayBuffer();
+}

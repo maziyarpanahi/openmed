@@ -1,0 +1,15 @@
+import Foundation
+
+#if canImport(FoundationModels)
+import FoundationModels
+
+@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
+struct SyntheticAdapter {
+    let session = LanguageModelSession()
+
+    func retryElsewhere(_ request: URLRequest) async throws -> Data {
+        let (data, _) = try await URLSession.shared.data(for: request)
+        return data
+    }
+}
+#endif

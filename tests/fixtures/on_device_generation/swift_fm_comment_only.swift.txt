@@ -1,0 +1,7 @@
+import Foundation
+
+// This file deliberately does not import FoundationModels.
+/* import FoundationModels */
+struct SyntheticDescriptor {
+    let frameworkName = "import FoundationModels"
+}

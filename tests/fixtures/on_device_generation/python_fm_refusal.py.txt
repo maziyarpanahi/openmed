@@ -1,0 +1,14 @@
+"""Synthetic Apple Foundation Models capability descriptor.
+
+It never falls back to a cloud provider; see https://openmed.example.invalid.
+"""
+
+from typing import Final
+
+FOUNDATION_MODELS_CLOUD_FALLBACK_ALLOWED: Final = False
+FOUNDATION_MODELS_RUNTIME = "foundation_models"
+
+
+def describe():
+    # A remote fallback to a server is forbidden for this runtime.
+    return {"runtime": FOUNDATION_MODELS_RUNTIME, "cloud_fallback_forbidden": True}

@@ -1,0 +1,7 @@
+import FoundationModels
+
+struct SyntheticModelOptions {
+    var usePrivateCloudCompute = true
+    var cloudFallbackEnabled = true
+    let endpoint = URL(string: "https://generation.example.invalid/v1/complete")
+}
