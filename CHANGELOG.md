@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error instead of relabelling them. OpenMedKit adds the matching
   `MultimodalAbstentionRecord`, and both runtimes replay the shared vectors in
   `tests/fixtures/multimodal/abstention_v3.json` (#5026).
+- `openmed.eval.vlm_qualification` adds `VLMQualificationProfile`, a
+  versioned, value-free qualification profile for local vision-language
+  providers, published as `vlm_qualification_profile.schema.json`. A profile
+  binds the model and preprocessing digests, declares `photo_qa`,
+  `cxr_report_assist`, `retrieval` or `document` families with case counts and
+  accuracy, identifier-leakage, invalid-input-abstention and repeat-parity
+  gates, and evaluates device timing gates only when they are explicitly
+  enabled. Profiles without both digests are refused. The SmolVLM2 profile is
+  restated in the new schema with every threshold unchanged (#5028).
 
 ## [4.3.0] - 2026-12-29
 

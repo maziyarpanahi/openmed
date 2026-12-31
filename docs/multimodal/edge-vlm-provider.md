@@ -41,7 +41,7 @@ The preprocessing identity includes the exact tokenizer/processor files and inst
 
 ## Reproducible qualification
 
-The preregistered profile is `tests/fixtures/multimodal/edge_vlm_profile.json`. It fixes the model revision and weight digest, twelve synthetic English heading/color tasks, seven synthetic identifier cases, three greedy repeats, and gates for accuracy, output parity, privacy, abstention, latency, and peak memory. These are bounded engineering checks, not evidence of clinical accuracy or comprehensive PHI recall. The fixture-only detector is not a production privacy detector.
+The preregistered profile is `tests/fixtures/multimodal/edge_vlm_profile.json`. It is also restated in the versioned [VLM qualification profile](vlm-qualification.md) schema, which other providers use to declare their own profiles. It fixes the model revision and weight digest, twelve synthetic English heading/color tasks, seven synthetic identifier cases, three greedy repeats, and gates for accuracy, output parity, privacy, abstention, latency, and peak memory. These are bounded engineering checks, not evidence of clinical accuracy or comprehensive PHI recall. The fixture-only detector is not a production privacy detector.
 
 The profile targets an Apple M2 Max with 96 GiB unified memory and macOS 26.5.2. It requires at least 75% accuracy in each task family and 80% overall, no tested identifier leaks, complete invalid-input abstention and same-device repeat parity, warm p95 latency at most 30 seconds, first-request latency at most 120 seconds, peak MLX allocation at most 12 GiB, and peak process RSS at most 16 GiB. Timing gates run only when the optional profile is explicitly enabled; ordinary unit CI does not download a model or enforce machine timing.
 

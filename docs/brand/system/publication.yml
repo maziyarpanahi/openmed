@@ -674,6 +674,7 @@ classification:
     - multimodal/processing-summaries.md
     - multimodal/processing-diffs.md
     - multimodal/edge-vlm-provider.md
+    - multimodal/vlm-qualification.md
     - multimodal/vision/edge-vlm-provider-contract.md
     - multimodal/vision/vlm-resource-planning.md
     - multimodal/preprocessing-conformance.md
