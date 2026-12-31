@@ -149,6 +149,99 @@ print(result.deidentified_text)
 #                                          ^^^^^ Fragmented!
 ```
 
+### Merging adjacent name and address fragments (opt-in)
+
+Token classifiers often return one span for each fragment of an identifier:
+`first_name` and `last_name`, or `city`, `state` and `postcode`. Pass
+`merge_adjacent_spans=True` to `extract_pii()`, `deidentify()` or `Pipeline` to
+join such fragments into one span. The option is off by default and is a
+smart-merging step, so it needs `use_smart_merging=True`.
+
+```python
+from openmed import extract_pii
+
+text = (
+    "Seen by Dr. Maria J. Delgado-Ruiz.\n"
+    "Next visit with Ravi Menon. Lena Fischer will call."
+)
+
+result = extract_pii(text)
+# first_name 'Maria'      last_name 'Delgado-Ruiz'
+# first_name 'Ravi'       last_name 'Menon'
+# first_name 'Lena'       last_name 'Fischer'
+
+result = extract_pii(text, merge_adjacent_spans=True)
+# first_name 'Maria J. Delgado-Ruiz'
+# last_name  'Ravi Menon'
+# last_name  'Lena Fischer'
+```
+
+Two neighbouring spans are joined only when all of these hold:
+
+- Both labels are in the same family: names (`PERSON`, `FIRST_NAME`,
+  `LAST_NAME`, `MIDDLE_NAME`, `PREFIX`), street address (`STREET_ADDRESS`,
+  `BUILDING_NUMBER`) or geographic subdivision (`LOCATION`, `ZIPCODE`). A
+  family never crosses a policy class, so a street address is not joined with
+  the city and ZIP code next to it.
+- The text between them is at most four characters of whitespace around at
+  most one of `, . - /`, or, for names, one capital initial such as ` J. `.
+- The text between them has no line break and no sentence end. `!`, `?` and a
+  full stop followed by whitespace end a sentence. The full stop after a single
+  capital letter is read as an initial. So `Maria J. Ruiz` is joined, and the
+  two names in `Seen by John. Mary came later.` stay separate.
+- Neither span overlaps another span.
+
+The joined span keeps the label of its highest-scoring fragment and records
+`adjacent_span_merge` (`family` and `fragments`) in `entity.metadata`.
+
+With `deidentify()` the whole identifier is redacted as one span, so the text
+between two fragments is no longer left in the output:
+
+```python
+from openmed import deidentify
+
+text = "Patient seen by Maria J. Delgado-Ruiz today.\nAttending: Omar Haddad"
+
+print(deidentify(text).deidentified_text)
+# Patient seen by [FIRST_NAME] J. [LAST_NAME] today.
+# Attending: [FIRST_NAME] [LAST_NAME]
+
+print(deidentify(text, merge_adjacent_spans=True).deidentified_text)
+# Patient seen by [PERSON] today.
+# Attending: [PERSON]
+```
+
+- `method="mask"` writes one placeholder. A joined first name and last name
+  is written as `[PERSON]`. Any other joined span uses the label of its
+  highest-scoring fragment.
+- `method="replace"` draws one surrogate for the joined span instead of one
+  for each fragment. A joined first name and last name gets a full person
+  name.
+- `keep_mapping=True` stores one entry for the joined span.
+- With a `policy`, two fragments are joined only when the policy gives both
+  labels the same action. Every bundled profile does.
+
+The merge is the last step on both paths. It runs after every detector, after
+thresholds and, in the pipeline, after arbitration and the safety sweep. So it
+never changes which fragments are detected. It only adds the text between
+joined fragments to the span.
+
+The gap is always read from the text that you pass in. The de-identification
+pipeline collapses each whitespace run to one space before detection, but the
+merge step reads the gap from the original text through the offset map. A line
+break or a long run of spaces in your text stops the merge in `deidentify()`
+the same way as in `extract_pii()`.
+
+Known limits:
+
+- Two different people in a comma list on one line, such as
+  `John Smith, Mary Jones`, are joined when the detector returns `Smith` and
+  `Mary` as neighbouring name fragments. The text has no line break and no
+  sentence end there. Keep the option off for such lists.
+- The merge step joins the spans that the detector returns. It does not split
+  them. If the model returns one span that already crosses a line break, the
+  span stays as it is, with the option on or off.
+
 ### Advanced: Custom Patterns
 
 You can define custom PII patterns:

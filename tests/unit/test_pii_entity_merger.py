@@ -1,14 +1,18 @@
 """Tests for PII entity merger with context-aware scoring."""
 
+import re
+
 import pytest
 
 from openmed.core.pii_entity_merger import (
+    ADJACENT_SPAN_FAMILIES,
     PII_PATTERNS,
     PIIPattern,
     calculate_dominant_label,
     find_context_words,
     find_semantic_units,
     is_labelled_value,
+    merge_adjacent_identifier_spans,
     merge_entities_with_semantic_units,
     validate_luhn,
     validate_npi,
@@ -848,3 +852,677 @@ class TestBicPatternRequiresContext:
                 assert [(e["entity_type"], e["word"]) for e in merged] == [
                     (label, word)
                 ]
+
+
+def _span(text, surface, label, score=0.9, occurrence=0):
+    start = -1
+    for _ in range(occurrence + 1):
+        start = text.index(surface, start + 1)
+    return {
+        "entity_type": label,
+        "score": score,
+        "start": start,
+        "end": start + len(surface),
+        "word": surface,
+    }
+
+
+def _spans(text, labelled_surfaces):
+    """Build spans for ``(surface, label)`` pairs, in text order."""
+    entities = []
+    seen = {}
+    for surface, label in labelled_surfaces:
+        entities.append(_span(text, surface, label, occurrence=seen.get(surface, 0)))
+        seen[surface] = seen.get(surface, 0) + 1
+    return entities
+
+
+def _assert_offsets_match_text(entities, text):
+    for entity in entities:
+        assert text[entity["start"] : entity["end"]] == entity["word"]
+
+
+class TestAdjacentIdentifierSpanMerging:
+    """Opt-in: adjacent same-family identifier fragments become one span."""
+
+    def test_first_and_last_name_fragments_merge_into_one_span(self):
+        text = "Patient Imani Underhill was seen today."
+        entities = [
+            _span(text, "Imani", "first_name", 1.0),
+            _span(text, "Underhill", "last_name", 1.0),
+        ]
+
+        merged = merge_adjacent_identifier_spans(entities, text)
+
+        assert [(e["word"], e["start"], e["end"]) for e in merged] == [
+            ("Imani Underhill", 8, 23)
+        ]
+        assert merged[0]["adjacent_span_merge"] == {"family": "name", "fragments": 2}
+        assert merged[0]["source_labels"] == ["first_name", "last_name"]
+        assert merged[0]["merged_from"] == 2
+
+    def test_untagged_middle_initial_is_covered_by_the_merged_name(self):
+        text = "Seen by Dr. Maria J. Delgado-Ruiz on 03/14/2024."
+        entities = [
+            _span(text, "Dr", "occupation", 0.51),
+            _span(text, "Maria", "first_name", 0.64),
+            _span(text, "Delgado-Ruiz", "last_name", 0.99),
+        ]
+
+        merged = merge_adjacent_identifier_spans(entities, text)
+
+        assert [(e["entity_type"], e["word"]) for e in merged] == [
+            ("occupation", "Dr"),
+            ("last_name", "Maria J. Delgado-Ruiz"),
+        ]
+
+    def test_address_fragments_merge_within_their_policy_class_only(self):
+        text = "Lives at 42 Oak Street, Springfield, IL 62704. MRN: 93363534."
+        entities = [
+            _span(text, "42 Oak Street", "street_address", 0.96),
+            _span(text, "Springfield", "city", 1.0),
+            _span(text, "IL", "state", 1.0),
+            _span(text, "62704", "postcode", 0.76),
+            _span(text, "MRN: 93363534", "medical_record_number", 0.67),
+        ]
+
+        merged = merge_adjacent_identifier_spans(entities, text)
+
+        # The direct-identifier street address is not widened into the
+        # quasi-identifier city/state/ZIP, which a Limited Data Set keeps.
+        assert [(e["entity_type"], e["word"]) for e in merged] == [
+            ("street_address", "42 Oak Street"),
+            ("city", "Springfield, IL 62704"),
+            ("medical_record_number", "MRN: 93363534"),
+        ]
+        assert merged[1]["adjacent_span_merge"] == {
+            "family": "geographic_subdivision",
+            "fragments": 3,
+        }
+
+    def test_street_address_fragments_on_one_line_merge(self):
+        text = "Admitted from 1180 Harbor View Rd, Apt 4B, Portland, OR 97209."
+        entities = [
+            _span(text, "1180 Harbor View Rd", "street_address", 0.87),
+            _span(text, "Apt 4B", "street_address", 0.98),
+            _span(text, "Portland", "city", 1.0),
+            _span(text, "OR", "state", 1.0),
+            _span(text, "97209", "postcode", 0.76),
+        ]
+
+        merged = merge_adjacent_identifier_spans(entities, text)
+
+        assert [(e["word"], e["start"], e["end"]) for e in merged] == [
+            ("1180 Harbor View Rd, Apt 4B", 14, 41),
+            ("Portland, OR 97209", 43, 61),
+        ]
+        _assert_offsets_match_text(merged, text)
+
+    def test_street_address_lines_stay_separate_across_a_line_break(self):
+        text = "Admitted from 1180 Harbor View Rd\nApt 4B, Portland, OR 97209."
+        entities = [
+            _span(text, "1180 Harbor View Rd", "street_address", 0.87),
+            _span(text, "Apt 4B", "street_address", 0.98),
+            _span(text, "Portland", "city", 1.0),
+            _span(text, "OR", "state", 1.0),
+            _span(text, "97209", "postcode", 0.76),
+        ]
+
+        merged = merge_adjacent_identifier_spans(entities, text)
+
+        # The line break is a hard stop. The fragments on one line still merge.
+        assert [(e["word"], e["start"], e["end"]) for e in merged] == [
+            ("1180 Harbor View Rd", 14, 33),
+            ("Apt 4B", 34, 40),
+            ("Portland, OR 97209", 42, 60),
+        ]
+        _assert_offsets_match_text(merged, text)
+
+    @pytest.mark.parametrize(
+        ("text", "labels", "expected_words"),
+        [
+            # Two people, one at the end of a sentence and one at the start
+            # of the next.
+            (
+                "Seen by John. Mary came later.",
+                [("John", "first_name"), ("Mary", "first_name")],
+                ["John", "Mary"],
+            ),
+            (
+                "Referred by Smith. Jones will follow up.",
+                [("Smith", "last_name"), ("Jones", "last_name")],
+                ["Smith", "Jones"],
+            ),
+            # Whole names still merge inside each sentence.
+            (
+                "Consulted John Smith. Mary Jones agreed.",
+                [
+                    ("John", "first_name"),
+                    ("Smith", "last_name"),
+                    ("Mary", "first_name"),
+                    ("Jones", "last_name"),
+                ],
+                ["John Smith", "Mary Jones"],
+            ),
+            # The stop does not depend on capital letters or on one space.
+            (
+                "seen by john. mary came later",
+                [("john", "first_name"), ("mary", "first_name")],
+                ["john", "mary"],
+            ),
+            (
+                "Seen by John.  Mary came later.",
+                [("John", "first_name"), ("Mary", "first_name")],
+                ["John", "Mary"],
+            ),
+            # A longer word before the full stop is not an initial.
+            (
+                "Seen by Dr Lee. Kim came later.",
+                [("Lee", "last_name"), ("Kim", "last_name")],
+                ["Lee", "Kim"],
+            ),
+            # Other sentence ends.
+            (
+                "Is this John? Mary came later.",
+                [("John", "first_name"), ("Mary", "first_name")],
+                ["John", "Mary"],
+            ),
+            (
+                "Call John! Mary came later.",
+                [("John", "first_name"), ("Mary", "first_name")],
+                ["John", "Mary"],
+            ),
+            # The same stop for places.
+            (
+                "Discharged to Springfield. Boston clinic to follow.",
+                [("Springfield", "city"), ("Boston", "city")],
+                ["Springfield", "Boston"],
+            ),
+        ],
+    )
+    def test_separate_identifiers_across_a_sentence_end_stay_separate(
+        self, text, labels, expected_words
+    ):
+        entities = _spans(text, labels)
+
+        merged = merge_adjacent_identifier_spans(entities, text)
+
+        assert [e["word"] for e in merged] == expected_words
+        _assert_offsets_match_text(merged, text)
+
+    @pytest.mark.parametrize(
+        "line_break",
+        [
+            "\n",
+            "\r\n",
+            "\r",
+            "\v",
+            "\f",
+            "\x1c",
+            "\x1d",
+            "\x1e",
+            "\x85",
+            "\N{LINE SEPARATOR}",
+            "\N{PARAGRAPH SEPARATOR}",
+        ],
+    )
+    def test_separate_names_across_a_line_break_stay_separate(self, line_break):
+        text = f"Attending: John Smith{line_break}Mary Jones, RN"
+        entities = _spans(
+            text,
+            [
+                ("John", "first_name"),
+                ("Smith", "last_name"),
+                ("Mary", "first_name"),
+                ("Jones", "last_name"),
+            ],
+        )
+
+        merged = merge_adjacent_identifier_spans(entities, text)
+
+        assert [e["word"] for e in merged] == ["John Smith", "Mary Jones"]
+        _assert_offsets_match_text(merged, text)
+
+    @pytest.mark.parametrize(
+        ("text", "labels", "expected_words"),
+        [
+            # One surname per line.
+            (
+                "Smith\nJones",
+                [("Smith", "last_name"), ("Jones", "last_name")],
+                ["Smith", "Jones"],
+            ),
+            # A line break next to a connective is still a line break.
+            (
+                "Smith,\nJones",
+                [("Smith", "last_name"), ("Jones", "last_name")],
+                ["Smith", "Jones"],
+            ),
+            # The initial rule does not reach across a line break either.
+            (
+                "John\nA. Smith",
+                [("John", "first_name"), ("Smith", "last_name")],
+                ["John", "Smith"],
+            ),
+            (
+                "John A.\nSmith",
+                [("John", "first_name"), ("Smith", "last_name")],
+                ["John", "Smith"],
+            ),
+            # One city per line.
+            (
+                "Springfield\nBoston",
+                [("Springfield", "city"), ("Boston", "city")],
+                ["Springfield", "Boston"],
+            ),
+        ],
+    )
+    def test_no_gap_rule_joins_spans_across_a_line_break(
+        self, text, labels, expected_words
+    ):
+        entities = _spans(text, labels)
+
+        merged = merge_adjacent_identifier_spans(entities, text)
+
+        assert [e["word"] for e in merged] == expected_words
+        assert all("adjacent_span_merge" not in e for e in merged)
+        _assert_offsets_match_text(merged, text)
+
+    @pytest.mark.parametrize(
+        ("text", "labels", "expected_word"),
+        [
+            # The full stop of a middle initial is not a sentence end.
+            (
+                "Seen by Maria J. Delgado-Ruiz today.",
+                [("Maria", "first_name"), ("Delgado-Ruiz", "last_name")],
+                "Maria J. Delgado-Ruiz",
+            ),
+            # The initial is inside the first fragment and its full stop is not.
+            (
+                "Seen by Maria J. Delgado-Ruiz today.",
+                [("Maria J", "first_name"), ("Delgado-Ruiz", "last_name")],
+                "Maria J. Delgado-Ruiz",
+            ),
+            # A leading initial.
+            (
+                "Seen by J. Smith today.",
+                [("J", "first_name"), ("Smith", "last_name")],
+                "J. Smith",
+            ),
+            # A full stop with no whitespace after it does not end a sentence.
+            (
+                "Signed maria.lopez today.",
+                [("maria", "first_name"), ("lopez", "last_name")],
+                "maria.lopez",
+            ),
+        ],
+    )
+    def test_full_stop_of_an_initial_is_not_a_sentence_end(
+        self, text, labels, expected_word
+    ):
+        entities = _spans(text, labels)
+
+        merged = merge_adjacent_identifier_spans(entities, text)
+
+        assert [e["word"] for e in merged] == [expected_word]
+        assert merged[0]["adjacent_span_merge"] == {"family": "name", "fragments": 2}
+        _assert_offsets_match_text(merged, text)
+
+    @pytest.mark.parametrize(
+        ("text", "left", "right", "same_sentence"),
+        [
+            ("Seen by John. Mary came later.", "John", "Mary", False),
+            ("Referred by Smith. Jones will follow up.", "Smith", "Jones", False),
+            ("seen by john. mary came later", "john", "mary", False),
+            ("Seen by John.  Mary came later.", "John", "Mary", False),
+            ("Seen by Dr Lee. Kim came later.", "Lee", "Kim", False),
+            ("Is this John? Mary came later.", "John", "Mary", False),
+            ("Call John! Mary came later.", "John", "Mary", False),
+            (
+                "Discharged to Springfield. Boston clinic to follow.",
+                "Springfield",
+                "Boston",
+                False,
+            ),
+            ("Seen by Maria J. Delgado-Ruiz today.", "Maria", "Delgado-Ruiz", True),
+            ("Seen by J. Smith today.", "J", "Smith", True),
+            ("Signed maria.lopez today.", "maria", "lopez", True),
+        ],
+    )
+    def test_sentence_stop_agrees_with_the_sentence_segmenter(
+        self, text, left, right, same_sentence
+    ):
+        """The local rule and ``segment_text`` agree on every case above."""
+        from openmed.core.pii_entity_merger import _gap_has_line_or_sentence_boundary
+        from openmed.processing.sentences import segment_text
+
+        left_end = text.index(left) + len(left)
+        right_start = text.index(right, left_end)
+        sentence_starts = {span.start for span in segment_text(text)}
+        segmenter_says_same = not any(
+            left_end <= start <= right_start for start in sentence_starts
+        )
+
+        assert segmenter_says_same is same_sentence
+        assert (
+            _gap_has_line_or_sentence_boundary(text, left_end, right_start)
+            is not same_sentence
+        )
+
+    @pytest.mark.parametrize(
+        "mark",
+        [
+            "!",
+            "?",
+            "\N{HORIZONTAL ELLIPSIS}",
+            "\N{IDEOGRAPHIC FULL STOP}",
+            "\N{HALFWIDTH IDEOGRAPHIC FULL STOP}",
+            "\N{FULLWIDTH EXCLAMATION MARK}",
+            "\N{FULLWIDTH QUESTION MARK}",
+            "\N{DEVANAGARI DANDA}",
+            "\N{DEVANAGARI DOUBLE DANDA}",
+        ],
+    )
+    def test_every_sentence_end_mark_is_a_hard_stop(self, mark):
+        """The stop itself sees each mark; it does not rely on the gap rules."""
+        from openmed.core.pii_entity_merger import _gap_has_line_or_sentence_boundary
+
+        for gap in (mark, f"{mark} ", f" {mark} "):
+            text = f"John{gap}Mary"
+            entities = _spans(text, [("John", "first_name"), ("Mary", "first_name")])
+
+            assert _gap_has_line_or_sentence_boundary(text, 4, 4 + len(gap))
+            merged = merge_adjacent_identifier_spans(entities, text)
+            assert [e["word"] for e in merged] == ["John", "Mary"]
+
+    @pytest.mark.parametrize(
+        ("text", "labels", "expected_words"),
+        [
+            # A title is not part of the name family.
+            (
+                "Dr Smith reviewed the film.",
+                [("Dr", "occupation"), ("Smith", "last_name")],
+                ["Dr", "Smith"],
+            ),
+            # A name next to a city is not an address.
+            (
+                "Smith, Boston",
+                [("Smith", "last_name"), ("Boston", "city")],
+                ["Smith", "Boston"],
+            ),
+            # Two connectives or a long gap are not bridged.
+            (
+                "Smith -- Jones",
+                [("Smith", "last_name"), ("Jones", "last_name")],
+                ["Smith", "Jones"],
+            ),
+            (
+                "Smith      Jones",
+                [("Smith", "last_name"), ("Jones", "last_name")],
+                ["Smith", "Jones"],
+            ),
+            # Only a single capitalised initial bridges name fragments.
+            (
+                "Maria de Delgado",
+                [("Maria", "first_name"), ("Delgado", "last_name")],
+                ["Maria", "Delgado"],
+            ),
+        ],
+    )
+    def test_non_adjacent_or_mixed_family_spans_are_left_alone(
+        self, text, labels, expected_words
+    ):
+        entities = []
+        seen = {}
+        for surface, label in labels:
+            entities.append(
+                _span(text, surface, label, occurrence=seen.get(surface, 0))
+            )
+            seen[surface] = seen.get(surface, 0) + 1
+
+        merged = merge_adjacent_identifier_spans(entities, text)
+
+        assert [e["word"] for e in merged] == expected_words
+        assert all("adjacent_span_merge" not in e for e in merged)
+
+    def test_people_joined_by_a_word_become_separate_whole_names(self):
+        text = "Consulted John Smith and Mary Jones."
+        entities = [
+            _span(text, "John", "first_name"),
+            _span(text, "Smith", "last_name"),
+            _span(text, "Mary", "first_name"),
+            _span(text, "Jones", "last_name"),
+        ]
+
+        merged = merge_adjacent_identifier_spans(entities, text)
+
+        assert [e["word"] for e in merged] == ["John Smith", "Mary Jones"]
+        assert all(e["adjacent_span_merge"]["fragments"] == 2 for e in merged)
+
+    def test_semantic_unit_merging_leaves_adjacent_fragments_apart(self):
+        text = "Patient Imani Underhill, DOB 01/15/1970"
+        entities = [
+            _span(text, "Imani", "first_name", 1.0),
+            _span(text, "Underhill", "last_name", 1.0),
+            _span(text, "01/15/1970", "date_of_birth", 0.9),
+        ]
+
+        merged = merge_entities_with_semantic_units(
+            entities, text, prefer_model_labels=True
+        )
+
+        assert [(e["word"], e["start"], e["end"]) for e in merged] == [
+            ("Imani", 8, 13),
+            ("Underhill", 14, 23),
+            ("01/15/1970", 29, 39),
+        ]
+        assert all("adjacent_span_merge" not in e for e in merged)
+
+    @pytest.mark.parametrize(
+        ("text", "merge_kwargs"),
+        [
+            # A semantic unit (the date) is found and merged first.
+            ("Patient Imani Underhill, DOB 01/15/1970", {}),
+            # No semantic unit in the text.
+            ("Patient Imani Underhill was seen today.", {}),
+            # Semantic patterns switched off.
+            (
+                "Patient Imani Underhill was seen today.",
+                {"use_semantic_patterns": False},
+            ),
+            # The India route runs its own bridge before this step.
+            (
+                "Patient Imani Underhill was seen today.",
+                {"use_semantic_patterns": False, "india_clinical": True},
+            ),
+        ],
+    )
+    def test_fragments_join_only_in_the_separate_adjacent_step(
+        self, text, merge_kwargs
+    ):
+        """The adjacent step runs on the output of semantic unit merging."""
+        entities = [
+            _span(text, "Imani", "first_name", 1.0),
+            _span(text, "Underhill", "last_name", 1.0),
+        ]
+
+        semantic = merge_entities_with_semantic_units(
+            entities, text, prefer_model_labels=True, **merge_kwargs
+        )
+        joined = merge_adjacent_identifier_spans(semantic, text)
+
+        # The date pattern adds its own span after the name in the first case.
+        assert [e["word"] for e in semantic[:2]] == ["Imani", "Underhill"]
+        assert len(joined) == len(semantic) - 1
+        assert (joined[0]["word"], joined[0]["start"], joined[0]["end"]) == (
+            "Imani Underhill",
+            8,
+            23,
+        )
+        assert joined[0]["adjacent_span_merge"] == {
+            "family": "name",
+            "fragments": 2,
+        }
+
+    def test_adjacent_step_after_semantic_units_stops_at_boundaries(self):
+        text = "Seen by John. Mary came later.\nSmith\nJones, DOB 01/15/1970"
+        entities = _spans(
+            text,
+            [
+                ("John", "first_name"),
+                ("Mary", "first_name"),
+                ("Smith", "last_name"),
+                ("Jones", "last_name"),
+                ("01/15/1970", "date_of_birth"),
+            ],
+        )
+
+        merged = merge_adjacent_identifier_spans(
+            merge_entities_with_semantic_units(
+                entities, text, prefer_model_labels=True
+            ),
+            text,
+        )
+
+        assert [e["word"] for e in merged] == [
+            "John",
+            "Mary",
+            "Smith",
+            "Jones",
+            "01/15/1970",
+        ]
+        assert all("adjacent_span_merge" not in e for e in merged)
+        _assert_offsets_match_text(merged, text)
+
+    def test_adjacent_merge_never_changes_the_policy_action_of_a_fragment(self):
+        """Every family maps to one action per bundled profile, by construction."""
+        from openmed.core.policy import CANONICAL_POLICY_NAMES, load_policy
+
+        for policy_name in CANONICAL_POLICY_NAMES:
+            profile = load_policy(policy_name)
+            for family, labels in ADJACENT_SPAN_FAMILIES.items():
+                actions = {label: profile.action_for(label) for label in labels}
+                assert len(set(actions.values())) == 1, (policy_name, family, actions)
+
+    @pytest.mark.parametrize(
+        ("source_gap", "joined"),
+        [
+            (" ", True),
+            ("   ", True),
+            ("      ", False),
+            ("\t", True),
+            ("\t\t\t\t\t", False),
+            ("\n", False),
+            ("\r\n", False),
+            ("\n\n", False),
+            (" \n ", False),
+            ("\N{LINE SEPARATOR}", False),
+        ],
+    )
+    def test_gap_of_normalized_spans_is_read_from_the_source_text(
+        self, source_gap, joined
+    ):
+        """A collapsed whitespace run is judged by what the source really holds."""
+        from openmed.core.pii_entity_merger import _adjacent_span_groups
+
+        source = f"Seen by Maria{source_gap}Delgado today."
+        normalized, to_source_offsets = _collapse_whitespace(source)
+        assert normalized == "Seen by Maria Delgado today."
+        entities = _spans(
+            normalized, [("Maria", "first_name"), ("Delgado", "last_name")]
+        )
+
+        groups = _adjacent_span_groups(
+            entities,
+            normalized,
+            source_text=source,
+            to_source_offsets=to_source_offsets,
+        )
+
+        if joined:
+            assert [group.members for group in groups] == [(0, 1)]
+            # The union stays in the coordinates of the normalized text.
+            assert groups[0].entity["word"] == "Maria Delgado"
+            assert (groups[0].entity["start"], groups[0].entity["end"]) == (8, 21)
+        else:
+            assert [group.members for group in groups] == [(0,), (1,)]
+            assert [group.entity["word"] for group in groups] == ["Maria", "Delgado"]
+        # Without the source text the same spans always look adjacent.
+        assert len(merge_adjacent_identifier_spans(entities, normalized)) == 1
+
+    def test_span_that_overlaps_another_span_is_not_merged(self):
+        """A union must not overlap a span that is not one of its fragments."""
+        text = "Seen by Maria Delgado today."
+        fragments = _spans(text, [("Maria", "first_name"), ("Delgado", "last_name")])
+        duplicate = _span(text, "Delgado", "ssn", 0.99)
+        partial = {
+            "entity_type": "organization",
+            "score": 0.8,
+            "start": text.index("ria"),
+            "end": text.index("Delgado") + 3,
+            "word": "ria Del",
+        }
+
+        for other in (duplicate, partial):
+            merged = merge_adjacent_identifier_spans([*fragments, other], text)
+
+            assert len(merged) == 3
+            assert all("adjacent_span_merge" not in entity for entity in merged)
+
+        assert len(merge_adjacent_identifier_spans(fragments, text)) == 1
+
+    def test_caller_can_veto_a_pair_that_the_gap_rules_accept(self):
+        from openmed.core.pii_entity_merger import _adjacent_span_groups
+
+        text = "Moved to Springfield, IL 62704 last year."
+        entities = _spans(
+            text, [("Springfield", "city"), ("IL", "state"), ("62704", "postcode")]
+        )
+
+        def never_join_a_postcode(left, right):
+            return "postcode" not in (left["entity_type"], right["entity_type"])
+
+        groups = _adjacent_span_groups(entities, text, can_join=never_join_a_postcode)
+
+        assert [group.members for group in groups] == [(0, 1), (2,)]
+        assert [group.entity["word"] for group in groups] == [
+            "Springfield, IL",
+            "62704",
+        ]
+
+    def test_group_records_its_members_and_the_fragment_whose_label_it_keeps(self):
+        from openmed.core.pii_entity_merger import _adjacent_span_groups
+
+        text = "Moved to Springfield, IL 62704 last year."
+        # Deliberately not in offset order.
+        entities = [
+            _span(text, "62704", "postcode", 0.99),
+            _span(text, "Springfield", "city", 0.90),
+            _span(text, "IL", "state", 0.95),
+        ]
+
+        groups = _adjacent_span_groups(entities, text)
+
+        assert len(groups) == 1
+        assert groups[0].members == (1, 2, 0)
+        assert groups[0].winner == 0
+        assert groups[0].entity["entity_type"] == "postcode"
+        assert groups[0].entity["adjacent_span_merge"] == {
+            "family": "geographic_subdivision",
+            "fragments": 3,
+        }
+
+
+def _collapse_whitespace(source):
+    """Collapse whitespace runs like pipeline stage 1 and map offsets back."""
+    normalized = []
+    source_spans = []
+    for match in re.finditer(r"\s+|\S", source):
+        normalized.append(" " if match.group().isspace() else match.group())
+        source_spans.append(match.span())
+
+    def to_source_offsets(start, end):
+        covered = source_spans[start:end]
+        return covered[0][0], covered[-1][1]
+
+    return "".join(normalized), to_source_offsets

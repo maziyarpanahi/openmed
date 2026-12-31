@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add an opt-in `merge_adjacent_spans` option to `extract_pii()`,
+  `deidentify()`, their async wrappers and `Pipeline` that joins adjacent
+  same-family identifier fragments (`first_name` + `last_name`,
+  `street_address` fragments, `city` + `state` + `postcode`) into one span,
+  so a name or address is reported and redacted whole: an untagged middle
+  initial no longer stays in the output between two masked fragments, and
+  `replace` draws one surrogate for a joined name. It is off by default, runs
+  as the last step on the detected spans, stays within one policy class, and
+  never joins across a line break or a sentence end of the source text
+  (#4152).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
