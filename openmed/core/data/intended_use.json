@@ -1159,6 +1159,7 @@
       "schema_version": "1.0.0"
     },
     "entry_points": [
+      "openmed.multimodal.vision.providers.mlx_provider.MLXVLMProvider.infer",
       "openmed.multimodal.vision.providers.smolvlm.SmolVLMProvider.infer"
     ]
   },

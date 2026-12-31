@@ -1,4 +1,4 @@
-"""Content-addressed local assets for the bounded SmolVLM reference adapter."""
+"""Content-addressed local assets for allowlisted local mlx-vlm architectures."""
 
 from __future__ import annotations
 
@@ -8,23 +8,12 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .architectures import vlm_architecture
 from .base import VLMContractError
 
-_REQUIRED = frozenset(
-    {
-        "config.json",
-        "preprocessor_config.json",
-        "processor_config.json",
-        "tokenizer.json",
-        "tokenizer_config.json",
-        "chat_template.json",
-        "special_tokens_map.json",
-        "model.safetensors",
-    }
-)
-_OPTIONAL = frozenset(
-    {"added_tokens.json", "merges.txt", "vocab.json", "model.safetensors.index.json"}
-)
+_DEFAULT_ARCHITECTURE = "smolvlm"
+_REQUIRED = vlm_architecture(_DEFAULT_ARCHITECTURE).required_files
+_OPTIONAL = vlm_architecture(_DEFAULT_ARCHITECTURE).optional_files
 
 
 def _canonical(value: object) -> bytes:
@@ -40,15 +29,22 @@ class LocalVLMAssets:
         revision: Immutable source commit, or a SHA-256 for a local conversion.
         license_metadata: Local model card/license snapshot, hashed without interpreting
             terms. The caller is responsible for permission to use the weights.
+        architecture: Declared mlx-vlm ``model_type`` from the pinned allowlist in
+            :mod:`openmed.multimodal.vision.providers.architectures`. It must
+            equal the checkpoint's own ``model_type``; the default keeps the
+            SmolVLM reference behaviour.
 
     Only a single safetensors checkpoint and declarative processor files are supported.
     Extra executable/configuration files are rejected. The directory must remain
     immutable during loading; this is not a sandbox for hostile concurrent writers.
+    The architecture names the digest domain, so identities and any qualification
+    bound to them never carry over between architectures.
     """
 
     directory: Path = field(repr=False)
     revision: str
     license_metadata: bytes = field(repr=False)
+    architecture: str = _DEFAULT_ARCHITECTURE
     file_digests: tuple[tuple[str, str], ...] = field(init=False)
     model_digest: str = field(init=False)
     preprocessing_digest: str = field(init=False)
@@ -57,6 +53,10 @@ class LocalVLMAssets:
     def __post_init__(self) -> None:
         failed = False
         try:
+            spec = vlm_architecture(self.architecture)
+            # The domain names the architecture; for SmolVLM it reproduces the
+            # original identities, so recorded reference digests stay valid.
+            domain = f"openmed.{spec.model_type}"
             if (
                 not isinstance(self.directory, Path)
                 or not self.directory.is_dir()
@@ -68,21 +68,10 @@ class LocalVLMAssets:
                 raise ValueError
             directory = self.directory.resolve(strict=True)
             names = {p.name for p in directory.iterdir()}
-            allowed = (
-                _REQUIRED
-                | _OPTIONAL
-                | {
-                    "README.md",
-                    "LICENSE",
-                    "LICENSE.txt",
-                    "hub-metadata.json",
-                    ".gitattributes",
-                }
-            )
-            if not _REQUIRED <= names or names - allowed:
+            if not spec.required_files <= names or names - spec.permitted_files:
                 raise ValueError
             digests = []
-            for name in sorted(names & (_REQUIRED | _OPTIONAL)):
+            for name in sorted(names & spec.hashed_files):
                 path = directory / name
                 # Materialize Hub snapshots before use; do not follow asset symlinks.
                 if path.is_symlink() or not path.is_file():
@@ -100,11 +89,10 @@ class LocalVLMAssets:
                         digest.update(chunk)
                 digests.append((name, digest.hexdigest()))
                 if name.endswith(".json"):
-                    config = json.loads(path.read_bytes())
-                    if type(config) is not dict or "auto_map" in config:
-                        raise ValueError
+                    # Remote code, foreign model types and undeclared classes.
+                    spec.admit_declarations(name, json.loads(path.read_bytes()))
             config = json.loads((directory / "config.json").read_bytes())
-            if config.get("model_type") != "smolvlm":
+            if config.get("model_type") != spec.model_type:
                 raise ValueError
             # Version one qualifies the unquantized reference; converted weights
             # need their own profile and measured quality/privacy evidence.
@@ -120,7 +108,7 @@ class LocalVLMAssets:
                 hashlib.sha256(
                     _canonical(
                         [
-                            "openmed.smolvlm.assets.v1",
+                            f"{domain}.assets.v1",
                             self.revision,
                             license_digest,
                             digests,
@@ -137,7 +125,7 @@ class LocalVLMAssets:
                 hashlib.sha256(
                     _canonical(
                         [
-                            "openmed.smolvlm.preprocess.v1",
+                            f"{domain}.preprocess.v1",
                             "opaque-rgb-no-exif",
                             preprocessing,
                         ]
@@ -151,7 +139,12 @@ class LocalVLMAssets:
 
     def verify_current(self) -> None:
         """Rehash assets before loading; reject a changed checkpoint or processor."""
-        current = LocalVLMAssets(self.directory, self.revision, self.license_metadata)
+        current = LocalVLMAssets(
+            self.directory,
+            self.revision,
+            self.license_metadata,
+            architecture=self.architecture,
+        )
         if current.file_digests != self.file_digests:
             raise VLMContractError("local VLM assets changed")
 
@@ -159,7 +152,8 @@ class LocalVLMAssets:
         """Return digest-only provenance; no local paths or license text."""
         return _canonical(
             {
-                "schema_version": "openmed.smolvlm.assets.v1",
+                "schema_version": f"openmed.{self.architecture}.assets.v1",
+                "architecture": self.architecture,
                 "revision": self.revision,
                 "model_digest": self.model_digest,
                 "preprocessing_digest": self.preprocessing_digest,
