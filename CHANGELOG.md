@@ -63,6 +63,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   adjudication coverage, no contradicting citation, and claim support and
   citation precision at regulatory-tier thresholds). Missing adjudication
   fails closed, and reports carry counts and rates only (#4992).
+- Gate generative extraction and summaries on severity-weighted omissions.
+  `openmed.eval.generative_gate.evaluate_generative_omissions()` checks
+  caller-annotated truth (required schema fields and source facts by class)
+  against the released claims of each envelope. It feeds the existing
+  non-compensable summary omission budgets, so one omitted mandatory class
+  fails even when every other class is complete. Reports use opaque class
+  identifiers and counts only. `evaluate_generative_gate()` runs the citation
+  and omission checks together for one capability (#4993).
 
 ## [4.3.0] - 2026-12-29
 
