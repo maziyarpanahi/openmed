@@ -438,6 +438,43 @@ export type {
 } from "./bundle-cache";
 
 export {
+  GENERATION_ABSTENTION_CODES,
+  GENERATION_ERROR_CODES,
+  GENERATION_FINISH_REASONS,
+  GENERATION_LIMITS,
+  GENERATION_RELEASE_POLICIES,
+  GENERATION_RESULT_SCHEMA,
+  GENERATION_ROLES,
+  GENERATIVE_BACKENDS,
+  GenerationContractError,
+  GenerationDelta,
+  GenerationFinal,
+  GenerationRequest,
+  GenerationResult,
+  GenerativeRuntimeMetadata,
+  abortFinishReason,
+  collectGenerationResult,
+} from "./generative/runtime";
+export type {
+  FinishReason,
+  GenerationAbstentionCode,
+  GenerationErrorCode,
+  GenerationEvent,
+  GenerationMessage,
+  GenerationOptions,
+  GenerationRequestInit,
+  GenerationResultInit,
+  GenerativeBackend,
+  GenerativeRuntime,
+  GenerativeRuntimeMetadataInit,
+  GenerationRole,
+  ReleasePolicy,
+  StoppedFinishReason,
+} from "./generative/runtime";
+export { FakeGenerativeRuntime } from "./generative/fake";
+export type { FakeGenerationEnding, FakeGenerativeRuntimeOptions } from "./generative/fake";
+
+export {
   BUDGET_LADDER,
   CPU_ARCHITECTURES,
   DEVICE_CAPABILITIES_SCHEMA,
