@@ -651,6 +651,47 @@ prompt, rounded up, plus 32 template tokens, plus the request's
 `context_exceeded` instead of truncating the source. Split long sources and
 generate per chunk instead.
 
+### Choosing a runtime on the device
+
+`OpenMedGenerativeRuntimeResolver` picks one on-device runtime: Apple
+Foundation Models first, then MLX runtimes the app has already provisioned, in
+the order given. It never downloads a model and never calls a network service.
+
+```swift
+let resolver = OpenMedGenerativeRuntimeResolver(
+    language: "en",
+    mlxRuntimes: [.maple(modelDirectory: mapleDirectory)]
+)
+let resolution = await resolver.resolve()
+auditLog.append(resolution.record.description)  // codes only
+let runtime = try resolution.requireRuntime()   // throws runtime_unavailable
+```
+
+- Foundation Models is selected only when `OpenMedFoundationModelsAvailability`
+  reports it available for the language.
+- An MLX runtime is selected only when MLX can run in the process (never on the
+  iOS Simulator or an Intel Mac), its directory is a local file URL that passes
+  the runtime's readiness check (`OpenMedMaple.isModelDirectoryReady` for
+  Maple), and it loads. Other MLX models, such as an LFM2 export, are added with
+  `OpenMedProvisionedMLXRuntime(runtimeID:modelDirectory:isReady:load:)`.
+- When nothing qualifies, `requireRuntime()` throws
+  `OpenMedGenerativeRuntimeResolverError.runtimeUnavailable`. Download UX
+  belongs to the model catalog and cache APIs, not to the resolver.
+- `resolution.record` (`OpenMedGenerativeRuntimeSelectionRecord`, `Codable`)
+  holds the selected runtime identifier and a skip reason for every other
+  runtime:
+
+| Skip reason | Meaning |
+| --- | --- |
+| `device_not_eligible`, `apple_intelligence_not_enabled`, `model_not_ready`, `unsupported_language`, `framework_unavailable` | Foundation Models availability |
+| `mlx_unsupported_platform` | MLX cannot run in this process |
+| `model_directory_not_ready` | The MLX directory is not a complete local directory |
+| `load_failed` | Loading failed; the error is dropped |
+| `lower_priority` | An earlier runtime was selected, so this one was not tried |
+
+Runtime identifiers are controlled values (lowercase letters, digits, `.`, `_`,
+`-`), so the record never carries paths or caller text.
+
 ## Quick Start: CoreML
 
 CoreML is still supported and remains the right path when you already have an Apple model bundle or need a non-MLX fallback.
@@ -1512,7 +1553,7 @@ path, to a role-based case.
 | `PlatformModelError` | `noCompatibleModel(OpenMedApplePlatform)`, `invalidInputShape`, `sequenceTooLong(actual:maximum:)`. |
 | `OpenMedModelCatalogError` | `resourceMissing`, `invalidEncoding`, `invalidEntry(line:)` (a 1-based line number, never the row). |
 | `EDFError`, `OpenMedAECGError`, `BigTiffPreflightError` | A fixed snake_case `code`, `reasonCode` or `category`. |
-| String-backed refusals | The raw value is the code: `AgentGovernanceError`, `AmbientAudioCaptureError`, `AmbientSessionError`, `AudioSampleConversionError`, `ClinicalBriefError`, `ClinicalBriefFHIRDocumentError`, `MultimodalAbstentionRecordError`, `MultimodalContractRefusal`, `MultimodalReviewError`, `OpenMedClinicalContextError`, `OpenMedGenerativeRuntimeError`, `OpenMedFoundationModelsRuntimeError`, `OpenMedTaskPackError`, `PreprocessingConformanceError`, `ReviewAdmissionRefusal`, `StreamingSpeechError`, `TranscriptLanguageError`. `SpeechEndpointError` and `MultimodalThermalError` cases have no payload. |
+| String-backed refusals | The raw value is the code: `AgentGovernanceError`, `AmbientAudioCaptureError`, `AmbientSessionError`, `AudioSampleConversionError`, `ClinicalBriefError`, `ClinicalBriefFHIRDocumentError`, `MultimodalAbstentionRecordError`, `MultimodalContractRefusal`, `MultimodalReviewError`, `OpenMedClinicalContextError`, `OpenMedGenerativeRuntimeError`, `OpenMedGenerativeRuntimeResolverError`, `OpenMedFoundationModelsRuntimeError`, `OpenMedTaskPackError`, `PreprocessingConformanceError`, `ReviewAdmissionRefusal`, `StreamingSpeechError`, `TranscriptLanguageError`. `SpeechEndpointError` and `MultimodalThermalError` cases have no payload. |
 
 Internal MLX errors follow the same rule and surface through the public
 loaders: a Privacy Filter unknown token reports `unknownToken(index:)`, the

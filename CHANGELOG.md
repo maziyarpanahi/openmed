@@ -59,6 +59,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `visibleAfterReasoning`; cancellation yields `cancelled`; `release()` unloads
   the model. `complete(_:onFinalAnswerChunk:)` keeps its behavior, except that a
   cancelled generation now throws instead of parsing partial text (#5015).
+- OpenMedKit adds `OpenMedGenerativeRuntimeResolver`, which selects Apple
+  Foundation Models when it is available and otherwise the first
+  caller-provisioned local MLX runtime (Maple, or any other MLX model such as
+  LFM2) whose directory is ready. It never downloads or calls the network,
+  never selects MLX on the iOS Simulator, returns `runtime_unavailable` when
+  nothing qualifies, and records a value-free skip reason for every other
+  runtime (#5016).
 
 ## [4.3.0] - 2026-12-29
 
