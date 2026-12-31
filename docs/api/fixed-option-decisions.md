@@ -572,6 +572,148 @@ floors on the supplied files. It is not clinical validation, the defaults are
 tooling defaults rather than clinical requirements, and every decision still
 requires human review.
 
+## Documentation-completeness question sets
+
+`openmed.structured.decision_question_sets` ships versioned question sets as
+data files, so a set can be reviewed once, qualified once and compared across
+backends. The first set, `clinical_documentation_v1`
+(`openmed.clinical_documentation` version `1.0.0`), asks whether a clinical
+note documents seven items. Every question is `fixed_choice`, and every option
+describes documentation state only:
+
+| Question | Options |
+| --- | --- |
+| `allergy_list` | allergy list documented; no known allergies documented; allergy list not documented |
+| `medication_list` | medication list documented; no current medications documented; medication list not documented |
+| `smoking_status` | smoking status stated; smoking status not stated |
+| `alcohol_use` | alcohol use stated; alcohol use not stated |
+| `reason_for_visit` | reason for visit stated; reason for visit not stated |
+| `vital_signs` | vital signs recorded; vital signs not recorded |
+| `follow_up_plan` | follow-up plan stated; follow-up plan not stated |
+
+The options name the question themselves and the set has no instructions, so
+every backend can score it: request-aware backends, and encoder or
+cross-encoder scorers that see only the text and the options.
+
+Each set file carries:
+
+- an intended-use record: documentation completeness review, tier
+  `assistive_review`, clinician review, and excluded uses `diagnosis`,
+  `treatment_selection` and `autonomous_action`;
+- a `content_digest` over every other field, so changing any wording, option,
+  order, title, version or intended-use field changes the digest;
+- a `clinician_review` record of the exact digest a clinician reviewed.
+
+A set loads only when a clinician review covers its digest. The bundled file
+does not record a review yet, so `load_question_set()` refuses with
+`clinician_review_missing`. A deploying site records its own review, keyed by
+an opaque reference that names no person, and passes it in:
+
+```python
+from openmed.structured.decision_question_sets import (
+    ClinicianReviewRecord,
+    load_question_set,
+    read_question_set_digest,
+)
+
+digest = read_question_set_digest("clinical_documentation_v1")  # what to review
+question_set = load_question_set(
+    "clinical_documentation_v1",
+    clinician_review=ClinicianReviewRecord(
+        reviewed_digest=digest,
+        review_ref="site-review-0001",
+        reviewed_on="2026-12-31",
+    ),
+)
+```
+
+A review of another digest is refused with `clinician_review_mismatch`. The
+loader also lints every question identifier, option, description and
+instruction against the versioned term list `wording_terms_v1.json`:
+diagnostic terms (such as "condition", "diagnosis" or "does the patient
+have"), directive terms (such as "start", "order" or "recommend") and digits.
+Any match refuses the set with `wording_lint_failed`.
+`lint_question_wording(questions)` returns value-free findings (question ID,
+field, position, category and the matched list entry) for drafting your own
+sets.
+
+No calibration profile ships with a set. Qualify a backend for the set first.
+Pass `question_set=` to `qualify_decision_backend`, with JSONL lines that map
+every question to its expected option:
+
+```json
+{"id": "case-001", "input_text": "Synthetic note text.", "expected": {"allergy_list": "allergy list documented", "medication_list": "medication list not documented", "smoking_status": "smoking status stated", "alcohol_use": "alcohol use not stated", "reason_for_visit": "reason for visit stated", "vital_signs": "vital signs recorded", "follow_up_plan": "follow-up plan not stated"}}
+```
+
+```python
+from openmed.eval.decision_qualification import qualify_decision_backend
+
+report = qualify_decision_backend(
+    backend,
+    development="/private/decisions/documentation-dev.jsonl",
+    evaluation="/private/decisions/documentation-eval.jsonl",
+    calibration_id="site.documentation",
+    question_set=question_set,
+)
+```
+
+One threshold pair is fit for the whole set on the development file, then
+frozen. The report's `questions` field lists, per question:
+
+- the definition digest;
+- development and evaluation coverage, accuracy, abstention rate and state
+  counts;
+- per-option support and recall, keyed by option digest.
+
+The backend qualifies only when every question meets the accuracy, coverage
+and option-support floors on its own. One question below a floor fails the
+run, with a reason such as
+`evaluation_accuracy_floor_unmet_question_smoking_status`. The emitted profile,
+`site.documentation.question_set`, records the set's content digest as its
+`in_domain_digest` and the method `question_set_development_max_coverage`.
+The report holds no note text, option wording, record IDs or paths.
+
+`run_question_set` refuses any other profile before the backend sees the
+note. The synthetic default profile is refused with
+`default_calibration_refused`. A profile qualified on another digest, or by
+another method, is refused with `calibration_not_qualified_for_set`:
+
+```python
+from openmed.structured.decision_question_sets import (
+    documentation_checks,
+    run_question_set,
+)
+
+(profile,) = report.profiles().values()
+result = run_question_set(
+    question_set, note_text, backend=backend, calibration_profile=profile
+)
+checks = documentation_checks(
+    result,
+    source_span={"start": 0, "end": len(note_text)},
+    question_set=question_set,
+)
+for suggestion in checks.suggestions:
+    print(suggestion.suggestion["question_id"], suggestion.suggestion["documentation_state"])
+for item in checks.needs_review:
+    print(item["question_id"], item["state"], item["code"])
+```
+
+`documentation_checks` wraps each answered question in a `GuardedSuggestion`
+through `build_guarded_suggestion`. Each suggestion carries:
+
+- the mandatory decision-support disclaimer;
+- `requires_clinician_review` true and `autonomous_decision` false;
+- the question's confidence;
+- the source span reduced to its offsets;
+- provenance with the backend, calibration ID and set digest.
+
+Abstained, failed and unanswered questions produce no suggestion and are
+listed in `needs_review` with their state and code. Nothing here edits a
+note, files a documentation query or triggers an order. A clinician reviews
+every answer before anyone acts on it. The set is English only, and it checks
+whether something is written down, never whether it is clinically right.
+
 ## Shadow a challenger backend
 
 `ShadowDecisionRunner` in `openmed.structured.decision_shadow` scores a

@@ -34,6 +34,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   declared tolerance; `openmed-decision-onnx.json` records file digests, the
   fixture digest and parity counts, and a mismatch deletes the graph and
   raises `decision_parity_failed` (#5042).
+- `openmed.structured.decision_question_sets` ships the versioned
+  `clinical_documentation_v1` question set: seven `fixed_choice` questions
+  whose options describe documentation state only, with an `assistive_review`
+  intended-use record and a content digest. A set loads only with a clinician
+  review of its exact digest (the bundled file records none yet) and wording
+  that passes a versioned diagnostic and directive term lint.
+  `qualify_decision_backend(question_set=...)` fits one profile for the set
+  and fails when any question misses its floors; `run_question_set` refuses the
+  synthetic default profile and profiles qualified on another digest; and
+  `documentation_checks` wraps answered questions in guarded suggestions and
+  lists the rest for review. No calibration profile ships (#5054).
 
 ## [4.3.0] - 2026-12-29
 

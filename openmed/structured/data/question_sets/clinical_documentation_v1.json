@@ -1,0 +1,93 @@
+{
+  "format": "openmed.decision_question_set",
+  "format_version": "1.0.0",
+  "set_id": "openmed.clinical_documentation",
+  "version": "1.0.0",
+  "title": "Clinical note documentation completeness",
+  "decision_schema_version": "1.1.0",
+  "intended_use": {
+    "schema_version": "1.0.0",
+    "regulatory_tier": "assistive_review",
+    "purpose": "verification",
+    "intended_users": [
+      "clinician",
+      "reviewer"
+    ],
+    "excluded_uses": [
+      "autonomous_action",
+      "diagnosis",
+      "treatment_selection"
+    ],
+    "input_modalities": [
+      "text"
+    ],
+    "languages": [
+      "en"
+    ],
+    "human_oversight": "clinician_review",
+    "autonomous_clinical_action": false,
+    "summary": "Documentation completeness review of clinical note text"
+  },
+  "questions": [
+    {
+      "question_id": "allergy_list",
+      "mode": "fixed_choice",
+      "options": [
+        "allergy list documented",
+        "no known allergies documented",
+        "allergy list not documented"
+      ]
+    },
+    {
+      "question_id": "medication_list",
+      "mode": "fixed_choice",
+      "options": [
+        "medication list documented",
+        "no current medications documented",
+        "medication list not documented"
+      ]
+    },
+    {
+      "question_id": "smoking_status",
+      "mode": "fixed_choice",
+      "options": [
+        "smoking status stated",
+        "smoking status not stated"
+      ]
+    },
+    {
+      "question_id": "alcohol_use",
+      "mode": "fixed_choice",
+      "options": [
+        "alcohol use stated",
+        "alcohol use not stated"
+      ]
+    },
+    {
+      "question_id": "reason_for_visit",
+      "mode": "fixed_choice",
+      "options": [
+        "reason for visit stated",
+        "reason for visit not stated"
+      ]
+    },
+    {
+      "question_id": "vital_signs",
+      "mode": "fixed_choice",
+      "options": [
+        "vital signs recorded",
+        "vital signs not recorded"
+      ]
+    },
+    {
+      "question_id": "follow_up_plan",
+      "mode": "fixed_choice",
+      "options": [
+        "follow-up plan stated",
+        "follow-up plan not stated"
+      ]
+    }
+  ],
+  "content_digest": "sha256:79dedcbe29aaeb5bdcefabed74d1b346f996732015a2700de7035502ebac322e",
+  "clinician_review": null
+}
