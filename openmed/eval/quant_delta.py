@@ -16,6 +16,7 @@ from openmed.core.labels import normalize_label
 COREML_RECALL_DELTA_LIMIT = 0.003
 INT8_RECALL_DELTA_LIMIT = 0.005
 INT4_RECALL_DELTA_LIMIT = 0.010
+INT2_RECALL_DELTA_LIMIT = INT4_RECALL_DELTA_LIMIT
 DEFAULT_SPECULATIVE_KL_LIMIT = 0.01
 DEFAULT_SPECULATIVE_SPEEDUP_LIMIT = 1.6
 
@@ -1168,6 +1169,7 @@ __all__ = [
     "ExportVariantGateResult",
     "ExportVariantParityResult",
     "G1_G2_LABELS",
+    "INT2_RECALL_DELTA_LIMIT",
     "INT4_RECALL_DELTA_LIMIT",
     "INT8_RECALL_DELTA_LIMIT",
     "OnnxLogitParityResult",
