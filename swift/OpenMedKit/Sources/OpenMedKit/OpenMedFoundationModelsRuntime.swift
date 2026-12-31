@@ -43,9 +43,9 @@ struct OpenMedFoundationModelsSessionConfiguration: Sendable, Equatable {
 /// Refusals of any Apple Foundation Models path that is not the on-device
 /// system model. The raw value is the code; no case carries a value.
 public enum OpenMedFoundationModelsRuntimeError: String, Error, LocalizedError, Sendable, CaseIterable {
-    /// A model source other than the on-device system model, such as a server,
-    /// cloud or Private Cloud Compute model, or an option naming one.
-    case cloudPathRefused = "cloud_path_refused"
+    /// A model source other than the on-device system model, or an option
+    /// that names an off-device route.
+    case offDevicePathRefused = "off_device_path_refused"
     /// A session would register tools; OpenMedKit sessions register none.
     case toolsRefused = "tools_refused"
     /// A configuration option the on-device adapter does not support.
@@ -108,8 +108,8 @@ enum OpenMedFoundationModelsContextEstimate {
 
 /// Fails closed on every Foundation Models path that is not on-device.
 enum OpenMedFoundationModelsGuard {
-    /// Fragments that mark an option as a remote path.
-    static let remoteMarkers = [
+    /// Fragments that mark an option as an off-device route.
+    static let offDeviceMarkers = [
         "server", "cloud", "pcc", "remote", "network", "http", "url", "endpoint", "host",
     ]
 
@@ -118,15 +118,15 @@ enum OpenMedFoundationModelsGuard {
     /// - Throws: ``OpenMedFoundationModelsRuntimeError``.
     static func validate(_ configuration: OpenMedFoundationModelsSessionConfiguration) throws {
         guard configuration.model == .systemDefault else {
-            throw OpenMedFoundationModelsRuntimeError.cloudPathRefused
+            throw OpenMedFoundationModelsRuntimeError.offDevicePathRefused
         }
         guard configuration.tools.isEmpty else {
             throw OpenMedFoundationModelsRuntimeError.toolsRefused
         }
         for (key, value) in configuration.options {
             let text = (key + " " + value).lowercased()
-            if remoteMarkers.contains(where: { text.contains($0) }) {
-                throw OpenMedFoundationModelsRuntimeError.cloudPathRefused
+            if offDeviceMarkers.contains(where: { text.contains($0) }) {
+                throw OpenMedFoundationModelsRuntimeError.offDevicePathRefused
             }
         }
         guard configuration.options.isEmpty else {
@@ -176,7 +176,7 @@ protocol OpenMedFoundationModelsSessionFactory: Sendable {
     ///
     /// The adapter fails closed: it accepts only the on-device system model
     /// built through an allowlisted initializer, registers no tools, refuses
-    /// server, cloud and Private Cloud Compute options
+    /// options that name any off-device route
     /// (``OpenMedFoundationModelsRuntimeError``), and ends every failed
     /// request with a terminal abstention. It never retries a request, on
     /// this model or on any other provider.
@@ -370,7 +370,7 @@ protocol OpenMedFoundationModelsSessionFactory: Sendable {
 
         /// The allowlisted initializer: only the on-device system model is built.
         static func systemModel(for descriptor: OpenMedFoundationModelsModelDescriptor) throws -> SystemLanguageModel {
-            guard descriptor == .systemDefault else { throw OpenMedFoundationModelsRuntimeError.cloudPathRefused }
+            guard descriptor == .systemDefault else { throw OpenMedFoundationModelsRuntimeError.offDevicePathRefused }
             return SystemLanguageModel.default
         }
     }
