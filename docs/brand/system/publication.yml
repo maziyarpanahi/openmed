@@ -952,6 +952,7 @@ classification:
     - migration/v3.3-private-learning-schemas.md
     - privacy/clinical-preserve.md
     - clinical/grounded-generation.md
+    - evaluation/generative-gates.md
     - training/private-learning-publication.md
     - benchmarks/golden.md
     - clinical-domains.md

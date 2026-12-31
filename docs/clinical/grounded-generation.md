@@ -278,3 +278,6 @@ Claim text and source text stay in memory and are excluded from `repr`,
 covered source text, so someone who already holds a candidate span can
 confirm it. Treat envelopes as derived from protected data when they leave
 the device.
+
+[Generative release gates](../evaluation/generative-gates.md) measure the
+citation fidelity of a capability's envelopes before release.
