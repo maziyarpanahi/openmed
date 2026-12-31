@@ -20,15 +20,15 @@ final class OpenMedFoundationModelsGuardTests: XCTestCase {
 
     func testOnlyTheAllowlistedOnDeviceModelIsAccepted() {
         XCTAssertNil(refusal(OpenMedFoundationModelsSessionConfiguration()))
-        XCTAssertEqual(refusal(.init(model: Self.remoteModel)), .cloudPathRefused)
+        XCTAssertEqual(refusal(.init(model: Self.remoteModel)), .offDevicePathRefused)
         // An on-device flag alone is not enough: the identifier must be allowlisted.
         XCTAssertEqual(
             refusal(.init(model: .init(identifier: "apple.system_language_model.adapter", isOnDevice: true))),
-            .cloudPathRefused
+            .offDevicePathRefused
         )
         XCTAssertEqual(
             refusal(.init(model: .init(identifier: OpenMedFoundationModelsModelDescriptor.systemDefault.identifier, isOnDevice: false))),
-            .cloudPathRefused
+            .offDevicePathRefused
         )
     }
 
@@ -46,7 +46,7 @@ final class OpenMedFoundationModelsGuardTests: XCTestCase {
             ("route", "PCC"),
             ("transport", "https"),
         ] {
-            XCTAssertEqual(refusal(.init(options: [key: value])), .cloudPathRefused, key)
+            XCTAssertEqual(refusal(.init(options: [key: value])), .offDevicePathRefused, key)
         }
         XCTAssertEqual(refusal(.init(options: ["temperature_floor": "0"])), .optionUnsupported)
     }
@@ -54,7 +54,7 @@ final class OpenMedFoundationModelsGuardTests: XCTestCase {
     func testRefusalCodesAreValueFree() {
         XCTAssertEqual(
             OpenMedFoundationModelsRuntimeError.allCases.map(\.rawValue),
-            ["cloud_path_refused", "tools_refused", "option_unsupported"]
+            ["off_device_path_refused", "tools_refused", "option_unsupported"]
         )
         for error in OpenMedFoundationModelsRuntimeError.allCases {
             XCTAssertEqual(error.localizedDescription, error.rawValue)
@@ -87,7 +87,7 @@ final class OpenMedFoundationModelsGuardTests: XCTestCase {
                     contextTokenLimit: 4_096
                 )
             ) { error in
-                XCTAssertEqual(error as? OpenMedFoundationModelsRuntimeError, .cloudPathRefused)
+                XCTAssertEqual(error as? OpenMedFoundationModelsRuntimeError, .offDevicePathRefused)
             }
             XCTAssertTrue(factory.createdSessions.isEmpty)
         }
@@ -112,7 +112,7 @@ final class OpenMedFoundationModelsGuardTests: XCTestCase {
             guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else { throw Self.skip }
             // Refusals happen before any SystemLanguageModel is touched.
             XCTAssertThrowsError(try OpenMedSystemFoundationModelsSessionFactory.systemModel(for: Self.remoteModel)) {
-                XCTAssertEqual($0 as? OpenMedFoundationModelsRuntimeError, .cloudPathRefused)
+                XCTAssertEqual($0 as? OpenMedFoundationModelsRuntimeError, .offDevicePathRefused)
             }
             XCTAssertThrowsError(
                 try OpenMedSystemFoundationModelsSessionFactory().makeSession(
