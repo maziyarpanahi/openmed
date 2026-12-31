@@ -181,6 +181,20 @@ public struct OpenMedGenerationRequest: Sendable, Equatable, CustomStringConvert
         messages.reduce(0) { $0 + $1.content.utf8.count }
     }
 
+    /// A copy with a different output token ceiling (at least 1).
+    func withMaxOutputTokens(_ maxOutputTokens: Int) -> OpenMedGenerationRequest {
+        OpenMedGenerationRequest(
+            messages: messages,
+            maxOutputTokens: maxOutputTokens,
+            maxOutputBytes: maxOutputBytes,
+            seed: seed,
+            stop: stop,
+            deterministic: deterministic,
+            releasePolicy: releasePolicy,
+            language: language
+        )
+    }
+
     /// The messages as one prompt for runtimes with fixed instructions. A
     /// single user message is returned unchanged; otherwise each message is
     /// labelled with its role, so caller system text stays inside the prompt.
@@ -298,6 +312,9 @@ public struct OpenMedGenerationResult: Sendable, CustomStringConvertible,
     public let metadata: OpenMedGenerativeRuntimeMetadata
     /// The notice a host must show with this result, when the runtime attaches one.
     public let notice: OpenMedDisclaimer?
+    /// The value-free admission outcome, when the run went through
+    /// ``OpenMedAdmittedGenerativeRuntime``.
+    public private(set) var admission: OpenMedGenerativeAdmissionRecord?
 
     /// Always `true`: generated output never triggers a clinical action
     /// without an explicit review transition.
@@ -368,6 +385,13 @@ public struct OpenMedGenerationResult: Sendable, CustomStringConvertible,
         self.notice = notice
     }
 
+    /// A copy of this result that carries an admission outcome.
+    public func withAdmission(_ record: OpenMedGenerativeAdmissionRecord) -> OpenMedGenerationResult {
+        var copy = self
+        copy.admission = record
+        return copy
+    }
+
     /// A text-free abstention with a controlled code.
     ///
     /// - Parameters:
@@ -418,6 +442,7 @@ public struct OpenMedGenerationResult: Sendable, CustomStringConvertible,
         if let text { fields.append("output_bytes: \(text.utf8.count)") }
         if let outputDigest { fields.append("output_sha256: \(outputDigest)") }
         if let notice { fields.append("notice: \(notice.id)") }
+        if let admission { fields.append("admission: \(admission.decision.rawValue)") }
         fields.append("review_required: true")
         return "OpenMedGenerationResult(\(fields.joined(separator: ", ")))"
     }
@@ -433,6 +458,7 @@ public struct OpenMedGenerationResult: Sendable, CustomStringConvertible,
                 "outputTokenCount": outputTokenCount,
                 "outputDigest": outputDigest as Any,
                 "runtimeID": metadata.runtimeID,
+                "admission": admission?.decision.rawValue as Any,
             ],
             displayStyle: .struct
         )

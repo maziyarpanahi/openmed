@@ -66,6 +66,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   never selects MLX on the iOS Simulator, returns `runtime_unavailable` when
   nothing qualifies, and records a value-free skip reason for every other
   runtime (#5016).
+- OpenMedKit adds `OpenMedAdmittedGenerativeRuntime`, which admits each
+  generative run through thermal and memory gates: it abstains with
+  `resource_limit` at `serious` or `critical` thermal state, on an unknown
+  reading, or when the memory need exceeds available memory, without calling
+  the wrapped runtime, and lowers the output token ceiling at `fair` when
+  configured. Results carry a value-free `OpenMedGenerativeAdmissionRecord`
+  (#5056).
 
 ## [4.3.0] - 2026-12-29
 

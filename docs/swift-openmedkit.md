@@ -528,6 +528,43 @@ await runtime.release()  // unloads the model
   notice. `metadata.estimatedMemoryBytes` is the size of the pinned weights.
 - `complete(_:onFinalAnswerChunk:)` is unchanged and remains available.
 
+### Admitting runs under thermal and memory pressure
+
+Large decoders can push a phone into a serious thermal state or out-of-memory
+termination. `OpenMedAdmittedGenerativeRuntime` wraps any generative runtime
+and decides, before each run, whether to call it:
+
+```swift
+let gated = OpenMedAdmittedGenerativeRuntime(
+    wrapping: runtime,  // any OpenMedGenerativeRuntime
+    budget: try OpenMedGenerativeAdmissionBudget(fairMaxOutputTokens: 256)
+)
+let result = try await gated.generate(request)
+auditLog.append(result.admission?.description ?? "")  // codes and counts only
+```
+
+| Reading | Decision |
+| --- | --- |
+| `nominal` | Admitted with the request's output ceiling |
+| `fair` | Admitted; the output ceiling drops to `fairMaxOutputTokens` when configured |
+| `serious`, `critical` or unknown | Refused: abstains with `resource_limit`; the runtime is not called |
+| Memory need plus headroom above available memory | Refused: abstains with `resource_limit` |
+
+- Thermal readings come from `AppleSystemThermalSource` (`ProcessInfo`
+  thermal state) or any `MultimodalThermalSource`, the same source the
+  multimodal thermal gate uses.
+- The memory need is the runtime's `metadata.estimatedMemoryBytes` by default,
+  a fixed `.bytes(_:)` value, or `.notChecked` for a runtime whose model is
+  already resident (Maple's estimate is its weight size, so pass `.notChecked`
+  once it is loaded). Available memory comes from `os_proc_available_memory()`
+  on iOS, watchOS and visionOS; macOS has no per-process limit, so the memory
+  check passes there. An unknown value never refuses a run.
+- `result.admission` (`OpenMedGenerativeAdmissionRecord`, `Codable`) records the
+  decision, the shared admission reason (`ready`, `resources`,
+  `observation_unavailable`), the thermal state and token and byte counts. It
+  never holds prompt or output text.
+- Admission never shortens input, retries, or switches models.
+
 ## Apple Foundation Models
 
 ### Availability
@@ -1553,7 +1590,7 @@ path, to a role-based case.
 | `PlatformModelError` | `noCompatibleModel(OpenMedApplePlatform)`, `invalidInputShape`, `sequenceTooLong(actual:maximum:)`. |
 | `OpenMedModelCatalogError` | `resourceMissing`, `invalidEncoding`, `invalidEntry(line:)` (a 1-based line number, never the row). |
 | `EDFError`, `OpenMedAECGError`, `BigTiffPreflightError` | A fixed snake_case `code`, `reasonCode` or `category`. |
-| String-backed refusals | The raw value is the code: `AgentGovernanceError`, `AmbientAudioCaptureError`, `AmbientSessionError`, `AudioSampleConversionError`, `ClinicalBriefError`, `ClinicalBriefFHIRDocumentError`, `MultimodalAbstentionRecordError`, `MultimodalContractRefusal`, `MultimodalReviewError`, `OpenMedClinicalContextError`, `OpenMedGenerativeRuntimeError`, `OpenMedGenerativeRuntimeResolverError`, `OpenMedFoundationModelsRuntimeError`, `OpenMedTaskPackError`, `PreprocessingConformanceError`, `ReviewAdmissionRefusal`, `StreamingSpeechError`, `TranscriptLanguageError`. `SpeechEndpointError` and `MultimodalThermalError` cases have no payload. |
+| String-backed refusals | The raw value is the code: `AgentGovernanceError`, `AmbientAudioCaptureError`, `AmbientSessionError`, `AudioSampleConversionError`, `ClinicalBriefError`, `ClinicalBriefFHIRDocumentError`, `MultimodalAbstentionRecordError`, `MultimodalContractRefusal`, `MultimodalReviewError`, `OpenMedClinicalContextError`, `OpenMedGenerativeRuntimeError`, `OpenMedGenerativeRuntimeResolverError`, `OpenMedGenerativeAdmissionError`, `OpenMedFoundationModelsRuntimeError`, `OpenMedTaskPackError`, `PreprocessingConformanceError`, `ReviewAdmissionRefusal`, `StreamingSpeechError`, `TranscriptLanguageError`. `SpeechEndpointError` and `MultimodalThermalError` cases have no payload. |
 
 Internal MLX errors follow the same rule and surface through the public
 loaders: a Privacy Filter unknown token reports `unknownToken(index:)`, the
