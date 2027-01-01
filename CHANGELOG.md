@@ -32,6 +32,8 @@ been recorded yet.
 
 ### Added
 
+- Evaluate saved cohorts locally over Journey facts with assertion filters,
+  opaque evidence references and snapshot-bound reruns.
 - Define versioned intended-use declarations: four regulatory tiers, their
   safeguard obligations and frozen capability declarations with canonical
   SHA-256 digests. Declarations refuse autonomous clinical action and

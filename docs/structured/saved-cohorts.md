@@ -87,6 +87,43 @@ The local store uses append-only, mode-restricted files under a bounded root.
 Writing the same bytes is idempotent. A different payload at an existing
 content identity is a typed `conflict`, never an overwrite.
 
+## Evaluate a Journey snapshot
+
+A `JourneySnapshot` identifies one subject and revision. Select the Journey
+and review states appropriate for your analysis before collecting facts
+from all pages. The evaluator considers every supplied fact of a supported
+type. Supply a dictionary of
+`OmopConceptMapping` decisions keyed by fact ID. Pass a `ConceptHierarchy`
+when a concept set includes descendants.
+
+```python
+from openmed.structured.cohort.journey import CohortEvaluator
+
+evaluator = CohortEvaluator(snapshot, facts, mappings, hierarchy=hierarchy)
+result = evaluator.evaluate(version)
+if result.ok and result.value is not None:
+    execution = result.value
+    assert store.put_definition(version).ok
+    assert store.put_execution(execution).ok
+    assert store.rerun(execution.manifest.execution_id, evaluator).ok
+```
+
+The evaluator matches conditions, medications, procedures and observations
+by standard vocabulary and concept ID. Missing, unmapped, ambiguous and
+rejected decisions contribute to `coverage.unmapped_source_count` and cannot
+match. If a candidate lacks an assertion or the normalizer sets
+`attributes["assertion"]` to `"unknown"`, the criterion stays `unknown` with
+`assertion_missing`, even under an exclusion. An affirmed-only rule excludes hypothetical
+mentions, as the extraction loader does. Constrained certainty, temporality
+and experiencer must match explicitly.
+
+Inclusive windows use the calendar day of the effective instant, start or
+value. Undated facts cannot satisfy a window. Each matching fact counts once
+even when several anchor dates qualify or it cites several evidence IDs.
+The source digest binds the revision and its facts in fact ID order.
+A changed input manifest causes a rerun conflict even if eligibility stays
+the same. Memberships are candidates for human review only.
+
 ## Empty populations and coverage
 
 An empty population requires interpretation. `CohortExecution.review_required`
