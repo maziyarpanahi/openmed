@@ -267,3 +267,105 @@ def test_cost_report_validates_indent_and_documents_marginal_tiers():
     markdown = report.to_markdown()
     assert "Marginal USD / 1M chars" in markdown
     assert "marginal monthly bands" in markdown
+
+
+def test_legacy_cost_report_fingerprint_and_serialization_unchanged():
+    import hashlib
+
+    report = cost_vs_cloud_report(_perf_report(), _prices(), _hardware_cost_model())
+    assert report.input_fingerprint == (
+        "sha256:c01b751092e1cc1f1fd087e2fa1b4bf94e6f5f53012c16737e1c31377e050e02"
+    )
+    assert hashlib.sha256(report.to_json().encode()).hexdigest() == (
+        "4182b57595fd4731bbe641ffe8a6f181c80af602f0a817b1390984cb9bc72987"
+    )
+    assert hashlib.sha256(report.to_markdown().encode()).hexdigest() == (
+        "a923b25ca4ea720f477e33871954924e733fda39f041a34d89db2b0cf511abab"
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "price", "watts"),
+    [
+        ("mac-mini-m4-2024-launch", 599, 65),
+        ("raspberry-pi-5-4gb-2023-launch", 60, 12),
+    ],
+)
+def test_bundled_hardware_profiles_bind_citations_and_cost(name, price, watts):
+    report = cost_vs_cloud_report(_perf_report(), _prices(), hardware_profile=name)
+    inline = cost_vs_cloud_report(
+        _perf_report(),
+        _prices(),
+        {
+            "purchase_price_usd": price,
+            "useful_life_hours": 10000,
+            "power_watts": watts,
+            "electricity_usd_per_kwh": 0.1723,
+        },
+    )
+    payload = report.to_dict()
+    profile = payload.pop("hardware_profile")
+    assert profile["name"] == name
+    assert profile["digest"].startswith("sha256:")
+    assert profile["verify"] is True
+    assert profile["source_url"].startswith("https://")
+    assert "assumption" in profile["assumptions"]
+    assert report.input_fingerprint != inline.input_fingerprint
+    payload["input_fingerprint"] = inline.input_fingerprint
+    assert payload == inline.to_dict()
+    assert (
+        report.to_json()
+        == cost_vs_cloud_report(
+            _perf_report(), _prices(), hardware_profile=name
+        ).to_json()
+    )
+    assert profile["digest"] in report.to_markdown()
+
+
+def _profile_registry():
+    profile = cost_module._load_hardware_profile("mac-mini-m4-2024-launch")
+    return {"schema_version": 1, "currency": "USD", "profiles": [profile.record()]}
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("source_url", None),
+        ("power_source_url", "http://example.com"),
+        ("electricity_source_url", None),
+        ("captured_at", None),
+        ("captured_at", "2099-01-01"),
+        ("verify", False),
+        ("useful_life_hours", 0),
+        ("power_watts", -1),
+    ],
+)
+def test_hardware_profiles_fail_closed(field, value):
+    registry = _profile_registry()
+    registry["profiles"][0][field] = value
+    with pytest.raises((TypeError, ValueError)):
+        cost_module._validated_hardware_profiles(registry)
+
+
+def test_hardware_profile_digest_binds_metadata_and_rejects_duplicates():
+    registry = _profile_registry()
+    name = registry["profiles"][0]["name"]
+    first = cost_module._validated_hardware_profiles(registry)[name]
+    registry["profiles"][0]["assumptions"] = "Synthetic cost sensitivity."
+    second = cost_module._validated_hardware_profiles(registry)[name]
+    assert first.digest != second.digest
+    registry["profiles"].append(dict(registry["profiles"][0]))
+    with pytest.raises(ValueError, match="duplicate"):
+        cost_module._validated_hardware_profiles(registry)
+
+
+def test_hardware_profile_and_inline_are_mutually_exclusive():
+    with pytest.raises(ValueError, match="either"):
+        cost_vs_cloud_report(
+            _perf_report(),
+            _prices(),
+            _hardware_cost_model(),
+            hardware_profile="mac-mini-m4-2024-launch",
+        )
+    with pytest.raises(ValueError, match="unknown"):
+        cost_vs_cloud_report(_perf_report(), _prices(), hardware_profile="unknown")

@@ -249,7 +249,8 @@ def add_cost_command(subparsers: argparse._SubParsersAction) -> None:
         required=True,
         help="Versioned, cited cloud-price JSON table.",
     )
-    parser.add_argument(
+    hardware_source = parser.add_mutually_exclusive_group()
+    hardware_source.add_argument(
         "--hardware",
         type=Path,
         default=None,
@@ -257,6 +258,10 @@ def add_cost_command(subparsers: argparse._SubParsersAction) -> None:
             "Optional hardware-cost JSON. When omitted, use the "
             "hardware_cost_model object in the perf report."
         ),
+    )
+    hardware_source.add_argument(
+        "--hardware-profile",
+        help="Optional named, cited bundled hardware scenario.",
     )
     parser.add_argument(
         "--output-dir",
@@ -279,7 +284,10 @@ def handle_cost(args: argparse.Namespace) -> int:
     try:
         perf = load_cost_input(args.perf, name="perf report")
         prices = load_cloud_prices(args.prices)
-        if args.hardware is not None:
+        profile = getattr(args, "hardware_profile", None)
+        if profile is not None:
+            hardware = None
+        elif args.hardware is not None:
             hardware = load_cost_input(args.hardware, name="hardware cost model")
         else:
             embedded_hardware = perf.get("hardware_cost_model")
@@ -289,7 +297,7 @@ def handle_cost(args: argparse.Namespace) -> int:
                     "--hardware is omitted"
                 )
             hardware = dict(embedded_hardware)
-        report = cost_vs_cloud_report(perf, prices, hardware)
+        report = cost_vs_cloud_report(perf, prices, hardware, hardware_profile=profile)
         json_path = report.write_json(args.output_dir / "cost-vs-cloud.json")
         markdown_path = report.write_markdown(args.output_dir / "cost-vs-cloud.md")
     except (OSError, TypeError, ValueError) as exc:
