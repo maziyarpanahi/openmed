@@ -585,11 +585,45 @@ def _self_attributes(node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
     return attributes
 
 
-def _class_symbols(node: ast.ClassDef, module: str) -> dict[str, Symbol]:
+def _same_module_bases(
+    node: ast.ClassDef, classes: Mapping[str, ast.ClassDef]
+) -> tuple[ast.ClassDef, ...]:
+    """Return base classes defined in the same module, nearest first.
+
+    A public class keeps the public members it inherits, even when they live on
+    a private helper base. Bases are walked depth-first, left to right, which
+    matches the method resolution order for the single-inheritance chains the
+    package uses. Bases imported from other modules stay opaque.
+    """
+
+    order: list[ast.ClassDef] = []
+    seen = {node.name}
+
+    def visit(current: ast.ClassDef) -> None:
+        for base in current.bases:
+            if (
+                isinstance(base, ast.Name)
+                and base.id in classes
+                and base.id not in seen
+            ):
+                seen.add(base.id)
+                order.append(classes[base.id])
+                visit(classes[base.id])
+
+    visit(node)
+    return tuple(order)
+
+
+def _class_symbols(
+    node: ast.ClassDef,
+    module: str,
+    bases: Sequence[ast.ClassDef] = (),
+) -> dict[str, Symbol]:
     constructor = next(
         (
             statement
-            for statement in node.body
+            for owner in (node, *bases)
+            for statement in owner.body
             if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef))
             and statement.name == "__init__"
         ),
@@ -672,6 +706,20 @@ def _class_symbols(node: ast.ClassDef, module: str) -> dict[str, Symbol]:
                 ).hexdigest(),
             ),
         )
+    for base in bases:
+        base_prefix = f"{module}.{base.name}."
+        for full_name, member in _class_symbols(base, module).items():
+            if not full_name.startswith(base_prefix):
+                continue
+            suffix = full_name[len(base_prefix) :]
+            symbols.setdefault(
+                f"{class_name}.{suffix}",
+                replace(
+                    member,
+                    name=f"{class_name}.{suffix}",
+                    qualname=f"{node.name}.{suffix}",
+                ),
+            )
     return symbols
 
 
@@ -730,6 +778,11 @@ def _module_symbols(
 
     local: dict[str, Symbol] = {}
     deprecated_module_target: str | None = None
+    classes = {
+        statement.name: statement
+        for statement in tree.body
+        if isinstance(statement, ast.ClassDef)
+    }
     for statement in tree.body:
         if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
             if not selected_root(statement.name):
@@ -738,7 +791,9 @@ def _module_symbols(
         elif isinstance(statement, ast.ClassDef):
             if not selected_root(statement.name):
                 continue
-            class_symbols = _class_symbols(statement, module)
+            class_symbols = _class_symbols(
+                statement, module, _same_module_bases(statement, classes)
+            )
             local[statement.name] = class_symbols[f"{module}.{statement.name}"]
             for full_name, symbol in class_symbols.items():
                 if full_name != f"{module}.{statement.name}":

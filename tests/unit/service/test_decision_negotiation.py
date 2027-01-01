@@ -11,6 +11,7 @@ import json
 import threading
 from collections.abc import Iterator
 from contextvars import copy_context
+from copy import deepcopy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, get_args, get_origin
@@ -515,7 +516,15 @@ def test_openapi_documents_both_request_and_response_shapes() -> None:
         assert components[name]["required"] == canonical["required"]
         assert components[name]["$id"] == canonical["$id"]
         assert components[name]["additionalProperties"] is False
-    assert responses["oneOf"] == [
+    # The REST document adds only the optional opt-in receipt member (#5263).
+    documented = []
+    for variant in responses["oneOf"]:
+        variant = deepcopy(variant)
+        receipt = variant["properties"].pop("receipt")
+        assert receipt["type"] == "object"
+        assert "receipt" not in variant["required"]
+        documented.append(variant)
+    assert documented == [
         decision_result_schema(),
         openai_decisions_response_schema(),
     ]
