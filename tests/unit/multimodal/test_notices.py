@@ -283,6 +283,9 @@ def test_inventory_detects_undeclared_new_measurement_result():
 
 
 DECLARED_NOTICE_TYPES = {
+    "audio_events.contract.AudioEvent": NoticeKind.MEASUREMENT,
+    "audio_events.contract.AudioEventWindow": NoticeKind.MEASUREMENT,
+    "audio_events.contract.AudioEventResult": NoticeKind.MEASUREMENT,
     "ecg.interval_candidates.IntervalCandidates": NoticeKind.MEASUREMENT,
     "ecg.interval_candidates.TimingCandidate": NoticeKind.MEASUREMENT,
     "ecg.signal_quality.GatedMeasurement": NoticeKind.MEASUREMENT,
@@ -300,6 +303,7 @@ DECLARED_NOTICE_TYPES = {
 # This explicit inventory makes new public data types fail until reviewed.
 NON_CLINICAL_TYPES = set(
     """
+audio_events.contract.AudioEventDeclaration
 ambient_corrections.ClaimReviewEvent
 ambient_corrections.ClaimState
 ambient_corrections.CorrectionEvent

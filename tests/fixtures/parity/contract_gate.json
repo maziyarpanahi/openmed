@@ -32,6 +32,44 @@
   },
   "fixtures": [
     {
+      "id": "audio_events_v1",
+      "path": "tests/fixtures/parity/audio_events_v1.json",
+      "sha256": "a92a76dea639c8037652ba2b48706ccce900b7b08302caaf74fac39182501ff4",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "declarations"
+        },
+        {
+          "key": "result"
+        },
+        {
+          "key": "report"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/multimodal/audio_events/test_contract.py"
+          ]
+        },
+        "swift": {
+          "status": "not_applicable",
+          "reason": "No native Swift audio event classification contract exists yet."
+        },
+        "kotlin": {
+          "status": "not_applicable",
+          "reason": "No native Kotlin audio event classification contract exists yet."
+        },
+        "web": {
+          "status": "not_applicable",
+          "reason": "No web audio event classification contract exists yet."
+        }
+      }
+    },
+    {
       "id": "catalog_filters_v1",
       "path": "tests/fixtures/parity/catalog_filters_v1.json",
       "sha256": "f1d8cf5681189aac698e0af10f5b53a4d772030315f3bbb32b61a8f4d8dfd2b5",

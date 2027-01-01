@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Define a local, backend-neutral audio event classification contract with
+  deterministic windows, explicit abstention, review-only candidate intervals
+  and aggregate, audio-free reports (#4670).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

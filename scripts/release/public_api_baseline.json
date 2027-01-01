@@ -19105,6 +19105,52 @@
         "signature": "(source_path, output_path, replacements, kw:encoding=..., kw:preserve_columns=...)"
       }
     },
+    "openmed.multimodal.audio_events": {
+      "AUDIO_EVENTS_SCHEMA_VERSION": {
+        "kind": "constant",
+        "signature": null
+      },
+      "AUDIO_EVENT_NOTICE_ID": {
+        "kind": "constant",
+        "signature": null
+      },
+      "AudioEvent": {
+        "kind": "class",
+        "signature": "(label, onset_ms, offset_ms, window_count, max_score)"
+      },
+      "AudioEventAbstention": {
+        "kind": "class",
+        "signature": "(value)"
+      },
+      "AudioEventClassifier": {
+        "kind": "class",
+        "signature": "(*args, **kwargs)"
+      },
+      "AudioEventDeclaration": {
+        "kind": "class",
+        "signature": "(provider_id, labels, sample_rate_hz, window_ms, hop_ms, requires_network)"
+      },
+      "AudioEventError": {
+        "kind": "class",
+        "signature": "(reason)"
+      },
+      "AudioEventResult": {
+        "kind": "class",
+        "signature": "(declaration, source_digest, duration_ms, minimum_score, windows)"
+      },
+      "AudioEventWindow": {
+        "kind": "class",
+        "signature": "(window_index, onset_ms, offset_ms, label_scores, abstention=...)"
+      },
+      "classify_audio_events": {
+        "kind": "function",
+        "signature": "(classifier, samples, kw:sample_rate_hz, kw:source_digest, kw:minimum_score)"
+      },
+      "register_audio_event_declarations": {
+        "kind": "function",
+        "signature": "(declarations)"
+      }
+    },
     "openmed.multimodal.evidence": {
       "ClaimAssessment": {
         "kind": "class",
