@@ -51,7 +51,7 @@ uv run python examples/pii_model_comparison.py
 
 ## 最新版本亮点
 
-- [OpenMed 4.3.0 发布说明](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#430---2026-12-22)
+- [OpenMed 4.3.0 发布说明](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#430---2026-12-29)
 
 - [OpenMed 4.3.0 迁移指南](/docs/migration/4.2-to-4.3/) — 发布后预期的安装坐标、兼容性指南和验证要求；并非已经发布的声明。平台覆盖范围请参阅[功能地图](/docs/feature-map/)。
 - [OpenMed 2.5.0 发布说明](/docs/release/v2.5.0/) — 上一个稳定版本的历史覆盖范围和安装坐标。
