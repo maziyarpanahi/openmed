@@ -632,23 +632,17 @@ def test_the_suite_refuses_real_network_connections() -> None:
         socket.create_connection(("192.0.2.1", 443), timeout=0.01)
 
 
-# Tool-call and tool-use identifiers (``id``, ``tool_call_id``,
-# ``tool_use_id``) and function names inside real tool structures are
-# forwarded byte for byte by design, so the corpus never plants sentinels
-# there.  The cases below are fields that only share those names: they sit
-# outside any tool structure, yet the identifier rule still keeps them
-# verbatim.  Tracked in #5121; remove the marker when the rule is anchored.
+# Only identifiers in real protocol positions may pass through verbatim.
 _LOOKALIKE_FIELDS = {
+    "function-call-name": {"function_call": {"name": "SENTINEL"}},
+    "nested-tool-name": {"tool_calls": [{"function": {"name": "SENTINEL"}}]},
+    "nested-protocol": {"type": "SENTINEL", "role": "SENTINEL", "model": "SENTINEL"},
     "tool-calls-id": {"tool_calls": [{"id": "SENTINEL"}]},
     "tool-call-id": {"tool_call_id": "SENTINEL"},
     "tools-function-name": {"tools": [{"function": {"name": "SENTINEL"}}]},
 }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="identifier rule matches look-alike metadata fields (#5121)",
-)
 @pytest.mark.parametrize("route", ["/v1/chat/completions", "/v1/messages"])
 @pytest.mark.parametrize("field", sorted(_LOOKALIKE_FIELDS))
 def test_lookalike_identifier_fields_outside_tool_structures_are_redacted(
@@ -664,6 +658,7 @@ def test_lookalike_identifier_fields_outside_tool_structures_are_redacted(
     }
     if route == "/v1/messages":
         payload["max_tokens"] = 16
+    payload["messages"][0]["metadata"] = metadata
     transport = CapturingTransport()
     with _client(transport) as client:
         assert client.post(route, json=payload).status_code == 200

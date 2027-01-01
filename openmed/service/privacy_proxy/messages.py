@@ -255,7 +255,12 @@ def _redact_payload(
         redacted["system"] = _redact_content(normalized["system"], ("system",), redact)
     redacted["messages"] = [
         {
-            **message,
+            **{
+                key: _walk_json_strings(value, redact, ("messages", str(index), key))
+                for key, value in message.items()
+                if key not in {"role", "content"}
+            },
+            "role": message["role"],
             "content": _redact_content(
                 message["content"], ("messages", str(index), "content"), redact
             ),

@@ -64,7 +64,10 @@ as an event.
 The proxy keeps OpenAI tool-call metadata as a protocol boundary rather than
 free text. Function `name` values under `tools`, `tool_calls` and legacy
 `function_call`, plus call `id` and `tool_call_id`, are forwarded byte for
-byte so calls remain linked to their results. Values inside
+byte so calls remain linked to their results. This exception applies only
+at the corresponding positions in the top-level tools list and message
+list. Matching keys inside metadata or tool arguments go through redaction.
+Values inside
 `function.arguments` are not: the field must contain a JSON string. The proxy
 parses it, redacts every string leaf, and writes the result back as compact,
 deterministically ordered JSON. Missing, non-string, malformed or
