@@ -11,8 +11,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from openmed.clinical import TREND_ADVISORY, extract_measurement_trends
 from openmed.eval.metrics import trend_direction_accuracy, trend_grouping_accuracy
+
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
 
 GOLD = (
     Path(__file__).resolve().parents[3]

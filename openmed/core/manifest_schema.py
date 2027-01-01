@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
+from .intended_use import RegulatoryTier, load_intended_use_registry
+
 MANIFEST_PATH = Path(__file__).resolve().parents[2] / "models.jsonl"
 
 REQUIRED_FIELDS = frozenset(
@@ -37,7 +39,10 @@ OPTIONAL_ENRICHMENT_FIELDS = frozenset(
         "download_mb",
         "latency_ms",
         "peak_ram_mb",
+        "private_learning",
         "recommended_tier",
+        "regulatory_tier",
+        "capability",
         "script_coverage",
         "script_eval",
         "training_data_licenses",
@@ -73,10 +78,15 @@ TRAINING_PROVENANCE_OPTIONAL_FIELDS = frozenset(
         "base_model",
         "checkpoint_id",
         "path",
+        "private_learning",
         "repo_id",
         "schema_version",
     }
 )
+PRIVATE_LEARNING_FIELDS = frozenset(
+    {"promotion_decision_digest", "round_lineage_digest", "stability"}
+)
+PRIVATE_LEARNING_STABILITY_LEVELS = ("experimental",)
 TRAINING_PROVENANCE_FIELDS = (
     TRAINING_PROVENANCE_REQUIRED_FIELDS | TRAINING_PROVENANCE_OPTIONAL_FIELDS
 )
@@ -225,6 +235,32 @@ def validate_manifest_file(
     )
 
 
+def validate_intended_use_fields(
+    row: Mapping[str, Any], line_number: int
+) -> list[ManifestViolation]:
+    """Check optional wire codes without supplying defaults for absent fields."""
+    violations = []
+    if "regulatory_tier" in row:
+        try:
+            RegulatoryTier(row["regulatory_tier"])
+        except (TypeError, ValueError):
+            violations.append(
+                ManifestViolation(line_number, "regulatory_tier must be a known tier")
+            )
+    if "capability" in row:
+        code = row["capability"]
+        if (
+            not isinstance(code, str)
+            or code not in load_intended_use_registry().declarations
+        ):
+            violations.append(
+                ManifestViolation(
+                    line_number, "capability must be a known capability code"
+                )
+            )
+    return violations
+
+
 def validate_manifest_row(row: Any, line_number: int) -> list[ManifestViolation]:
     """Return schema violations for one decoded manifest row."""
     violations: list[ManifestViolation] = []
@@ -236,6 +272,7 @@ def validate_manifest_row(row: Any, line_number: int) -> list[ManifestViolation]
             )
         ]
 
+    violations.extend(validate_intended_use_fields(row, line_number))
     fields = set(row)
     for field in sorted(REQUIRED_FIELDS - fields):
         violations.append(
@@ -439,6 +476,27 @@ def validate_manifest_row(row: Any, line_number: int) -> list[ManifestViolation]
             row["training_provenance"],
             row.get("reproducibility_hash"),
         )
+
+    if "private_learning" in row:
+        _validate_private_learning(
+            violations,
+            line_number,
+            row["private_learning"],
+            field="private_learning",
+            require_decision=True,
+        )
+        provenance = row.get("training_provenance")
+        if (
+            isinstance(provenance, Mapping)
+            and "private_learning" in provenance
+            and provenance["private_learning"] != row["private_learning"]
+        ):
+            violations.append(
+                ManifestViolation(
+                    line_number,
+                    "private_learning must match training_provenance.private_learning",
+                )
+            )
 
     if "training_data_licenses" in row:
         _validate_training_data_licenses(
@@ -1014,6 +1072,15 @@ def _validate_training_provenance(
                         )
                     )
 
+    if "private_learning" in value:
+        _validate_private_learning(
+            violations,
+            line_number,
+            value["private_learning"],
+            field="training_provenance.private_learning",
+            require_decision=False,
+        )
+
     provenance_hash = value.get("reproducibility_hash")
     if (
         isinstance(provenance_hash, str)
@@ -1027,6 +1094,63 @@ def _validate_training_provenance(
                 "reproducibility_hash",
             )
         )
+
+
+def _validate_private_learning(
+    violations: list[ManifestViolation],
+    line_number: int,
+    value: Any,
+    *,
+    field: str,
+    require_decision: bool,
+) -> None:
+    """Validate a ``private_learning`` provenance block.
+
+    A published manifest row must name its promotion decision; training
+    provenance may still have ``promotion_decision_digest: null``.
+    """
+
+    if not isinstance(value, Mapping):
+        violations.append(ManifestViolation(line_number, f"{field} must be an object"))
+        return
+    keys = set(value)
+    for key in sorted(PRIVATE_LEARNING_FIELDS - keys):
+        violations.append(
+            ManifestViolation(line_number, f"{field} missing required key: {key}")
+        )
+    for key in sorted(keys - PRIVATE_LEARNING_FIELDS):
+        violations.append(
+            ManifestViolation(line_number, f"{field} unexpected key: {key}")
+        )
+    if "stability" in value and value["stability"] not in (
+        PRIVATE_LEARNING_STABILITY_LEVELS
+    ):
+        violations.append(
+            ManifestViolation(
+                line_number,
+                f"{field}.stability must be one of "
+                f"{_allowed(PRIVATE_LEARNING_STABILITY_LEVELS)}",
+            )
+        )
+    for key in ("round_lineage_digest", "promotion_decision_digest"):
+        if key not in value:
+            continue
+        digest = value[key]
+        if digest is None and key == "promotion_decision_digest":
+            if require_decision:
+                violations.append(
+                    ManifestViolation(
+                        line_number, f"{field}.{key} is required for a release row"
+                    )
+                )
+            continue
+        if not isinstance(digest, str) or not REPRODUCIBILITY_HASH_RE.fullmatch(digest):
+            violations.append(
+                ManifestViolation(
+                    line_number,
+                    f"{field}.{key} must match sha256:<64 lowercase hex characters>",
+                )
+            )
 
 
 def _validate_training_data_licenses(

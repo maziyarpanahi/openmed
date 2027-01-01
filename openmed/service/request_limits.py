@@ -39,6 +39,7 @@ from openmed.guard.operational_limits import (
     JsonStructureScanner,
     OperationalLimits,
 )
+from openmed.utils.deprecation import deprecated
 
 MAX_REQUEST_BYTES_ENV_VAR: Final = "OPENMED_SERVICE_MAX_REQUEST_BYTES"
 JSON_STRUCTURE_LIMIT_FIELDS: Final = frozenset(
@@ -89,6 +90,27 @@ _REJECTION_STATUS: Final = {
 _CONNECTION_LIMIT_WARNING: Final = "Exceeded concurrency limit."
 
 
+def _request_limits_from_env(
+    env_var: str = MAX_REQUEST_BYTES_ENV_VAR,
+) -> OperationalLimits:
+    """Implement ``request_limits_from_env`` without the deprecation warning."""
+    default = OperationalLimits()
+    raw = os.getenv(env_var)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        maximum = int(raw)
+    except ValueError:
+        raise ValueError(f"{env_var} must be an integer number of bytes") from None
+    return OperationalLimits(max_request_bytes=maximum)
+
+
+@deprecated(
+    since="4.3",
+    remove_in="5.0",
+    replacement="openmed.core.settings_registry.setting_declarations and openmed config service-check",
+    once=True,
+)
 def request_limits_from_env(
     env_var: str = MAX_REQUEST_BYTES_ENV_VAR,
 ) -> OperationalLimits:
@@ -105,16 +127,7 @@ def request_limits_from_env(
         ValueError: If the override is not an integer or is outside the
             safe operational range.
     """
-
-    default = OperationalLimits()
-    raw = os.getenv(env_var)
-    if raw is None or not raw.strip():
-        return default
-    try:
-        maximum = int(raw)
-    except ValueError:
-        raise ValueError(f"{env_var} must be an integer number of bytes") from None
-    return OperationalLimits(max_request_bytes=maximum)
+    return _request_limits_from_env(env_var)
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +166,34 @@ class RequestBodyReadLimits:
             raise ValueError("request-body read limit is outside the safe range")
 
 
+def _request_body_read_limits_from_env(
+    environ: Mapping[str, str] | None = None,
+) -> RequestBodyReadLimits:
+    """Implement ``request_body_read_limits_from_env`` without the deprecation warning."""
+    source = os.environ if environ is None else environ
+    return RequestBodyReadLimits(
+        timeout_seconds=_env_seconds(
+            source, REQUEST_BODY_TIMEOUT_ENV_VAR, DEFAULT_REQUEST_BODY_TIMEOUT_SECONDS
+        ),
+        grace_seconds=_env_seconds(
+            source, REQUEST_BODY_GRACE_ENV_VAR, DEFAULT_REQUEST_BODY_GRACE_SECONDS
+        ),
+        min_bytes_per_second=_env_int(
+            source,
+            REQUEST_BODY_MIN_RATE_ENV_VAR,
+            DEFAULT_REQUEST_BODY_MIN_BYTES_PER_SECOND,
+            minimum=0,
+            maximum=_MAX_MIN_BYTES_PER_SECOND,
+        ),
+    )
+
+
+@deprecated(
+    since="4.3",
+    remove_in="5.0",
+    replacement="openmed.core.settings_registry.setting_declarations and openmed config service-check",
+    once=True,
+)
 def request_body_read_limits_from_env(
     environ: Mapping[str, str] | None = None,
 ) -> RequestBodyReadLimits:
@@ -171,23 +212,7 @@ def request_body_read_limits_from_env(
         ValueError: A variable is not a number inside its safe range. The
             message names the variable, never its value.
     """
-
-    source = os.environ if environ is None else environ
-    return RequestBodyReadLimits(
-        timeout_seconds=_env_seconds(
-            source, REQUEST_BODY_TIMEOUT_ENV_VAR, DEFAULT_REQUEST_BODY_TIMEOUT_SECONDS
-        ),
-        grace_seconds=_env_seconds(
-            source, REQUEST_BODY_GRACE_ENV_VAR, DEFAULT_REQUEST_BODY_GRACE_SECONDS
-        ),
-        min_bytes_per_second=_env_int(
-            source,
-            REQUEST_BODY_MIN_RATE_ENV_VAR,
-            DEFAULT_REQUEST_BODY_MIN_BYTES_PER_SECOND,
-            minimum=0,
-            maximum=_MAX_MIN_BYTES_PER_SECOND,
-        ),
-    )
+    return _request_body_read_limits_from_env(environ)
 
 
 class RequestBodyTimeout(LegacyRootedError):
@@ -528,25 +553,10 @@ class ServerConnectionLimits:
         }
 
 
-def server_connection_limits_from_env(
+def _server_connection_limits_from_env(
     environ: Mapping[str, str] | None = None,
 ) -> ServerConnectionLimits:
-    """Load the reference launcher's connection bounds from the environment.
-
-    Args:
-        environ: Mapping to read instead of ``os.environ``.
-
-    Returns:
-        Limits built from ``OPENMED_SERVICE_LIMIT_CONCURRENCY``,
-        ``OPENMED_SERVICE_TIMEOUT_KEEP_ALIVE`` and
-        ``OPENMED_SERVICE_TIMEOUT_GRACEFUL_SHUTDOWN``; unset or empty
-        variables keep the defaults.
-
-    Raises:
-        ValueError: A variable is not an integer inside its safe range. The
-            message names the variable, never its value.
-    """
-
+    """Implement ``server_connection_limits_from_env`` without the deprecation warning."""
     source = os.environ if environ is None else environ
     return ServerConnectionLimits(
         limit_concurrency=_env_int(
@@ -571,6 +581,33 @@ def server_connection_limits_from_env(
             maximum=_MAX_SERVER_SECONDS,
         ),
     )
+
+
+@deprecated(
+    since="4.3",
+    remove_in="5.0",
+    replacement="openmed.core.settings_registry.setting_declarations and openmed config service-check",
+    once=True,
+)
+def server_connection_limits_from_env(
+    environ: Mapping[str, str] | None = None,
+) -> ServerConnectionLimits:
+    """Load the reference launcher's connection bounds from the environment.
+
+    Args:
+        environ: Mapping to read instead of ``os.environ``.
+
+    Returns:
+        Limits built from ``OPENMED_SERVICE_LIMIT_CONCURRENCY``,
+        ``OPENMED_SERVICE_TIMEOUT_KEEP_ALIVE`` and
+        ``OPENMED_SERVICE_TIMEOUT_GRACEFUL_SHUTDOWN``; unset or empty
+        variables keep the defaults.
+
+    Raises:
+        ValueError: A variable is not an integer inside its safe range. The
+            message names the variable, never its value.
+    """
+    return _server_connection_limits_from_env(environ)
 
 
 class _AggregateCounter:

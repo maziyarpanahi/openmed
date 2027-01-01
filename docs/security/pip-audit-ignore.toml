@@ -9,3 +9,9 @@
 # package = "example"
 # reason = "No fixed version is available; feature is not reachable in CI."
 # review_by = "2026-09-30"
+
+[[ignore]]
+id = "CVE-2026-137940"
+package = "pillow"
+reason = "No fixed Pillow release exists (13.0.0 is the latest). The advisory is limited to ImageMath integer division and modulo, which OpenMed never calls."
+review_by = "2027-01-31"

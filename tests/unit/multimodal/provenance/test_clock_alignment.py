@@ -39,6 +39,8 @@ from ..ecg.test_evidence_windows import build, window_policy
 from ..ecg.test_interval_candidates import acquisition, quality, samples, waveform
 from ..ecg.test_interval_candidates import policy as interval_policy
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 NS = 1_000_000_000
 WALL = 1_700_000_000_000_000_000
 

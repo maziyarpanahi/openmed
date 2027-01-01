@@ -33,23 +33,28 @@ OpenMed keeps package-size and core-import budgets in
    python scripts/release/check_import_budget.py
    ```
 
-The committed wheel baseline is 9,705,060 bytes. Its maximum is 10,675,566
+The committed wheel baseline is 10,570,019 bytes. Its maximum is 11,627,021
 bytes, which provides 10% headroom. A fresh `import openmed` must remain at or
 below 300,000 cumulative microseconds on `ubuntu-latest`, and it must not load
 `jieba`, `opencc`, `pypinyin`, or `indicnlp`.
 
 The baseline records `master` commit
-`5b79cae5df6bc22b0fcdc799be480ee4ffc23c57`, the v4.0.0 line. A clean archived
-rebuild with Hatchling 1.33.0 measured 9,705,060 bytes, 1,881 wheel members,
-SHA-256 `ecb2e6cef31156e9c02fa5388e5ffdbc5f4dd90bea8e49b997215976983e24b9`.
+`c2fb96e5b71d8a24c4d4e14c701b67b2cbb5b6d9`, the v4.2.0 line. A clean archived
+rebuild with Hatchling 1.33.0 measured 10,570,019 bytes, 1,995 wheel members,
+SHA-256 `f9aa793fcd0ee328736f695d6682baa050f38cc569b84f4ac6c77d4fdb293bbf`.
 The refresh PR's build job independently rebuilds the frozen base on
 `ubuntu-latest` and requires its measured size to equal the proposed baseline;
 the local reproduction is not a substitute for that hosted check.
 
-This refresh returns to the normal 10% headroom after the one-off 12% that
-the v4.0 integration used. The v4.1 integration wheel measures 9,819,752 bytes
-(1,903 members), 1.2% above this baseline; the growth is first-party Python
-source, with no model weights, fixtures or build caches.
+The v4.1 and v4.2 releases grew the wheel 8.9% over the v4.0.0 baseline, so
+the v4.3 integration wheel, 10,703,078 bytes (2,032 members), measured 27,512
+bytes over the old maximum. It is 1.3% above this baseline. The growth is
+first-party Python source plus the bundled intended-use registry and other
+JSON schemas, with no model weights, fixtures or build caches. The headroom
+stays at 10%.
+
+The v4.0.0 baseline, 9,705,060 bytes, recorded `master` commit
+`5b79cae5df6bc22b0fcdc799be480ee4ffc23c57`.
 
 The previous baseline, 8,687,399 bytes, recorded `master` commit
 `174fd485c1539119d6dccebdca9a9526a0f0e7e1` with 12% headroom. Before it,

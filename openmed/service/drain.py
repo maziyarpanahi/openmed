@@ -742,6 +742,15 @@ class DrainCoordinator:
         )
         return report
 
+    def _phase_budget(self, phase: DrainPhase) -> float:
+        """Return the configured window, in seconds, that bounds ``phase``."""
+
+        if phase is DrainPhase.FLUSH:
+            return float(self.budget.release_seconds) / 2
+        if phase is DrainPhase.RELEASE:
+            return float(self.budget.release_seconds)
+        return float(self.budget.drain_seconds)
+
     async def _run_sequential(
         self, phase: DrainPhase, deadline: float, settle_deadline: float
     ) -> None:
@@ -769,7 +778,9 @@ class DrainCoordinator:
     ) -> None:
         loop = asyncio.get_running_loop()
         started = loop.time()
-        budget_seconds = max(deadline - started, 0.0)
+        # ``(t + b) - t`` can exceed ``b`` by a rounding error when the clock
+        # has not advanced, so the recorded window never exceeds its budget.
+        budget_seconds = min(max(deadline - started, 0.0), self._phase_budget(phase))
         ctx = DrainContext(
             phase=phase,
             deadline=deadline,
