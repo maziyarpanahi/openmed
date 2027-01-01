@@ -58,6 +58,9 @@ The default inspection exit status is 0 even when a regression is reported.
 `--fail-on-regression` returns 1 for regression or missing evidence; invalid,
 empty, mismatched or over-8-MiB reports return 2. All commands support `--json`.
 
+To list the gold PHI spans a model missed, see the
+[False-negative explorer](evaluation/false-negative-explorer.md).
+
 ## Chinese clinical NER
 
 The `chinese-clinical-ner` suite ships a tiny synthetic CMeEE-shaped fixture

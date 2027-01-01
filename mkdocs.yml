@@ -474,6 +474,7 @@ nav:
       - Claim-level Citation Support: evaluation/citation-support-metrics.md
       - Comparator Reports: evaluation/comparator-reports.md
       - Comparator Benchmark Harness: evaluation/comparator-harness.md
+      - False-negative Explorer: evaluation/false-negative-explorer.md
       - Clinical NLI Error Slices: evaluation/nli-error-slices.md
       - Synthetic Clinical NLI Negation Challenge: evaluation/nli-negation-challenge.md
       - Agent Run-summary Golden Fixtures: evaluation/agent-run-summary-fixtures.md
