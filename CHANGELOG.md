@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `openmed-mcp --list-tools`, which prints each registered tool's name,
+  version, title and behavior hints without starting a server, and `--json`
+  for machine-readable output; it works without the `mcp` package (#5186).
 - `openmed[pii]` is the smallest de-identification install: ONNX Runtime,
   `tokenizers` and NumPy, without Torch or Transformers. With only that extra
   installed, `openmed.deidentify()` and `openmed redact` pick the ONNX backend
