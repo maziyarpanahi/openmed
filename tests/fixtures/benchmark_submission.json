@@ -1,0 +1,21 @@
+{
+  "schema_version": "openmed.eval.submission.v1",
+  "pack_id": "synthetic-pack",
+  "pack_version": "1.0.0",
+  "submitter": "synthetic-submitter",
+  "system_card": {
+    "model_id": "synthetic/model",
+    "revision": "1111111111111111111111111111111111111111",
+    "license": "Apache-2.0",
+    "parameter_count": 1000,
+    "runtime": "synthetic"
+  },
+  "sealed_manifest_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+  "prediction_cassette_ref": "synthetic-cassette",
+  "prediction_cassette_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+  "training_data_manifest_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+  "conflict_of_interest": {
+    "maintainer_submission": false,
+    "declared_conflict": false
+  }
+}

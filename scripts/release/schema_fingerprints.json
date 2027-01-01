@@ -294,6 +294,34 @@
     ],
     "schema_version": 1
   },
+  "openmed/core/schemas/json/benchmark_submission.schema.json": {
+    "fingerprint": "sha256:c75b3b96e81a723e8f33b2ecf7d1606891cb259c54357330bdd1b39d0afc877d",
+    "properties": [
+      "conflict_of_interest",
+      "pack_id",
+      "pack_version",
+      "prediction_cassette_digest",
+      "prediction_cassette_ref",
+      "schema_version",
+      "sealed_manifest_digest",
+      "submitter",
+      "system_card",
+      "training_data_manifest_digest"
+    ],
+    "required": [
+      "conflict_of_interest",
+      "pack_id",
+      "pack_version",
+      "prediction_cassette_digest",
+      "prediction_cassette_ref",
+      "schema_version",
+      "sealed_manifest_digest",
+      "submitter",
+      "system_card",
+      "training_data_manifest_digest"
+    ],
+    "schema_version": "openmed.eval.submission.v1"
+  },
   "openmed/core/schemas/json/capability_descriptor.schema.json": {
     "fingerprint": "sha256:eb25335435c88d496f7f76e2f78a8169282573d3982a2351d12fe5fa5a8f81c0",
     "properties": [

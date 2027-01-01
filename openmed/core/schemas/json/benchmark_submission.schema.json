@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openmed.dev/schemas/benchmark-submission/1.0.0",
+  "title": "OpenMed Benchmark Submission",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "pack_id",
+    "pack_version",
+    "submitter",
+    "system_card",
+    "sealed_manifest_digest",
+    "prediction_cassette_ref",
+    "prediction_cassette_digest",
+    "training_data_manifest_digest",
+    "conflict_of_interest"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "openmed.eval.submission.v1"
+    },
+    "pack_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}(?![\\s\\S])",
+      "maxLength": 96
+    },
+    "pack_version": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?![\\s\\S])",
+      "maxLength": 32
+    },
+    "submitter": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}(?![\\s\\S])",
+      "maxLength": 39
+    },
+    "system_card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_id",
+        "revision",
+        "license",
+        "parameter_count",
+        "runtime"
+      ],
+      "properties": {
+        "model_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?(?![\\s\\S])",
+          "maxLength": 160
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})(?![\\s\\S])",
+          "maxLength": 64
+        },
+        "license": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}(?![\\s\\S])",
+          "maxLength": 96
+        },
+        "parameter_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runtime": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}(?![\\s\\S])",
+          "maxLength": 96
+        }
+      }
+    },
+    "sealed_manifest_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])",
+      "maxLength": 71
+    },
+    "prediction_cassette_ref": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}(?![\\s\\S])",
+      "maxLength": 96
+    },
+    "prediction_cassette_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])",
+      "maxLength": 71
+    },
+    "training_data_manifest_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])",
+      "maxLength": 71
+    },
+    "conflict_of_interest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maintainer_submission",
+        "declared_conflict"
+      ],
+      "properties": {
+        "maintainer_submission": {
+          "type": "boolean"
+        },
+        "declared_conflict": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}
