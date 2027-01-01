@@ -69,6 +69,7 @@ _RESTRICTED_SYSTEM_URIS = frozenset(
     {
         "http://terminology.hl7.org/CodeSystem/umls",
         "http://snomed.info/sct",
+        "http://id.who.int/icd/release/11/mms",
     }
 )
 _SYSTEM_URI_ALIASES = {
