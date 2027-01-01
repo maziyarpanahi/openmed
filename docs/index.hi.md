@@ -51,7 +51,7 @@ uv run python examples/pii_model_comparison.py
 
 ## नवीनतम रिलीज़ की मुख्य बातें
 
-- [OpenMed 4.3.0 रिलीज़ नोट्स](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#430---2026-12-22)
+- [OpenMed 4.3.0 रिलीज़ नोट्स](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#430---2026-12-29)
 
 - [OpenMed 4.3.0 माइग्रेशन गाइड](/docs/migration/4.2-to-4.3/) — प्रकाशन के बाद अपेक्षित इंस्टॉलेशन निर्देशांक, संगतता और सत्यापन आवश्यकताएँ; यह प्रकाशित रिलीज़ का दावा नहीं है। प्लेटफ़ॉर्म कवरेज के लिए [फ़ीचर मैप](/docs/feature-map/) देखें।
 - [OpenMed 2.5.0 रिलीज़ नोट्स](/docs/release/v2.5.0/) — पिछले स्थिर संस्करण की ऐतिहासिक कवरेज और इंस्टॉलेशन निर्देशांक।

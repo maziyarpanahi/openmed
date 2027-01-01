@@ -216,7 +216,9 @@ if PYDANTIC_V2:
         model_name: str = DEFAULT_PII_MODEL
         confidence_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
         keep_year: bool = False
-        shift_dates: Optional[bool] = None
+        shift_dates: Optional[bool] = Field(
+            default=None, json_schema_extra={"deprecated": True}
+        )
         date_shift_days: Optional[int] = None
         keep_mapping: bool = False
         policy: Optional[str] = None
@@ -338,7 +340,7 @@ else:  # pragma: no cover
         model_name: str = DEFAULT_PII_MODEL
         confidence_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
         keep_year: bool = False
-        shift_dates: Optional[bool] = None
+        shift_dates: Optional[bool] = Field(default=None, deprecated=True)
         date_shift_days: Optional[int] = None
         keep_mapping: bool = False
         policy: Optional[str] = None
