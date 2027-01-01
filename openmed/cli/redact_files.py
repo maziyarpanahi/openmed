@@ -7,6 +7,7 @@ import json
 import math
 import os
 import re
+import sys
 import tempfile
 from collections import Counter
 from dataclasses import dataclass
@@ -18,7 +19,7 @@ from openmed.core.offline import network_blocked_if_offline
 from openmed.core.pii_i18n import DEFAULT_PII_MODELS
 from openmed.core.policy import canonical_policy_name
 
-from ._output import EXIT_ERROR, EXIT_USAGE, CliError, emit
+from ._output import EXIT_ERROR, EXIT_OK, EXIT_USAGE, CliError, emit, wants_json
 
 DEFAULT_PII_MODEL = DEFAULT_PII_MODELS["en"]
 _FileRedactionMethod = Literal[
@@ -121,13 +122,13 @@ def add_redact_files_command(subparsers: argparse._SubParsersAction) -> None:
         "input_path",
         nargs="?",
         type=Path,
-        help="Input file path. Use --input instead when preferred.",
+        help="Input file path or - for stdin with an explicit --format.",
     )
     parser.add_argument(
         "output_path",
         nargs="?",
         type=Path,
-        help="Output file path. Use --output instead when preferred.",
+        help="Output file path or - for stdout without the JSON summary.",
     )
     parser.add_argument(
         "--input",
@@ -235,7 +236,26 @@ def run_from_args(args: argparse.Namespace, *, config: Any | None = None) -> int
         config = _load_and_apply_config(args)
 
     input_path, output_path = _resolve_paths(args)
+    input_format = getattr(args, "input_format", getattr(args, "format", "auto"))
+    if input_path == Path("-") and input_format == "auto":
+        raise CliError(
+            "Standard input requires --format text, lines or jsonl.",
+            code="stdin_requires_format",
+            exit_code=EXIT_USAGE,
+        )
+    if output_path == Path("-") and wants_json(args):
+        raise CliError(
+            "Use --report with a file path instead of --json for standard output.",
+            code="stdout_json_conflict",
+            exit_code=EXIT_USAGE,
+        )
     report_path = getattr(args, "report", None)
+    if report_path == Path("-"):
+        raise CliError(
+            "Use a file path for --report.",
+            code="report_requires_path",
+            exit_code=EXIT_USAGE,
+        )
     if report_path is not None:
         _ensure_distinct_paths(input_path, report_path, "input and report")
         _ensure_distinct_paths(output_path, report_path, "output and report")
@@ -244,7 +264,7 @@ def run_from_args(args: argparse.Namespace, *, config: Any | None = None) -> int
         result = redact_file(
             input_path,
             output_path,
-            format=getattr(args, "input_format", getattr(args, "format", "auto")),
+            format=input_format,
             encoding=getattr(args, "encoding", "utf-8"),
             policy=getattr(args, "policy", "hipaa_safe_harbor"),
             lang=getattr(args, "lang", getattr(args, "language", "en")),
@@ -299,6 +319,8 @@ def run_from_args(args: argparse.Namespace, *, config: Any | None = None) -> int
                 exit_code=EXIT_ERROR,
             ) from None
 
+    if output_path == Path("-"):
+        return EXIT_OK
     human = json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False)
     return emit(args, payload, human=human)
 
@@ -330,13 +352,17 @@ def redact_file(
     text so the command remains useful for arbitrary support exports without
     guessing a schema or selecting fields.
 
+    A dash selects standard input or output. Standard input requires an
+    explicit format. Only filesystem destinations support atomic replacement.
+
     The replacement path is always seeded and consistent. Callers must provide
     a cached model or a local model path; the local-only guard prevents an
     implicit model download.
     """
     source = Path(input_path)
     target = Path(output_path)
-    _ensure_distinct_paths(source, target, "input and output")
+    if source != Path("-") and target != Path("-"):
+        _ensure_distinct_paths(source, target, "input and output")
     if input_format is not None:
         if format != "auto" and format != input_format:
             raise ValueError("format and input_format disagree")
@@ -347,8 +373,15 @@ def redact_file(
     if not math.isfinite(confidence_threshold) or not 0 <= confidence_threshold <= 1:
         raise ValueError("confidence threshold must be between 0 and 1")
 
-    with source.open("r", encoding=encoding, newline="") as handle:
-        source_text = handle.read()
+    if source == Path("-"):
+        # The text wrapper may translate CRLF or use a different encoding.
+        stdin = getattr(sys.stdin, "buffer", None)
+        source_text = (
+            sys.stdin.read() if stdin is None else stdin.read().decode(encoding)
+        )
+    else:
+        with source.open("r", encoding=encoding, newline="") as handle:
+            source_text = handle.read()
 
     if config is None:
         config = get_config()
@@ -589,6 +622,8 @@ def _resolve_format(path: Path, requested: str) -> str:
         raise ValueError("unsupported input format")
     if normalized != "auto":
         return normalized
+    if path == Path("-"):
+        raise ValueError("standard input requires an explicit format")
     if path.suffix.lower() in {".jsonl", ".ndjson"}:
         return "jsonl"
     return "text"
@@ -644,6 +679,14 @@ def _split_line_ending(value: str) -> tuple[str, str]:
 
 
 def _write_text(path: Path, value: str, encoding: str) -> None:
+    if path == Path("-"):
+        stdout = getattr(sys.stdout, "buffer", None)
+        if stdout is None:
+            sys.stdout.write(value)
+        else:
+            stdout.write(value.encode(encoding))
+        sys.stdout.flush()
+        return
     _atomic_write(path, value, encoding=encoding)
 
 

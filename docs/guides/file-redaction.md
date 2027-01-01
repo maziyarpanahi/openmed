@@ -8,6 +8,21 @@ The command is local-only. It never downloads a model or makes a mandatory
 network call, so the selected model must already be cached or supplied as a
 local model path.
 
+## Standard input and output
+
+Use `-` in either path position to read from stdin or write to stdout.
+For stdin, specify `--format text`, `--format lines` or `--format jsonl`.
+For stdout, the command writes only redacted content after processing the
+whole input. Use `--report` with a separate file path to keep the summary.
+
+```bash
+openmed redact - - --format text < input.txt > output.txt
+openmed redact - - --format lines --report counts.json < events.txt > cleaned.txt
+```
+
+An omitted or automatic format on stdin, `--json` with stdout, and
+`--report -` are usage errors (exit status 2). File outputs remain atomic.
+
 ## Text files
 
 Pass both paths explicitly. The command prints a JSON summary containing only
