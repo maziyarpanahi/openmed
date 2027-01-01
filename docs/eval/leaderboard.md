@@ -80,3 +80,33 @@ Each row includes:
 | `run_date` | ISO `YYYY-MM-DD` date derived from the report timestamp. |
 | `reproducibility_hash` | Validated SHA-256 reproducibility identifier. |
 | `report_url` | Relative download URL for the underlying report JSON. |
+
+
+## Benchmark pack manifests
+
+A benchmark pack is a versioned, metadata-only declaration of what a benchmark
+contains and how it is ranked. Use `openmed.eval.packs.load_pack(path)` to read
+and validate a local manifest. The
+[benchmark-pack schema](https://openmed.dev/schemas/benchmark-pack/1.0.0) describes the
+wire format. A synthetic example is packaged as
+`openmed/eval/packs/example.synthetic.json` (its digests are illustrative,
+not published evidence).
+
+The manifest includes:
+
+- `schema_version` (currently `1.0.0`), `pack_id`, pack `version` and `task`.
+- `data_sources`: each reference declares its dataset, suite, loader identifier,
+  immutable full commit or SHA-256 revision, license identifier, and access
+  (`public` or `user-supplied`).
+- `splits`: distinct `public_dev` and `sealed_test` split identifiers.
+- `label_space`, `scorer_version` and ordered `ranking_order` metric/direction
+  pairs (default `leakage:asc`, `recall:desc`).
+- Optional `holdout_commitment_digest`, a SHA-256 reference to the sealed
+  [holdout commitment](../evaluation/holdout-commitments.md).
+
+The Python loader also checks the dataset license catalog, credentialed-source
+access restrictions, different split identifiers and conflicting rank metrics.
+Credentialed data is reference-only with `access: user-supplied`; no source
+object can embed rows. The manifest loader does not download or load data,
+execute declared loaders, score submissions, or verify the hidden split.
+`pack.to_json()` yields deterministic compact JSON with resolved ranking defaults.

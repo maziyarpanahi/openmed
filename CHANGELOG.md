@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Define a versioned, offline benchmark pack manifest and loader with pinned
+  dataset revisions, license-aware metadata references, split declarations,
+  ranking order and optional holdout commitment digest (#4880).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

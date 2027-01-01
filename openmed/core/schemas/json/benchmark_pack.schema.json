@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openmed.dev/schemas/benchmark-pack/1.0.0",
+  "title": "OpenMed Benchmark Pack Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "pack_id",
+    "version",
+    "task",
+    "data_sources",
+    "splits",
+    "label_space",
+    "scorer_version"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "pack_id": {
+      "$ref": "#/$defs/token"
+    },
+    "version": {
+      "$ref": "#/$defs/semver"
+    },
+    "task": {
+      "$ref": "#/$defs/token"
+    },
+    "data_sources": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "splits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "public_dev",
+        "sealed_test"
+      ],
+      "properties": {
+        "public_dev": {
+          "$ref": "#/$defs/token"
+        },
+        "sealed_test": {
+          "$ref": "#/$defs/token"
+        }
+      }
+    },
+    "label_space": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/token"
+      }
+    },
+    "scorer_version": {
+      "$ref": "#/$defs/semver"
+    },
+    "ranking_order": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}:(asc|desc)$(?![\\s\\S])"
+      },
+      "default": [
+        "leakage:asc",
+        "recall:desc"
+      ]
+    },
+    "holdout_commitment_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$(?![\\s\\S])"
+    }
+  },
+  "$defs": {
+    "token": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$(?![\\s\\S])"
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:(?:0|[1-9][0-9]*)|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:(?:0|[1-9][0-9]*)|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$(?![\\s\\S])"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dataset",
+        "suite",
+        "loader",
+        "revision",
+        "license",
+        "access"
+      ],
+      "properties": {
+        "dataset": {
+          "$ref": "#/$defs/token"
+        },
+        "suite": {
+          "$ref": "#/$defs/token"
+        },
+        "loader": {
+          "$ref": "#/$defs/token"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64}|sha256:[0-9a-f]{64})$(?![\\s\\S])"
+        },
+        "license": {
+          "$ref": "#/$defs/token"
+        },
+        "access": {
+          "enum": [
+            "public",
+            "user-supplied"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "dataset": {
+                    "pattern": "(^|/)([iI]2[bB]2|[nN]2[cC]2|[mM][iI][mM][iI][cC]($|[-_]))"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "license": {
+                    "pattern": "(^|[^A-Za-z0-9])[dD][uU][aA]($|[^A-Za-z0-9])|[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][eE][dD]"
+                  }
+                }
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "access": {
+                "const": "user-supplied"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
