@@ -168,7 +168,7 @@ polars = [
 ]
 
 columnar = [
-  "pyarrow>=16",
+  "pyarrow>=26.0.1",
 ]
 
 dask = [
@@ -359,7 +359,7 @@ beam = [
   "Pillow>=13.0.0",
   "multidict>=6.9.1",
   # Beam caps NumPy below 2.5, which has no CPython 3.15 wheels.
-  "apache-beam>=2.73,<3; python_version < '3.15'",
+  "apache-beam>=2.79,<3; python_version < '3.15'",
   "pymongo>=4.18.3",
   "h2>=4.4.1",
 ]
@@ -420,7 +420,7 @@ ray = [
 spark = [
   "pyspark>=3.5,<4",
   "pandas>=2.0",
-  "pyarrow>=16",
+  "pyarrow>=26.0.1",
 ]
 
 snowflake = [
@@ -682,7 +682,7 @@ constraint-dependencies = [
   "pyjwt>=2.14.0",
   # CVE-2026-123859 (write_pandas SQL injection) is fixed in 4.8.1.
   "snowflake-connector-python>=4.8.1",
-  # CVE-2026-111497 is fixed in PyArrow 26.0.1 across all supported Python versions.
+  # CVE-2026-111497 affects earlier Arrow versions, including optional integrations.
   "pyarrow>=26.0.1",
   # CPython 3.15: the versions locked for 3.11-3.14 publish no cp315 wheels.
   # These bounds apply only to the 3.15 resolution fork, so the 3.11-3.14
