@@ -32,6 +32,21 @@ FHIR-based integration recipes.
     uv pip install ".[hf]"
     ```
 
+Only need de-identification? `openmed[pii]` is the smallest install that runs
+`openmed.deidentify()` and `openmed redact`. It brings ONNX Runtime,
+`tokenizers` and NumPy, and leaves out Torch and Transformers:
+
+```bash
+uv pip install ".[pii]"
+```
+
+With no other inference backend installed, OpenMed selects ONNX Runtime
+automatically. Point `model_name` (or `openmed redact --model`) at a local
+ONNX export directory that holds `model_int8.onnx` or `model.onnx` plus
+`tokenizer.json`, for example an `-onnx` model repository downloaded ahead of
+time. The default PII model is published for Torch only, so this install needs
+an explicit ONNX model.
+
 Need the zero-shot GLiNER stack or dev tools? Stack extras as needed:
 
 ```bash

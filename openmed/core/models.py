@@ -110,6 +110,13 @@ def ensure_hf_available() -> None:
     _require_transformers()
 
 
+def _onnx_runtime_available(config: Any = None) -> bool:
+    """Return whether auto-detection can fall back to the ONNX backend."""
+    from .backends import OnnxBackend
+
+    return OnnxBackend(config).is_available()
+
+
 class ModelLoader:
     """Handles loading and managing OpenMed models from HuggingFace Hub."""
 
@@ -121,10 +128,16 @@ class ModelLoader:
         """
         self.config = config or get_config()
         backend = getattr(self.config, "backend", None)
-        if not HF_AVAILABLE and backend not in {"onnx", "remote"}:
+        if (
+            not HF_AVAILABLE
+            and backend not in {"onnx", "remote"}
+            and not (backend is None and _onnx_runtime_available(self.config))
+        ):
             raise MissingExtraError(
-                "HuggingFace transformers is required. Install it with "
-                "`pip install openmed[hf]` or `pip install transformers`.",
+                "HuggingFace transformers is required for this backend. Install "
+                "`pip install openmed[pii]` for torch-free ONNX Runtime "
+                "de-identification, or `pip install openmed[hf]` for Hugging "
+                "Face Transformers inference.",
                 package="transformers",
                 feature="HuggingFace Transformers inference",
                 extra="hf",

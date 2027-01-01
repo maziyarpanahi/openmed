@@ -1052,8 +1052,9 @@ def _load_runtime_dependencies() -> tuple[Any, Any, Any]:
     except ImportError as exc:
         raise ImportError(
             "OpenMed ONNX inference requires the ONNX Runtime extra. "
-            "Install with: pip install 'openmed[edge-sbc]' for local artifacts "
-            "or pip install 'openmed[onnx-runtime]' for Hub downloads"
+            "Install with: pip install 'openmed[pii]' for de-identification, "
+            "pip install 'openmed[edge-sbc]' for local artifacts on small "
+            "boards, or pip install 'openmed[onnx-runtime]' for Hub downloads"
         ) from exc
     return np, ort, _TokenizersTokenizerFactory(Tokenizer)
 
