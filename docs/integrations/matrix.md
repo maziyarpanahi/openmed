@@ -62,19 +62,19 @@ constraints, and PHI-free descriptions.
 | `openmrs` | OpenMRS REST and FHIR2 | `httpx>=0.27` | `configured-network` | `offline-unit` (1 test file) | `tests/unit/interop/test_openmrs_adapter.py` | [OpenMRS Adapter](../openmrs-adapter.md) |
 | `pandas` | pandas DataFrame | `pandas>=2.0` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_dataframe_accessor.py` | [Feature Map](../feature-map.md) |
 | `pandas_on_spark` | Pandas API on Spark | `pyspark>=3.5,<4`, `pandas>=2.0`, `pyarrow>=16` | `local-only` | `offline-unit` (1 test file) | `tests/unit/integrations/test_pandas_on_spark.py` | [Pandas-on-Spark De-identification](pandas-on-spark.md) |
-| `philter` | PHILTER | `philter-ucsf>=1.0.3,<2` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_philter_adapter.py` | [Feature Map](../feature-map.md) |
+| `philter` | PHILTER | `philter-ucsf>=1.0.3,<2` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_philter_adapter.py` | [Rule-Based De-identification Adapters](rule-based-deid-adapters.md) |
 | `polars` | Polars DataFrame | `polars>=0.20` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_dataframe_accessor.py` | [Feature Map](../feature-map.md) |
 | `postgres` | PostgreSQL transaction adapter | core | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_postgres.py` | [PostgreSQL Redaction Adapter](postgres.md) |
 | `postgres_plpython` | PostgreSQL PL/Python | core | `local-only` | `offline-unit` (1 test file) | `tests/unit/integrations/test_postgres_plpython.py` | [PostgreSQL Redaction Adapter](postgres.md) |
 | `prefect` | Prefect | `prefect>=3.7,<4` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_prefect_tasks.py` | [Prefect Batch De-identification](../prefect-integration.md) |
 | `presidio` | Microsoft Presidio | `presidio-analyzer>=2.2.354,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_presidio_adapter.py` | [Feature Map](../feature-map.md) |
-| `pydeid` | pyDeid | `pyDeid>=0.0.1` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_pydeid_adapter.py` | [Feature Map](../feature-map.md) |
+| `pydeid` | pyDeid | `pyDeid>=0.0.1` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_pydeid_adapter.py` | [Rule-Based De-identification Adapters](rule-based-deid-adapters.md) |
 | `quickumls` | QuickUMLS | `quickumls>=1.4,<2` | `user-supplied-resource` | `offline-unit` (1 test file) | `tests/unit/interop/test_scispacy_linker_adapter.py` | [Feature Map](../feature-map.md) |
 | `ray` | Ray Data | `ray[data]>=2.57.0,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_ray_data.py` | [Feature Map](../feature-map.md) |
 | `ray_map_batches` | Ray Data map_batches | `ray[data]>=2.57.0,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/integrations/test_ray_map_batches.py` | [Ray Data map-batches](ray-map-batches.md) |
 | `remote_function` | Warehouse remote function | `fastapi>=0.110` | `configured-network` | `offline-unit` (1 test file) | `tests/unit/integrations/test_remote_function.py` | [Warehouse Remote-Function Handler](warehouse-remote-function.md) |
 | `scispacy` | scispaCy UMLS linker | `scispacy>=0.5.4,<1` | `user-supplied-resource` | `offline-unit` (1 test file) | `tests/unit/interop/test_scispacy_linker_adapter.py` | [Feature Map](../feature-map.md) |
-| `scrubadub` | scrubadub | `scrubadub>=2.0,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_scrubadub_adapter.py` | [Feature Map](../feature-map.md) |
+| `scrubadub` | scrubadub | `scrubadub>=2.0,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_scrubadub_adapter.py` | [Rule-Based De-identification Adapters](rule-based-deid-adapters.md) |
 | `search_ingest` | Search ingest sidecar | `fastapi>=0.110` | `configured-network` | `offline-unit` (1 test file) | `tests/unit/integrations/test_search_ingest_processor.py` | [Feature Map](../feature-map.md) |
 | `search_pipeline` | Search pipeline redaction | `haystack-ai>=2,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_search_pipeline.py` | [Haystack Redaction Component](../integrations-haystack.md) |
 | `spacy` | spaCy | `click>=8.0`, `spacy>=3.8.9` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_spacy_component.py` | [spaCy Pipeline Component](../spacy-component.md) |
