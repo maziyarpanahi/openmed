@@ -157,5 +157,12 @@ def test_invalid_sample_rate_names_the_setting_without_the_value(monkeypatch, ra
 def test_sampling_requires_a_shadow_model(monkeypatch):
     configure(monkeypatch, 1)
     monkeypatch.setenv("OPENMED_SERVICE_SHADOW_MODEL", " ")
-    with pytest.raises(ValueError, match="OPENMED_SERVICE_SHADOW_MODEL is required"):
+    with pytest.raises(ValueError) as raised:
         rt.ServiceRuntime.from_env()
+    assert [issue.to_dict() for issue in raised.value.issues] == [
+        {
+            "name": "OPENMED_SERVICE_SHADOW_SAMPLE_RATE",
+            "code": "missing_required_setting",
+            "related": "OPENMED_SERVICE_SHADOW_MODEL",
+        }
+    ]

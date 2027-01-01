@@ -112,6 +112,11 @@ Sections follow the module that owns each setting, so
 `settings.to_safe_dict()` omits secrets and file paths and keeps only the
 origin of URL settings, so it is safe to log.
 
+The app builds its model runtime (batching, coalescing, throttling, admission,
+resilience, shutdown and stream bounds) from these settings when it starts, so
+changing the environment after `create_app()` has no effect on that app. Use
+`ServiceRuntime.from_settings(settings)` to build the same runtime yourself.
+
 ## Experimental multimodal preflight
 
 The single-asset `POST /experimental/multimodal/preflight` route is absent from

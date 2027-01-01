@@ -38,6 +38,7 @@ Example:
 from __future__ import annotations
 
 import difflib
+import ipaddress
 import json
 import math
 import os
@@ -752,6 +753,26 @@ def _shadow_model(
 _CROSS_FIELD_RULES: tuple[CrossFieldRule, ...] = (_batch_watermarks, _shadow_model)
 
 
+# -- per-setting checks beyond the schema ------------------------------------------
+
+
+def _accept(_: Any) -> bool:
+    return True
+
+
+def _ip_networks(value: Any) -> bool:
+    for entry in value:
+        ipaddress.ip_network(entry, strict=False)  # raises ValueError
+    return True
+
+
+#: Checks that the schema cannot express, keyed by setting name. Each returns
+#: ``False`` or raises ``ValueError`` for an invalid parsed value.
+_VALUE_CHECKS: dict[str, Callable[[Any], bool]] = {
+    "OPENMED_SERVICE_TRUSTED_PROXIES": _ip_networks,
+}
+
+
 def _cross_field_issues(
     values: Mapping[str, Any], sources: Mapping[str, str]
 ) -> list[SettingIssue]:
@@ -776,7 +797,10 @@ def _parse_field(
     try:
         value = _parse_text(declaration, raw_value)
         # ``None`` only comes from a blank value of a setting without a default.
-        valid = value is None or _validator(item.name).is_valid(value)
+        valid = value is None or (
+            _validator(item.name).is_valid(value)
+            and _VALUE_CHECKS.get(item.name, _accept)(value)
+        )
     except (ValueError, TypeError, OverflowError, RecursionError):
         valid = False
     if not valid:
