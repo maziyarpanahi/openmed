@@ -68,9 +68,8 @@ from ..secret_files import (
     is_production_profile,
     read_secret_file,
 )
-from .app import PrivacyProxyTransportError
+from .app import CHAT_COMPLETIONS_API, RESPONSES_API, PrivacyProxyTransportError
 
-CHAT_COMPLETIONS_API = "chat.completions"
 DEFAULT_UPSTREAM_TIMEOUT_SECONDS = 60.0
 DEFAULT_UPSTREAM_CONNECT_TIMEOUT_SECONDS = 10.0
 DEFAULT_MAX_UPSTREAM_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -691,8 +690,9 @@ class OpenAICompatibleUpstream(EgressCheckedUpstream):
     """Upstream for providers that speak the OpenAI chat-completions API.
 
     The credential is sent as ``Authorization: Bearer <credential>``.  The
-    redacted request body is posted unchanged to ``<base_url>/chat/completions``
-    and a streaming response is read as server-sent events, one JSON chunk per
+    redacted request body is posted unchanged to ``<base_url>/chat/completions``,
+    or to ``<base_url>/responses`` for the proxy's Responses route, and a
+    streaming response is read as server-sent events, one JSON chunk per
     ``data:`` line, ending with ``data: [DONE]``.
 
     Example:
@@ -704,7 +704,7 @@ class OpenAICompatibleUpstream(EgressCheckedUpstream):
     """
 
     api_paths: ClassVar[Mapping[str, str]] = MappingProxyType(
-        {CHAT_COMPLETIONS_API: "/chat/completions"}
+        {CHAT_COMPLETIONS_API: "/chat/completions", RESPONSES_API: "/responses"}
     )
     upstream_type: ClassVar[str] = "openai_compatible"
 
@@ -816,6 +816,7 @@ __all__ = [
     "DEFAULT_MAX_UPSTREAM_RESPONSE_BYTES",
     "DEFAULT_UPSTREAM_CONNECT_TIMEOUT_SECONDS",
     "DEFAULT_UPSTREAM_TIMEOUT_SECONDS",
+    "RESPONSES_API",
     "UPSTREAM_CREDENTIAL_SETTING",
     "UPSTREAM_REASON_CODES",
     "EgressCheckedUpstream",
