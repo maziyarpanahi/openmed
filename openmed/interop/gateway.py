@@ -13,6 +13,8 @@ from functools import wraps
 from pathlib import Path
 from typing import Any
 
+from ..utils import deprecation as _deprecation
+
 Deidentifier = Callable[..., Any]
 Reidentifier = Callable[[str, Mapping[str, str]], str]
 TextModelCall = Callable[..., str]
@@ -47,6 +49,13 @@ class RedactionMapping(Mapping[str, str]):
         return dict(self._data)
 
 
+@_deprecation.deprecated_parameter(
+    "shift_dates",
+    since="4.3",
+    remove_in="5.0",
+    replacement='method="shift_dates"',
+    ignore_default=True,
+)
 @dataclass(frozen=True)
 class PrivacyGatewayConfig:
     """Runtime options forwarded to ``openmed.core.pii.deidentify``."""
