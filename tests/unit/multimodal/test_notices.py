@@ -725,6 +725,7 @@ vision.pathology.slide_tiler.TilePolicy
 vision.pathology.slide_tiler.TissueMask
 vision.pathology.tile_provenance.TileFeatures
 vision.pathology.tile_provenance.TileTransform
+vision.providers.architectures.VLMArchitecture
 vision.providers.base.Confidence
 vision.providers.base.ImageInput
 vision.providers.base.ImageRegion

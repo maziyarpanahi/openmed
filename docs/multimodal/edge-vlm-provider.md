@@ -12,6 +12,29 @@ OpenMed's adapter remains Apache-2.0 independently of model-weight terms. `Local
 
 The adapter supports one `model.safetensors` plus the model's declarative tokenizer, processor, and chat-template files. It rejects executable/extra configuration files, remote-code declarations, unsupported architectures, quantization configurations, and asset symlinks. It rehashes before loading. The directory must remain immutable while loading; these checks do not sandbox a hostile concurrent writer.
 
+## Allowlisted architectures
+
+`SmolVLMProvider` is the SmolVLM specialisation of `MLXVLMProvider` in `openmed.multimodal.vision.providers.mlx_provider`. The generic provider serves any architecture in the pinned allowlist `VLM_ARCHITECTURES` (`openmed.multimodal.vision.providers.architectures`, version `openmed.vlm.architectures.v1`). Declare the architecture when you build the assets: `LocalVLMAssets(directory, revision, license_snapshot, architecture="qwen2_5_vl")`. Without one, `LocalVLMAssets` keeps the SmolVLM reference behaviour.
+
+| `architecture` | Required declarative files besides `config.json`, `preprocessor_config.json`, `tokenizer.json`, `tokenizer_config.json`, `chat_template.json` and `model.safetensors` | Accepted processor class |
+| --- | --- | --- |
+| `smolvlm` | `processor_config.json`, `special_tokens_map.json` | `SmolVLMProcessor` |
+| `idefics3` | `processor_config.json`, `special_tokens_map.json` | `Idefics3Processor` |
+| `qwen2_5_vl` | none | `Qwen2_5_VLProcessor` |
+| `gemma3` | none | `Gemma3Processor` |
+
+Each entry also lists the model, image-processor and tokenizer classes its files may declare. Admission refuses:
+
+- a `model_type` outside the allowlist, or one that differs from the declared `architecture`;
+- any `auto_map` entry, or a `trust_remote_code` value other than `false`, at any depth of a configuration file (token tables are checked at the top level only);
+- a declared `architectures`, `processor_class`, `image_processor_type` or `tokenizer_class` value the entry does not list;
+- files the entry does not list, including `generation_config.json`, `chat_template.jinja`, `tokenizer.model`, Python files and sharded checkpoints;
+- quantization configurations.
+
+Merge a sharded checkpoint into a single `model.safetensors` of at most 8 GiB before use. At load time the runtime also checks that the installed mlx-vlm ships the architecture's model module, and it never enables remote code. Being on the allowlist is admission, not qualification: OpenMed ships no weights for these architectures and has qualified none of them.
+
+Asset digests use the architecture as their domain (`openmed.<architecture>.assets.v1` and `openmed.<architecture>.preprocess.v1`), and the preprocessing digest covers every hashed processor, tokenizer and template file. Evidence recorded for one architecture therefore never matches another. For `smolvlm` these are the original domains, so the identities recorded below are unchanged. `provider.provenance_json()` adds the architecture, the allowlist version and the digest of the allowlist entry.
+
 ## In-memory use
 
 Supply a task-specific `QualityPolicy` and a locally qualified `GeneratedTextGuard`. The provider has no permissive default detector. A missing, failing, or uncertain detector prevents text release. Same-image identifier commitments can supplement the detector through `provider.infer(request, identifiers=...)`; mismatched commitments abstain before inference. See the [generated-text guard](generated-text-guard.md) for detector and evidence contracts.

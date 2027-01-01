@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `openmed.multimodal.vision.providers.architectures` pins an allowlist of
+  local mlx-vlm architectures (`smolvlm`, `idefics3`, `qwen2_5_vl`, `gemma3`),
+  each with its required files, accepted processor, tokenizer and model
+  classes, and remote-code refusal. `LocalVLMAssets` takes an `architecture`
+  that must match the checkpoint, `MLXVLMProvider` serves any allowlisted
+  architecture, and `SmolVLMProvider` stays its SmolVLM specialisation with
+  unchanged digests. Asset digests name the architecture, so qualification
+  never carries over between architectures (#5033).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
