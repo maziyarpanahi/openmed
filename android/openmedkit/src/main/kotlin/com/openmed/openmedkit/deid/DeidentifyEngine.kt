@@ -2,6 +2,8 @@ package com.openmed.openmedkit.deid
 
 import com.openmed.openmedkit.OpenMedArgumentException
 import com.openmed.openmedkit.OpenMedErrorCode
+import com.openmed.openmedkit.UnicodeOffsetContract
+import com.openmed.openmedkit.evidence.EvidenceRef
 import com.openmed.openmedkit.secrets.OpenMedSecretException
 import com.openmed.openmedkit.secrets.OpenMedSecretFailure
 import com.openmed.openmedkit.secrets.OpenMedSecretPolicy
@@ -131,6 +133,7 @@ class DeidentifyEngine private constructor(
                 textHash = textHash,
                 action = method,
                 replacement = replacement,
+                evidence = listOfNotNull(textLocator(text, span, surface)),
             )
 
             actions += DeidentifyAction(
@@ -149,6 +152,19 @@ class DeidentifyEngine private constructor(
         }
 
         return DeidentifyResult(redacted.toString(), actions)
+    }
+
+    // Engine offsets are UTF-16 indices; locators use Unicode scalar offsets.
+    private fun textLocator(text: String, span: OpenMedSpan, surface: String): EvidenceRef? {
+        if (span.start >= span.end ||
+            !UnicodeOffsetContract.isCodePointBoundary(text, span.start) ||
+            !UnicodeOffsetContract.isCodePointBoundary(text, span.end)
+        ) {
+            return null
+        }
+        val start = UnicodeOffsetContract.utf16ToScalarOffset(text, span.start)
+        val end = UnicodeOffsetContract.utf16ToScalarOffset(text, span.end)
+        return EvidenceRef.processTextLocatorForSurface(surface = surface, start = start, end = end)
     }
 
     private fun validateBounds(text: String, spans: List<OpenMedSpan>) {

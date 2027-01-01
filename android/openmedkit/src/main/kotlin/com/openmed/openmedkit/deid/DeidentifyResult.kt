@@ -1,10 +1,17 @@
 package com.openmed.openmedkit.deid
 
+import com.openmed.openmedkit.evidence.EvidenceRef
+
 /**
  * Android-side OpenMed span contract used by the de-identification engine.
  *
  * The span intentionally stores offsets, labels, hashes, and replacements only.
  * It never stores the raw identifier text.
+ *
+ * [evidence] holds value-free [EvidenceRef] locators. An applied span from
+ * [DeidentifyEngine] carries one `text_span` locator whose range is in Unicode
+ * scalar offsets and whose digest is a per-process keyed hash of the covered
+ * text, so locators cannot be linked across processes.
  */
 data class OpenMedSpan(
     val start: Int,
@@ -14,6 +21,7 @@ data class OpenMedSpan(
     val textHash: String? = null,
     val action: DeidentifyMethod? = null,
     val replacement: String? = null,
+    val evidence: List<EvidenceRef> = emptyList(),
 ) {
     init {
         require(start >= 0) { "start must be non-negative" }

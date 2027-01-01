@@ -736,6 +736,31 @@ throws `IllegalArgumentException`; neither results nor errors contain the key.
 `ReceiptVerificationParityTest` replays the shared vectors in
 `tests/fixtures/parity/receipt_verification_v1.json`.
 
+## Span evidence locators
+
+Spans say where they came from with value-free `EvidenceRef` locators
+(`com.openmed.openmedkit.evidence`), the Kotlin form of Python's `EvidenceRef`.
+`OpenMedSpan.fromEntityPrediction`, the policy `DeidentifyEngine` (each
+`DeidentifiedSpanAction`) and `deid.DeidentifyEngine` (each applied span)
+attach one `text_span` locator per non-empty span. Its range is in Unicode
+scalar offsets and its digest is an HMAC-SHA256 of the covered text under a
+per-process key, so it never holds or reveals the text and only compares within
+one process. Build stable locators with your own key:
+
+```kotlin
+val locator = EvidenceRef.textSpanCovering(surface = covered, start = 8, end = 12, key = projectKey)
+val json = locator.canonicalJson() // RFC 8785 bytes, as Python's to_json() writes them
+val parsed = EvidenceRef.fromJson(json)
+```
+
+`EvidenceRef.fromJson` accepts and refuses exactly what Python's
+`EvidenceRef.from_json()` does. A refusal is an `EvidenceRefException` whose
+`reason` and `field` carry Python's codes and whose message never contains an
+input value. `EvidenceRefParityTest` replays the shared vectors in
+`tests/fixtures/parity/evidence_ref_v1.json`. See
+[Span evidence](migration/4.3-to-5.0.md#span-evidence-android) for the 5.0
+changes.
+
 ## Patient-keyed date-shift offsets
 
 `DateShift` reproduces Python's `openmed.core.date_shift` offsets byte for
