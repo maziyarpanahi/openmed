@@ -30,6 +30,16 @@ openmed redact-files \
   --report support-export.redaction-report.json
 ```
 
+Add `--no-offsets` for a counts-only summary. It applies to both the printed
+summary and the `--report` file: `offsets` is empty, `offsets_omitted` is `true`,
+and every count and the redacted output file stay the same.
+
+```bash
+openmed redact-files support-export.txt support-export.redacted.txt \
+  --report support-export.redaction-report.json \
+  --no-offsets
+```
+
 The input and output paths must be different. Output is written atomically
 after processing succeeds.
 

@@ -88,8 +88,13 @@ class FileRedactionSummary:
     per_label_counts: dict[str, int]
     offsets: list[RedactionOffset]
 
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize the summary without source values or file paths."""
+    def to_dict(self, *, include_offsets: bool = True) -> dict[str, Any]:
+        """Serialize the summary without source values or file paths.
+
+        Args:
+            include_offsets: Include one record per redacted span. When false,
+                ``offsets`` is empty and every count stays unchanged.
+        """
         counts = dict(sorted(self.per_label_counts.items()))
         return {
             "format": self.input_format,
@@ -98,7 +103,10 @@ class FileRedactionSummary:
             "redacted_documents": self.redacted_documents,
             "total_spans": self.total_spans,
             "per_label_counts": counts,
-            "offsets": [offset.to_dict() for offset in self.offsets],
+            "offsets": (
+                [offset.to_dict() for offset in self.offsets] if include_offsets else []
+            ),
+            "offsets_omitted": not include_offsets,
         }
 
 
@@ -148,6 +156,12 @@ def add_redact_files_command(subparsers: argparse._SubParsersAction) -> None:
         "--report",
         type=Path,
         help="Optional PHI-free JSON report path.",
+    )
+    parser.add_argument(
+        "--no-offsets",
+        dest="include_offsets",
+        action="store_false",
+        help="Leave span offsets out of the printed summary and the report.",
     )
     parser.add_argument(
         "--format",
@@ -288,7 +302,9 @@ def run_from_args(args: argparse.Namespace, *, config: Any | None = None) -> int
             exit_code=EXIT_ERROR,
         ) from None
 
-    payload = result.summary.to_dict()
+    payload = result.summary.to_dict(
+        include_offsets=getattr(args, "include_offsets", True)
+    )
     if report_path is not None:
         try:
             _write_report(report_path, payload)

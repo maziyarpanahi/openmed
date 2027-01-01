@@ -129,6 +129,46 @@ def test_jsonl_file_redaction_preserves_line_endings_and_line_offsets(
     assert SYNTHETIC_PHONE not in captured.out
 
 
+def test_no_offsets_omits_span_records_and_keeps_counts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    input_path = tmp_path / "events.txt"
+    input_path.write_text(
+        f"one {SYNTHETIC_NAME}\ntwo {SYNTHETIC_PHONE}\n", encoding="utf-8"
+    )
+    monkeypatch.setattr("openmed.core.pii.deidentify", _fake_deidentify)
+
+    def run(name: str, *flags: str) -> tuple[dict[str, object], bytes]:
+        output_path = tmp_path / f"{name}.txt"
+        report_path = tmp_path / f"{name}.json"
+        exit_code = main_module.main(
+            [
+                "redact-files",
+                str(input_path),
+                str(output_path),
+                "--format",
+                "lines",
+                "--report",
+                str(report_path),
+                *flags,
+            ]
+        )
+        payload = json.loads(capsys.readouterr().out)
+        assert exit_code == 0
+        assert json.loads(report_path.read_text(encoding="utf-8")) == payload
+        return payload, output_path.read_bytes()
+
+    default, default_output = run("default")
+    counts_only, counts_only_output = run("counts-only", "--no-offsets")
+
+    assert len(default["offsets"]) == default["total_spans"] == 2
+    assert default["offsets_omitted"] is False
+    assert counts_only == {**default, "offsets": [], "offsets_omitted": True}
+    assert counts_only_output == default_output
+
+
 def test_file_redaction_errors_do_not_echo_raw_input(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
