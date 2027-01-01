@@ -168,7 +168,51 @@ All six `DicomHeaderDeidPolicy` option flags default to `False`:
 | `retain_uids` | `113110` | Keep instance UIDs and their references |
 
 Explicit legacy date-shift parameters (`date_shift_days`, patient key, shift
-range or secret) request the modified-dates option and now declare its code.
+range or secret) and `derive_patient_key` request the modified-dates option and
+declare its code.
+
+Intervals survive only when every file of a patient gets the same shift, so
+retaining modified dates needs one of these:
+
+| Policy fields | Shift |
+| --- | --- |
+| `patient_key` and `date_shift_secret` | Stable per key |
+| `derive_patient_key=True` and `date_shift_secret` | Stable per PatientID, read before the header is cleared |
+| `date_shift_days` | The same fixed offset for every file |
+| `seed` | The same offset, derived from the integer seed, for every file |
+
+`patient_key` takes precedence over `date_shift_days`, which takes precedence
+over `seed`. With either kind of patient key, `date_shift_days` only bounds the
+shift. `date_shift_max_days` also bounds a shift but never supplies one, and
+`seed` alone does not request retained dates.
+
+```python
+from openmed.multimodal import DicomHeaderDeidPolicy, deidentify_dicom_headers
+
+
+def shift_study(paths, secret):
+    policy = DicomHeaderDeidPolicy(
+        retain_longitudinal_temporal_information=True,
+        derive_patient_key=True,
+        date_shift_secret=secret,
+    )
+    return [deidentify_dicom_headers(path, policy=policy) for path in paths]
+```
+
+`derive_patient_key` gives the same shift as passing that PatientID as
+`patient_key`, so text shifted with the same key, secret and range stays
+aligned. PatientID and the secret never enter the output or the audit report.
+Keep the secret private: anyone who has it and a candidate PatientID can
+recompute the shift. Files of one patient that carry different PatientIDs get
+different shifts; pass `patient_key` for those.
+
+Refusals raise `DicomDeidentificationError` before anything is written:
+`temporal_shift_key_required` when no row of the table is satisfied,
+`temporal_shift_secret_required` when `derive_patient_key` has no secret,
+`temporal_shift_patient_id_required` when PatientID is missing, blank or
+multivalued, and `temporal_shift_key_conflict` when both kinds of patient key
+are set.
+
 With no options or shift request, temporal identity is removed, the reported
 shift is zero, and the only method code is Basic Profile `113100`. Enabled
 options appear in both De-identification Method and its Code Sequence. Objects
