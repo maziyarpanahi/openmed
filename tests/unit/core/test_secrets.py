@@ -112,6 +112,40 @@ def test_detects_parameterized_authorization_value_as_one_span():
     assert signature not in json.dumps(finding.to_dict())
 
 
+@pytest.mark.parametrize(
+    ("prefix", "suffix"),
+    [
+        ("https://example.invalid/path?api_key=", "&page=2"),
+        ("https://example.invalid/?page=2&access_token=", "#section"),
+        ("/path?token=", "&sort=descending"),
+        ("?API_KEY=", "'"),
+        ("?access-token=", '"'),
+        ("&client_secret=", " next"),
+    ],
+)
+def test_query_value_has_assignment_fingerprint_and_exact_span(prefix, suffix):
+    value = _token("synthetic-query-") + "%2B=="
+    (reference,) = detect_secrets("API_KEY=" + value)
+    (finding,) = detect_secrets(prefix + value + suffix)
+    assert finding.category == ENVIRONMENT_SECRET
+    assert finding.offset == (len(prefix), len(prefix) + len(value))
+    assert finding.fingerprint == reference.fingerprint
+    assert value not in json.dumps(finding.to_dict())
+
+
+def test_query_scans_multiple_values_and_ignores_controls():
+    left, right = _token("left"), _token("right")
+    trace = f"/?token={left}&page=1234567890&api_key={right}#end"
+    findings = SecretDetector().detect(trace)
+    assert [item.fingerprint for item in findings] == [
+        _fingerprint(left),
+        _fingerprint(right),
+    ]
+    assert not detect_secrets("/?page=0123456789&id=0123456789&sort=descending")
+    assert not detect_secrets("/?token=<TOKEN>&api_key=$" + "{TOKEN}&page=123456789")
+    assert not detect_secrets("https://example.invalid/?api_key=your-api-key&sort=asc")
+
+
 def test_detects_environment_secret_without_exposing_assignment_name_or_value():
     value = "synthetic-config-value-" + "Q" * 16
     text = f'OPENMED_API_KEY = "{value}"'
