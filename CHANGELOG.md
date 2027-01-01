@@ -681,6 +681,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `scripts/release/deprecation_gate.py` accepts a major-release removal of a
+  parameter, class attribute alias or module that a released tag deprecated
+  through `deprecated_parameter`, `deprecated_attribute` or `deprecated_module`
+  with a due `remove_in`, when that tag's removals ledger also listed the
+  surface as `deprecated`. A ledger entry without a released runtime warning
+  still fails the gate, and `check_removals_ledger.py` now also finds
+  `deprecated_attribute` markers (#5978). A `deprecated_parameter` marker on
+  a class or its `__init__` also covers the attribute that stores that
+  constructor field.
 - Restore privacy placeholders split across streamed OpenAI tool-call argument
   fragments in the local privacy proxy, flushing each tool call's buffer before
   its choice finishes, instead of forwarding partial tokens (#5120).
