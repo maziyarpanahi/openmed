@@ -13,7 +13,8 @@
 * ``code`` rewrites the Python aliases removed in OpenMed 5.0 and prints a
   unified diff, or replaces the files with ``--write`` (see
   :mod:`openmed.cli.migrate_code`).
-The check and records commands are dry runs by default: the input is opened read-only and the
+
+The check and records commands default to reading the input without writes. The
 migrated record is discarded. With ``--write`` they replace each file whose
 records all migrate losslessly, atomically, through a temporary file in the
 same directory (:func:`replace_file_atomically`). Output contains schema ids,

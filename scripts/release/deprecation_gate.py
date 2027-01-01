@@ -238,8 +238,10 @@ def python_violations(
                 and owner not in after
                 and _decorator_announced(release, owner, target)
             )
-            if class_notice or _decorator_announced(release, name, target) or all(
-                _helper_announced(release, change, target) for change in changes
+            if (
+                class_notice
+                or _decorator_announced(release, name, target)
+                or all(_helper_announced(release, change, target) for change in changes)
             ):
                 del pending[name]
     return sorted(pending)
