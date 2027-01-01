@@ -755,9 +755,11 @@ Authentication reuses the REST service settings and is off unless
 (`OPENMED_SERVICE_AUTH_API_KEYS`) and JWT bearer tokens
 (`OPENMED_SERVICE_AUTH_JWKS` or `OPENMED_SERVICE_AUTH_JWKS_FILE`) work as
 described in [REST authentication](../serving/authentication.md). The
-chat-completions, Responses, embeddings, Decisions and Messages routes require
+chat-completions, Responses, embeddings and Messages routes require
 the `pii:write` scope, the same scope as `POST /privacy-gateway/complete`.
-They require credentials even when `OPENMED_SERVICE_AUTH_DENY_BY_DEFAULT=false`.
+Both `POST /v1/decisions` and `POST /decisions` require `decisions:write`.
+All these routes require credentials even when
+`OPENMED_SERVICE_AUTH_DENY_BY_DEFAULT=false`.
 To use other scopes, pass an `auth_config` whose `route_scopes` already lists
 those routes.
 

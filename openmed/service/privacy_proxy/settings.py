@@ -33,6 +33,7 @@ from openmed.core.errors import LegacyRootedError
 from openmed.guard.operational_limits import OperationalLimits
 
 from ..auth import (
+    DEFAULT_ROUTE_SCOPES,
     MAX_AUTH_SECRET_FILE_BYTES,
     SERVICE_AUTH_ENABLED_ENV_VAR,
     APIKeyCredential,
@@ -85,8 +86,8 @@ PRIVACY_PROXY_ROUTE_SCOPES: Final[Mapping[tuple[str, str], tuple[str, ...]]] = {
     ("POST", "/responses"): ("pii:write",),
     ("POST", "/v1/embeddings"): ("pii:write",),
     ("POST", "/embeddings"): ("pii:write",),
-    ("POST", "/v1/decisions"): ("pii:write",),
-    ("POST", "/decisions"): ("pii:write",),
+    ("POST", "/v1/decisions"): DEFAULT_ROUTE_SCOPES[("POST", "/v1/decisions")],
+    ("POST", "/decisions"): DEFAULT_ROUTE_SCOPES[("POST", "/v1/decisions")],
     ("POST", "/v1/messages"): ("pii:write",),
     ("POST", "/messages"): ("pii:write",),
 }
