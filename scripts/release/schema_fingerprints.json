@@ -3475,6 +3475,12 @@
     ],
     "schema_version": 1
   },
+  "openmed/core/schemas/json/spark_nlp_stage_map.schema.json": {
+    "fingerprint": "sha256:fe77b774c453560d2a10becf8be39d849e13fd6e447b11c5fb1b26230daeebb0",
+    "properties": [],
+    "required": [],
+    "schema_version": "1.0.0"
+  },
   "openmed/core/schemas/json/task_pack.schema.json": {
     "fingerprint": "sha256:8e5c30b113c228b3d628f2badd8bad7e8ac7770f7e065d2df07d3185c4080db3",
     "properties": [

@@ -1,0 +1,57 @@
+{
+  "AssertionDLModel": {
+    "openmed_stage": "assertion",
+    "compatibility_level": "behavioral_analog",
+    "migration_class": "adapter_needed"
+  },
+  "BertForTokenClassification": {
+    "openmed_stage": "extraction",
+    "compatibility_level": "behavioral_analog",
+    "migration_class": "adapter_needed"
+  },
+  "DocumentAssembler": {
+    "openmed_stage": "source_adaptation",
+    "compatibility_level": "source_migration",
+    "migration_class": "supported"
+  },
+  "MedicalNerModel": {
+    "openmed_stage": "extraction",
+    "compatibility_level": "behavioral_analog",
+    "migration_class": "adapter_needed"
+  },
+  "NerConverter": {
+    "openmed_stage": "extraction",
+    "compatibility_level": "behavioral_analog",
+    "migration_class": "adapter_needed"
+  },
+  "NerDLModel": {
+    "openmed_stage": "extraction",
+    "compatibility_level": "behavioral_analog",
+    "migration_class": "adapter_needed"
+  },
+  "SentenceDetector": {
+    "openmed_stage": "source_adaptation",
+    "compatibility_level": "behavioral_analog",
+    "migration_class": "adapter_needed"
+  },
+  "SentenceDetectorDLModel": {
+    "openmed_stage": "source_adaptation",
+    "compatibility_level": "behavioral_analog",
+    "migration_class": "adapter_needed"
+  },
+  "SentenceEntityResolverModel": {
+    "openmed_stage": "grounding",
+    "compatibility_level": "not_equivalent",
+    "migration_class": "customer_asset_needed"
+  },
+  "TokenAssembler": {
+    "openmed_stage": null,
+    "compatibility_level": "not_equivalent",
+    "migration_class": "unsupported"
+  },
+  "Tokenizer": {
+    "openmed_stage": "source_adaptation",
+    "compatibility_level": "behavioral_analog",
+    "migration_class": "adapter_needed"
+  }
+}
