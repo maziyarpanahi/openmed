@@ -1377,3 +1377,72 @@ def test_verify_audit_report_example_cli_runs_offline_without_printing_key():
     assert summary["original_verified"] is True
     assert summary["tampered_verified"] is False
     _assert_no_audit_key_material(result.stdout, _AUDIT_KEY_SENTINEL.encode())
+
+
+_GUARD_EXAMPLE = "examples.multimodal.generated_text_guard_offline"
+
+
+def _assert_no_guard_example_identifiers(output: str) -> None:
+    # Ignore case and spacing so a letter-spaced echo also counts as a leak.
+    compact = "".join(output.split()).casefold()
+    for value in ("miravale", "mrn-004217", "004217", "2031-04-19"):
+        assert value not in compact
+
+
+def test_generated_text_guard_example_is_import_safe(capsys):
+    sys.modules.pop(_GUARD_EXAMPLE, None)
+    module = importlib.import_module(_GUARD_EXAMPLE)
+    assert callable(module.run_example)
+    assert callable(module.main)
+    assert capsys.readouterr() == ("", "")
+
+
+def test_generated_text_guard_example_decisions():
+    module = importlib.import_module(_GUARD_EXAMPLE)
+    results = module.run_example()
+
+    reports = {name: json.loads(result.report_json) for name, result in results.items()}
+    assert {name: report["decision"] for name, report in reports.items()} == {
+        "redact": "redact",
+        "withhold": "withhold",
+        "abstain": "abstain",
+        "missing-detector": "abstain",
+    }
+    found = {"name": 1, "mrn": 1, "date": 1, "identifier": 0}
+    for name in ("redact", "withhold", "abstain"):
+        assert reports[name]["label_counts"] == found
+    assert set(reports["missing-detector"]["label_counts"].values()) == {0}
+    assert results["redact"].text == (
+        "Label for [REDACTED], record [REDACTED], dated [REDACTED]. Review required."
+    )
+    assert [name for name, result in results.items() if result.text is not None] == [
+        "redact"
+    ]
+    # Negative control: the detector alone misses the letter-spaced name.
+    labels = {span.label for span in module.detect_identifiers(module.GENERATED_TEXT)}
+    assert labels == {module.PHILabel.MRN, module.PHILabel.DATE}
+
+
+def test_generated_text_guard_example_cli_never_prints_identifiers():
+    root = Path(__file__).resolve().parents[2]
+    result = subprocess.run(
+        [sys.executable, "-m", _GUARD_EXAMPLE],
+        cwd=root,
+        env={**os.environ, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    assert result.stderr == ""
+    decisions = re.findall(r"^  decision: (\w+)$", result.stdout, re.MULTILINE)
+    assert decisions == ["redact", "withhold", "abstain", "abstain"]
+    assert result.stdout.count("text released: yes") == 1
+    assert result.stdout.count("text released: no") == 3
+    assert result.stdout.count("redacted text:") == 1
+    _assert_no_guard_example_identifiers(result.stdout)
+
+
+def test_generated_text_guard_example_leak_check_catches_spaced_echo():
+    with pytest.raises(AssertionError):
+        _assert_no_guard_example_identifiers("M I R A  v a l e")
