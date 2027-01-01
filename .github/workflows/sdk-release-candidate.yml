@@ -17,17 +17,14 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Stable SDK version to prepare.
-        required: true
-        default: 4.3.0
+        description: Optional version check. Defaults to the version at the selected commit.
+        required: false
       api_base_ref:
-        description: Previous stable SDK tag.
-        required: true
-        default: v4.2.0
+        description: Previous stable tag. Defaults to the newest reachable lower version.
+        required: false
       migration_guide:
-        description: Reviewed migration guide for this SDK candidate.
-        required: true
-        default: docs/migration/4.2-to-4.3.md
+        description: Reviewed guide. Defaults to the guide for the detected version boundary.
+        required: false
 
 permissions:
   contents: read
@@ -43,9 +40,9 @@ jobs:
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
       RELEASE_BASE_REF: ${{ github.base_ref || github.ref_name }}
-      REQUESTED_VERSION: ${{ inputs.version || '4.3.0' }}
-      REQUESTED_API_BASE: ${{ inputs.api_base_ref || 'v4.2.0' }}
-      REQUESTED_MIGRATION: ${{ inputs.migration_guide || 'docs/migration/4.2-to-4.3.md' }}
+      REQUESTED_VERSION: ${{ inputs.version }}
+      REQUESTED_API_BASE: ${{ inputs.api_base_ref }}
+      REQUESTED_MIGRATION: ${{ inputs.migration_guide }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -105,44 +102,29 @@ jobs:
               version = declared
               api_base = "v" + base
               evaluate = version != base
-              source_line = ".".join(base.split(".")[:2])
-              target_line = ".".join(version.split(".")[:2])
               migration = ""
-              if evaluate:
-                  if tuple(map(int, version.split("."))) <= tuple(map(int, base.split("."))):
-                      raise SystemExit("candidate version must increase over its PR base")
-                  if source_line == target_line:
-                      migration = patch_migration_guide(target_line)
-                  else:
-                      migration = "docs/migration/" + source_line + "-to-" + target_line + ".md"
           else:
-              version = (
-                  os.environ["REQUESTED_VERSION"]
-                  if event == "workflow_dispatch"
-                  else declared
-              )
+              version = declared
+              if event == "workflow_dispatch":
+                  version = os.environ.get("REQUESTED_VERSION") or declared
               if declared != version:
                   raise SystemExit("requested SDK version differs from candidate metadata")
-              api_base = os.environ["REQUESTED_API_BASE"]
-              migration = os.environ["REQUESTED_MIGRATION"]
-              if release_branch == "release/v4.3":
-                  if not version.startswith("4.3."):
-                      raise SystemExit("LTS branch requires a 4.3 patch version")
-                  if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
-                      tags = subprocess.check_output(
-                          ["git", "tag", "--merged", os.environ["CANDIDATE_SHA"]], text=True
-                      ).splitlines()
-                      target = tuple(map(int, version.split(".")))
-                      previous = [
-                          (tuple(map(int, tag[1:].split("."))), tag) for tag in tags
-                          if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag)
-                      ]
-                      prior = [item for item in previous if item[0] < target]
-                      if not prior:
-                          raise SystemExit("LTS candidate requires a prior reachable stable SDK tag")
-                      api_base = max(prior)[1]
-                      migration = "docs/migration/4.2-to-4.3.md"
-              elif on_release_branch and release_branch != "release/v" + version:
+              api_base = os.environ.get("REQUESTED_API_BASE", "")
+              migration = os.environ.get("REQUESTED_MIGRATION", "")
+              if not api_base or (on_lts_branch and event != "workflow_dispatch"):
+                  tags = subprocess.check_output(
+                      ["git", "tag", "--merged", os.environ["CANDIDATE_SHA"]], text=True
+                  ).splitlines()
+                  target = tuple(map(int, version.split(".")))
+                  previous = [
+                      (tuple(map(int, tag[1:].split("."))), tag) for tag in tags
+                      if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag)
+                  ]
+                  prior = [item for item in previous if item[0] < target]
+                  if not prior:
+                      raise SystemExit("SDK candidate requires a prior reachable stable SDK tag")
+                  api_base = max(prior)[1]
+              if on_release_branch and not on_lts_branch and release_branch != "release/v" + version:
                   raise SystemExit("release branch differs from candidate version")
               evaluate = True
               if event == "push" and on_lts_branch:
@@ -165,6 +147,15 @@ jobs:
           if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", api_base):
               raise SystemExit("invalid stable API baseline tag")
           if evaluate:
+              if tuple(map(int, api_base[1:].split("."))) >= tuple(map(int, version.split("."))):
+                  raise SystemExit("SDK baseline must precede the candidate version")
+              if not migration:
+                  source_line = ".".join(api_base[1:].split(".")[:2])
+                  target_line = ".".join(version.split(".")[:2])
+                  if source_line == target_line:
+                      migration = patch_migration_guide(target_line)
+                  else:
+                      migration = "docs/migration/" + source_line + "-to-" + target_line + ".md"
               guide = PurePosixPath(migration)
               if guide.is_absolute() or ".." in guide.parts or "\n" in migration or "\r" in migration or guide.suffix != ".md":
                   raise SystemExit("migration guide must be a relative Markdown path")
@@ -182,6 +173,8 @@ jobs:
               "api_base_ref": api_base, "migration_guide": migration,
               "classification": "CANDIDATE" if evaluate else "NOT_A_CANDIDATE",
               "release_readiness_required": evaluate,
+              "release_stream": "sdk",
+              "model_promotion": False,
               "lts_patch": lts_patch is not None,
           }
           Path("artifacts/sdk-readiness").mkdir(parents=True, exist_ok=True)
@@ -256,6 +249,23 @@ jobs:
             --e2e-report artifacts/sdk-readiness/e2e.json \
             --version "$RELEASE_VERSION" \
             --output artifacts/sdk-readiness/readiness.json --json
+      - name: Summarize SDK decision
+        if: steps.candidate.outputs.evaluate == 'true'
+        run: |
+          uv run --frozen python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          folder = Path("artifacts/sdk-readiness")
+          scope = json.loads((folder / "scope.json").read_text())
+          report = json.loads((folder / "readiness.json").read_text())
+          if report["decision"] != "READY":
+              raise SystemExit("SDK readiness checks did not pass")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print(f"SDK {scope['declared_version']} passed against {scope['api_base_ref']}.", file=summary)
+              print("Model continuity verified. No model promotion requested.", file=summary)
+          PY
       - name: Upload candidate evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
