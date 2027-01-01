@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `openmed migrate code PATH... [--write]` rewrites the three Python aliases
+  removed in 5.0 in your own source: `shift_dates=True` becomes
+  `method="shift_dates"`, imports of the FHIR Bulk compatibility module point
+  at `openmed.interop.fhir.bulk`, and `create_mcp_server`'s `auth_config`
+  keyword becomes `authorization_config`. It uses only `ast` and `tokenize`,
+  keeps comments and formatting outside the rewritten tokens, prints a unified
+  diff unless `--write` replaces files atomically, and reports sites it cannot
+  rewrite without guessing, such as `shift_dates` passed from a variable,
+  with their file, line, column and a finding code (#5181).
 - `scripts/release/check_scheduled_removals.py` fails a 5.x release candidate
   while an API scheduled for removal still ships: a removals-ledger entry not
   yet marked `removed`, a `removed` entry whose symbol or deprecation marker is

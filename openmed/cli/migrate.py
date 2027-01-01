@@ -1,4 +1,4 @@
-"""Offline ``openmed migrate`` commands for stored OpenMed records.
+"""Offline ``openmed migrate`` commands for stored records and source code.
 
 * ``check`` reads one JSON record, identifies its schema id and version,
   resolves a chain through the record migration registry, runs it in memory
@@ -6,17 +6,19 @@
 * ``records`` does the same for every ``.json`` and ``.jsonl`` record under a
   directory and prints aggregate counts per schema id, version and outcome
   (see :mod:`openmed.cli.migrate_records`).
-
+* ``audit-chain`` verifies a pre-5.0 audit chain (a 4.x compliance payload, a
+  version 1 Part 11 export or a report-only core chain) and writes a new
+  unified chain whose first event anchors it. It never modifies the legacy
+  file and refuses to overwrite an existing output file.
+* ``code`` rewrites the Python aliases removed in OpenMed 5.0 and prints a
+  unified diff, or replaces the files with ``--write`` (see
+  :mod:`openmed.cli.migrate_code`).
 The check and records commands are dry runs by default: the input is opened read-only and the
 migrated record is discarded. With ``--write`` they replace each file whose
 records all migrate losslessly, atomically, through a temporary file in the
 same directory (:func:`replace_file_atomically`). Output contains schema ids,
 versions, counts, digests, JSON Pointer field paths and unknown span
 evidence key names only; record values and file paths never appear.
-* ``audit-chain`` verifies a pre-5.0 audit chain (a 4.x compliance payload, a
-  version 1 Part 11 export or a report-only core chain) and writes a new
-  unified chain whose first event anchors it. It never modifies the legacy
-  file and refuses to overwrite an existing output file.
 
 Exit codes follow ``docs/output-formatting.md``: ``0`` when the record is
 current or migratable, ``2`` (usage) when the record cannot be read, no
@@ -77,7 +79,7 @@ def add_migrate_command(subparsers: argparse._SubParsersAction) -> None:
 
     parser = subparsers.add_parser(
         "migrate",
-        help="Check stored-record migrations; dry run unless --write is given.",
+        help="Migrate records, re-anchor audit chains and rewrite Python aliases.",
     )
     commands = parser.add_subparsers(dest="migrate_command")
 
@@ -137,6 +139,15 @@ def add_migrate_command(subparsers: argparse._SubParsersAction) -> None:
     )
     audit_chain.set_defaults(handler=_handle_audit_chain)
 
+    from .migrate_code import add_code_arguments
+
+    code = commands.add_parser(
+        "code",
+        help="Rewrite Python aliases removed in 5.0; prints a diff unless --write.",
+    )
+    add_code_arguments(code)
+    code.set_defaults(handler=_handle_code)
+
 
 def _registry() -> MigratorRegistry:
     from openmed.core.record_migrations import default_registry
@@ -148,6 +159,12 @@ def _handle_records(args: argparse.Namespace) -> int:
     from .migrate_records import handle_records
 
     return handle_records(args)
+
+
+def _handle_code(args: argparse.Namespace) -> int:
+    from .migrate_code import handle_code
+
+    return handle_code(args)
 
 
 def _handle_check(args: argparse.Namespace) -> int:
