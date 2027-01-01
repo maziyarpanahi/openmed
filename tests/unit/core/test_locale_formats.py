@@ -83,6 +83,66 @@ def test_normalize_number_without_locale_signal_flags_ambiguous_separator() -> N
     assert result.ambiguous is True
 
 
+@pytest.mark.parametrize("lang", ["en", "de", None])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1\u00b2",
+        "\u2460\u2461",
+        "1\u00bd",
+        "1.\u00b2",
+        "1\u00b2.5",
+        "1,234.5\u00b2",
+        "1 23\u00b2",
+    ],
+)
+def test_normalize_number_refuses_non_decimal_digits(
+    text: str, lang: str | None
+) -> None:
+    result = normalize_number(text, lang)
+
+    assert result.value is None
+    assert result.reason
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "\u2460\u2461.04.2026",
+        "03.04.202\u00b2",
+        "\u00bd.04.2026",
+        "2026\u5e74\u2463\u67081\u65e5",
+    ],
+)
+def test_parse_date_refuses_non_decimal_digits(text: str) -> None:
+    result = parse_date(text, "de")
+
+    assert result.normalized is None
+    assert result.reason == "unrecognized_date"
+
+
+@pytest.mark.parametrize(
+    "digits",
+    [
+        "\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669",
+        "\u06f0\u06f1\u06f2\u06f3\u06f4\u06f5\u06f6\u06f7\u06f8\u06f9",
+        "\u0966\u0967\u0968\u0969\u096a\u096b\u096c\u096d\u096e\u096f",
+        "\u09e6\u09e7\u09e8\u09e9\u09ea\u09eb\u09ec\u09ed\u09ee\u09ef",
+        "\u0e50\u0e51\u0e52\u0e53\u0e54\u0e55\u0e56\u0e57\u0e58\u0e59",
+        "\uff10\uff11\uff12\uff13\uff14\uff15\uff16\uff17\uff18\uff19",
+    ],
+    ids=["arabic-indic", "persian", "devanagari", "bengali", "thai", "fullwidth"],
+)
+def test_native_decimal_digits_still_parse(digits: str) -> None:
+    native = str.maketrans("0123456789", digits)
+
+    number = normalize_number("1,234,567.89".translate(native), "en")
+    parsed = parse_date("30.04.2026".translate(native), "de")
+
+    assert number.value == "1234567.89"
+    assert parsed.normalized == (2026, 4, 30)
+
+
 def test_format_hint_covers_every_wired_language() -> None:
     expected_languages = SUPPORTED_LANGUAGES | NATIONAL_ID_ONLY_LANGUAGES
 
