@@ -432,6 +432,8 @@ class MapleClinicalAssistant:
         """Run and validate one structured task entirely in memory."""
 
         resolved_task = _coerce_task(task)
+        if max_tokens is not None:
+            _require_token_limit(max_tokens)
         messages = build_maple_task_messages(
             resolved_task,
             source_text,
@@ -441,7 +443,7 @@ class MapleClinicalAssistant:
         # a hidden ``<think>`` block before emitting the bounded JSON object.
         # Keep enough headroom for that block even for short extraction tasks;
         # only the final validated object is returned to callers.
-        token_limit = max_tokens or 1_024
+        token_limit = 1_024 if max_tokens is None else max_tokens
         response = self._model().generate(
             messages=messages,
             max_tokens=token_limit,
@@ -465,6 +467,11 @@ class MapleClinicalAssistant:
     ) -> str:
         """Generate a visible chat answer without returning hidden reasoning."""
 
+        _require_token_limit(max_tokens)
+        if not _is_number(temp) or not 0 <= temp <= 2:
+            raise ValueError("temp must be a number between 0 and 2")
+        if not _is_number(top_p) or not 0 < top_p <= 1:
+            raise ValueError("top_p must be a number greater than 0 and at most 1")
         validated = _validate_chat_messages(messages)
         if validated and validated[0]["role"] == "system":
             caller_system = validated.pop(0)["content"]
@@ -504,6 +511,15 @@ class MapleClinicalAssistant:
                 config=self.config,
             )
         return self._runner
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _require_token_limit(value: Any) -> None:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise ValueError("max_tokens must be a positive integer")
 
 
 def _coerce_task(task: MapleTask | str) -> MapleTask:

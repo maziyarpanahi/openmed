@@ -241,6 +241,66 @@ def test_assistant_uses_injected_runner_for_structured_task_and_chat():
     assert runner.calls[1]["messages"][0]["role"] == "system"
 
 
+class _RecordingRunner:
+    def __init__(self):
+        self.calls = []
+
+    def generate(self, **kwargs):
+        self.calls.append(kwargs)
+        return '<think>hidden</think>{"spans":[]}'
+
+
+@pytest.mark.parametrize("max_tokens", [0, -5, True, 1.5])
+def test_complete_task_rejects_invalid_max_tokens(max_tokens):
+    runner = _RecordingRunner()
+
+    with pytest.raises(ValueError, match="max_tokens"):
+        MapleClinicalAssistant(runner=runner).complete_task(
+            "pii", "Casey called.", max_tokens=max_tokens
+        )
+
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("max_tokens", 0),
+        ("max_tokens", None),
+        ("temp", float("nan")),
+        ("temp", -0.1),
+        ("temp", 2.1),
+        ("top_p", float("nan")),
+        ("top_p", 0),
+        ("top_p", 1.1),
+    ],
+)
+def test_chat_rejects_invalid_generation_settings(name, value):
+    runner = _RecordingRunner()
+
+    with pytest.raises(ValueError, match=name):
+        MapleClinicalAssistant(runner=runner).chat(
+            [{"role": "user", "content": "Hi"}], **{name: value}
+        )
+
+    assert runner.calls == []
+
+
+def test_valid_generation_settings_reach_the_runner():
+    runner = _RecordingRunner()
+    assistant = MapleClinicalAssistant(runner=runner)
+
+    assistant.complete_task("pii", "Casey called.", max_tokens=1)
+    assistant.chat([{"role": "user", "content": "Hi"}], max_tokens=64, temp=0, top_p=1)
+
+    assert runner.calls[0]["max_tokens"] == 1
+    assert [runner.calls[1][key] for key in ("max_tokens", "temp", "top_p")] == [
+        64,
+        0,
+        1,
+    ]
+
+
 def test_non_reasoning_tasks_reject_question(subtests):
     for task in ["pii", "entities", "relations"]:
         with subtests.test(task=task):
