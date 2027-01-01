@@ -74,6 +74,32 @@ def test_parameter_marker_tracks_only_the_named_parameter(tmp_path):
     assert _python_markers(source) == {"setup.old"}
 
 
+def test_markers_cover_every_helper_with_their_versions(tmp_path):
+    from scripts.release.check_removals_ledger import (
+        PythonMarker,
+        _python_markers,
+        python_deprecation_markers,
+    )
+
+    source = tmp_path / "fixture.py"
+    source.write_text(
+        "deprecated_module(__name__, since='4.3', remove_in='5.0', replacement='x.y')\n"
+        "class Model:\n"
+        "    new = None\n"
+        "    old = deprecated_attribute('new', since='4.3', remove_in='5.0')\n"
+        "    later: object = deprecated_attribute('new', since='4.3', remove_in='6.0')\n"
+        "    @deprecated(since='4.2', remove_in='5.0')\n"
+        "    def legacy(self): pass\n"
+    )
+    assert python_deprecation_markers(source.read_text()) == {
+        "__module__": PythonMarker("deprecated_module", "4.3", "5.0"),
+        "Model.old": PythonMarker("deprecated_attribute", "4.3", "5.0"),
+        "Model.later": PythonMarker("deprecated_attribute", "4.3", "6.0"),
+        "Model.legacy": PythonMarker("deprecated", "4.2", "5.0"),
+    }
+    assert _python_markers(source) == {"__module__", "Model.old", "Model.legacy"}
+
+
 def test_entries_need_a_migration_heading_and_the_5_0_release(tmp_path):
     ledger = tmp_path / LEDGER
     ledger.parent.mkdir(parents=True)
