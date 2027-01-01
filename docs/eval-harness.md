@@ -36,6 +36,8 @@ or fetching datasets:
 
 ```bash
 openmed benchmark list-suites
+openmed benchmark list-suites --access public-synthetic
+openmed benchmark list-suites --access public-synthetic --task clinical_deidentification --json
 openmed benchmark describe n2c2 --json
 openmed benchmark compare baseline.json candidate.json --json
 openmed benchmark compare baseline.json candidate.json --fail-on-regression
@@ -44,6 +46,12 @@ openmed benchmark compare baseline.json candidate.json --fail-on-regression
 The registry supplies task names, category mappings, license metadata and access
 requirements. Public synthetic fixtures do not authorize access to restricted
 real-world corpora. Unnormalized source licenses are reported explicitly.
+
+`list-suites` accepts two optional filters, which can be combined. `--access`
+takes `public-synthetic`, `local-dua-required`, `user-supplied` or
+`public-sample` and matches the start of a suite's access value. `--task` is an
+exact match on the task name. No match returns 0 with an empty list; an invalid
+`--access` returns 2. `--json` also reports `count` and the active `filters`.
 
 Comparison reports candidate-minus-baseline deltas for recognized aggregate
 leakage, recall and F1 metrics. Lower leakage and higher recall/F1 are better;
