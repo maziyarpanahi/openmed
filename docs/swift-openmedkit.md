@@ -427,6 +427,11 @@ validated its label vocabulary, repaired exact source spans, and dropped
 relations with unverified endpoints. The returned `chat.answer` is the canonical
 final value and can replace the accumulated UI text when generation completes.
 
+Structured tasks require one JSON object, optionally wrapped in a JSON code
+fence. The parser rejects duplicate keys, unexpected fields and trailing text.
+If supplied offsets miss the source text, repair requires exactly one unclaimed
+match. Otherwise the parser throws a fixed error without quoting model output.
+
 For de-identification, the generated rewrite is never trusted directly:
 OpenMedKit deterministically masks the validated source spans so unrelated
 clinical text cannot be silently rewritten. The runtime pins the public checkpoint revision in

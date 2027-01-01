@@ -59,6 +59,78 @@ final class OpenMedMapleTests: XCTestCase {
         XCTAssertTrue(response.relations.isEmpty)
     }
 
+    func testParserRejectsDuplicateKeys() {
+        assertRejected(#"{"entities":[],"entities":[]}"#)
+        assertRejected(#"{"entities":[{"label":"a","text":"short","te\u0078t":"short"}]}"#)
+    }
+
+    func testParserRejectsTextAroundObject() {
+        assertRejected(#"</think>private-output {"entities":[]}"#)
+        assertRejected(#"{"entities":[]} private-output"#)
+        assertRejected(#"{"entities":[]} {"entities":[]}"#)
+    }
+
+    func testParserRejectsNonObjectFinalValues() {
+        assertRejected(#"</think>[{"entities":[]}]"#)
+        assertRejected(#"</think>"private-output""#)
+    }
+
+    func testParserRejectsUnrequestedKeys() {
+        assertRejected(#"{"entities":[],"answer":"private-output"}"#)
+        assertRejected(#"{"entities":[],"copied_text":"private-output"}"#)
+        assertRejected(#"{"entities":[{"label":"a","text":"short","extra":1}]}"#)
+        assertRejected(
+            #"{"relations":[{"head":"a","tail":"b","label":"c","extra":1}]}"#,
+            task: .relationExtraction
+        )
+    }
+
+    func testParserRejectsUnrepairableOffsets() {
+        assertRejected(#"{"entities":[{"label":"a","text":"other","start":0,"end":99}]}"#)
+        assertRejected(#"{"entities":[{"label":"a","text":"short","start":-1,"end":4}]}"#, source: "short short")
+    }
+
+    private func assertRejected(
+        _ output: String,
+        task: OpenMedMapleTask = .entityExtraction,
+        source: String = "short",
+        line: UInt = #line
+    ) {
+        XCTAssertThrowsError(
+            try OpenMedMapleOutputParser.parse(output, task: task, sourceDocument: source),
+            line: line
+        ) { error in
+            XCTAssertTrue(error is OpenMedMapleOutputParser.Error, line: line)
+            XCTAssertTrue(
+                ["Maple did not return the required JSON object.", "Maple returned invalid structured output: data_corrupted"]
+                    .contains(error.localizedDescription),
+                line: line
+            )
+            XCTAssertFalse(String(describing: error).contains("private-output"), line: line)
+        }
+    }
+
+    func testParserTrimsExactOffsetsBeforeConsideringRepeatedMatches() throws {
+        let response = try OpenMedMapleOutputParser.parse(
+            #"{"entities":[{"label":"person","text":"John ","start":0,"end":5}]}"#,
+            task: .entityExtraction,
+            sourceDocument: "John saw John"
+        )
+
+        XCTAssertEqual(response.entities.first?.start, 0)
+        XCTAssertEqual(response.entities.first?.end, 4)
+    }
+
+    func testParserKeepsSecondOccurrenceAfterTrimmingLeadingSpace() throws {
+        let response = try OpenMedMapleOutputParser.parse(
+            #"{"entities":[{"label":"person","text":" John","start":8,"end":13}]}"#,
+            task: .entityExtraction,
+            sourceDocument: "John saw John"
+        )
+        XCTAssertEqual(response.entities.first?.start, 9)
+        XCTAssertEqual(response.entities.first?.end, 13)
+    }
+
     func testParserDoesNotExposeGeneratedThinkingPrefix() throws {
         let response = try OpenMedMapleOutputParser.parse(
             "private scratch work</think>\nDocument evidence is limited.",
