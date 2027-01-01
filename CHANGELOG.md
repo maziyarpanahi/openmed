@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Serve the privacy-proxy model list at `GET /v1/models`, returning the declared ids in the OpenAI list shape and the Anthropic Messages list shape when the request carries an `anthropic-version` header, with `OPENMED_PRIVACY_PROXY_MODELS` and no transport or model call (#5174).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

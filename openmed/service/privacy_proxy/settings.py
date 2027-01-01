@@ -44,6 +44,9 @@ _MAX_STREAM_SECONDS_CEILING: Final = 86_400.0
 PRIVACY_PROXY_ROUTE_SCOPES: Final[Mapping[tuple[str, str], tuple[str, ...]]] = {
     ("POST", "/v1/chat/completions"): ("pii:write",),
     ("POST", "/chat/completions"): ("pii:write",),
+    # Listing the advertised ids reads metadata only. Authentication still
+    # applies when it is enabled, but no data scope is required.
+    ("GET", "/v1/models"): (),
 }
 
 
@@ -156,9 +159,9 @@ def resolve_auth_config(
             unless ``OPENMED_SERVICE_AUTH_ENABLED`` is set.
 
     Returns:
-        Settings whose route scopes declare both completion routes, so they
-        require credentials even when deny-by-default is turned off. Scopes
-        already present in ``config`` are kept.
+        Settings whose route scopes declare the completion and model-listing
+        routes, so they require credentials even when deny-by-default is
+        turned off. Scopes already present in ``config`` are kept.
     """
     active = config if config is not None else parse_service_auth_config()
     route_scopes = dict(active.route_scopes)
