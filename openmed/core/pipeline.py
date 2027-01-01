@@ -21,6 +21,7 @@ from typing import (
 )
 
 from openmed.compliance.data_use import DataUseAction, DataUsePolicy, DataUseTag
+from openmed.utils import deprecation as _deprecation
 from openmed.utils.profiling import Timer
 
 from .budget import RequestBudget, coerce_budget
@@ -399,6 +400,12 @@ class Pipeline:
 
         self.clinical_protect_options = protection_options_from_config(config)
 
+    @_deprecation.deprecated_parameter(
+        "shift_dates",
+        since="4.3",
+        remove_in="5.0",
+        replacement='method="shift_dates"',
+    )
     def run(
         self,
         text: str,
@@ -1418,6 +1425,7 @@ class Pipeline:
                 lang=route.lang,
                 locale=locale,
                 normalize_accents=self.normalize_accents,
+                preserve_whitespace=self.preserve_whitespace,
                 loader=self.loader,
                 abdm=self._indian_multi_id_enabled_for(
                     lang=route.lang,
