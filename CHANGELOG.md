@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Describe the privacy proxy in a TOML configuration file validated by the
+  registered `privacy_proxy_config.schema.json`:
+  `openmed.service.privacy_proxy.settings.load_privacy_proxy_config` binds
+  `127.0.0.1` by default, lets file values override the
+  `OPENMED_PRIVACY_PROXY_*` settings through the same validators, accepts
+  secrets only as file references, and reports every problem as a JSON
+  pointer with a fixed code that never echoes the value (#5128).
 - `scripts/release/qualify_bundled_pii_model.py` qualifies a small English PII
   model for the slim `openmed[pii]` install: it measures FP32 and INT8 ONNX
   bundle sizes against PyPI's per-file limit, checks licenses and training-data
