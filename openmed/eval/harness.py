@@ -1082,15 +1082,23 @@ def load_fixtures(path: str | Path) -> list[BenchmarkFixture]:
 
     Accepted top-level shapes are either a list of fixture objects or a mapping
     containing a ``fixtures`` list. JSONL files contain one fixture object per
-    non-empty line.
+    non-empty line. A row that cannot be read raises ``ValueError`` with its line
+    or row number and without its content.
     """
     fixture_path = Path(path)
     if fixture_path.suffix.lower() == ".jsonl":
-        fixtures = [
-            BenchmarkFixture.from_mapping(json.loads(line))
-            for line in fixture_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
+        fixtures = []
+        lines = fixture_path.read_text(encoding="utf-8").splitlines()
+        for number, line in enumerate(lines, start=1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                raise ValueError(
+                    f"benchmark fixture line {number} is not valid JSON"
+                ) from None
+            fixtures.append(_fixture_from_row(row, f"line {number}"))
         _validate_unique_fixture_ids(fixtures)
         return fixtures
 
@@ -1100,9 +1108,17 @@ def load_fixtures(path: str | Path) -> list[BenchmarkFixture]:
         raise ValueError(
             "benchmark fixture JSON must be a list or contain a fixtures list"
         )
-    fixtures = [BenchmarkFixture.from_mapping(row) for row in rows]
+    fixtures = [
+        _fixture_from_row(row, f"row {index}") for index, row in enumerate(rows)
+    ]
     _validate_unique_fixture_ids(fixtures)
     return fixtures
+
+
+def _fixture_from_row(row: Any, location: str) -> BenchmarkFixture:
+    if not isinstance(row, Mapping):
+        raise ValueError(f"benchmark fixture {location} must be a JSON object")
+    return BenchmarkFixture.from_mapping(row)
 
 
 def load_context_multilingual_fixtures(
