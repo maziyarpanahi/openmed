@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Use `-` for standard input or output in `openmed redact-files`. Choose
   an explicit input format and use `--report` for a separate summary (#5191).
+- Use `--no-offsets` for counts-only redaction reports (#6115).
 
 ### Fixed
 
