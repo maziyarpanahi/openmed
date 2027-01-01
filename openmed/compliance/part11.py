@@ -3,8 +3,8 @@
 The emitter records who performed an action, what changed, when it changed,
 and why it changed.  State values are accepted only as bounded labels and
 ``sha256:`` references; the trail never persists source values, replacements,
-or other raw PHI.  Each record is committed to the existing local hash-chain
-sink and also carries its own record hash so the exported artifact can be
+or other raw PHI.  Each record is committed to a local 4.x-format record
+chain and also carries its own record hash so the exported artifact can be
 verified as a unit without network access.
 
 This module provides technical evidence for a deployment review.  It does not
@@ -26,7 +26,7 @@ from typing import Any, Final
 
 from openmed.core.audit import stable_hash
 
-from .audit_chain import AuditRecord, CoreAuditSink, _ComplianceRecordLog
+from .audit_chain import AuditRecord, _ComplianceRecordLog
 
 PART11_FORMAT: Final = "openmed.part11-audit-trail"
 PART11_SCHEMA_VERSION: Final = 1
@@ -549,7 +549,13 @@ class Part11AuditEmitter:
     ) -> None:
         if chain is not None and audit_sink is not None:
             raise ValueError("chain and audit_sink cannot both be supplied")
-        self._chain = chain or audit_sink or CoreAuditSink()
+        supplied = chain if chain is not None else audit_sink
+        if supplied is not None and not isinstance(supplied, _ComplianceRecordLog):
+            raise TypeError(
+                "Part 11 trails keep their own record chain; a CoreAuditSink "
+                "is not accepted here"
+            )
+        self._chain = supplied if supplied is not None else _ComplianceRecordLog()
         self._records: list[Part11AuditRecord] = []
         self._declared_record_count: int | None = None
         self._declared_head_hash: str | None = None

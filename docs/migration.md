@@ -184,8 +184,10 @@ as a list. See the [4.3 migration entry](migration/4.2-to-4.3.md#free-form-span-
 
 ### Audit chain
 
-Direct construction of `HashChainAuditLog` is deprecated in 4.3 for removal
-in 5.0. Pass `CoreAuditSink(chain)` from `openmed.compliance` to
+Direct construction of `HashChainAuditLog` is deprecated in 4.3 and removed
+in 5.0, where `CoreAuditSink` records each compliance event as a value-free
+entry of the core chain (see [Audit chain](migration/4.3-to-5.0.md#audit-chain)).
+Pass `CoreAuditSink(chain)` from `openmed.compliance` to
 `assemble_dsar_package(..., audit_sink=sink)` or `Part11AuditEmitter(audit_sink=sink)`,
 where `chain` is an `openmed.core.audit_chain.AuditChain`. The core ledger
 holds only commitments. Existing Part 11 exports keep their wire format.

@@ -5,6 +5,7 @@ from .audit_chain import (
     AuditChain,
     AuditChainEntry,
     AuditChainSpan,
+    AuditEventEntry,
     ChainVerificationResult,
     append_to_chain_file,
     verify_chain,
@@ -19,6 +20,7 @@ from .audit_continuity import (
     record_restore_transition,
     verify_continuity,
 )
+from .audit_events import AuditEventError
 from .audit_key_rotation import (
     MAX_AUDIT_HMAC_KEY_BYTES,
     MIN_AUDIT_HMAC_KEY_BYTES,
@@ -274,6 +276,8 @@ __all__ = [
     "AuditChain",
     "AuditChainEntry",
     "AuditChainSpan",
+    "AuditEventEntry",
+    "AuditEventError",
     "ChainVerificationResult",
     "append_to_chain_file",
     "verify_chain",

@@ -1383,7 +1383,10 @@ def _add_audit_command(subparsers: argparse._SubParsersAction) -> None:
     chain_parser.add_argument(
         "chain",
         type=Path,
-        help="Path to a tamper-evident audit-chain JSON file.",
+        help=(
+            "Path to a tamper-evident audit-chain JSON file. A 4.x compliance "
+            "chain payload is verified read-only."
+        ),
     )
     chain_parser.add_argument(
         "--report",
@@ -3970,8 +3973,11 @@ def _audit_report_verification(
     return payload, human
 
 
-def _audit_chain_verification(chain: Any) -> tuple[dict[str, Any], str]:
-    result = chain.verify()
+def _audit_chain_verification(
+    chain: Any, result: Any = None
+) -> tuple[dict[str, Any], str]:
+    if result is None:
+        result = chain.verify()
     payload = {
         "verified": result.valid,
         "entries_checked": result.checked_entries,
@@ -3981,22 +3987,66 @@ def _audit_chain_verification(chain: Any) -> tuple[dict[str, Any], str]:
         f"Audit chain verification: {_pass_fail(result.valid)}",
         f"Entries checked: {result.checked_entries}",
     ]
+    if chain is not None:
+        payload["format_version"] = chain.version
+        payload["event_entries"] = len(chain.event_entries)
+        lines.append(f"Event entries: {payload['event_entries']}")
     if not result.valid:
+        payload["code"] = result.code
+        payload["sequence"] = result.sequence
         lines.append(f"Reason: {result.reason}")
+        if result.sequence is not None:
+            lines.append(f"Failed at sequence: {result.sequence}")
     return payload, "\n".join(lines)
+
+
+def _is_legacy_compliance_chain(document: Any) -> bool:
+    return isinstance(document, dict) and set(document) == {"genesis_hash", "records"}
 
 
 def _handle_audit_chain_verify(args: argparse.Namespace) -> int:
     from ..core.audit_chain import AuditChain
+    from ..core.audit_chain_legacy import (
+        LEGACY_COMPLIANCE_CHAIN,
+        verify_legacy_compliance_chain,
+    )
 
     try:
-        chain = AuditChain.load(args.chain)
-    except (json.JSONDecodeError, OSError, TypeError, ValueError) as exc:
+        document = json.loads(args.chain.read_text(encoding="utf-8"))
+        legacy = _is_legacy_compliance_chain(document)
+        chain = None if legacy else AuditChain.from_dict(document)
+    except (
+        json.JSONDecodeError,
+        OSError,
+        TypeError,
+        ValueError,
+        AttributeError,
+    ) as exc:
         raise CliError(
             f"Failed to load audit chain: {exc}",
             code="load_failed",
             exit_code=EXIT_ERROR,
         )
+
+    if legacy:
+        if args.report is not None:
+            raise CliError(
+                "A 4.x compliance chain holds no audit reports; omit --report.",
+                code="invalid_input",
+                exit_code=EXIT_USAGE,
+            )
+        chain_payload, chain_human = _audit_chain_verification(
+            None, verify_legacy_compliance_chain(document)
+        )
+        chain_payload["format"] = LEGACY_COMPLIANCE_CHAIN
+        chain_payload["read_only"] = True
+        chain_human += f"\nFormat: {LEGACY_COMPLIANCE_CHAIN} (read-only, 4.x)"
+        emit(
+            args,
+            {"verified": chain_payload["verified"], "chain": chain_payload},
+            human=chain_human,
+        )
+        return 0 if chain_payload["verified"] else 1
 
     chain_payload, chain_human = _audit_chain_verification(chain)
     payload: dict[str, Any] = {

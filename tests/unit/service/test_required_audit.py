@@ -11,7 +11,7 @@ import pytest
 from openmed.agent.audit.action_ledger import ActionLedger, ActionState
 from openmed.agent.correlation import RunId
 from openmed.agent.workflows.recovery import ObservationState
-from openmed.compliance.audit_chain import HashChainAuditLog
+from openmed.compliance.audit_chain import CoreAuditSink
 from openmed.service.required_audit import (
     ActionLedgerAuditStore,
     AuditStage,
@@ -139,7 +139,7 @@ def test_policy_rejects_invalid_declarations_with_fixed_codes():
 
 
 def test_unconfigured_required_store_denies_even_with_diagnostics(tmp_path):
-    diagnostics = HashChainAuditLog()
+    diagnostics = CoreAuditSink()
     coord = RequiredAuditCoordinator(POLICY, None, diagnostics=diagnostics)
     effect = Effect()
 
@@ -155,7 +155,7 @@ def test_unconfigured_required_store_denies_even_with_diagnostics(tmp_path):
 
 def test_diagnostic_sink_cannot_be_installed_as_required_store():
     with pytest.raises(RequiredAuditError) as error:
-        RequiredAuditCoordinator(POLICY, HashChainAuditLog())
+        RequiredAuditCoordinator(POLICY, CoreAuditSink())
     assert str(error.value) == "invalid_required_store"
 
 
@@ -188,7 +188,7 @@ def test_invalid_arguments_raise_value_free_codes(tmp_path):
 
 
 def test_success_is_fully_evidenced_by_the_required_store(tmp_path):
-    diagnostics = HashChainAuditLog()
+    diagnostics = CoreAuditSink()
     coord, _ = coordinator(tmp_path, diagnostics=diagnostics)
     effect = Effect()
 
@@ -554,7 +554,7 @@ def test_diagnostic_failure_never_changes_required_outcome(tmp_path):
 
 
 def test_diagnostic_success_cannot_cover_missing_required_record(tmp_path):
-    diagnostics = HashChainAuditLog()
+    diagnostics = CoreAuditSink()
     coord, _ = coordinator(
         tmp_path, {AuditStage.COMMIT: "disk_full"}, diagnostics=diagnostics
     )
@@ -572,7 +572,7 @@ def test_diagnostic_success_cannot_cover_missing_required_record(tmp_path):
 
 
 def test_sentinel_never_reaches_receipts_ledger_or_diagnostics(tmp_path):
-    diagnostics = HashChainAuditLog()
+    diagnostics = CoreAuditSink()
     coord, _ = coordinator(
         tmp_path, {AuditStage.COMMIT: "ack_interrupted"}, diagnostics=diagnostics
     )
