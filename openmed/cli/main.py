@@ -82,6 +82,7 @@ from .contract import (
 from .gates import add_gates_command
 from .i18n_check import add_i18n_command
 from .private_learning_check import add_private_learning_check_command
+from .receipt import add_receipt_command
 from .redact_files import add_redact_files_command
 from .registry import add_registry_command
 from .repro import add_repro_command
@@ -601,6 +602,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_deid_command(subparsers)
     _add_redact_dataset_command(subparsers)
     add_redact_files_command(subparsers)
+    add_receipt_command(subparsers)
     _add_pii_command(subparsers)
     _add_tui_command(subparsers)
     evidence = subparsers.add_parser(
