@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openmed.life/schemas/maple_task_result.schema.json",
+  "title": "OpenMed Maple task result",
+  "description": "Output of MapleTaskResult.to_dict().",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "task",
+    "entities",
+    "relations",
+    "evidence",
+    "answer",
+    "uncertainties",
+    "redacted_text",
+    "review_required",
+    "disclaimer"
+  ],
+  "properties": {
+    "task": {
+      "enum": [
+        "pii",
+        "entities",
+        "relations",
+        "reasoning",
+        "summarize"
+      ]
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/span"
+      }
+    },
+    "relations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/relation"
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/span"
+      }
+    },
+    "answer": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "uncertainties": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "redacted_text": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "review_required": {
+      "type": "boolean"
+    },
+    "disclaimer": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "$defs": {
+    "label": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_/-]{0,63}$"
+    },
+    "span": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end",
+        "label"
+      ],
+      "description": "Half-open Unicode-scalar span; end must be greater than start.",
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        }
+      }
+    },
+    "relation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "target",
+        "label"
+      ],
+      "description": "source and target are indexes into entities.",
+      "properties": {
+        "source": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "target": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        }
+      }
+    }
+  }
+}

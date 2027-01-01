@@ -81,6 +81,19 @@ except MapleResponseError as error:
     raise
 ```
 
+### Validating saved results
+
+`MapleTaskResult.to_dict()` is described by
+`openmed/core/schemas/json/maple_task_result.schema.json`. Use
+`validate_maple_task_result` to check saved output. It applies the schema and
+also rejects spans where `end` is not greater than `start`.
+
+```python
+from openmed.mlx.maple import validate_maple_task_result
+
+validate_maple_task_result(result.to_dict())
+```
+
 ## Reproducible 4-bit and 8-bit MLX variants
 
 The official 2-bit artifact is used directly. OpenMed's exporter can produce

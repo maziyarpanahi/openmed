@@ -2557,6 +2557,32 @@
     ],
     "schema_version": "1.0.0"
   },
+  "openmed/core/schemas/json/maple_task_result.schema.json": {
+    "fingerprint": "sha256:51f90a61d96fc5510b1cae9e1db020ad15e49886251b197ea678cbfc6967e578",
+    "properties": [
+      "answer",
+      "disclaimer",
+      "entities",
+      "evidence",
+      "redacted_text",
+      "relations",
+      "review_required",
+      "task",
+      "uncertainties"
+    ],
+    "required": [
+      "answer",
+      "disclaimer",
+      "entities",
+      "evidence",
+      "redacted_text",
+      "relations",
+      "review_required",
+      "task",
+      "uncertainties"
+    ],
+    "schema_version": null
+  },
   "openmed/core/schemas/json/model_lifecycle_event.schema.json": {
     "fingerprint": "sha256:f2741f3e35902d8cbbc08473ba3a940dfe648332f2a94aaa7f64553a4cb82bf3",
     "properties": [
