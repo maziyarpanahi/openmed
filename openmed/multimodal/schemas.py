@@ -2,10 +2,10 @@
 
 The multimodal boundary exchanges a small set of metadata-only artifacts:
 privacy-safe asset manifests, canonically ordered asset batches, abstention
-records, processing summaries, and provider-result envelopes. Each artifact
-already enforces a strict contract in Python; this module exports that contract
-as a self-contained Draft 2020-12 JSON Schema so build systems, fixtures, and
-partners can validate payloads offline.
+records, processing summaries, provider-result envelopes, and review results. Each
+artifact has a strict Python contract. This module exports each contract as a
+self-contained Draft 2020-12 JSON Schema so build systems, fixtures, and partners
+can validate payloads offline.
 
 Every exported document is built fresh on each call, declares its definitions
 under ``$defs``, references them only with fragment-local ``$ref`` values, and
@@ -40,6 +40,7 @@ from .asset_manifest import (
     MAX_MANIFEST_DURATION_SECONDS,
     WAVEFORM_MEDIA_TYPES,
 )
+from .notices import NOTICE_CATALOG, NoticeBoundOutput
 from .processing_summary import PROCESSING_SUMMARY_SCHEMA_VERSION, ProcessingOutcome
 from .provider_result import (
     PROVIDER_RESULT_SCHEMA_VERSION,
@@ -56,6 +57,7 @@ __all__ = [
     "MULTIMODAL_SCHEMA_NAMES",
     "PROCESSING_SUMMARY_SCHEMA_ID",
     "PROVIDER_RESULT_SCHEMA_ID",
+    "REVIEW_RESULT_SCHEMA_ID",
     "build_multimodal_schemas",
     "export_multimodal_schema",
     "export_multimodal_schema_json",
@@ -79,6 +81,9 @@ PROCESSING_SUMMARY_SCHEMA_ID: Final = (
 PROVIDER_RESULT_SCHEMA_ID: Final = (
     "https://openmed.ai/schemas/multimodal/provider-result-v1.schema.json"
 )
+REVIEW_RESULT_SCHEMA_ID: Final = (
+    "https://openmed.ai/schemas/multimodal/review-result-v1.schema.json"
+)
 
 MULTIMODAL_SCHEMA_NAMES: Final = (
     "asset_manifest",
@@ -86,6 +91,7 @@ MULTIMODAL_SCHEMA_NAMES: Final = (
     "abstention_record",
     "processing_summary",
     "provider_result",
+    "review_result",
 )
 
 # Mirrors of the owning modules' formats, enumerations, and bounds.
@@ -162,6 +168,7 @@ def build_multimodal_schemas() -> dict[str, dict[str, Any]]:
         "abstention_record": _build_abstention_record_schema(),
         "processing_summary": _build_processing_summary_schema(),
         "provider_result": _build_provider_result_schema(),
+        "review_result": _build_review_result_schema(),
     }
 
 
@@ -697,4 +704,32 @@ def _build_provider_result_schema() -> dict[str, Any]:
         ),
         root="providerResultEnvelope",
         definitions=definitions,
+    )
+
+
+def _build_review_result_schema() -> dict[str, Any]:
+    properties = {
+        "schema_version": {"const": NoticeBoundOutput.SCHEMA_VERSION},
+        "requires_reviewer_confirmation": {"const": True},
+        "is_diagnostic": {"const": False},
+        "output_digest": _digest_definition(),
+        # Match each complete object so an identifier cannot be paired with
+        # a different notice's wording or accompanied by extra fields.
+        "notice": {
+            "oneOf": [{"const": notice.to_dict()} for notice in NOTICE_CATALOG.values()]
+        },
+    }
+    return _document(
+        schema_id=REVIEW_RESULT_SCHEMA_ID,
+        title="OpenMed multimodal review result",
+        description="A non-diagnostic result with a mandatory reviewer notice.",
+        root="reviewResult",
+        definitions={
+            "reviewResult": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": sorted(properties),
+                "properties": properties,
+            },
+        },
     )
