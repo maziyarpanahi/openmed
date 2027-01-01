@@ -711,6 +711,7 @@ nav:
       - Apache Beam Redaction Transform: integrations/beam.md
       - Local Capability Probes: integrations/capability-probes.md
       - Integration Capability Matrix: integrations/matrix.md
+      - Microsoft Presidio Adapter: integrations/presidio.md
       - dbt Privacy-Safe Text Projection: integrations/dbt.md
       - Spark Redaction Transform: integrations/spark.md
       - PostgreSQL Redaction Adapter: integrations/postgres.md
