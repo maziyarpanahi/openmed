@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Detect passwords embedded in connection-string URLs as a `url_credential`
+  category in the local secret detector, reporting only the password segment
+  and skipping placeholders and runtime references (#5189).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
