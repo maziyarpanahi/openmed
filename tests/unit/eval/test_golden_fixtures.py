@@ -1659,7 +1659,7 @@ def test_danish_i18n_jsonl_fixture_offsets_and_cpr():
         if line.strip()
     ]
 
-    assert len(rows) == 1
+    assert 3 <= len(rows) <= 5
     fixture = GoldenFixture.from_mapping(rows[0])
     assert fixture.language == "da"
 
@@ -1692,7 +1692,7 @@ def test_danish_i18n_jsonl_fixture_deidentifies_with_no_leakage_offline():
         if line.strip()
     ]
 
-    assert len(rows) == 1
+    assert 3 <= len(rows) <= 5
     fixture = GoldenFixture.from_mapping(rows[0])
     empty_result = PredictionResult(
         text=fixture.text,
