@@ -1145,8 +1145,8 @@ def create_app(
     from .messages import (
         MESSAGES_COMPATIBILITY_PATH,
         MESSAGES_PATH,
-        messages_response,
         prepare_messages_request,
+        restore_messages_response,
     )
 
     async def messages(request: Request) -> Any:
@@ -1177,9 +1177,8 @@ def create_app(
             )
             prepared = replace(prepared, route=routed.evidence)
             result = await active_proxy.call(prepared, routed=routed)
-            restored = active_proxy.restore_value(result, prepared)
             return JSONResponse(
-                messages_response(restored, prepared),
+                restore_messages_response(active_proxy, result, prepared),
                 headers={
                     "x-privacy-proxy": "local",
                     "x-request-id": prepared.request_id,

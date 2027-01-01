@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `openmed.service.privacy_proxy` answers non-streaming `POST /v1/messages`
+  requests with a Messages `message` object. It restores the request's own
+  placeholders in `text` blocks and `tool_use` inputs, wraps plain-text
+  transport replies with a deterministic `msg_` id, and rejects unknown,
+  duplicated or mangled placeholders with HTTP 502 (#5118).
 - Describe the privacy proxy in a TOML configuration file validated by the
   registered `privacy_proxy_config.schema.json`:
   `openmed.service.privacy_proxy.settings.load_privacy_proxy_config` binds
