@@ -132,7 +132,6 @@ from openmed.structured.decision import (
     decide,
 )
 from openmed.utils import deprecation as _deprecation
-from openmed.utils.deprecation import deprecated
 from openmed.utils.gateway import normalize_text, validate_language
 from openmed.utils.validation import validate_model_name
 
