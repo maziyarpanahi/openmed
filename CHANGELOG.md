@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Use `-` for standard input or output in `openmed redact-files`. Choose
   an explicit input format and use `--report` for a separate summary (#5191).
 
+### Fixed
+
+- Reject unknown file-redaction encoding names before reading input (#6098).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
