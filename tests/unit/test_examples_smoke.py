@@ -1377,3 +1377,28 @@ def test_verify_audit_report_example_cli_runs_offline_without_printing_key():
     assert summary["original_verified"] is True
     assert summary["tampered_verified"] is False
     _assert_no_audit_key_material(result.stdout, _AUDIT_KEY_SENTINEL.encode())
+
+
+def test_synthetic_edge_vlm_is_offline_and_metadata_only(capsys, monkeypatch):
+    def deny_network(*args, **kwargs):
+        pytest.fail("Unexpected network connection")
+
+    monkeypatch.setattr(socket, "create_connection", deny_network)
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "examples/multimodal/edge_vlm_synthetic_provider.py"
+    )
+    example = runpy.run_path(str(path))
+    assert capsys.readouterr().out == ""
+    example["main"]()
+    output = capsys.readouterr().out
+    report = json.loads(output)
+    assert report == example["run_example"]()
+    assert report["draft"]["backend"] == "synthetic"
+    assert report["draft"]["review_required"] is True
+    assert report["draft"]["output_digest"]
+    assert report["abstention"]["abstention"]["reason"] == "low_quality"
+    assert report["abstention"]["output_tokens"] == 0
+    assert "Blue" not in output
+    assert "Name the color" not in output
+    assert "iVBOR" not in output
