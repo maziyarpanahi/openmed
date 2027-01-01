@@ -34,6 +34,45 @@ from examples import (
 deid_demo = importlib.import_module("examples.spaces.deid_demo.app")
 
 
+def test_maple_offline_documentation_example_has_surface_free_output(
+    monkeypatch, capsys
+):
+    import builtins
+
+    root = Path(__file__).resolve().parents[2]
+    guide = root / "docs/maple-on-device.md"
+    section = guide.read_text(encoding="utf-8").split(
+        "## Offline structured-task example", maxsplit=1
+    )[1]
+    code = section.split("```python\n", maxsplit=1)[1].split("```", maxsplit=1)[0]
+    original_import = builtins.__import__
+
+    def import_without_mlx(name, *args, **kwargs):
+        if name.split(".", maxsplit=1)[0] in {"mlx", "mlx_lm"}:
+            raise AssertionError("The offline example imported an optional MLX runtime")
+        return original_import(name, *args, **kwargs)
+
+    def reject_network(*args, **kwargs):
+        raise AssertionError("The offline example attempted a network connection")
+
+    monkeypatch.setattr(builtins, "__import__", import_without_mlx)
+    monkeypatch.setattr(socket.socket, "connect", reject_network)
+    monkeypatch.setattr(socket.socket, "connect_ex", reject_network)
+    monkeypatch.setattr(socket, "getaddrinfo", reject_network)
+    exec(compile(code, str(guide), "exec"), {"__name__": "__main__"})
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    for surface in ("Casey Quill", "Demo Compound", "redacted_text"):
+        assert surface not in captured.out
+    results = {row["task"]: row for row in json.loads(captured.out)}
+    assert results["pii"]["entities"] == [{"start": 0, "end": 11, "label": "NAME"}]
+    assert results["entities"]["entities"] == [
+        {"start": 21, "end": 34, "label": "MEDICATION"}
+    ]
+    assert all(row["review_required"] for row in results.values())
+
+
 def test_federated_round_walkthrough_is_import_safe(capsys):
     root = Path(__file__).resolve().parents[2]
     namespace = runpy.run_path(
