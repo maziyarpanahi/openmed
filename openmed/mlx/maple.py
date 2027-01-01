@@ -528,6 +528,21 @@ def _coerce_task(task: MapleTask | str) -> MapleTask:
         ) from exc
 
 
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    payload = dict(pairs)
+    if len(payload) != len(pairs):
+        raise MapleResponseError(
+            "Maple response repeated a key in a JSON object", code="invalid_json"
+        )
+    return payload
+
+
+def _reject_json_constant(_value: str) -> None:
+    raise MapleResponseError(
+        "Maple response contained a non-finite number", code="invalid_json"
+    )
+
+
 def _extract_json_object(response: str) -> dict[str, Any]:
     if "</think>" in response:
         visible = response.rsplit("</think>", 1)[-1].strip()
@@ -540,7 +555,10 @@ def _extract_json_object(response: str) -> dict[str, Any]:
             )
     if visible.startswith("```json") and visible.endswith("```"):
         visible = visible[7:-3].strip()
-    decoder = json.JSONDecoder()
+    decoder = json.JSONDecoder(
+        object_pairs_hook=_reject_duplicate_keys,
+        parse_constant=_reject_json_constant,
+    )
     try:
         payload, end = decoder.raw_decode(visible)
     except json.JSONDecodeError as exc:
