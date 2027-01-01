@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the model router operator guide (`docs/service/model-router.md`): egress
+  classes, the data-class matrix and the tripwire rule per surface, the
+  deny-by-default rule, how the proxy, REST gateway and MCP surfaces find
+  their route, transport and circuit breakers, fallback, four example tables
+  (local only, local plus one redacted public provider, one table for every
+  surface, and a shadow challenger with a route budget) that pass
+  `openmed router check` in a test, route budgets, staging, promoting and
+  rolling back tables with `openmed router stage`, `promote` and `rollback`,
+  the offline-mode override and every denial reason code (#5177).
 - `scripts/release/openapi_release_diff.py` compares `docs/api/openapi.json`
   with the newest `v4.3.*` tag and fails on removed paths, operations,
   parameters and response fields, newly required request fields, and narrowed
