@@ -193,3 +193,41 @@ def _fake_deidentify(text: str, **kwargs: object) -> DeidentificationResult:
         method=str(kwargs.get("method", "mask")),
         timestamp=datetime(2026, 1, 1),
     )
+
+
+def _load_line_ending_fixtures() -> list[dict]:
+    manifest_path = (
+        Path(__file__).resolve().parents[2]
+        / "fixtures"
+        / "redact_files"
+        / "manifest.json"
+    )
+    return json.loads(manifest_path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(
+    "case",
+    _load_line_ending_fixtures(),
+    ids=lambda item: item["name"],
+)
+def test_redact_file_line_ending_fixtures_match_byte_for_byte(
+    case: dict,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from openmed.cli.redact_files import redact_file
+
+    fixtures_dir = Path(__file__).resolve().parents[2] / "fixtures" / "redact_files"
+    output_path = tmp_path / case["expected"]
+    monkeypatch.setattr("openmed.core.pii.deidentify", _fake_deidentify)
+
+    result = redact_file(
+        fixtures_dir / case["input"],
+        output_path,
+        format=case["format"],
+    )
+
+    assert output_path.read_bytes() == (fixtures_dir / case["expected"]).read_bytes()
+    assert result.summary.documents == case["documents"]
+    assert result.summary.redacted_documents == case["redacted_documents"]
+    assert [offset.line for offset in result.summary.offsets] == case["lines"]
