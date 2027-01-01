@@ -140,6 +140,17 @@ replacement map.
 | 503 | `privacy_proxy_not_configured` | `missing_transport` |
 | Stream event | `privacy_proxy_timeout` | `stream_duration_exceeded` |
 
+Every error raised by the completion routes carries `x-privacy-proxy: local`,
+so a client can tell a proxy refusal from an error produced elsewhere on the
+path. These errors also carry `x-request-id`, with the same value a successful
+response to that request would have, when the request has a valid
+`X-Request-ID` header, or has no such header and its body parsed to a JSON
+object. The value is a digest, not the header text itself. There is no
+`x-request-id` when the header is invalid, or when it is absent and the body
+did not parse to a JSON object. Rows marked as a shared envelope come from
+middleware and do not carry these headers. A stream event cannot add headers,
+but its `200` response already has both.
+
 These checks cover inbound requests only. The transport you inject still
 decides where redacted payloads go.
 

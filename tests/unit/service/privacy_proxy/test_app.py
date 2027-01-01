@@ -9,7 +9,7 @@ import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-from openmed.service.privacy_proxy.app import create_app
+from openmed.service.privacy_proxy.app import PrivacyProxyLimits, create_app
 
 SYNTHETIC_NAME = "Avery Example"
 SYNTHETIC_PHONE = "555-0100"
@@ -317,3 +317,112 @@ def test_chat_completion_returns_safe_400_for_malformed_json():
     assert response.status_code == 400
     assert response.json()["error"]["details"]["reason"] == "invalid_json"
     assert SYNTHETIC_NAME not in response.text
+
+
+def _echo_transport(payload: dict[str, Any], **_: Any) -> str:
+    return payload["messages"][0]["content"]
+
+
+def _failing_transport(*_args: Any, **_kwargs: Any) -> str:
+    raise RuntimeError(SYNTHETIC_NAME)
+
+
+def _failing_extractor(*_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
+    raise RuntimeError(SYNTHETIC_NAME)
+
+
+_CHAT_BODY = json.dumps(
+    {
+        "model": "local-fixture",
+        "messages": [{"role": "user", "content": f"Contact {SYNTHETIC_NAME}"}],
+    }
+)
+_JSON_HEADERS = {"Content-Type": "application/json"}
+
+
+def _post_chat(
+    *,
+    path: str = "/v1/chat/completions",
+    body: str = _CHAT_BODY,
+    headers: dict[str, str] | None = None,
+    **options: Any,
+) -> Any:
+    app_options: dict[str, Any] = {
+        "transport": _echo_transport,
+        "extractor": _extractor,
+        "tripwire_extractor": lambda *_args, **_kwargs: [],
+        **options,
+    }
+    with TestClient(create_app(**app_options), base_url="http://127.0.0.1") as client:
+        return client.post(path, content=body, headers=headers or _JSON_HEADERS)
+
+
+def _assert_error_carries_no_content(response: Any) -> None:
+    exposed = f"{response.text} {dict(response.headers)}"
+    assert SYNTHETIC_NAME not in exposed
+    assert "OPENMED_PHI" not in exposed
+
+
+@pytest.mark.parametrize("path", ["/v1/chat/completions", "/chat/completions"])
+@pytest.mark.parametrize(
+    ("status", "options", "id_without_header"),
+    [
+        (400, {"body": f'{{"messages": "{SYNTHETIC_NAME}'}, False),
+        (400, {"body": json.dumps([SYNTHETIC_NAME])}, False),
+        (400, {"extractor": _failing_extractor}, True),
+        (413, {"limits": PrivacyProxyLimits(max_text_chars=1)}, True),
+        (415, {"headers": {"Content-Type": "text/plain"}}, False),
+        (502, {"transport": _failing_transport}, True),
+        (503, {"transport": None}, True),
+    ],
+    ids=[
+        "malformed-json",
+        "non-object-json",
+        "redaction-failure",
+        "limit",
+        "media-type",
+        "transport-failure",
+        "unconfigured",
+    ],
+)
+def test_error_responses_carry_the_proxy_and_success_request_id_headers(
+    path: str, status: int, options: dict[str, Any], id_without_header: bool
+):
+    request_id = {"X-Request-ID": "synthetic-request-1"}
+    success = _post_chat(path=path, headers={**_JSON_HEADERS, **request_id})
+    success_without_header = _post_chat(path=path)
+    assert success.status_code == success_without_header.status_code == 200
+
+    headers = options.get("headers", _JSON_HEADERS)
+    error = _post_chat(path=path, **{**options, "headers": {**headers, **request_id}})
+    error_without_header = _post_chat(path=path, **options)
+
+    for response in (error, error_without_header):
+        assert response.status_code == status
+        assert response.headers["x-privacy-proxy"] == "local"
+        _assert_error_carries_no_content(response)
+    assert error.headers["x-request-id"] == success.headers["x-request-id"]
+    assert error_without_header.headers.get("x-request-id") == (
+        success_without_header.headers["x-request-id"] if id_without_header else None
+    )
+
+
+def test_invalid_request_id_error_has_no_request_id_header():
+    response = _post_chat(headers={**_JSON_HEADERS, "X-Request-ID": SYNTHETIC_NAME})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["details"]["reason"] == "request_id_invalid"
+    assert response.headers["x-privacy-proxy"] == "local"
+    assert "x-request-id" not in response.headers
+    _assert_error_carries_no_content(response)
+
+
+def test_unhashable_body_still_returns_a_safe_error_without_request_id():
+    # A lone surrogate is valid JSON but has no UTF-8 form to hash.
+    body = json.dumps({"messages": [{"role": "user", "content": "\ud800"}]})
+    response = _post_chat(body=body)
+
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "privacy_proxy_error"
+    assert response.headers["x-privacy-proxy"] == "local"
+    assert "x-request-id" not in response.headers
