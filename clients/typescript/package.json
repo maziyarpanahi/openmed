@@ -1,7 +1,7 @@
 {
   "name": "@openmed/rest-client",
   "version": "4.3.0",
-  "description": "Dependency-light TypeScript client for the OpenMed REST service.",
+  "description": "Dependency-light TypeScript client for the OpenMed REST service, generated from its OpenAPI document.",
   "keywords": [
     "openmed",
     "medical-ai",
@@ -32,6 +32,9 @@
     "test:workflow": "node --test tests/workflow-client.test.mjs",
     "test:decisions": "node --test tests/decision-client.test.mjs",
     "test:api": "node --test tests/api-baseline.test.mjs",
+    "test:rest": "node --test tests/rest-client.test.mjs",
+    "generate": "python3 ../../scripts/generate_rest_clients.py --target typescript",
+    "generate:check": "python3 ../../scripts/generate_rest_clients.py --target typescript --check",
     "api:check": "node scripts/api-baseline.mjs --check",
     "api:update": "node scripts/api-baseline.mjs --update",
     "prepack": "npm run build"

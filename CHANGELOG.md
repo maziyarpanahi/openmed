@@ -412,6 +412,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Go REST client parity test renders the client from
+  `docs/api/openapi.json` in memory and diffs it against the committed
+  `clients/go/client_gen.go` instead of matching hand-maintained regular
+  expressions, and a new `go-rest-client` CI job checks the generated file,
+  `gofmt`, `go vet ./...` and `go test ./...` with Go 1.22 on every pull
+  request, so a hand edit or an unregenerated OpenAPI change fails with the file
+  name (#5167).
+- The Go REST client is generated from `docs/api/openapi.json` into
+  `clients/go/client_gen.go` by the same script (`go generate ./...`), with one
+  method per OpenAPI operation and one type per schema, and the hand-written
+  `client.go` is removed. The module path is now
+  `github.com/maziyarpanahi/openmed/clients/go/v5`, tagged in lockstep as
+  `clients/go/vX.Y.Z`; `transport.go` keeps the base-URL policy, bounded reads,
+  `*APIError` and a generic NDJSON `EventStream`, and renamed or removed 4.x
+  calls are mapped by HTTP method and path in the 5.0 migration guide (#5113).
+- The TypeScript REST client parity test renders the client from
+  `docs/api/openapi.json` in memory and diffs it against the committed
+  `src/rest.generated.ts` instead of matching hand-maintained regular
+  expressions, and the `typescript-rest-client` CI job runs
+  `npm run generate:check` before it builds, so a hand edit or an unregenerated
+  OpenAPI change fails with the file name (#5166).
+- `@openmed/rest-client` is generated from `docs/api/openapi.json` by the new
+  stdlib-only `scripts/generate_rest_clients.py` (`npm run generate`, with
+  `--check` for drift). `OpenMedClient` now has exactly one method per OpenAPI
+  operation with request and response types taken from the document, the
+  hand-written runtime keeps transport, error envelopes, NDJSON streams (now
+  an async iterable `EventStream`) and workflow polling, and renamed or removed
+  4.x calls are mapped by HTTP method and path in the 5.0 migration guide (#5112).
 - The MCP tools `openmed_deidentify` and `openmed_extract_pii` move to version
   `2.0.0` and return a required, value-free `receipt` member: the
   de-identification result receipt, and a new `pii_extraction` receipt from

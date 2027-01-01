@@ -4,7 +4,8 @@
 // The baseline is the declaration output of `tsc -p tsconfig.json`, emitted in
 // memory, re-printed without comments and concatenated in file-name order, so a
 // doc-comment edit never changes it but any change to an exported name, field,
-// parameter or type does. It includes the generated Journey workflow types.
+// parameter or type does. It includes the generated REST client and Journey
+// workflow types.
 //
 //   node scripts/api-baseline.mjs --check   # exit 1 when the baseline is stale
 //   node scripts/api-baseline.mjs --update  # rewrite api/rest-client.api.d.ts

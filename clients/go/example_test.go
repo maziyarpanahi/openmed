@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	openmed "github.com/maziyarpanahi/openmed/clients/go"
+	openmed "github.com/maziyarpanahi/openmed/clients/go/v5"
 )
 
 // The examples below run against in-process httptest servers that return
@@ -39,7 +39,7 @@ func ExampleNew() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(health.Status, health.Service)
+	fmt.Println(health["status"], health["service"])
 
 	// Without the option, a cleartext URL for a non-loopback host is refused.
 	_, err = openmed.New("http://openmed.example:8080")
@@ -49,11 +49,11 @@ func ExampleNew() {
 	// openmed: invalid base URL: use HTTPS for non-loopback hosts or explicitly pass WithInsecureHTTP
 }
 
-func ExampleClient_Deidentify() {
+func ExampleClient_PIIDeidentify() {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req openmed.PIIDeidentifyRequest
 		if r.Method != http.MethodPost || r.URL.Path != "/pii/deidentify" ||
-			json.NewDecoder(r.Body).Decode(&req) != nil || req.Method != openmed.MethodMask {
+			json.NewDecoder(r.Body).Decode(&req) != nil || req.Method != openmed.DeidentificationMethodMask {
 			http.Error(w, "unexpected request", http.StatusBadRequest)
 			return
 		}
@@ -74,23 +74,27 @@ func ExampleClient_Deidentify() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	result, err := client.Deidentify(context.Background(), openmed.PIIDeidentifyRequest{
+	result, err := client.PIIDeidentify(context.Background(), openmed.PIIDeidentifyRequest{
 		Text:   "Synthetic note for example-person.",
-		Method: openmed.MethodMask,
-	})
+		Method: openmed.DeidentificationMethodMask,
+	}, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(result.DeidentifiedText)
-	for _, entity := range result.PIIEntities {
-		fmt.Printf("%s at [%d, %d)\n", entity.Label, *entity.Start, *entity.End)
+	// The OpenAPI document declares only the optional receipt member, so the
+	// rest of the result is read from Extra, where JSON numbers are float64.
+	fmt.Println(result.Extra["deidentified_text"])
+	entities, _ := result.Extra["pii_entities"].([]any)
+	for _, raw := range entities {
+		entity := raw.(map[string]any)
+		fmt.Printf("%s at [%v, %v)\n", entity["label"], entity["start"], entity["end"])
 	}
 	// Output:
 	// Synthetic note for [NAME].
 	// NAME at [19, 33)
 }
 
-func ExampleClient_DeidentifyStream() {
+func ExampleClient_PIIDeidentifyStream() {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		io.WriteString(w, `{"type":"chunk","index":0,"redacted_text":"Synthetic note for [NAME]."}`+"\n")
@@ -103,9 +107,9 @@ func ExampleClient_DeidentifyStream() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	stream, err := client.DeidentifyStream(context.Background(), openmed.PIIDeidentifyStreamRequest{
+	stream, err := client.PIIDeidentifyStream(context.Background(), openmed.PIIDeidentifyStreamRequest{
 		Text:      "Synthetic note for example-person. Follow-up in example-month.",
-		Method:    openmed.MethodMask,
+		Method:    openmed.DeidentificationMethodMask,
 		ChunkSize: 32,
 	})
 	if err != nil {
@@ -114,7 +118,13 @@ func ExampleClient_DeidentifyStream() {
 	defer stream.Close()
 	for stream.Next() {
 		event := stream.Event()
-		fmt.Printf("%s %q\n", event.Type, event.RedactedText)
+		var chunk struct {
+			RedactedText string `json:"redacted_text"`
+		}
+		if err := event.Decode(&chunk); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("%s %q\n", event.Type, chunk.RedactedText)
 	}
 	if err := stream.Err(); err != nil {
 		log.Fatal(err)
@@ -138,10 +148,10 @@ func ExampleAsAPIError() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	_, err = client.Deidentify(context.Background(), openmed.PIIDeidentifyRequest{
+	_, err = client.PIIDeidentify(context.Background(), openmed.PIIDeidentifyRequest{
 		Text:   "   ",
-		Method: openmed.MethodMask,
-	})
+		Method: openmed.DeidentificationMethodMask,
+	}, nil)
 	// The error string carries only the status, so it is safe to log.
 	fmt.Println(err)
 	if apiErr, ok := openmed.AsAPIError(err); ok {
