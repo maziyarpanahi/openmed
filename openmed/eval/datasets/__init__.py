@@ -251,6 +251,15 @@ from .mednli import (
     mednli_suite_metadata,
     normalize_mednli_label,
 )
+from .midib import (
+    MIDI_B,
+    MIDI_B_CHECK_CATEGORIES,
+    MidiBCheckCounts,
+    MidiBDataset,
+    MidiBReport,
+    load_midib,
+    score_midib,
+)
 from .mimic_iv_bhc import (
     MIMIC_IV_BHC,
     MIMIC_IV_BHC_AUTHORITY,
@@ -425,6 +434,8 @@ __all__ = [
     "DUACredentialRequired",
     "DocumentSummaryFixture",
     "DocumentSummaryPairFixture",
+    "MIDI_B",
+    "MIDI_B_CHECK_CATEGORIES",
     "MIMICIVBHCFixture",
     "MIMIC_IV_BHC",
     "MIMIC_IV_BHC_AUTHORITY",
@@ -578,6 +589,9 @@ __all__ = [
     "MasakhaNerRecord",
     "MasakhaNerSource",
     "MasakhaNerSpan",
+    "MidiBCheckCounts",
+    "MidiBDataset",
+    "MidiBReport",
     "MultilingualNerCorpusRequired",
     "MultilingualNerLoadResult",
     "MultilingualNerRecord",
@@ -639,6 +653,7 @@ __all__ = [
     "load_mednli",
     "load_mednli_fixtures",
     "load_mednli_sentence_pairs",
+    "load_midib",
     "load_mimic_bhc_fixtures",
     "load_mimic_iv_bhc",
     "load_mimic_iv_bhc_fixtures",
@@ -708,4 +723,5 @@ __all__ = [
     "validate_india_clinical_phi_manifest",
     "normalize_mednli_label",
     "require_credentialed_path",
+    "score_midib",
 ]
