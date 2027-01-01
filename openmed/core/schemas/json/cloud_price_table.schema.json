@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openmed.dev/schemas/cloud-price-table/1.0.0",
+  "title": "Cloud price table",
+  "description": "Paid cloud price tiers for the cost benchmark. Python checks tier overlap, bound ordering, source URLs and consistency between capture and effective dates.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "currency", "prices"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "currency": {"const": "USD"},
+    "captured_at": {"type": ["string", "null"], "format": "date"},
+    "notes": {"type": "array", "items": {"type": "string"}},
+    "prices": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "items": {"$ref": "#/$defs/price"}
+    }
+  },
+  "$defs": {
+    "label": {"type": "string", "pattern": "\\S", "maxLength": 512},
+    "price": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "captured_at",
+        "maximum_monthly_characters",
+        "minimum_monthly_characters",
+        "price_per_1000_characters_usd",
+        "provider",
+        "region",
+        "service",
+        "source_effective_at",
+        "source_url",
+        "tier",
+        "verify"
+      ],
+      "properties": {
+        "captured_at": {"type": "string", "format": "date"},
+        "maximum_monthly_characters": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 1000000000000000000
+        },
+        "minimum_monthly_characters": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000000000
+        },
+        "price_per_1000_characters_usd": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000000
+        },
+        "provider": {"$ref": "#/$defs/label"},
+        "region": {"$ref": "#/$defs/label"},
+        "service": {"$ref": "#/$defs/label"},
+        "source_effective_at": {"type": ["string", "null"], "format": "date"},
+        "source_url": {
+          "type": "string",
+          "pattern": "^https://",
+          "maxLength": 4096
+        },
+        "tier": {"$ref": "#/$defs/label"},
+        "verify": {"const": true}
+      }
+    }
+  }
+}
