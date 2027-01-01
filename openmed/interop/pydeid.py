@@ -15,6 +15,7 @@ from ._pii import (
     make_entity,
     merge_with_openmed_entities,
     surface_text,
+    validate_span,
     value,
 )
 
@@ -102,6 +103,7 @@ def _record_to_entity(
         value(record, ("phi_start", "start", "begin")), field="phi_start"
     )
     end = coerce_int(value(record, ("phi_end", "end", "stop")), field="phi_end")
+    validate_span(start, end, text=text, source="pydeid")
     source_types = _source_types(record)
     source_label = source_types[0] if source_types else "PHI"
     confidence = coerce_confidence(

@@ -242,6 +242,16 @@ def coerce_int(raw: Any, *, field: str) -> int:
         raise ValueError(f"invalid integer span field {field!r}: {raw!r}") from exc
 
 
+def validate_span(start: int, end: int, *, text: str | None, source: str) -> None:
+    """Reject empty, inverted, negative and past-the-end adapter spans."""
+    if start < 0 or end <= start:
+        raise ValueError(f"invalid {source} span [{start}, {end})")
+    if text is not None and end > len(text):
+        raise ValueError(
+            f"{source} span [{start}, {end}) exceeds source text length {len(text)}"
+        )
+
+
 def coerce_confidence(raw: Any, default: float) -> float:
     if raw is None or raw == "":
         return default

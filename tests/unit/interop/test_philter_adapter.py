@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from openmed.core.pii import PIIEntity
 from openmed.interop import get_adapter, philter
 
@@ -122,3 +124,26 @@ def test_merge_with_openmed_preserves_provenance_on_real_semantic_merge():
     assert date_entity.metadata["source_adapters"] == ["openmed", "philter"]
     assert date_entity.metadata["philter_phi_type"] == "DATE"
     assert date_entity.sources == ["openmed", "philter"]
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [(5, 2), (3, 3), (-1, 2), (0, len(GOLDEN_TEXT) + 1)],
+)
+def test_invalid_spans_are_rejected_without_source_text(start, end):
+    record = {"start": start, "stop": end, "phi_type": "NAME"}
+
+    with pytest.raises(ValueError) as exc_info:
+        philter.to_canonical([record], text=GOLDEN_TEXT)
+
+    message = str(exc_info.value)
+    assert f"philter span [{start}, {end})" in message
+    assert "John" not in message
+
+
+def test_offsets_are_accepted_without_source_text():
+    record = {"start": 500, "stop": 508, "phi_type": "NAME"}
+
+    (entity,) = philter.to_canonical([record])
+
+    assert (entity.start, entity.end) == (500, 508)
