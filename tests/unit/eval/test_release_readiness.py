@@ -116,6 +116,71 @@ def test_ready_when_all_signed_inputs_are_satisfied(tmp_path):
     assert all(check.passed for check in report.checks)
 
 
+def _scheduled_removals(root: Path, version: str, findings=(), **overrides) -> Path:
+    path = root / "gates" / "scheduled_removals.json"
+    payload = {
+        "schema_version": 1,
+        "release": version,
+        "removal_release": "5.0",
+        "enforced": True,
+        "passed": not findings,
+        "findings": list(findings),
+        **overrides,
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
+def test_scheduled_removals_are_not_checked_before_5_0(tmp_path):
+    for version in ("3.0.0", "4.3.0", "4.3.1", "4.9.9"):
+        (tmp_path / version).mkdir()
+        report = _evaluate(_make_repo_root(tmp_path / version), version=version)
+        assert report.decision == READY
+        assert all(check.gate != "scheduled_removals" for check in report.checks)
+
+
+def test_5_0_requires_a_clean_scheduled_removals_report(tmp_path):
+    root = _make_repo_root(tmp_path)
+    report = _evaluate(root, version="5.0.0")
+    check = next(item for item in report.checks if item.gate == "scheduled_removals")
+    assert report.decision == NOT_READY
+    assert not check.passed and "not found" in check.reason
+
+    _scheduled_removals(root, "5.0.0")
+    report = _evaluate(root, version="5.0.0")
+    check = next(item for item in report.checks if item.gate == "scheduled_removals")
+    assert check.passed and check.details["findings"] == 0
+    assert check.details["report_hash"]
+
+
+def test_5_x_refuses_shipping_scheduled_removals_and_stale_reports(subtests, tmp_path):
+    finding = {
+        "code": "pending_removal",
+        "symbol": "deidentify.shift_dates",
+        "file": "openmed/core/pii.py",
+        "line": 1,
+    }
+    cases = {
+        "findings": ("5.1.0", {"findings": [finding]}, "still ship"),
+        "other-release": ("5.0.0", {"release": "5.0.1"}, "differs"),
+        "not-enforced": ("5.0.0", {"enforced": False}, "did not enforce"),
+        "schema": ("5.0.0", {"schema_version": 2}, "schema"),
+    }
+    for name, (version, overrides, reason) in cases.items():
+        with subtests.test(case=name):
+            (tmp_path / name).mkdir()
+            root = _make_repo_root(tmp_path / name)
+            findings = overrides.pop("findings", ())
+            _scheduled_removals(root, version, findings, **overrides)
+            report = _evaluate(root, version=version)
+            check = next(
+                item for item in report.checks if item.gate == "scheduled_removals"
+            )
+            assert report.decision == NOT_READY
+            assert not check.passed and reason in check.reason
+            assert "shift_dates" not in check.reason
+
+
 def test_report_signature_covers_hash_decision_and_checks(tmp_path):
     report = _evaluate(_make_repo_root(tmp_path))
 
