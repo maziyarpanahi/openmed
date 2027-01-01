@@ -2028,6 +2028,14 @@ ADAPTER_COVERAGE: tuple[AdapterCoverage, ...] = (
         "pinned httpx transport",
     ),
     AdapterCoverage(
+        "openmed.service.privacy_proxy.messages_upstream",
+        EgressAdapter.PRIVACY_GATEWAY,
+        frozenset({EgressPurpose.PRIVACY_GATEWAY}),
+        "every Messages API upstream call, before the API key is read or the "
+        "body is serialized",
+        "pinned httpx transport",
+    ),
+    AdapterCoverage(
         "openmed.service.tracing",
         EgressAdapter.TRACING,
         frozenset({EgressPurpose.TRACE_EXPORT}),

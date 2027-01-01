@@ -49,6 +49,9 @@ CHAT_COMPLETIONS_API_SHAPES: Final = frozenset(
 )
 """Provider API shapes that accept a chat-completions payload."""
 
+MESSAGES_API_SHAPES: Final = frozenset({ApiShape.MESSAGES, ApiShape.OPENMED_LOCAL})
+"""Provider API shapes that accept a Messages payload."""
+
 
 def proxy_route_context(
     model: Any,
@@ -135,6 +138,7 @@ def _injected_table() -> RouteTable:
 
 __all__ = [
     "CHAT_COMPLETIONS_API_SHAPES",
+    "MESSAGES_API_SHAPES",
     "PROXY_TASK",
     "injected_transport_binding",
     "proxy_route_binding",

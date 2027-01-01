@@ -91,7 +91,7 @@ new destination or switch to a different credential class.
 | `smart_backend` (incl. FHIR Bulk) | `smart_token`, `fhir_bulk` | Job submission, then the token, kickoff, status, and file requests | Pinned client |
 | `openhim` | `openhim` | Every authentication, registration, and heartbeat request | Pinned client |
 | `privacy_gateway` | `privacy_gateway` | Every forwarded prompt, before serialization, with a byte budget | Pinned client |
-| `privacy_gateway` (privacy-proxy upstreams) | `privacy_gateway` | Every upstream call, before the credential is read or the body is serialized, with a byte budget | Pinned client |
+| `privacy_gateway` (privacy-proxy upstreams) | `privacy_gateway` | Every upstream call (OpenAI-compatible, Decisions and Messages API), before the credential or API key is read or the body is serialized, with a byte budget | Pinned client |
 | `tracing` | `trace_export` | Exporter creation and every export batch | Resolution checked before each batch; the OTLP exporter owns the socket |
 | `mcp_metadata` | `connector_metadata` | Every metadata fetch and every redirect hop | Pinned connection |
 
