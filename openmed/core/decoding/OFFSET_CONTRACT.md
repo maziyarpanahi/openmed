@@ -26,4 +26,6 @@ source offsets stable when replacement lengths differ.
 
 The shared executable examples live in
 `tests/fixtures/parity/offset_contract.json` and are consumed by both pytest
-and XCTest.
+and XCTest. Worked scalar, UTF-8, and UTF-16 examples with Python, Swift,
+Kotlin, and JavaScript conversion calls are in
+[`docs/runtimes/offset-units.md`](../../../docs/runtimes/offset-units.md).
