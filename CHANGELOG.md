@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `python -m openmed.mlx.maple_export --verify DIR` and
+  `verify_maple_mlx_variant` check the manifest of an exported Maple MLX
+  variant (#6092).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

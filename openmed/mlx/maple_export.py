@@ -27,6 +27,24 @@ MAPLE_EXPORT_BITS = (4, 8)
 MAPLE_EXPORT_GROUP_SIZE = 128
 MAPLE_EXPORT_MANIFEST = "openmed-maple-export.json"
 
+_GROUP_SIZES = frozenset({32, 64, 128})
+_MANIFEST_KEYS = frozenset(
+    {
+        "format_version",
+        "format",
+        "architecture",
+        "license",
+        "source_model",
+        "source_revision",
+        "runtime_code_model",
+        "runtime_code_revision",
+        "quantization",
+        "validation",
+    }
+)
+_QUANTIZATION_KEYS = frozenset({"bits", "group_size", "mode"})
+_VALIDATION_KEYS = frozenset({"status", "required"})
+
 _SOURCE_ALLOW_PATTERNS = (
     "LICENSE",
     "README.md",
@@ -109,7 +127,7 @@ def plan_maple_mlx_variants(
             "Maple variant export supports 4-bit and 8-bit targets; use the "
             f"published 2-bit artifact for 2-bit inference (got {unsupported})"
         )
-    if group_size not in {32, 64, 128}:
+    if group_size not in _GROUP_SIZES:
         raise ValueError("group_size must be 32, 64, or 128")
 
     variants = tuple(
@@ -204,6 +222,99 @@ def export_maple_mlx_variants(
     return plan
 
 
+def verify_maple_mlx_variant(directory: str | Path) -> dict[str, Any]:
+    """Check the manifest of an exported Maple MLX variant.
+
+    Only the manifest is read: weight files are not hashed and MLX is not
+    loaded. A valid manifest yields ``status``, ``format``, ``bits``,
+    ``group_size`` and ``validation_status``. An invalid one yields ``status``
+    and a fixed ``reason`` code.
+    """
+
+    path = Path(directory).expanduser() / MAPLE_EXPORT_MANIFEST
+    try:
+        manifest = json.loads(
+            path.read_text(encoding="utf-8"),
+            object_pairs_hook=_reject_duplicate_keys,
+        )
+    except FileNotFoundError:
+        return _invalid("manifest_missing")
+    except OSError:
+        return _invalid("manifest_unreadable")
+    except _DuplicateKeyError:
+        return _invalid("duplicate_key")
+    except (ValueError, RecursionError):
+        return _invalid("manifest_not_json")
+
+    if not isinstance(manifest, dict):
+        return _invalid("manifest_not_object")
+    if set(manifest) - _MANIFEST_KEYS:
+        return _invalid("unknown_key")
+    if _MANIFEST_KEYS - set(manifest):
+        return _invalid("missing_key")
+
+    version = manifest["format_version"]
+    if type(version) is not int or version != 1:
+        return _invalid("unsupported_format_version")
+    quantization = manifest.get("quantization")
+    if not isinstance(quantization, dict) or set(quantization) != _QUANTIZATION_KEYS:
+        return _invalid("invalid_quantization")
+    bits = quantization.get("bits")
+    if type(bits) is not int or bits not in MAPLE_EXPORT_BITS:
+        return _invalid("unsupported_bits")
+    group_size = quantization.get("group_size")
+    if type(group_size) is not int or group_size not in _GROUP_SIZES:
+        return _invalid("unsupported_group_size")
+    if quantization.get("mode") != "affine":
+        return _invalid("unsupported_mode")
+    if manifest.get("format") != f"mlx-{bits}bit":
+        return _invalid("format_mismatch")
+    if manifest.get("source_revision") != MAPLE_SOURCE_REVISION:
+        return _invalid("source_revision_mismatch")
+    if manifest.get("runtime_code_revision") != MAPLE_MLX_REVISION:
+        return _invalid("runtime_revision_mismatch")
+    for key, expected, reason in (
+        ("architecture", "MapleForCausalLM", "architecture_mismatch"),
+        ("license", "MIT", "license_mismatch"),
+        ("source_model", MAPLE_SOURCE_MODEL, "source_model_mismatch"),
+        ("runtime_code_model", MAPLE_MLX_MODEL, "runtime_model_mismatch"),
+    ):
+        if manifest[key] != expected:
+            return _invalid(reason)
+    validation = manifest.get("validation")
+    if (
+        not isinstance(validation, dict)
+        or set(validation) != _VALIDATION_KEYS
+        or not isinstance(validation["status"], str)
+        or not isinstance(validation["required"], list)
+        or not all(isinstance(item, str) for item in validation["required"])
+    ):
+        return _invalid("invalid_validation")
+
+    return {
+        "status": "valid",
+        "format": manifest["format"],
+        "bits": bits,
+        "group_size": group_size,
+        "validation_status": validation["status"],
+    }
+
+
+class _DuplicateKeyError(ValueError):
+    pass
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise _DuplicateKeyError
+    return result
+
+
+def _invalid(reason: str) -> dict[str, Any]:
+    return {"status": "invalid", "reason": reason}
+
+
 def _stage_source_snapshot(
     source_snapshot: Path,
     maple_runtime: Path,
@@ -267,7 +378,13 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Export pinned Maple 4-bit and 8-bit MLX variants",
     )
-    parser.add_argument("--output", required=True, help="Destination root directory")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--output", help="Destination root directory")
+    mode.add_argument(
+        "--verify",
+        metavar="DIR",
+        help="Check the manifest of an exported variant",
+    )
     parser.add_argument(
         "--bits",
         type=int,
@@ -289,6 +406,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the Maple MLX variant exporter."""
 
     args = _build_parser().parse_args(argv)
+    if args.verify is not None:
+        result = verify_maple_mlx_variant(args.verify)
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0 if result["status"] == "valid" else 1
     plan = plan_maple_mlx_variants(
         args.output,
         bits=args.bits,
@@ -319,4 +440,5 @@ __all__ = [
     "export_maple_mlx_variants",
     "main",
     "plan_maple_mlx_variants",
+    "verify_maple_mlx_variant",
 ]
