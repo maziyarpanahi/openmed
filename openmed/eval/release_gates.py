@@ -646,6 +646,7 @@ class ReleaseGate:
         thresholds_matrix_path: str | Path | None = None,
         model_steward_config: Mapping[str, Any] | ModelStewardConfig | None = None,
         fixture_preservation_ceiling: float | None = None,
+        reconstruction_attack_ceiling: float | None = None,
         cross_document_linkage_ceiling: float = (
             DEFAULT_CROSS_DOCUMENT_LINKAGE_CEILING
         ),
@@ -667,6 +668,13 @@ class ReleaseGate:
             if fixture_preservation_ceiling is None
             else _probability_ceiling(
                 fixture_preservation_ceiling, name="fixture_preservation_ceiling"
+            )
+        )
+        self.reconstruction_attack_ceiling = (
+            None
+            if reconstruction_attack_ceiling is None
+            else _probability_ceiling(
+                reconstruction_attack_ceiling, name="reconstruction_attack_ceiling"
             )
         )
         self.cross_document_linkage_ceiling = _probability_ceiling(
@@ -836,6 +844,13 @@ class ReleaseGate:
                 evaluate_fixture_preservation_gate(
                     metrics.get("fixture_preservation"),
                     ceiling=self.fixture_preservation_ceiling,
+                )
+            )
+        if self.reconstruction_attack_ceiling is not None:
+            checks.append(
+                evaluate_reconstruction_attack_gate(
+                    metrics.get("reconstruction_attack"),
+                    ceiling=self.reconstruction_attack_ceiling,
                 )
             )
         checks.append(_g8_check(metadata))
@@ -3521,6 +3536,105 @@ def evaluate_fixture_preservation_gate(counts: Any, *, ceiling: float) -> GateCh
     if any(rate > ceiling for rate in rates):
         return GateCheck(gate, False, "preservation_above_ceiling", details)
     if len(rates) != len(denominators):
+        return GateCheck(gate, False, "not_assessed", details)
+    return GateCheck(gate, True, "ok", details)
+
+
+# Rate name -> (numerator, denominator) in a reconstruction attack metric.
+_RECONSTRUCTION_RATES = {
+    "shift_recovery_rate": ("patients_recovered", "patients_assessed"),
+    "date_recovery_rate": ("dates_recovered", "dates_assessed"),
+    "check_digit_preservation_rate": (
+        "check_digits_preserved",
+        "check_digits_assessed",
+    ),
+    "prefix_preservation_rate": ("prefixes_preserved", "surrogates_assessed"),
+}
+# Status name -> denominator that must be non-zero for the part to be assessed.
+_RECONSTRUCTION_STATUSES = {
+    "shift_status": "patients_assessed",
+    "surrogate_status": "surrogates_assessed",
+}
+_RECONSTRUCTION_BOUNDS = (
+    *_RECONSTRUCTION_RATES.values(),
+    ("anchors_matched", "anchors_declared"),
+    ("check_digits_assessed", "surrogates_assessed"),
+)
+_RECONSTRUCTION_COUNTS = tuple(
+    dict.fromkeys(name for pair in _RECONSTRUCTION_BOUNDS for name in pair)
+)
+
+
+def evaluate_reconstruction_attack_gate(metric: Any, *, ceiling: float) -> GateCheck:
+    """Quarantine on missing evidence or a reconstruction rate over the ceiling.
+
+    The check reads the payload of
+    ``openmed.eval.attacks.ReconstructionAttackResult.to_metric()`` and
+    recomputes every rate from its counts. The ceiling applies to each
+    assessed rate: shift and date recovery, check-digit preservation and
+    prefix preservation. A ceiling of ``0.0`` therefore fails as soon as one
+    shift is recovered.
+
+    Missing evidence fails closed, like the fixture preservation check. A
+    shift part without a matched anchor or a surrogate part without pairs is
+    ``not_assessed`` and blocks release instead of counting as a zero rate.
+    A check-digit rate is absent, not zero, when no original passed the
+    check-digit validator.
+
+    Args:
+        metric: Mapping from ``ReconstructionAttackResult.to_metric()``.
+        ceiling: Highest allowed rate, between zero and one inclusive.
+
+    Returns:
+        A gate check whose details contain counts, rates, statuses and the
+        ceiling only. Malformed or inconsistent evidence fails with no details.
+
+    Raises:
+        ValueError: If ``ceiling`` is not a finite number between zero and one.
+    """
+    ceiling = _probability_ceiling(ceiling, name="reconstruction_attack_ceiling")
+    gate = "reconstruction_attack"
+    if metric is None:
+        return GateCheck(gate, False, "not_assessed")
+    fields = (
+        set(_RECONSTRUCTION_COUNTS)
+        | set(_RECONSTRUCTION_RATES)
+        | set(_RECONSTRUCTION_STATUSES)
+    )
+    if (
+        not isinstance(metric, Mapping)
+        or set(metric) != fields
+        or any(
+            _strict_nonnegative_int(metric[key]) is None
+            for key in _RECONSTRUCTION_COUNTS
+        )
+        or any(metric[part] > metric[whole] for part, whole in _RECONSTRUCTION_BOUNDS)
+    ):
+        return GateCheck(gate, False, "invalid_evidence")
+    details: dict[str, Any] = {key: metric[key] for key in _RECONSTRUCTION_COUNTS}
+    for key, denominator in _RECONSTRUCTION_STATUSES.items():
+        status = "assessed" if metric[denominator] else "not_assessed"
+        if metric[key] != status:
+            return GateCheck(gate, False, "invalid_evidence")
+        details[key] = status
+    rates = []
+    for key, (numerator, denominator) in _RECONSTRUCTION_RATES.items():
+        reported = metric[key]
+        if not metric[denominator]:
+            if reported is not None:
+                return GateCheck(gate, False, "invalid_evidence")
+            details[key] = None
+            continue
+        rate = metric[numerator] / metric[denominator]
+        parsed = _strict_probability(reported)
+        if parsed is None or not math.isclose(parsed, rate, abs_tol=1e-12):
+            return GateCheck(gate, False, "invalid_evidence")
+        details[key] = rate
+        rates.append(rate)
+    details["ceiling"] = ceiling
+    if any(rate > ceiling for rate in rates):
+        return GateCheck(gate, False, "recovery_above_ceiling", details)
+    if any(details[key] != "assessed" for key in _RECONSTRUCTION_STATUSES):
         return GateCheck(gate, False, "not_assessed", details)
     return GateCheck(gate, True, "ok", details)
 
@@ -6805,6 +6919,7 @@ __all__ = [
     "evaluate_end_to_end_pipeline_gate",
     "evaluate_federated_boundary_gate",
     "evaluate_radiology_entity_relation_gate",
+    "evaluate_reconstruction_attack_gate",
     "evaluate_reid_risk_gate",
     "evaluate_reidentification_risk_gate",
     "evaluate_relation_golden_regression_gate",

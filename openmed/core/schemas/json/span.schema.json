@@ -80,7 +80,7 @@
     "evidence": {
       "type": "object",
       "deprecated": true,
-      "description": "Free-form evidence keys are deprecated in 4.3. The object remains readable and writable throughout 4.x."
+      "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects."
     },
     "metadata": {
       "type": "object"

@@ -966,13 +966,18 @@ def test_profile_skips_detector_for_text_without_letters_or_digits(tmp_path):
 
     for value in ("^", "^^^^", "  \t\n"):
         assert dicom_module._clean_profile_text(value, detector) == value
-    
+
     source = _write_synthetic_dicom(tmp_path / "separators.dcm")
     dataset = pydicom.dcmread(source)
     dataset.StudyDescription = "^^^^"
     item = Dataset()
     item.ValueType = "TEXT"
     item.TextValue = "^"
+    concept = Dataset()
+    concept.CodeValue = "121071"
+    concept.CodingSchemeDesignator = "DCM"
+    concept.CodeMeaning = "Finding"
+    item.ConceptNameCodeSequence = Sequence([concept])
     dataset.ContentSequence = Sequence([item])
     dataset.save_as(source, enforce_file_format=True)
     deidentify_dicom_headers(
