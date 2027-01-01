@@ -190,9 +190,12 @@ entry of the core chain (see [Audit chain](migration/4.3-to-5.0.md#audit-chain))
 Pass `CoreAuditSink(chain)` from `openmed.compliance` to
 `assemble_dsar_package(..., audit_sink=sink)` or `Part11AuditEmitter(audit_sink=sink)`,
 where `chain` is an `openmed.core.audit_chain.AuditChain`. The core ledger
-holds only commitments. Existing Part 11 exports keep their wire format.
+holds only commitments. In 5.0 Part 11 records are `part11.audit` events on
+that chain and exports are version 2; a 4.x version 1 Part 11 export is
+re-anchored with `openmed migrate audit-chain` (see
+[Part 11 and DSAR](migration/4.3-to-5.0.md#audit-chain-part11-dsar)).
 Persist the core chain separately with `chain.write(path)` for independent
-verification with `openmed audit verify`.
+verification with `openmed audit verify-chain`.
 
 ### Policy receipts
 

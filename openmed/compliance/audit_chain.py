@@ -1,7 +1,7 @@
 """Compliance audit events on the core tamper-evident audit chain.
 
-DSAR, required-audit and federated key-compromise workflows append event
-metadata to an :class:`AuditSink`. :class:`CoreAuditSink` is the OpenMed sink:
+DSAR, Part 11, required-audit and federated key-compromise workflows append
+event metadata to an :class:`AuditSink`. :class:`CoreAuditSink` is the OpenMed sink:
 it records each event as a value-free
 :class:`~openmed.core.audit_chain.AuditEventEntry` in a core
 :class:`~openmed.core.audit_chain.AuditChain`, so compliance events and
@@ -84,7 +84,7 @@ class _ComplianceRecordLog:
     """A self-contained, tamper-evident append-only log of 4.x records.
 
     Private. It keeps 4.x-format records for ledgers that reuse the record
-    hashing and for Part 11 trails until they move to the core chain.
+    hashing, such as the federated contribution ledger.
     """
 
     #: Anchor that the first record's ``previous_hash`` links to.

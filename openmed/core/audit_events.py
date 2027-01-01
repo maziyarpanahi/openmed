@@ -158,6 +158,17 @@ _BUILTIN_EVENTS: Final[dict[str, dict[str, AuditEventField]]] = {
         "text_hashes": _field(_K.DIGEST_LIST),
         "destructive": _field(_K.FLAG),
     },
+    "part11.audit": {
+        "record_id": _field(_K.LABEL),
+        "actor_id": _field(_K.LABEL),
+        "action": _field(_K.LABEL),
+        "timestamp_utc": _field(_K.TIMESTAMP),
+        "before_label": _field(_K.LABEL),
+        "before_hash": _field(_K.DIGEST),
+        "after_label": _field(_K.LABEL),
+        "after_hash": _field(_K.DIGEST),
+        "reason_code": _field(_K.LABEL),
+    },
     "openmed.service.required_audit.outcome": {
         "receipt_id": _field(_K.LABEL),
         "operation": _field(_K.CODE),

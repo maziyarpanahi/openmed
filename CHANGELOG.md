@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written as version 3 without rehashing existing entries; verification
   results and the CLI name the failing sequence number, and `verify-chain`
   verifies a 4.x compliance chain payload read-only (#5093).
+- Part 11 audit trails and GDPR DSAR exports record value-free events on the
+  core audit chain, so they verify with de-identification reports in one
+  `openmed audit verify-chain` call. `Part11AuditEmitter` takes an `AuditChain`
+  or `CoreAuditSink`, writes export version 2, requires whitespace-free actor,
+  action and reason labels, and refuses a 4.x version 1 export with a message
+  naming the `openmed migrate audit-chain` rule. `DsarPackage.audit_record`
+  and `ErasurePlan.audit_record` are core `AuditEventEntry` values (#5105).
 
 ### Removed
 

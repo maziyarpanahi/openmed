@@ -3,9 +3,11 @@
 The emitter records who performed an action, what changed, when it changed,
 and why it changed.  State values are accepted only as bounded labels and
 ``sha256:`` references; the trail never persists source values, replacements,
-or other raw PHI.  Each record is committed to a local 4.x-format record
-chain and also carries its own record hash so the exported artifact can be
-verified as a unit without network access.
+or other raw PHI.  Each record is appended as a value-free ``part11.audit``
+event to the core :class:`~openmed.core.audit_chain.AuditChain`, so it verifies
+with ``openmed audit verify-chain`` next to de-identification reports, and it
+also carries its own record hash so the exported artifact can be verified as a
+unit without network access.
 
 This module provides technical evidence for a deployment review.  It does not
 certify compliance, provide electronic signatures, or replace validation,
@@ -25,12 +27,16 @@ from pathlib import Path
 from typing import Any, Final
 
 from openmed.core.audit import stable_hash
+from openmed.core.audit_chain import AuditChain, AuditEventEntry
+from openmed.core.audit_events import thaw_audit_payload
 
-from .audit_chain import AuditRecord, _ComplianceRecordLog
+from .audit_chain import CoreAuditSink
 
 PART11_FORMAT: Final = "openmed.part11-audit-trail"
-PART11_SCHEMA_VERSION: Final = 1
+PART11_SCHEMA_VERSION: Final = 2
+PART11_LEGACY_SCHEMA_VERSION: Final = 1
 PART11_EVENT_TYPE: Final = "part11.audit"
+PART11_MIGRATION_RULE: Final = "openmed migrate audit-chain"
 PART11_NOTICE: Final = (
     "This artifact is technical evidence from an OpenMed run, not a legal "
     "certification or a determination of 21 CFR Part 11 compliance."
@@ -39,17 +45,6 @@ PART11_NOTICE: Final = (
 _SHA256_PATTERN: Final = re.compile(r"^sha256:[0-9a-f]{64}$")
 _LABEL_PATTERN: Final = re.compile(r"^[A-Za-z][A-Za-z0-9_.:/-]{0,127}$")
 _IDENTIFIER_PATTERN: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:@/-]{0,255}$")
-_CORE_PAYLOAD_FIELDS: Final = frozenset(
-    {
-        "record_id",
-        "actor_id",
-        "action",
-        "timestamp_utc",
-        "before_state",
-        "after_state",
-        "reason_code",
-    }
-)
 _RECORD_FIELDS: Final = frozenset(
     {
         "record_id",
@@ -65,10 +60,6 @@ _RECORD_FIELDS: Final = frozenset(
         "record_hash",
     }
 )
-_CHAIN_RECORD_FIELDS: Final = frozenset(
-    {"sequence", "event_type", "payload", "previous_hash", "record_hash"}
-)
-_CHAIN_PAYLOAD_FIELDS: Final = frozenset({"genesis_hash", "records"})
 _TRAIL_FIELDS: Final = frozenset(
     {
         "format",
@@ -108,16 +99,14 @@ def _reject_unknown_fields(
         raise ValueError(f"{object_name} contains unsupported fields")
 
 
-def _metadata_text(value: Any, field_name: str, *, max_length: int = 256) -> str:
+def _metadata_label(value: Any, field_name: str) -> str:
     if not isinstance(value, str):
-        raise TypeError(f"{field_name} must be metadata text")
+        raise TypeError(f"{field_name} must be a metadata label")
     normalized = value.strip()
-    if (
-        not normalized
-        or len(normalized) > max_length
-        or any(ord(character) < 32 or ord(character) == 127 for character in normalized)
-    ):
-        raise ValueError(f"{field_name} must be bounded metadata text")
+    if not _IDENTIFIER_PATTERN.fullmatch(normalized):
+        raise ValueError(
+            f"{field_name} must be a bounded metadata label without whitespace"
+        )
     return normalized
 
 
@@ -418,8 +407,8 @@ class Part11AuditRecord:
         object.__setattr__(
             self, "record_id", _metadata_identifier(self.record_id, "record_id")
         )
-        object.__setattr__(self, "actor_id", _metadata_text(self.actor_id, "actor_id"))
-        object.__setattr__(self, "action", _metadata_text(self.action, "action"))
+        object.__setattr__(self, "actor_id", _metadata_label(self.actor_id, "actor_id"))
+        object.__setattr__(self, "action", _metadata_label(self.action, "action"))
         object.__setattr__(
             self, "timestamp_utc", _normalize_timestamp(self.timestamp_utc)
         )
@@ -428,7 +417,7 @@ class Part11AuditRecord:
         if not isinstance(self.after_state, Part11State):
             raise TypeError("after_state must be a Part11State")
         object.__setattr__(
-            self, "reason_code", _metadata_text(self.reason_code, "reason_code")
+            self, "reason_code", _metadata_label(self.reason_code, "reason_code")
         )
         if type(self.chain_sequence) is not int or self.chain_sequence < 0:
             raise ValueError("chain_sequence must be a non-negative integer")
@@ -470,8 +459,23 @@ class Part11AuditRecord:
 
         return self.reason_code
 
+    def event_payload(self) -> dict[str, Any]:
+        """Return the value-free ``part11.audit`` event payload on the chain."""
+
+        return {
+            "record_id": self.record_id,
+            "actor_id": self.actor_id,
+            "action": self.action,
+            "timestamp_utc": self.timestamp_utc,
+            "before_label": self.before_state.label,
+            "before_hash": self.before_state.hash,
+            "after_label": self.after_state.label,
+            "after_hash": self.after_state.hash,
+            "reason_code": self.reason_code,
+        }
+
     def chain_payload(self) -> dict[str, Any]:
-        """Return the payload committed by the tamper-evident chain."""
+        """Return the record fields bound into :attr:`record_hash`."""
 
         return {
             "record_id": self.record_id,
@@ -539,23 +543,37 @@ class Part11AuditRecord:
 
 
 class Part11AuditEmitter:
-    """Emit and verify a local-first 21 CFR Part 11 audit trail."""
+    """Emit and verify a local-first 21 CFR Part 11 audit trail.
+
+    Each record is appended as a ``part11.audit`` event to a core
+    :class:`~openmed.core.audit_chain.AuditChain`. Pass the chain that holds
+    your de-identification reports, or a :class:`CoreAuditSink` over it, to
+    verify both together.
+
+    Args:
+        chain: Core audit chain that receives the events. A new chain is used
+            when neither ``chain`` nor ``audit_sink`` is supplied.
+        audit_sink: Core audit sink whose chain receives the events.
+
+    Raises:
+        ValueError: If both ``chain`` and ``audit_sink`` are supplied.
+        TypeError: If ``chain`` is not an ``AuditChain`` or ``audit_sink`` is
+            not a ``CoreAuditSink``.
+    """
 
     def __init__(
         self,
-        chain: _ComplianceRecordLog | None = None,
+        chain: AuditChain | None = None,
         *,
-        audit_sink: _ComplianceRecordLog | None = None,
+        audit_sink: CoreAuditSink | None = None,
     ) -> None:
         if chain is not None and audit_sink is not None:
             raise ValueError("chain and audit_sink cannot both be supplied")
-        supplied = chain if chain is not None else audit_sink
-        if supplied is not None and not isinstance(supplied, _ComplianceRecordLog):
-            raise TypeError(
-                "Part 11 trails keep their own record chain; a CoreAuditSink "
-                "is not accepted here"
-            )
-        self._chain = supplied if supplied is not None else _ComplianceRecordLog()
+        if chain is not None and not isinstance(chain, AuditChain):
+            raise TypeError("Part 11 trails require an openmed AuditChain")
+        if audit_sink is not None and not isinstance(audit_sink, CoreAuditSink):
+            raise TypeError("Part 11 trails require a CoreAuditSink")
+        self._sink = audit_sink if audit_sink is not None else CoreAuditSink(chain)
         self._records: list[Part11AuditRecord] = []
         self._declared_record_count: int | None = None
         self._declared_head_hash: str | None = None
@@ -563,16 +581,16 @@ class Part11AuditEmitter:
         self._declared_checklist: list[dict[str, Any]] | None = None
 
     @property
-    def chain(self) -> _ComplianceRecordLog:
-        """Return the append-only chain carrying the emitted records."""
+    def chain(self) -> AuditChain:
+        """Return the core audit chain carrying the emitted records."""
 
-        return self._chain
+        return self._sink.chain
 
     @property
-    def audit_chain(self) -> _ComplianceRecordLog:
+    def audit_chain(self) -> AuditChain:
         """Compatibility alias for :attr:`chain`."""
 
-        return self._chain
+        return self._sink.chain
 
     @property
     def records(self) -> tuple[Part11AuditRecord, ...]:
@@ -582,11 +600,9 @@ class Part11AuditEmitter:
 
     @property
     def head_hash(self) -> str:
-        """Return the current hash-chain head."""
+        """Return the current head hash of the core audit chain."""
 
-        if self._chain.records:
-            return self._chain.records[-1].record_hash
-        return self._chain.GENESIS_HASH
+        return self.chain.head_hash
 
     @property
     def trail_hash(self) -> str:
@@ -632,17 +648,16 @@ class Part11AuditEmitter:
             raise ValueError("timestamp and timestamp_utc cannot both be supplied")
         event_timestamp = timestamp if timestamp is not None else timestamp_utc
 
-        chain_status = self._chain.verify()
-        if not chain_status:
+        if not self.chain.verify():
             raise ValueError("cannot append to an invalid audit chain")
 
         normalized_before = _normalize_state(before_state)
         normalized_after = _normalize_state(after_state)
-        safe_actor = _metadata_text(actor_id, "actor_id")
-        safe_action = _metadata_text(action, "action")
-        safe_reason = _metadata_text(reason_code, "reason_code")
+        safe_actor = _metadata_label(actor_id, "actor_id")
+        safe_action = _metadata_label(action, "action")
+        safe_reason = _metadata_label(reason_code, "reason_code")
         safe_timestamp = _normalize_timestamp(event_timestamp)
-        sequence = len(self._chain.records)
+        sequence = self.chain.next_sequence
         core_payload = {
             "record_id": record_id
             or stable_hash(
@@ -672,7 +687,20 @@ class Part11AuditEmitter:
         ):
             raise ValueError("record_id must be unique within the audit trail")
 
-        chain_record = self._chain.append(PART11_EVENT_TYPE, core_payload)
+        entry = self._sink.append(
+            PART11_EVENT_TYPE,
+            {
+                "record_id": core_payload["record_id"],
+                "actor_id": safe_actor,
+                "action": safe_action,
+                "timestamp_utc": safe_timestamp,
+                "before_label": normalized_before.label,
+                "before_hash": normalized_before.hash,
+                "after_label": normalized_after.label,
+                "after_hash": normalized_after.hash,
+                "reason_code": safe_reason,
+            },
+        )
         record = Part11AuditRecord(
             record_id=core_payload["record_id"],
             actor_id=core_payload["actor_id"],
@@ -681,15 +709,15 @@ class Part11AuditEmitter:
             before_state=normalized_before,
             after_state=normalized_after,
             reason_code=core_payload["reason_code"],
-            chain_sequence=chain_record.sequence,
-            chain_previous_hash=chain_record.previous_hash,
-            chain_entry_hash=chain_record.record_hash,
+            chain_sequence=entry.sequence,
+            chain_previous_hash=entry.previous_hash,
+            chain_entry_hash=entry.entry_hash,
             record_hash=stable_hash(
                 {
                     **core_payload,
-                    "chain_sequence": chain_record.sequence,
-                    "chain_previous_hash": chain_record.previous_hash,
-                    "chain_entry_hash": chain_record.record_hash,
+                    "chain_sequence": entry.sequence,
+                    "chain_previous_hash": entry.previous_hash,
+                    "chain_entry_hash": entry.entry_hash,
                 }
             ),
         )
@@ -715,24 +743,24 @@ class Part11AuditEmitter:
             _checklist_payload()
         ):
             return False
-        if not self._chain.verify():
+        chain = self.chain
+        if not chain.verify():
             return False
-        chain_records = self._chain.records
         seen_ids: set[str] = set()
         for record in self._records:
             if record.record_id in seen_ids or not record.verify():
                 return False
             seen_ids.add(record.record_id)
-            if record.chain_sequence >= len(chain_records):
+            entry = chain.entry_at(record.chain_sequence)
+            if not isinstance(entry, AuditEventEntry):
                 return False
-            chain_record = chain_records[record.chain_sequence]
-            if chain_record.event_type != PART11_EVENT_TYPE:
+            if entry.event_type != PART11_EVENT_TYPE:
                 return False
-            if chain_record.payload != record.chain_payload():
+            if thaw_audit_payload(entry.payload) != record.event_payload():
                 return False
-            if chain_record.previous_hash != record.chain_previous_hash:
+            if entry.previous_hash != record.chain_previous_hash:
                 return False
-            if chain_record.record_hash != record.chain_entry_hash:
+            if entry.entry_hash != record.chain_entry_hash:
                 return False
         if self._declared_trail_hash is not None:
             return self._declared_trail_hash == stable_hash(
@@ -767,7 +795,7 @@ class Part11AuditEmitter:
             "version": PART11_SCHEMA_VERSION,
             "record_count": record_count,
             "head_hash": head_hash,
-            "chain": self._chain.to_payload(),
+            "chain": self.chain.to_dict(),
             "records": [record.to_dict() for record in self._records],
             "readiness_checklist": checklist,
             "notice": PART11_NOTICE,
@@ -824,6 +852,14 @@ class Part11AuditEmitter:
     def from_dict(cls, data: Mapping[str, Any]) -> "Part11AuditEmitter":
         """Load a trail and retain integrity metadata for offline verification."""
 
+        if data.get("format") == PART11_FORMAT and (
+            data.get("version") == PART11_LEGACY_SCHEMA_VERSION
+        ):
+            raise ValueError(
+                "Part 11 audit trail version 1 records the 4.x compliance chain, "
+                "which OpenMed 5.0 does not load; re-anchor it on the unified "
+                f"audit chain with `{PART11_MIGRATION_RULE}`"
+            )
         _reject_unknown_fields(data, _TRAIL_FIELDS, "Part 11 audit trail")
         if data.get("format") != PART11_FORMAT:
             raise ValueError(f"audit trail format must be {PART11_FORMAT!r}")
@@ -840,7 +876,7 @@ class Part11AuditEmitter:
         chain_data = data.get("chain")
         if not isinstance(chain_data, Mapping):
             raise TypeError("audit trail chain must be an object")
-        chain = _chain_from_payload(chain_data)
+        chain = AuditChain.from_dict(chain_data)
 
         raw_records = data.get("records")
         if not isinstance(raw_records, Sequence) or isinstance(
@@ -900,56 +936,10 @@ def _checklist_payload() -> list[dict[str, Any]]:
     return [item.to_dict() for item in PART11_READINESS_CHECKLIST]
 
 
-def _validate_chain_payload(payload: Mapping[str, Any]) -> None:
-    _reject_unknown_fields(payload, _CORE_PAYLOAD_FIELDS, "Part 11 chain payload")
-    _metadata_identifier(payload.get("record_id"), "record_id")
-    _metadata_text(payload.get("actor_id"), "actor_id")
-    _metadata_text(payload.get("action"), "action")
-    _normalize_timestamp(payload.get("timestamp_utc"))
-    before_state = payload.get("before_state")
-    after_state = payload.get("after_state")
-    if not isinstance(before_state, Mapping) or not isinstance(after_state, Mapping):
-        raise TypeError("Part 11 chain states must be objects")
-    Part11State.from_dict(before_state)
-    Part11State.from_dict(after_state)
-    _metadata_text(payload.get("reason_code"), "reason_code")
-
-
-def _chain_from_payload(data: Mapping[str, Any]) -> _ComplianceRecordLog:
-    _reject_unknown_fields(data, _CHAIN_PAYLOAD_FIELDS, "audit trail chain")
-    if data.get("genesis_hash") != _ComplianceRecordLog.GENESIS_HASH:
-        raise ValueError("audit trail chain genesis_hash does not match this format")
-    raw_records = data.get("records")
-    if not isinstance(raw_records, Sequence) or isinstance(raw_records, (str, bytes)):
-        raise TypeError("audit trail chain records must be a list")
-
-    chain = _ComplianceRecordLog()
-    loaded: list[AuditRecord] = []
-    for item in raw_records:
-        if not isinstance(item, Mapping):
-            raise TypeError("audit trail chain records must contain objects")
-        _reject_unknown_fields(item, _CHAIN_RECORD_FIELDS, "audit trail chain record")
-        payload = item.get("payload")
-        if not isinstance(payload, Mapping):
-            raise TypeError("audit trail chain record payload must be an object")
-        _validate_chain_payload(payload)
-        loaded.append(
-            AuditRecord(
-                sequence=item.get("sequence"),  # type: ignore[arg-type]
-                event_type=item.get("event_type"),  # type: ignore[arg-type]
-                payload=dict(payload),
-                previous_hash=item.get("previous_hash"),  # type: ignore[arg-type]
-                record_hash=item.get("record_hash"),  # type: ignore[arg-type]
-            )
-        )
-    chain._records = loaded
-    return chain
-
-
 def build_part11_audit_trail(
     events: Iterable[Mapping[str, Any]],
     *,
-    chain: _ComplianceRecordLog | None = None,
+    chain: AuditChain | None = None,
 ) -> Part11AuditEmitter:
     """Build a trail from safe event mappings, preserving only safe fields."""
 
@@ -986,6 +976,8 @@ def verify_part11_audit_trail(
 __all__ = [
     "PART11_EVENT_TYPE",
     "PART11_FORMAT",
+    "PART11_LEGACY_SCHEMA_VERSION",
+    "PART11_MIGRATION_RULE",
     "PART11_NOTICE",
     "PART11_READINESS_CHECKLIST",
     "PART11_SCHEMA_VERSION",
