@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scripts/release/check_scheduled_removals.py` fails a 5.x release candidate
+  while an API scheduled for removal still ships: a removals-ledger entry not
+  yet marked `removed`, a `removed` entry whose symbol or deprecation marker is
+  still in the tree, or a Python, Kotlin, Swift, TypeScript or Go deprecation
+  marker whose removal release has arrived. Its value-free JSON report lists
+  codes, symbols and `file:line` locations only. The SDK release-candidate and
+  release-gates workflows run it, and `openmed.eval.release_readiness` requires
+  a clean report from 5.0.0 on, so 4.3 patch candidates are unaffected (#5117).
 - The gRPC `Deidentify` and `StreamDeidentify` RPCs return a value-free
   `PolicyReceipt` message, a new `openmed.proto` message that mirrors the
   receipt JSON envelope: `DeidentifyResponse.receipt` on every response and

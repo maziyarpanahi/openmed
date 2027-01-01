@@ -127,6 +127,16 @@ where one exists.
   `stacklevel=2`. Python hides a `DeprecationWarning` attributed to library
   code under its default filters.
 
+Native kits name the removal release in the deprecation message, for example
+Kotlin `@Deprecated("Scheduled for removal in 5.0. Use acquireArtifact().")`,
+Swift `@available(*, deprecated, message: "Scheduled for removal in 5.0.")`,
+a TypeScript `@deprecated Scheduled for removal in 5.0.` tag or a Go
+`// Deprecated: scheduled for removal in 5.0.` paragraph. The scheduled-removal
+release check (`scripts/release/check_scheduled_removals.py`) reads `removal
+in X.Y` or `removed in X.Y` from these messages, and a Python `remove_in`
+literal, and fails a candidate at or above that release while the marker is
+still in the tree.
+
 The release API diff recognizes direct or module-qualified parameter
 decorators, attribute descriptor assignments, and `__getattr__` module aliases
 with a literal replacement path and `__all__`. A parameter warning appears in

@@ -7,7 +7,7 @@ import ast
 import json
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 LEDGER = Path("docs/migration/5.0-removals.json")
@@ -29,11 +29,13 @@ class PythonMarker:
         helper: Name of the ``openmed.utils.deprecation`` helper that warns.
         since: Literal ``since`` version, when the call spells one.
         remove_in: Literal ``remove_in`` version, when the call spells one.
+        line: First source line of the marker call. Not part of equality.
     """
 
     helper: str
     since: str | None
     remove_in: str | None
+    line: int = field(default=0, compare=False)
 
 
 def _helper_call(node: ast.AST | None) -> str | None:
@@ -51,7 +53,9 @@ def _marker(helper: str, call: ast.Call) -> PythonMarker:
         and isinstance(keyword.value, ast.Constant)
         and isinstance(keyword.value.value, str)
     }
-    return PythonMarker(helper, versions.get("since"), versions.get("remove_in"))
+    return PythonMarker(
+        helper, versions.get("since"), versions.get("remove_in"), call.lineno
+    )
 
 
 def _first_string(call: ast.Call) -> str | None:
