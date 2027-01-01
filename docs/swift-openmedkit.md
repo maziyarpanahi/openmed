@@ -1714,3 +1714,33 @@ candidate. They are not wired into detection patterns yet; the existing
 `PostProcessing` SSN and Luhn checks are unchanged.
 `IdentifierValidatorParityTests` replays
 `tests/fixtures/parity/identifier_validators_v1.json`.
+
+## Secret-token detection
+
+`OpenMedSecretTokenDetector.detect(in:)` finds credentials pasted into a note or
+a prompt, on device. It ports the token shapes and the private-key block rule of
+`openmed/core/secrets.py`:
+
+| Category | Shapes |
+| --- | --- |
+| `accessToken` | GitHub, Slack, Hugging Face and Google OAuth tokens, and JWTs |
+| `apiKey` | Google, Stripe, `sk-`, npm and PyPI keys |
+| `accessKey` | AWS access key identifiers |
+| `privateKey` | PEM and PGP private-key blocks |
+
+```swift
+for finding in OpenMedSecretTokenDetector.detect(in: note) {
+    print(finding.category, finding.start, finding.end)
+}
+```
+
+`start` and `end` are Unicode scalar offsets, like those of `EntityPrediction`.
+Findings come in source order and never overlap: the higher-priority shape wins,
+then the earlier start. A private-key `BEGIN` line with no matching `END` line
+covers the rest of the text.
+
+An `OpenMedSecretTokenFinding` holds only the category and the offsets, so its
+description and JSON never contain the credential. JSON categories use the
+Python names, such as `access_token`. The detector recognizes shapes only. It
+doesn't check whether a credential is live, redact it, or look at header names
+and `NAME=value` assignments, which the Python detector also covers.
