@@ -14,7 +14,7 @@ from typing import Any, Optional
 from ..utils import deprecation as _deprecation
 from .pii import DeidentificationMethod
 from .pipeline import DEFAULT_HASH_SECRET, STAGE_NAMES, Pipeline
-from .schemas.span import OpenMedSpan
+from .schemas.span import OpenMedSpan, relocate_span
 
 
 @dataclass(frozen=True)
@@ -270,7 +270,7 @@ class StreamingDeidentifier:
             for entity in result.deidentification_result.pii_entities
         )
         spans = tuple(
-            replace(
+            relocate_span(
                 span,
                 start=span.start + leading_length,
                 end=span.end + leading_length,
@@ -338,7 +338,7 @@ class StreamingDeidentifier:
                     self._mapping[str(replacement)] = str(original)
 
         global_spans = tuple(
-            replace(
+            relocate_span(
                 span,
                 start=span.start + self._base_offset,
                 end=span.end + self._base_offset,
