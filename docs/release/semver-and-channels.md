@@ -144,13 +144,23 @@ gates.
 
 ## SDK readiness evidence
 
-For an SDK candidate that retains model targets, use the explicit SDK stream:
+For a library or SDK release, run **SDK Release Candidate** on the
+candidate commit. Leave the three inputs blank to read the package version,
+find the highest lower stable tag in its history and select the guide for that
+version boundary. A patch uses the guide that opened its series. The
+`sdk-release-readiness` artifact records the resolved inputs, the API diff,
+golden test results and the decision. An ordinary PR with no version change
+produces a scope record only.
+
+For example, the 5.0.0 SDK candidate uses the 4.3.0 baseline when that is
+the most recent earlier stable version in its history. To check the same
+inputs locally after generating the API and golden reports, run
 
 ```bash
-python -m openmed.eval.release_readiness --sdk-baseline v4.2.0 \
-  --migration-guide docs/migration/4.2-to-4.3.md \
+python -m openmed.eval.release_readiness --sdk-baseline v4.3.0 \
+  --migration-guide docs/migration/4.3-to-5.0.md \
   --api-compat-report api-surface-diff.json \
-  --e2e-report e2e-golden-report.json --version 4.3.0 \
+  --e2e-report e2e-golden-report.json --version 5.0.0 \
   --output release-readiness-report.json --json
 ```
 

@@ -1016,6 +1016,22 @@ def test_sdk_workflow_classifies_real_version_boundaries(subtests, tmp_path):
     """Ordinary PRs never claim READY; explicit dispatch never bypasses gates."""
     case_root = tmp_path
     for event, declared, release_branch, expected, expected_base, expected_guide in [
+        (
+            "push",
+            "5.0.0",
+            "release/v5.0.0",
+            True,
+            "v4.3.0",
+            "docs/migration/4.3-to-5.0.md",
+        ),
+        (
+            "workflow_dispatch",
+            "5.0.0",
+            "master",
+            True,
+            "v4.3.0",
+            "docs/migration/4.3-to-5.0.md",
+        ),
         ("pull_request", "3.0.0", "master", False, "v3.0.0", ""),
         (
             "pull_request",
@@ -1125,8 +1141,12 @@ def test_sdk_workflow_classifies_real_version_boundaries(subtests, tmp_path):
             base = subprocess.check_output(
                 ["git", "rev-parse", "HEAD"], cwd=root, text=True
             ).strip()
-            if lts_case:
+            auto = declared == "5.0.0"
+            if lts_case or auto:
                 subprocess.run(["git", "tag", "v4.3.0"], cwd=root, check=True)
+            if auto:
+                for tag in ("v4.2.9", "v4.3.1-rc1", "v5.0.0", "v5.0.1"):
+                    subprocess.run(["git", "tag", tag], cwd=root, check=True)
             about.write_text(f'__version__ = "{declared}"\n')
             (root / "docs/migration").mkdir(parents=True)
             (root / "docs/migration/2.5-to-3.0.md").write_text(
@@ -1172,9 +1192,9 @@ def test_sdk_workflow_classifies_real_version_boundaries(subtests, tmp_path):
                 CANDIDATE_SHA=head,
                 RELEASE_BASE_REF=release_branch,
                 GITHUB_OUTPUT=str(output),
-                REQUESTED_VERSION="3.0.0",
-                REQUESTED_API_BASE="v2.5.0",
-                REQUESTED_MIGRATION="docs/migration/2.5-to-3.0.md",
+                REQUESTED_VERSION="" if auto else "3.0.0",
+                REQUESTED_API_BASE="" if auto else "v2.5.0",
+                REQUESTED_MIGRATION="" if auto else "docs/migration/2.5-to-3.0.md",
             )
             subprocess.run(
                 [sys.executable, "-c", script], cwd=root, env=env, check=True
@@ -1194,6 +1214,14 @@ def test_sdk_workflow_classifies_real_version_boundaries(subtests, tmp_path):
                 "CANDIDATE" if expected else "NOT_A_CANDIDATE"
             )
             assert evidence["release_readiness_required"] is expected
+            assert evidence["release_stream"] == "sdk"
+            assert evidence["model_promotion"] is False
+            if auto:
+                inputs = yaml.load(workflow_path.read_text(), Loader=yaml.BaseLoader)[
+                    "on"
+                ]["workflow_dispatch"]["inputs"]
+                assert all(item["required"] == "false" for item in inputs.values())
+                assert all("default" not in item for item in inputs.values())
             assert evidence["lts_patch"] is (declared == "4.3.1")
             assert not (root / "artifacts/sdk-readiness/readiness.json").exists()
             required = {
