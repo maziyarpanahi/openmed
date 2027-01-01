@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `anthropic-version` header is pinned in configuration, redirects are
   refused, and streamed responses are passed on event by event. Errors carry
   reason codes only (#5127).
+- Detect GitLab, SendGrid and DigitalOcean tokens and Slack incoming-webhook
+  URLs in the local secret detector (#6096).
 
 ### Changed
 

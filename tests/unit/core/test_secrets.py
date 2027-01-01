@@ -70,6 +70,62 @@ def test_detects_known_token_shapes_and_resolves_overlapping_assignments():
     assert len({finding.fingerprint for finding in findings}) == 4
 
 
+def _provider_token(name: str, *, missing: int = 0) -> str:
+    """Assemble a provider-shaped value, optionally some characters short."""
+    if name == "gitlab":
+        return "gl" + "pat-" + "A" * (20 - missing)
+    if name == "gitlab_routable":
+        return "gl" + "pat-" + "A" * 27 + ".01." + "b" * (9 - missing)
+    if name == "digitalocean":
+        return "dop" + "_v1_" + "a" * (64 - missing)
+    if name == "sendgrid":
+        return "S" + "G." + "A" * 22 + "." + "B" * (43 - missing)
+    return "/".join(
+        (
+            "https:/",
+            "hooks." + "slack.com",
+            "services",
+            "T" + "A" * 8,
+            "B" + "C" * 8,
+            "D" * (24 - missing),
+        )
+    )
+
+
+_PROVIDER_CATEGORIES = [
+    ("gitlab", ACCESS_TOKEN),
+    ("gitlab_routable", ACCESS_TOKEN),
+    ("digitalocean", ACCESS_TOKEN),
+    ("sendgrid", API_KEY),
+    ("slack_webhook", ACCESS_TOKEN),
+]
+
+
+@pytest.mark.parametrize(("name", "category"), _PROVIDER_CATEGORIES)
+@pytest.mark.parametrize(
+    "template",
+    ["{}", "sent {} to the agent", "({})", "It leaked {}.", '"{}",', "TOKEN={}"],
+)
+def test_detects_provider_token_as_one_full_span(name, category, template):
+    token = _provider_token(name)
+    text = template.format(token)
+
+    (finding,) = detect_secrets(text)
+
+    start = text.index(token)
+    assert finding.category == category
+    assert finding.offset == (start, start + len(token))
+    assert finding.fingerprint == _fingerprint(token)
+
+
+@pytest.mark.parametrize(
+    "name", ["gitlab", "digitalocean", "sendgrid", "slack_webhook"]
+)
+def test_provider_token_near_misses_are_not_reported(name):
+    assert detect_secrets("sent " + _provider_token(name, missing=1) + " today") == []
+    assert detect_secrets("sent x" + _provider_token(name) + " today") == []
+
+
 def test_detects_private_key_material_as_one_span():
     private_key = (
         "-----BEGIN PRIVATE KEY-----\nsynthetic-key-material\n-----END PRIVATE KEY-----"
