@@ -708,6 +708,12 @@ jobs:
     - name: Install TypeScript REST client dependencies
       run: npm ci --prefix clients/typescript
 
+    # Regenerates the client from docs/api/openapi.json in memory with the
+    # Python standard library and fails, naming the file, when the committed
+    # src/rest.generated.ts differs. No network access is needed.
+    - name: Check the generated TypeScript REST client is current
+      run: npm --prefix clients/typescript run generate:check
+
     - name: Typecheck, build and test the TypeScript REST client
       run: |
         npm --prefix clients/typescript run typecheck
