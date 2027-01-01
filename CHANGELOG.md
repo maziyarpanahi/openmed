@@ -13,17 +13,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   configurations by their six public values (#6114).
 - Use `-` for standard input or output in `openmed redact-files`. Choose
   an explicit input format and use `--report` for a separate summary (#5191).
+- `openmed.service.privacy_proxy` redacts tool traffic in Messages API
+  requests: every string leaf of a `tool_use` input and the string or text
+  block content of a `tool_result` are replaced before the transport is
+  called, while `id`, `name`, `tool_use_id` and `is_error` are kept byte for
+  byte. An image or other non-text block inside a tool result is refused with
+  `content_block_unsupported` (#5122).
+- `openmed.service.privacy_proxy.messages_upstream.MessagesUpstream` sends
+  redacted Messages requests to a Messages API endpoint. Every call needs an
+  egress-policy decision before the API key is read or the body is
+  serialized; the key comes from a mounted secret file, the
+  `anthropic-version` header is pinned in configuration, redirects are
+  refused, and streamed responses are passed on event by event. Errors carry
+  reason codes only (#5127).
 
 ### Changed
 
 - Declare the PHI class of each MCP tool in the registry. Only local,
   read-only catalog tools are PHI-free. Cache-only grounding is closed-world
   and network-capable routes keep their open-world hints (#5147, #5152).
+- `openmed.service.privacy_proxy` answers errors in the shape each client
+  SDK parses: the OpenAI error shape (`type`, `param`, `code`) on the
+  chat-completions routes and the Messages shape
+  (`{"type": "error", "error": {...}}`) on `/v1/messages`, including host,
+  authentication and body-size rejections and errors inside streams. Both
+  carry the OpenMed reason under `openmed_reason` and keep their status
+  codes; the chat shape keeps the 4.x `code`, `message` and `details` fields
+  (#5131).
 
 ### Fixed
 
 - Detect secret query parameter values in URLs without including adjacent
   parameters or fragments in their offsets and fingerprints (#6095).
+- Preserve OpenAI tool-call names and IDs while redacting JSON-encoded
+  `function.arguments` string leaves and restoring non-streaming response
+  arguments without breaking JSON. Invalid arguments fail closed with
+  `tool_arguments_invalid` (#5121).
+
+### Security
+
+- **Breaking:** reject unsupported media in chat and Messages requests
+  before redaction or transport, including media nested in tool results.
+  HTTP 400 reports `unsupported_content_part` with a safe type and message
+  index. Send text in place of attachments (#5097).
 
 ## [4.3.0] - 2026-12-29
 

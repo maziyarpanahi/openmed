@@ -2,16 +2,22 @@
 
 The proxy accepts the common ``/v1/chat/completions`` request shape, redacts
 text locally, and passes only the redacted JSON document to an injected
-transport.  Placeholder mappings stay in the request call stack and are
-never included in transport metadata, responses, or logs.  A second route
-without the ``/v1`` prefix is provided for clients whose base URL already
-contains the version path.
+transport. Tool-call identifiers are preserved while JSON-encoded arguments
+are redacted leaf by leaf and remain parseable. Placeholder mappings stay in
+the request call stack and are never included in transport metadata,
+responses, or logs. A second route without the ``/v1`` prefix is provided for
+clients whose base URL already contains the version path.
 
 The factory applies the shared service inbound controls before a request body
 is parsed: a loopback-only trusted-host allowlist, opt-in API-key or JWT
 authentication, and the operational request-byte bound.  Message count, total
 text characters and streaming duration are bounded before redaction or any
 transport call, with controlled ``privacy_proxy_*`` error codes.
+
+Errors on a client-SDK route use the error shape that SDK parses: the OpenAI
+shape on the chat-completions routes and the Messages shape on
+``/v1/messages``.  Both carry the OpenMed reason under ``openmed_reason``,
+keep the status code, and never include request text.
 """
 
 from __future__ import annotations
@@ -21,12 +27,21 @@ import inspect
 import json
 import re
 import time
-from collections.abc import AsyncIterable, AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import (
+    AsyncIterable,
+    AsyncIterator,
+    Callable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, field
 from typing import Any, Optional, cast
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from openmed.core.errors import LegacyRootedError
 from openmed.guard.operational_limits import OperationalLimits
@@ -52,7 +67,11 @@ from .inbound import (
     InboundRestorationError,
     InboundRestorationState,
 )
-from .outbound import UnsupportedContentTypeError, _normalize_content_type
+from .outbound import (
+    _TEXT_CONTENT_TYPES,
+    UnsupportedContentTypeError,
+    _normalize_content_type,
+)
 from .settings import (
     PrivacyProxyLimits,
     privacy_proxy_limits_from_env,
@@ -65,11 +84,50 @@ DEFAULT_MODEL = "openmed-local"
 DEFAULT_REDACTION_MODEL = "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1"
 CHAT_COMPLETIONS_PATH = "/v1/chat/completions"
 CHAT_COMPLETIONS_COMPATIBILITY_PATH = "/chat/completions"
+CHAT_COMPLETIONS_API = "chat.completions"
+_MESSAGES_API = "messages"
+_ERROR_MESSAGE = "Privacy proxy request failed"
+_REASON_CODE_PATTERN = re.compile(r"[a-z][a-z0-9_]*")
+# Error ``type`` values each SDK maps to its typed exceptions; any other 4xx is
+# ``invalid_request_error`` and any other 5xx is the shape's server error.
+_OPENAI_ERROR_TYPES = {
+    401: "authentication_error",
+    403: "permission_error",
+    404: "not_found_error",
+    429: "rate_limit_error",
+}
+_MESSAGES_ERROR_TYPES = {
+    401: "authentication_error",
+    403: "permission_error",
+    404: "not_found_error",
+    413: "request_too_large",
+    429: "rate_limit_error",
+    504: "timeout_error",
+}
 _REQUEST_ID_HEADER = "x-request-id"
 _PLACEHOLDER_PREFIX = "<<OPENMED_PHI_"
 _PLACEHOLDER_PATTERN = re.compile(r"<<OPENMED_PHI_[A-Z0-9_]+_[0-9A-F]{8}_[0-9]{6,}>>")
-_UNREDACTED_KEYS = frozenset({"model", "role", "type"})
 _DONE = object()
+
+# Chat-completions content-part types the proxy can redact. Any other part
+# (``image_url``, ``input_audio``, ``file`` or an unrecognized type) carries
+# data the text detector cannot inspect, so the whole request is refused.
+# Restrict outbound text types to the common chat and Messages subset.
+# Responses-only parts must not become accepted on either route.
+_CHAT_CONTENT_PART_TYPES = _TEXT_CONTENT_TYPES.intersection({"text"})
+_ASSISTANT_CONTENT_PART_TYPES = _CHAT_CONTENT_PART_TYPES | {"refusal"}
+# An accepted part must hold its payload as a string under its own type name
+# (``text`` or ``refusal``) and may not also carry a media payload key.
+_MEDIA_CONTENT_PART_KEYS = frozenset(
+    {"image_url", "input_audio", "file", "image", "document", "source"}
+)
+# Only these fixed names are echoed in a refusal; any other type value is
+# caller input and is reported as ``unknown`` (a string) or ``invalid``.
+_REPORTABLE_CONTENT_PART_TYPES = frozenset(
+    {"refusal", "image_url", "input_audio", "file", "image", "document"}
+)
+_UNKNOWN_CONTENT_PART_TYPE = "unknown"
+_INVALID_CONTENT_PART_TYPE = "invalid"
 
 EntityExtractor = Callable[..., Any]
 ChatTransport = Callable[..., Any]
@@ -106,6 +164,21 @@ class _UnsupportedRequestMediaTypeError(PrivacyProxyRequestError):
 
     status_code = 415
     reason_code = "unsupported_content_type"
+
+
+class _UnsupportedContentPartError(PrivacyProxyRequestError):
+    """Raised when a message carries a content part that cannot be redacted.
+
+    ``part_type`` is a fixed name or marker, never the caller's raw value, and
+    ``message_index`` is the zero-based position in ``messages``.
+    """
+
+    reason_code = "unsupported_content_part"
+
+    def __init__(self, *, part_type: str, message_index: int) -> None:
+        super().__init__()
+        self.part_type = part_type
+        self.message_index = message_index
 
 
 class PrivacyProxyConfigurationError(PrivacyProxyError):
@@ -174,6 +247,7 @@ class RedactedChatRequest:
     model: str
     stream: bool
     placeholder_map: Mapping[str, str] = field(repr=False)
+    api: str = CHAT_COMPLETIONS_API
 
 
 class _IncrementalRestorer:
@@ -275,9 +349,21 @@ class PrivacyProxy:
         *,
         request_id_header: Optional[str] = None,
     ) -> RedactedChatRequest:
-        """Validate and redact one JSON chat-completion request."""
+        """Validate and redact one JSON chat-completion request.
+
+        Raises:
+            PrivacyProxyRequestError: If the request is invalid. A refused
+                content part has ``reason_code`` ``unsupported_content_part``
+                and the safe ``part_type`` and ``message_index`` attributes.
+            PrivacyProxyLimitError: If a message or text bound is exceeded.
+            PrivacyProxyRedactionError: If redaction or its tripwire fails.
+        """
         normalized = _validate_request_payload(payload)
         _enforce_request_limits(normalized, self.limits)
+        _validate_request_id_header(request_id_header)
+        # Classify parts before the body is serialized for the request ID, so
+        # a refused part never reaches that step (or its UTF-8 encoding).
+        _refuse_unsupported_content_parts(normalized["messages"])
         request_id = _stable_request_id(normalized, request_id_header)
         placeholder_map: dict[str, str] = {}
 
@@ -322,12 +408,8 @@ class PrivacyProxy:
         except Exception:
             raise PrivacyProxyTransportError() from None
 
-    def restore_completion(
-        self,
-        response: Any,
-        prepared: RedactedChatRequest,
-    ) -> dict[str, Any]:
-        """Restore a non-streaming transport response into OpenAI shape."""
+    def restore_value(self, response: Any, prepared: RedactedChatRequest) -> Any:
+        """Restore placeholders in a non-streaming transport response tree."""
         try:
             value = (
                 response.text
@@ -340,6 +422,9 @@ class PrivacyProxy:
             )
             with InboundPlaceholderRestorer(state) as restorer:
                 restored = restorer.restore(value)
+                if isinstance(value, Mapping) and isinstance(restored, Mapping):
+                    restored = _restore_tool_arguments(restored, value, restorer)
+                return restored
         except InboundRestorationError as exc:
             raise PrivacyProxyResponseError(
                 reason_code=getattr(exc, "reason_code", "response_rejected")
@@ -349,6 +434,13 @@ class PrivacyProxy:
         except Exception:
             raise PrivacyProxyResponseError() from None
 
+    def restore_completion(
+        self,
+        response: Any,
+        prepared: RedactedChatRequest,
+    ) -> dict[str, Any]:
+        """Restore a non-streaming transport response into OpenAI shape."""
+        restored = self.restore_value(response, prepared)
         if isinstance(restored, Mapping) and _has_choices(restored):
             result = dict(restored)
             result.setdefault("id", prepared.completion_id)
@@ -553,6 +645,20 @@ def create_app(
         allowed_hosts=hosts,
         www_redirect=False,
     )
+    from .messages import MESSAGES_COMPATIBILITY_PATH as _MESSAGES_ALIAS
+    from .messages import MESSAGES_PATH as _MESSAGES_V1
+
+    # Outermost, so host, authentication and body-limit rejections on an SDK
+    # route are re-rendered in that route's error shape too.
+    fastapi_app.add_middleware(
+        _SdkErrorShapeMiddleware,
+        route_apis={
+            CHAT_COMPLETIONS_PATH: CHAT_COMPLETIONS_API,
+            CHAT_COMPLETIONS_COMPATIBILITY_PATH: CHAT_COMPLETIONS_API,
+            _MESSAGES_V1: _MESSAGES_API,
+            _MESSAGES_ALIAS: _MESSAGES_API,
+        },
+    )
 
     @fastapi_app.get("/health")
     async def health() -> dict[str, Any]:
@@ -569,19 +675,7 @@ def create_app(
 
     async def chat_completions(request: Request) -> Any:
         try:
-            content_types = request.headers.getlist("content-type")
-            if len(content_types) != 1:
-                raise _UnsupportedRequestMediaTypeError()
-            try:
-                _normalize_content_type(content_types[0])
-            except UnsupportedContentTypeError:
-                raise _UnsupportedRequestMediaTypeError() from None
-            try:
-                payload = await request.json()
-            except (TypeError, ValueError):
-                raise PrivacyProxyRequestError(reason_code="invalid_json") from None
-            if not isinstance(payload, Mapping):
-                raise PrivacyProxyRequestError()
+            payload = await _read_json_payload(request)
             active_proxy: PrivacyProxy = request.app.state.privacy_proxy
             active_transport = getattr(
                 request.app.state,
@@ -634,6 +728,56 @@ def create_app(
         name="chat_completions_compatibility",
         include_in_schema=False,
     )
+
+    from .messages import (
+        MESSAGES_COMPATIBILITY_PATH,
+        MESSAGES_PATH,
+        messages_response,
+        prepare_messages_request,
+    )
+
+    async def messages(request: Request) -> Any:
+        try:
+            payload = await _read_json_payload(request)
+            active_proxy: PrivacyProxy = request.app.state.privacy_proxy
+            active_transport = getattr(
+                request.app.state,
+                "privacy_proxy_transport",
+                active_proxy.transport,
+            )
+            if active_transport is None:
+                raise PrivacyProxyConfigurationError()
+            prepared = prepare_messages_request(
+                active_proxy,
+                payload,
+                request_id=_stable_request_id(
+                    payload, request.headers.get(_REQUEST_ID_HEADER)
+                ),
+            )
+            result = await active_proxy.call(prepared, transport=active_transport)
+            restored = active_proxy.restore_value(result, prepared)
+            return JSONResponse(
+                messages_response(restored, prepared),
+                headers={
+                    "x-privacy-proxy": "local",
+                    "x-request-id": prepared.request_id,
+                },
+            )
+        except PrivacyProxyError as exc:
+            return _error_response(exc, api=_MESSAGES_API)
+        except Exception:
+            return _error_response(PrivacyProxyError(), api=_MESSAGES_API)
+
+    fastapi_app.add_api_route(
+        MESSAGES_PATH, messages, methods=["POST"], name="messages_v1"
+    )
+    fastapi_app.add_api_route(
+        MESSAGES_COMPATIBILITY_PATH,
+        messages,
+        methods=["POST"],
+        name="messages_compatibility",
+        include_in_schema=False,
+    )
     return fastapi_app
 
 
@@ -666,6 +810,24 @@ async def _bounded_items(
         aclose = getattr(items, "aclose", None)
         if callable(aclose):
             await aclose()
+
+
+async def _read_json_payload(request: Request) -> Mapping[str, Any]:
+    """Return the JSON object body or raise a coded media-type/JSON error."""
+    content_types = request.headers.getlist("content-type")
+    if len(content_types) != 1:
+        raise _UnsupportedRequestMediaTypeError()
+    try:
+        _normalize_content_type(content_types[0])
+    except UnsupportedContentTypeError:
+        raise _UnsupportedRequestMediaTypeError() from None
+    try:
+        payload = await request.json()
+    except (TypeError, ValueError):
+        raise PrivacyProxyRequestError(reason_code="invalid_json") from None
+    if not isinstance(payload, Mapping):
+        raise PrivacyProxyRequestError()
+    return payload
 
 
 async def _stream_body(
@@ -722,21 +884,77 @@ def _enforce_request_limits(
     # Count the same string leaves that ``_walk_json_strings`` redacts, without
     # recursion so deeply nested payloads cannot exhaust the stack here.
     total = 0
-    pending: list[Any] = [payload]
+    pending: list[tuple[Any, tuple[str | int, ...]]] = [(payload, ())]
     while pending:
-        value = pending.pop()
+        value, path = pending.pop()
         if isinstance(value, Mapping):
-            pending.extend(
-                child
-                for key, child in value.items()
-                if str(key) not in _UNREDACTED_KEYS
-            )
+            for key, child in value.items():
+                child_path = (*path, str(key))
+                if not (isinstance(child, str) and _is_protocol_field(child_path)):
+                    pending.append((child, child_path))
         elif isinstance(value, list):
-            pending.extend(value)
+            pending.extend((child, (*path, index)) for index, child in enumerate(value))
         elif isinstance(value, str):
             total += len(value)
             if total > limits.max_text_chars:
                 raise PrivacyProxyLimitError(reason_code="text_length_exceeded")
+
+
+def _refuse_unsupported_content_parts(messages: Sequence[Mapping[str, Any]]) -> None:
+    """Refuse the request if any message has a part other than text.
+
+    Every message is checked before the first extractor call, so a text part
+    is never redacted or forwarded when a later part or message is refused.
+    Only ``messages[].content`` holds content parts; ``type`` keys elsewhere,
+    such as in ``tools`` or ``tool_calls``, are not inspected.
+    """
+    for message_index, message in enumerate(messages):
+        content = message.get("content")
+        if content is None or isinstance(content, str):
+            continue
+        if not isinstance(content, list):
+            raise PrivacyProxyRequestError(reason_code="message_content_invalid")
+        allowed = (
+            _ASSISTANT_CONTENT_PART_TYPES
+            if message.get("role") == "assistant"
+            else _CHAT_CONTENT_PART_TYPES
+        )
+        for part in content:
+            part_type = _check_content_part(part, allowed, message_index)
+            if not isinstance(part.get(part_type), str):
+                raise _UnsupportedContentPartError(
+                    part_type=_INVALID_CONTENT_PART_TYPE,
+                    message_index=message_index,
+                )
+
+
+def _check_content_part(part: Any, allowed: frozenset[str], message_index: int) -> str:
+    """Reject unsupported blocks on either route before redaction or dispatch."""
+    part_type = part.get("type") if isinstance(part, Mapping) else None
+    if not isinstance(part_type, str) or part_type not in allowed:
+        raise _UnsupportedContentPartError(
+            part_type=_reportable_content_part_type(part_type),
+            message_index=message_index,
+        )
+    if any(key in part for key in _MEDIA_CONTENT_PART_KEYS):
+        raise _UnsupportedContentPartError(
+            part_type=_INVALID_CONTENT_PART_TYPE, message_index=message_index
+        )
+    return part_type
+
+
+def _reportable_content_part_type(part_type: Any) -> str:
+    """Map a refused part's ``type`` to a fixed name that is safe to echo."""
+    if not isinstance(part_type, str):
+        return _INVALID_CONTENT_PART_TYPE
+    if part_type in _REPORTABLE_CONTENT_PART_TYPES:
+        return part_type
+    return _UNKNOWN_CONTENT_PART_TYPE
+
+
+def _validate_request_id_header(request_id_header: Optional[str]) -> None:
+    if request_id_header is not None and not is_valid_request_id(request_id_header):
+        raise PrivacyProxyRequestError(reason_code="request_id_invalid")
 
 
 def _stable_request_id(
@@ -744,8 +962,7 @@ def _stable_request_id(
     request_id_header: Optional[str],
 ) -> str:
     if request_id_header is not None:
-        if not is_valid_request_id(request_id_header):
-            raise PrivacyProxyRequestError(reason_code="request_id_invalid")
+        _validate_request_id_header(request_id_header)
         source = f"header:{request_id_header}"
     else:
         source = _canonical_json(payload)
@@ -759,26 +976,187 @@ def _canonical_json(value: Any) -> str:
 def _walk_json_strings(
     value: Any,
     redact: Callable[[str, tuple[str, ...]], str],
-    path: tuple[str, ...] = (),
+    path: tuple[str | int, ...] = (),
+    *,
+    inside_tool_arguments: bool = False,
 ) -> Any:
     if isinstance(value, Mapping):
         result: dict[str, Any] = {}
         for key, child in value.items():
             key_text = str(key)
             child_path = (*path, key_text)
-            if key_text in _UNREDACTED_KEYS:
+            if (
+                not inside_tool_arguments
+                and isinstance(child, str)
+                and (
+                    _is_protocol_field(child_path)
+                    or _is_tool_identifier_path(child_path)
+                )
+            ):
                 result[key_text] = child
+            elif not inside_tool_arguments and _is_tool_argument_path(child_path):
+                result[key_text] = _redact_tool_arguments(
+                    child,
+                    redact,
+                    child_path,
+                )
             else:
-                result[key_text] = _walk_json_strings(child, redact, child_path)
+                result[key_text] = _walk_json_strings(
+                    child,
+                    redact,
+                    child_path,
+                    inside_tool_arguments=inside_tool_arguments,
+                )
         return result
     if isinstance(value, list):
         return [
-            _walk_json_strings(child, redact, (*path, str(index)))
+            _walk_json_strings(
+                child,
+                redact,
+                (*path, index),
+                inside_tool_arguments=inside_tool_arguments,
+            )
             for index, child in enumerate(value)
         ]
     if isinstance(value, str):
-        return redact(value, path)
+        return redact(value, tuple(map(str, path)))
     return value
+
+
+def _is_protocol_field(path: tuple[str | int, ...]) -> bool:
+    match path:
+        case ("model",) | ("messages", int(), "role"):
+            return True
+        case ("messages", int(), "content" | "tool_calls", int(), "type"):
+            return True
+        case ("tools", int(), "type"):
+            return True
+        case _:
+            return False
+
+
+def _is_tool_identifier_path(path: tuple[str | int, ...]) -> bool:
+    """Only protocol positions can bypass redaction, never arbitrary subtrees."""
+    match path:
+        case ("tools", int(), "function", "name"):
+            return True
+        case ("messages", int(), "tool_call_id"):
+            return True
+        case ("messages", int(), "tool_calls", int(), "id"):
+            return True
+        case ("messages", int(), "tool_calls", int(), "function", "name"):
+            return True
+        case ("messages", int(), "function_call", "name"):
+            return True
+        case _:
+            return False
+
+
+def _is_tool_argument_path(path: tuple[str | int, ...]) -> bool:
+    match path:
+        case ("messages", int(), *parts) | ("choices", int(), "message", *parts):
+            match parts:
+                case ("function_call", "arguments") | (
+                    "tool_calls",
+                    int(),
+                    "function",
+                    "arguments",
+                ):
+                    return True
+    return False
+
+
+def _redact_tool_arguments(
+    value: Any,
+    redact: Callable[[str, tuple[str, ...]], str],
+    path: tuple[str | int, ...],
+) -> str:
+    parsed = _parse_tool_arguments(value, response=False)
+    redacted = _walk_json_strings(
+        parsed,
+        redact,
+        path,
+        inside_tool_arguments=True,
+    )
+    return _serialize_tool_arguments(redacted, response=False)
+
+
+def _restore_tool_arguments(
+    response: Mapping[str, Any],
+    source: Mapping[str, Any],
+    restorer: InboundPlaceholderRestorer,
+) -> Mapping[str, Any]:
+    paths = list(_tool_argument_paths(source))
+    if not paths:
+        return response
+    parsed = [
+        _parse_tool_arguments(_value_at_path(source, path), response=True)
+        for path in paths
+    ]
+    restored = restorer.restore(parsed)
+    for path, value in zip(paths, restored, strict=True):
+        _set_value_at_path(
+            response,
+            path,
+            _serialize_tool_arguments(value, response=True),
+        )
+    return response
+
+
+def _tool_argument_paths(
+    value: Any,
+    path: tuple[Any, ...] = (),
+) -> Iterator[tuple[Any, ...]]:
+    if isinstance(value, Mapping):
+        for key, child in value.items():
+            child_path = (*path, key)
+            if _is_tool_argument_path(child_path):
+                yield child_path
+            else:
+                yield from _tool_argument_paths(child, child_path)
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            yield from _tool_argument_paths(child, (*path, index))
+
+
+def _value_at_path(value: Any, path: tuple[Any, ...]) -> Any:
+    for segment in path:
+        value = value[segment]
+    return value
+
+
+def _set_value_at_path(value: Any, path: tuple[Any, ...], replacement: Any) -> None:
+    for segment in path[:-1]:
+        value = value[segment]
+    value[path[-1]] = replacement
+
+
+def _parse_tool_arguments(value: Any, *, response: bool) -> Any:
+    error_type = PrivacyProxyResponseError if response else PrivacyProxyRequestError
+    if not isinstance(value, str):
+        raise error_type(reason_code="tool_arguments_invalid")
+    try:
+        return json.loads(value, parse_constant=_reject_json_constant)
+    except (TypeError, ValueError):
+        raise error_type(reason_code="tool_arguments_invalid") from None
+
+
+def _serialize_tool_arguments(value: Any, *, response: bool) -> str:
+    error_type = PrivacyProxyResponseError if response else PrivacyProxyRequestError
+    try:
+        return json.dumps(
+            value,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+    except (TypeError, ValueError):
+        raise error_type(reason_code="tool_arguments_invalid") from None
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"unsupported JSON constant {value}")
 
 
 def _call_detector(detector: EntityExtractor, text: str, **kwargs: Any) -> Any:
@@ -816,6 +1194,7 @@ def _invoke_transport(transport: ChatTransport, prepared: RedactedChatRequest) -
         "model": prepared.model,
         "stream": prepared.stream,
         "placeholder_count": len(prepared.placeholder_map),
+        "api": prepared.api,
     }
     kwargs = {
         "request_id": prepared.request_id,
@@ -1087,18 +1466,185 @@ def _restore_stream_text(
     return reidentify_placeholders(text, placeholder_map)
 
 
-def _error_payload(exc: PrivacyProxyError) -> dict[str, Any]:
+def _sdk_error_type(api: str, status_code: int) -> str:
+    """Return the SDK error ``type`` for one HTTP status in one API shape."""
+    table = _MESSAGES_ERROR_TYPES if api == _MESSAGES_API else _OPENAI_ERROR_TYPES
+    if status_code in table:
+        return table[status_code]
+    if status_code >= 500:
+        return "api_error" if api == _MESSAGES_API else "server_error"
+    return "invalid_request_error"
+
+
+def _sdk_error_body(
+    api: str,
+    *,
+    status_code: int,
+    code: str,
+    reason: str,
+    message: str,
+    details: Any,
+) -> dict[str, Any]:
+    """Render one value-free error in the shape the route's client SDK parses.
+
+    The OpenAI shape keeps the 4.x OpenMed envelope fields (``code``,
+    ``message`` and ``details``) and adds ``type``, ``param`` and
+    ``openmed_reason``.  The Messages shape is ``{"type": "error", "error":
+    {...}}`` with the OpenMed code and reason under namespaced keys.
+    """
+    error_type = _sdk_error_type(api, status_code)
+    if api == _MESSAGES_API:
+        return {
+            "type": "error",
+            "error": {
+                "type": error_type,
+                "message": message,
+                "openmed_code": code,
+                "openmed_reason": reason,
+            },
+        }
     return {
         "error": {
-            "code": exc.error_code,
-            "message": "Privacy proxy request failed",
-            "details": {"reason": exc.reason_code},
+            "message": message,
+            "type": error_type,
+            "param": None,
+            "code": code,
+            "openmed_reason": reason,
+            "details": details,
         }
     }
 
 
-def _error_response(exc: PrivacyProxyError) -> JSONResponse:
-    return JSONResponse(status_code=exc.status_code, content=_error_payload(exc))
+def _error_payload(
+    exc: PrivacyProxyError, *, api: str = CHAT_COMPLETIONS_API
+) -> dict[str, Any]:
+    body = _sdk_error_body(
+        api,
+        status_code=exc.status_code,
+        code=exc.error_code,
+        reason=exc.reason_code,
+        message=_ERROR_MESSAGE,
+        details={"reason": exc.reason_code},
+    )
+    if isinstance(exc, _UnsupportedContentPartError):
+        body["error"]["details"] = {
+            "reason": exc.reason_code,
+            "part_type": exc.part_type,
+            "message_index": exc.message_index,
+        }
+    return body
+
+
+def _error_response(
+    exc: PrivacyProxyError, *, api: str = CHAT_COMPLETIONS_API
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code, content=_error_payload(exc, api=api)
+    )
+
+
+def _reshape_service_error(body: bytes, status_code: int, api: str) -> bytes | None:
+    """Return a shared-envelope error rendered for ``api``, or ``None``.
+
+    Only the service envelope ``{"error": {"code", "message", "details"}}``
+    without a ``type`` is rewritten, so a body already in an SDK shape and any
+    non-envelope body pass through unchanged.  The reason is ``details.reason``
+    when that is a reason code, and the error code otherwise.
+    """
+    try:
+        payload = json.loads(body)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict) or set(payload) != {"error"}:
+        return None
+    error = payload["error"]
+    if (
+        not isinstance(error, dict)
+        or "type" in error
+        or not isinstance(error.get("code"), str)
+    ):
+        return None
+    code = error["code"]
+    message = error.get("message")
+    details = error.get("details")
+    reason = details.get("reason") if isinstance(details, Mapping) else None
+    if not isinstance(reason, str) or not _REASON_CODE_PATTERN.fullmatch(reason):
+        reason = code
+    reshaped = _sdk_error_body(
+        api,
+        status_code=status_code,
+        code=code,
+        reason=reason,
+        message=message if isinstance(message, str) else _ERROR_MESSAGE,
+        details=details,
+    )
+    return json.dumps(reshaped, separators=(",", ":")).encode("utf-8")
+
+
+class _SdkErrorShapeMiddleware:
+    """Render shared-envelope rejections on SDK routes in the route's shape.
+
+    Host, authentication and body-limit middleware answer before routing with
+    the service envelope.  For the paths in ``route_apis`` this outer layer
+    buffers only error responses (status 400 or above with a JSON body) and
+    re-renders an envelope in the OpenAI or Messages shape, keeping the status
+    code and headers.  Successful and streaming responses pass through
+    untouched.
+    """
+
+    def __init__(self, app: ASGIApp, *, route_apis: Mapping[str, str]) -> None:
+        self.app = app
+        self.route_apis = dict(route_apis)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        api = (
+            self.route_apis.get(_scope_path(scope)) if scope["type"] == "http" else None
+        )
+        if api is None:
+            await self.app(scope, receive, send)
+            return
+
+        held: list[Message] = []
+        chunks: list[bytes] = []
+
+        async def send_shaped(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = Headers(raw=message.get("headers", []))
+                content_type = headers.get("content-type", "")
+                if message["status"] >= 400 and content_type.startswith(
+                    "application/json"
+                ):
+                    held.append(message)
+                    return
+                await send(message)
+                return
+            if not held or message["type"] != "http.response.body":
+                await send(message)
+                return
+            chunks.append(message.get("body", b""))
+            if message.get("more_body", False):
+                return
+            start = held.pop()
+            original = b"".join(chunks)
+            body = _reshape_service_error(original, start["status"], api) or original
+            raw_headers = [
+                (key, value)
+                for key, value in start.get("headers", [])
+                if key.lower() != b"content-length"
+            ]
+            raw_headers.append((b"content-length", str(len(body)).encode("latin-1")))
+            await send({**start, "headers": raw_headers})
+            await send({"type": "http.response.body", "body": body})
+
+        await self.app(scope, receive, send_shaped)
+
+
+def _scope_path(scope: Scope) -> str:
+    path = str(scope.get("path", ""))
+    root_path = str(scope.get("root_path", ""))
+    if root_path and path.startswith(root_path):
+        path = path[len(root_path) :]
+    return path
 
 
 def _auth_error_response(
@@ -1119,6 +1665,7 @@ app = create_app()
 
 
 __all__ = [
+    "CHAT_COMPLETIONS_API",
     "CHAT_COMPLETIONS_COMPATIBILITY_PATH",
     "CHAT_COMPLETIONS_PATH",
     "DEFAULT_MODEL",
