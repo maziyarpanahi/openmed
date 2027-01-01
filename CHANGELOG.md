@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reason codes only (#5127).
 - Detect GitLab, SendGrid and DigitalOcean tokens and Slack incoming-webhook
   URLs in the local secret detector (#6096).
+- Use `--no-offsets` for counts-only redaction reports (#6115).
 
 ### Changed
 
