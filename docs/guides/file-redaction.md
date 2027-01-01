@@ -234,6 +234,38 @@ by default. Use the existing `--policy`, `--lang`, `--method`,
 `--confidence-threshold`, `--keep-year`, `--model`, `--locale`, and
 `--no-safety-sweep` controls to match the library de-identification behavior.
 
+## Directory trees
+
+Choose a report path outside both trees. Detector selection and `--no-offsets` apply
+to every file. Check mode accepts a single input file.
+
+Pass `--recursive` with an input directory and `--output-dir` to redact every
+text file under it. Relative paths are mirrored in the output directory.
+
+```bash
+openmed redact ./exported-notes --recursive --output-dir ./redacted-notes \
+  --include "*.txt" --include "*.jsonl" --exclude "scratch/*" \
+  --report tree-report.json
+```
+
+- `--include` and `--exclude` are repeatable globs matched against the
+  relative POSIX path (or the file name when the glob has no `/`). Exclusion
+  wins. Without `--include`, every file is considered.
+- Binary files (a NUL byte in the first 8 KiB) are skipped and counted.
+- Symlinks whose target leaves the input root are skipped and counted under
+  `skipped_symlink_outside_root`. Symlinked directories are never followed.
+- The output directory must be outside the input directory, and the input
+  directory must not sit inside the output directory.
+- A file that fails to read or redact is recorded with a controlled error code
+  and the run continues.
+
+File names can contain patient names, so the default report and the printed
+summary key entries by a salted digest of the relative path and contain no file
+names. The salt is random per run and is not stored, so digests cannot be
+reversed with a dictionary of names. Add `--report-paths` to key entries by plain
+relative path when you need to map results back to files. The mirrored output
+tree itself necessarily reuses the input file names.
+
 ## Errors and exit status
 
 The exit status is 0 on success, 2 for a usage error, and 1 when the run itself
@@ -243,6 +275,8 @@ is written, to standard error.
 | Code | Exit status | Cause | What to do |
 | --- | --- | --- | --- |
 | `check_output_conflict` | 2 | Check mode does not write redacted output. | Omit the output path. |
+| `recursive_required` | 2 | Directory options require a recursive run. | Add `--recursive`. |
+| `invalid_directories` | 2 | Directories overlap or a report is in one of the trees. | Use separate trees and a report outside both. |
 | `missing_input` | 2 | Check mode has no input. | Provide a path or standard input. |
 | `conflicting_detectors` | 2 | The detector flags disagree. | Choose `--only pii` or `--only secrets` without a contradictory flag. |
 | `stdin_requires_format` | 2 | Standard input has no explicit format. | Specify `--format text`, `lines` or `jsonl`. |
