@@ -214,6 +214,31 @@ _TOKEN_PATTERNS: tuple[_TokenPattern, ...] = (
         API_KEY,
         80,
     ),
+    # GitLab personal access tokens: https://docs.gitlab.com/ee/security/tokens/
+    _token_pattern(
+        r"(?<![A-Za-z0-9_])glpat-[A-Za-z0-9_-]{20,255}(?![A-Za-z0-9_])",
+        ACCESS_TOKEN,
+        80,
+    ),
+    # DigitalOcean personal access tokens: https://docs.digitalocean.com/reference/api/create-personal-access-token/
+    _token_pattern(
+        r"(?<![A-Za-z0-9_])dop_v1_[a-f0-9]{64}(?![A-Za-z0-9_])",
+        ACCESS_TOKEN,
+        80,
+    ),
+    # Slack incoming webhook URLs: https://api.slack.com/messaging/webhooks
+    _token_pattern(
+        r"(?<![A-Za-z0-9_])https://hooks\.slack\.com/services/"
+        r"T[A-Z0-9]{8,24}/B[A-Z0-9]{8,24}/[A-Za-z0-9]{16,64}(?![A-Za-z0-9_])",
+        ACCESS_TOKEN,
+        82,
+    ),
+    # SendGrid API keys: https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys
+    _token_pattern(
+        r"(?<![A-Za-z0-9_])SG\.[A-Za-z0-9_-]{16,64}\.[A-Za-z0-9_-]{16,64}(?![A-Za-z0-9_])",
+        API_KEY,
+        82,
+    ),
 )
 
 _PRIVATE_KEY_BOUNDARY_PATTERN = re.compile(
