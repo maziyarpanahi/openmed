@@ -20,7 +20,7 @@ from openmed.guard.operational_limits import OperationalLimits
 from ..auth import ServiceAuthConfig, parse_service_auth_config
 from ..limits import DEFAULT_MAX_TEXT_LENGTH
 from ..metrics import parse_metrics_enabled
-from ..request_limits import request_limits_from_env
+from ..request_limits import _request_limits_from_env
 from ..security_headers import parse_trusted_hosts
 
 PRIVACY_PROXY_TRUSTED_HOSTS_ENV_VAR: Final = "OPENMED_PRIVACY_PROXY_TRUSTED_HOSTS"
@@ -113,7 +113,7 @@ def privacy_proxy_limits_from_env() -> PrivacyProxyLimits:
 
 def privacy_proxy_request_limits_from_env() -> OperationalLimits:
     """Load the proxy request-byte limit through the shared service parser."""
-    return request_limits_from_env(PRIVACY_PROXY_MAX_REQUEST_BYTES_ENV_VAR)
+    return _request_limits_from_env(PRIVACY_PROXY_MAX_REQUEST_BYTES_ENV_VAR)
 
 
 def privacy_proxy_metrics_enabled_from_env() -> bool:

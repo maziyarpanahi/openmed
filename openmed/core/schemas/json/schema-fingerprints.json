@@ -240,7 +240,7 @@
   },
   "service_job_record": {
     "schema_version": 1,
-    "fingerprint": "sha256:1fe833bc7f8aa27826af0f8d02fcbf4f90d65e54dd9a847adbf7ca9a7ed6d282",
+    "fingerprint": "sha256:af9ea746391bc17a4b7433a3c853685a8d1de84c24a22808053adec0de34d65c",
     "required": [
       "completed_at",
       "created_at",
@@ -321,7 +321,7 @@
     ]
   },
   "span": {
-    "fingerprint": "sha256:c996e49b36c73a3f694cf307b8447535234331ff34624a1019f4f62ce0b056f2",
+    "fingerprint": "sha256:8a8dbf4cda1caaba56b90bd8817819fa4b16b08d0ab32c582c51081e36ced5e9",
     "properties": [
       "action",
       "canonical_label",
@@ -363,7 +363,7 @@
     "schema_version": 1
   },
   "settings": {
-    "fingerprint": "sha256:abbd0b10f793da5be9811e5b0f4ba79d3fa3bf39da7e57b6ecc5a05a3424cda1",
+    "fingerprint": "sha256:aac769935d4e0e917525c55c21b1b6242b58278320990ec172210b070c753c28",
     "properties": [
       "core",
       "eval_datasets",

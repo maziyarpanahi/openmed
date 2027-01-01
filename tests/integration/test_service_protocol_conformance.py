@@ -1444,7 +1444,7 @@ def test_logs_traces_metrics_and_errors_never_carry_sentinels(
         tracer=provider.get_tracer("openmed.service.conformance"),
         propagator=TraceContextTextMapPropagator(),
     )
-    monkeypatch.setattr(service_app, "service_tracing_from_env", lambda: tracing)
+    monkeypatch.setattr(service_app, "_service_tracing_from_env", lambda: tracing)
     sentinel_failure = FAILURE_CASES["internal_error"].core_failure
     records: list[dict[str, Any]] = []
     with service_stack(
