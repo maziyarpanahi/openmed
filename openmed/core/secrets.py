@@ -239,6 +239,10 @@ _PARAMETERIZED_AUTHORIZATION_HEADER_PATTERN = re.compile(
     r"(?P<value>(?:aws4-hmac-sha256|digest|signature)\s+[^\r\n]+)"
 )
 
+_QUERY_PARAMETER_PATTERN = re.compile(
+    r"[?&](?P<name>[A-Za-z][A-Za-z0-9_-]{0,95})=(?P<value>[^&#\s\"']+)"
+)
+
 _ENVIRONMENT_ASSIGNMENT_PATTERN = re.compile(
     r"(?ix)"
     r"(?<![A-Za-z0-9_-])"
@@ -562,7 +566,21 @@ def _collect_candidates(text: str) -> list[_Candidate]:
         if candidate is not None:
             candidates.append(candidate)
 
+    # The assignment pass can consume the whole URL as the scheme's value.
+    # Scan raw query values separately so offsets still refer to the input.
+    query_names: set[int] = set()
+    for match in _QUERY_PARAMETER_PATTERN.finditer(text):
+        if not _is_secret_name(match["name"]):
+            continue
+        query_names.add(match.start("name"))
+        candidate = _candidate(text, *match.span("value"), ENVIRONMENT_SECRET, 60)
+        if candidate is not None:
+            candidates.append(candidate)
+
     for match in _ENVIRONMENT_ASSIGNMENT_PATTERN.finditer(text):
+        # A relative URL may also match here, extending into the next field.
+        if match.start() in query_names:
+            continue
         candidate = _environment_candidate(text, match)
         if candidate is not None:
             candidates.append(candidate)
