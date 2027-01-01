@@ -10,6 +10,7 @@ import platform
 import re
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -94,6 +95,7 @@ def run_diagnostics() -> list[dict[str, Any]]:
     )
 
     _check_openmed_version(checks)
+    _check_unicode_data(checks)
     _check_low_resource_envelope(checks)
     _check_optional_dependencies(checks)
     _check_hf_token(checks)
@@ -421,6 +423,13 @@ def _physical_memory_bytes() -> int:
             text=True,
         )
         return int(output.strip())
+
+
+def _check_unicode_data(checks: list[dict[str, Any]]) -> None:
+    version = unicodedata.unidata_version
+    check = _check("unicode_data", "PASS", f"Unicode {version}")
+    check["unicode_version"] = version
+    checks.append(check)
 
 
 def _check_openmed_version(checks: list[dict[str, Any]]) -> None:
