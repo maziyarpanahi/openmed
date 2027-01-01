@@ -49,13 +49,6 @@ class RedactionMapping(Mapping[str, str]):
         return dict(self._data)
 
 
-@_deprecation.deprecated_parameter(
-    "shift_dates",
-    since="4.3",
-    remove_in="5.0",
-    replacement='method="shift_dates"',
-    ignore_default=True,
-)
 @dataclass(frozen=True)
 class PrivacyGatewayConfig:
     """Runtime options forwarded to ``openmed.core.pii.deidentify``."""
@@ -64,7 +57,6 @@ class PrivacyGatewayConfig:
     model_name: str | None = None
     confidence_threshold: float = 0.7
     keep_year: bool = False
-    shift_dates: bool | None = None
     date_shift_days: int | None = None
     patient_key: str | bytes | None = None
     date_shift_max_days: int | None = None
@@ -87,7 +79,6 @@ class PrivacyGatewayConfig:
             "method": self.method,
             "confidence_threshold": float(self.confidence_threshold),
             "keep_year": self.keep_year,
-            "shift_dates": self.shift_dates,
             "date_shift_days": self.date_shift_days,
             "patient_key": self.patient_key,
             "date_shift_max_days": self.date_shift_max_days,

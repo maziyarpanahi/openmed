@@ -2647,13 +2647,6 @@
               "null"
             ]
           },
-          "shift_dates": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
           "text": {
             "description": "Clinical text to process.",
             "type": "string"

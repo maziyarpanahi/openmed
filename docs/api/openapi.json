@@ -559,18 +559,6 @@
             ],
             "title": "Policy"
           },
-          "shift_dates": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "deprecated": true,
-            "title": "Shift Dates"
-          },
           "subject_ref_digest": {
             "anyOf": [
               {
@@ -3175,18 +3163,6 @@
             ],
             "title": "Policy"
           },
-          "shift_dates": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "deprecated": true,
-            "title": "Shift Dates"
-          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -3353,18 +3329,6 @@
               }
             ],
             "title": "Policy"
-          },
-          "shift_dates": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "deprecated": true,
-            "title": "Shift Dates"
           },
           "text": {
             "title": "Text",

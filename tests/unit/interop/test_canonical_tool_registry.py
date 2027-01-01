@@ -46,7 +46,6 @@ EXPECTED_INPUT_FIELDS = {
         "model_name",
         "confidence_threshold",
         "keep_year",
-        "shift_dates",
         "date_shift_days",
         "keep_mapping",
         "policy",

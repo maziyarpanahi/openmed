@@ -663,6 +663,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The `shift_dates` boolean alias, deprecated in 4.3, is gone from
+  `openmed.deidentify`, `openmed.adeidentify`, `DocumentStreamDeidentifier`,
+  `StreamingDeidentifier`, `Pipeline.run`, `PrivacyGatewayConfig`, the interop
+  tool arguments, the MCP `openmed_deidentify` tool (contract version 2.0.0),
+  the REST `/pii/deidentify`, `/pii/deidentify/stream` and `/jobs` bodies, the
+  GraphQL `DeidentifyInput`, the gRPC `DeidentifyRequest` (field 6 reserved)
+  and the TypeScript and Go REST clients. Select date shifting with
+  `method="shift_dates"`; a REST body that still sends `shift_dates` returns
+  `422 validation_error`. The `OpenMed-Deprecation` header, the MCP
+  `deprecation_notice` and `SHIFT_DATES_NOTICE` went with it. See
+  [Date shift boolean alias](docs/migration/4.3-to-5.0.md#date-shift-boolean-alias)
+  (#5170).
 - The receipt-free `POST /pii/deidentify` body and its `Deprecation`, `Link`
   and `Vary: Prefer` headers. `Prefer: return=receipt` and
   `include_receipt=true` are accepted as no-ops (removals ledger

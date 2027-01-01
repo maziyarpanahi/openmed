@@ -2140,7 +2140,6 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
             _PII_MODEL_NAME_PARAMETER,
             _DEID_CONFIDENCE_PARAMETER,
             _parameter("keep_year", _schema("boolean"), bool, False),
-            _parameter("shift_dates", _nullable("boolean"), Optional[bool], None),
             _parameter("date_shift_days", _nullable("integer"), Optional[int], None),
             _parameter("keep_mapping", _schema("boolean"), bool, False),
             _parameter("use_smart_merging", _schema("boolean"), bool, True),
@@ -2150,6 +2149,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
         ),
         output_schema=_DEIDENTIFY_OUTPUT,
         # 2.0.0: results carry a required policy receipt (#5111).
+        # 2.0.0 removed the shift_dates boolean alias (OpenMed 5.0).
         version="2.0.0",
     ),
     _tool_spec(

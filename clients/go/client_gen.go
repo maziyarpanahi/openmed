@@ -196,9 +196,7 @@ type DeidentifyJobRequest struct {
 	NormalizeAccents        *bool   `json:"normalize_accents,omitempty"`
 	PayloadRetentionSeconds *int    `json:"payload_retention_seconds,omitempty"`
 	Policy                  *string `json:"policy,omitempty"`
-	// Deprecated: Deprecated in the OpenAPI document.
-	ShiftDates       *bool   `json:"shift_dates,omitempty"`
-	SubjectRefDigest *string `json:"subject_ref_digest,omitempty"`
+	SubjectRefDigest        *string `json:"subject_ref_digest,omitempty"`
 	// Server default when omitted: true.
 	UseSafetySweep *bool `json:"use_safety_sweep,omitempty"`
 	// Server default when omitted: true.
@@ -629,9 +627,7 @@ type PIIDeidentifyRequest struct {
 	ModelName        string  `json:"model_name,omitempty"`
 	NormalizeAccents *bool   `json:"normalize_accents,omitempty"`
 	Policy           *string `json:"policy,omitempty"`
-	// Deprecated: Deprecated in the OpenAPI document.
-	ShiftDates *bool  `json:"shift_dates,omitempty"`
-	Text       string `json:"text"`
+	Text             string  `json:"text"`
 	// Server default when omitted: true.
 	UseSafetySweep *bool `json:"use_safety_sweep,omitempty"`
 	// Server default when omitted: true.
@@ -660,9 +656,7 @@ type PIIDeidentifyStreamRequest struct {
 	ModelName        string  `json:"model_name,omitempty"`
 	NormalizeAccents *bool   `json:"normalize_accents,omitempty"`
 	Policy           *string `json:"policy,omitempty"`
-	// Deprecated: Deprecated in the OpenAPI document.
-	ShiftDates *bool  `json:"shift_dates,omitempty"`
-	Text       string `json:"text"`
+	Text             string  `json:"text"`
 	// Server default when omitted: true.
 	UseSafetySweep *bool `json:"use_safety_sweep,omitempty"`
 	// Server default when omitted: true.

@@ -153,8 +153,6 @@ export interface DeidentifyJobRequest {
   normalize_accents?: boolean | null;
   payload_retention_seconds?: number | null;
   policy?: string | null;
-  /** @deprecated Deprecated in the OpenAPI document. */
-  shift_dates?: boolean | null;
   subject_ref_digest?: string | null;
   use_safety_sweep?: boolean;
   use_smart_merging?: boolean;
@@ -541,8 +539,6 @@ export interface PIIDeidentifyRequest {
   model_name?: string;
   normalize_accents?: boolean | null;
   policy?: string | null;
-  /** @deprecated Deprecated in the OpenAPI document. */
-  shift_dates?: boolean | null;
   text: string;
   use_safety_sweep?: boolean;
   use_smart_merging?: boolean;
@@ -561,8 +557,6 @@ export interface PIIDeidentifyStreamRequest {
   model_name?: string;
   normalize_accents?: boolean | null;
   policy?: string | null;
-  /** @deprecated Deprecated in the OpenAPI document. */
-  shift_dates?: boolean | null;
   text: string;
   use_safety_sweep?: boolean;
   use_smart_merging?: boolean;

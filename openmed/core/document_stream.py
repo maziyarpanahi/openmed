@@ -365,12 +365,6 @@ class DocumentStreamDeidentifier:
     Args mirror :func:`openmed.core.pii.deidentify` where applicable.
     """
 
-    @_deprecation.deprecated_parameter(
-        "shift_dates",
-        since="4.3",
-        remove_in="5.0",
-        replacement='method="shift_dates"',
-    )
     def __init__(
         self,
         *,
@@ -380,7 +374,6 @@ class DocumentStreamDeidentifier:
         model_name: str | None = None,
         confidence_threshold: float = 0.7,
         keep_year: bool = False,
-        shift_dates: Optional[bool] = None,
         date_shift_days: Optional[int] = None,
         keep_mapping: bool = False,
         config: Any = None,
@@ -406,7 +399,6 @@ class DocumentStreamDeidentifier:
         self.overlap_chars = int(overlap_chars)
         self.method = method
         self.keep_year = keep_year
-        self.shift_dates = shift_dates
         self.date_shift_days = date_shift_days
         self.keep_mapping = keep_mapping
         self.consistent = consistent
@@ -543,23 +535,16 @@ class DocumentStreamDeidentifier:
         if not window_text.strip():
             return
 
-        # The constructor already warned about the shift_dates alias.
-        with _deprecation._forwarded_parameter("shift_dates"):
-            result = self.pipeline.run(
-                window_text,
-                method=self.method,
-                keep_year=self.keep_year,
-                **(
-                    {}
-                    if self.shift_dates is None
-                    else {"shift_dates": self.shift_dates}
-                ),
-                date_shift_days=self.date_shift_days,
-                keep_mapping=self.keep_mapping,
-                consistent=self.consistent,
-                seed=self.seed,
-                locale=self.locale,
-            )
+        result = self.pipeline.run(
+            window_text,
+            method=self.method,
+            keep_year=self.keep_year,
+            date_shift_days=self.date_shift_days,
+            keep_mapping=self.keep_mapping,
+            consistent=self.consistent,
+            seed=self.seed,
+            locale=self.locale,
+        )
 
         # Pipeline spans are relative to ``PipelineResult.original_text``. The
         # default pipeline strips the window before inference, while a caller

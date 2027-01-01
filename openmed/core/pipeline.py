@@ -409,19 +409,12 @@ class Pipeline:
 
         self.clinical_protect_options = protection_options_from_config(config)
 
-    @_deprecation.deprecated_parameter(
-        "shift_dates",
-        since="4.3",
-        remove_in="5.0",
-        replacement='method="shift_dates"',
-    )
     def run(
         self,
         text: str,
         *,
         method: str = "mask",
         keep_year: bool = False,
-        shift_dates: Optional[bool] = None,
         date_shift_days: Optional[int] = None,
         patient_key: Optional[str | bytes] = None,
         date_shift_max_days: Optional[int] = None,
@@ -474,7 +467,6 @@ class Pipeline:
 
         effective_method = pii._resolve_deidentification_method(
             cast("DeidentificationMethod", method),
-            shift_dates,
             date_shift_days,
             patient_key=patient_key,
             date_shift_max_days=date_shift_max_days,

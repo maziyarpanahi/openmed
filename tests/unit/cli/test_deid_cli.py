@@ -123,3 +123,35 @@ def test_deid_run_does_not_emit_raw_phi_to_logs(
     assert "John Doe" not in captured.out
     assert "555-1234" not in captured.out
     assert raw_phi not in captured.err
+
+
+@pytest.mark.parametrize(
+    ("argv", "method"),
+    [
+        (["--shift-dates"], "shift_dates"),
+        (["--method", "replace", "--shift-dates"], "shift_dates"),
+        (["--method", "replace"], "replace"),
+    ],
+)
+def test_pii_deidentify_shift_dates_flag_selects_the_method(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    method: str,
+) -> None:
+    calls: dict[str, Any] = {}
+
+    def fake_deidentify(text: str, **kwargs: Any) -> SimpleNamespace:
+        calls.update(kwargs)
+        return SimpleNamespace(deidentified_text="Seen on [DATE]", pii_entities=[])
+
+    monkeypatch.setattr(pii_module, "deidentify", fake_deidentify)
+
+    result = main_module.main(
+        ["pii", "deidentify", "--text", "Seen on 01/15/2020", *argv]
+    )
+    capsys.readouterr()
+
+    assert result == 0
+    assert calls["method"] == method
+    assert "shift_dates" not in calls
