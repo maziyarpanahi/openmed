@@ -1,8 +1,18 @@
-"""Compliance event receipts and a core-backed audit sink.
+"""Compliance audit events on the core tamper-evident audit chain.
 
-DSAR and Part 11 workflows append event metadata to an AuditSink. A
-CoreAuditSink binds each export-compatible record to the core AuditChain.
-The legacy HashChainAuditLog remains available during the 4.x transition.
+DSAR, Part 11, required-audit and federated key-compromise workflows append
+event metadata to an :class:`AuditSink`. :class:`CoreAuditSink` is the OpenMed sink:
+it records each event as a value-free
+:class:`~openmed.core.audit_chain.AuditEventEntry` in a core
+:class:`~openmed.core.audit_chain.AuditChain`, so compliance events and
+de-identification reports verify together with one ``verify_chain()`` call
+or ``openmed audit verify-chain``. Event payloads are checked against the
+allowlist in :mod:`openmed.core.audit_events` before anything is hashed.
+
+The 4.x ``HashChainAuditLog`` kept a separate chain anchored at
+``openmed.compliance.audit`` with free-form payloads. It was removed in 5.0.
+:func:`openmed.core.audit_chain_legacy.verify_legacy_compliance_chain` still
+verifies those payloads read-only.
 """
 
 from __future__ import annotations
@@ -12,19 +22,19 @@ from dataclasses import dataclass, field
 from threading import RLock
 from typing import Any, Protocol, runtime_checkable
 
-from openmed.__about__ import __version__
-from openmed.core.audit import AuditReport, hash_text, stable_hash
-from openmed.core.audit_chain import AuditChain
-from openmed.utils.deprecation import deprecated
+from openmed.core.audit import stable_hash
+from openmed.core.audit_chain import AuditChain, AuditEventEntry
 
 
 @dataclass
 class AuditRecord:
-    """One entry in a hash-chained audit log.
+    """One record of the 4.x compliance hash chain.
 
-    ``payload`` carries export metadata / provenance / content hashes only; it
-    must not contain raw PHI. ``record_hash`` commits to the sequence, event
-    type, payload, and ``previous_hash`` so the chain is tamper-evident.
+    5.0 no longer writes this record format for compliance events; it remains
+    for reading 4.x exports and for ledgers that reuse its hashing.
+    ``payload`` carries export metadata, provenance and content hashes only.
+    ``record_hash`` commits to the sequence, event type, payload, and
+    ``previous_hash``.
     """
 
     sequence: int
@@ -61,17 +71,21 @@ class AuditRecord:
 class AuditSink(Protocol):
     """A narrow append-only audit sink.
 
-    Callers depend on this protocol, not the concrete log, so the eventual
-    shared audit chain can be injected in place of the default implementation.
+    Callers depend on this protocol, not the concrete sink. OpenMed's own
+    implementation is :class:`CoreAuditSink`.
     """
 
-    def append(self, event_type: str, payload: Mapping[str, Any]) -> AuditRecord:
-        """Record an event and return the resulting audit record."""
+    def append(self, event_type: str, payload: Mapping[str, Any]) -> AuditEventEntry:
+        """Record an event and return the resulting chain entry."""
         ...
 
 
 class _ComplianceRecordLog:
-    """A self-contained, tamper-evident append-only audit log."""
+    """A self-contained, tamper-evident append-only log of 4.x records.
+
+    Private. It keeps 4.x-format records for ledgers that reuse the record
+    hashing, such as the federated contribution ledger.
+    """
 
     #: Anchor that the first record's ``previous_hash`` links to.
     GENESIS_HASH: str = stable_hash(
@@ -90,11 +104,6 @@ class _ComplianceRecordLog:
     def append(self, event_type: str, payload: Mapping[str, Any]) -> AuditRecord:
         """Append an event, linking it to the current chain head."""
 
-        record = self._next_record(event_type, payload)
-        self._records.append(record)
-        return record
-
-    def _next_record(self, event_type: str, payload: Mapping[str, Any]) -> AuditRecord:
         if not isinstance(payload, Mapping):
             raise TypeError("audit payload must be a mapping")
 
@@ -108,6 +117,7 @@ class _ComplianceRecordLog:
             previous_hash=previous_hash,
         )
         record.record_hash = record.compute_hash()
+        self._records.append(record)
         return record
 
     def verify(self) -> bool:
@@ -133,72 +143,77 @@ class _ComplianceRecordLog:
         }
 
 
-@deprecated(
-    since="4.3",
-    remove_in="5.0",
-    replacement="CoreAuditSink(openmed.core.audit_chain.AuditChain())",
-)
-class HashChainAuditLog(_ComplianceRecordLog):
-    """Legacy self-contained compliance record log."""
+class CoreAuditSink:
+    """Record value-free compliance events in a core audit chain.
 
+    Each :meth:`append` adds one
+    :class:`~openmed.core.audit_chain.AuditEventEntry` to :attr:`chain`. Pass
+    the chain that already holds your de-identification reports to verify
+    both kinds of entry together, and persist it with ``chain.write(path)``.
 
-class CoreAuditSink(_ComplianceRecordLog):
-    """Commit compliance record digests to a core chain and keep export compatibility.
-
-    The Part 11 export retains its existing record format. Persist the supplied
-    AuditChain separately to retain the additional core-chain receipts.
+    Args:
+        chain: Chain that receives the events. A new empty
+            :class:`~openmed.core.audit_chain.AuditChain` is used when omitted.
     """
 
     def __init__(self, chain: AuditChain | None = None) -> None:
-        super().__init__()
+        if chain is not None and not isinstance(chain, AuditChain):
+            raise TypeError("CoreAuditSink requires an openmed AuditChain")
         self.chain = chain if chain is not None else AuditChain()
-        self._core_sequences: list[int] = []
+        self._sequences: list[int] = []
         self._lock = RLock()
 
-    def append(self, event_type: str, payload: Mapping[str, Any]) -> AuditRecord:
-        """Append a content commitment before making the compatibility record visible."""
+    def append(self, event_type: str, payload: Mapping[str, Any]) -> AuditEventEntry:
+        """Check and append one event to the core chain.
+
+        Args:
+            event_type: Registered dotted event type, for example
+                ``"dsar.export"``.
+            payload: Allowlisted, value-free event payload.
+
+        Returns:
+            The appended chain entry. Its ``record_hash`` is an alias of
+            ``entry_hash``.
+
+        Raises:
+            AuditEventError: If the event type is not registered or the
+                payload is not value-free. Nothing is appended.
+            ValueError: If the chain does not verify.
+        """
         with self._lock:
-            record = self._next_record(event_type, payload)
-            receipt = AuditReport(
-                policy="compliance_event_v1",
-                resolved_profile={},
-                detectors=[],
-                safety_sweep={},
-                spans=[],
-                thresholds={},
-                residual_risk={},
-                openmed_version=__version__,
-                manifest_hash=stable_hash({"format": "compliance_event_v1"}),
-                document_length=0,
-                input_hash=record.record_hash,
-                deidentified_text_hash=hash_text(""),
+            entry = self.chain.append_event(event_type, payload)
+            self._sequences.append(entry.sequence)
+            return entry
+
+    @property
+    def records(self) -> tuple[AuditEventEntry, ...]:
+        """Return the retained events appended through this sink, in order."""
+        with self._lock:
+            entries = (self.chain.entry_at(sequence) for sequence in self._sequences)
+            return tuple(
+                entry for entry in entries if isinstance(entry, AuditEventEntry)
             )
-            entry = self.chain.append(receipt)
-            self._core_sequences.append(entry.sequence)
-            self._records.append(record)
-            return record
 
     def verify(self) -> bool:
-        """Verify both chains and each retained record's core commitment."""
+        """Verify the chain and that each retained sink event is still an event."""
         with self._lock:
-            if (
-                not super().verify()
-                or not self.chain.verify()
-                or len(self._records) != len(self._core_sequences)
-            ):
+            if not self.chain.verify():
                 return False
-            for record, sequence in zip(
-                self._records, self._core_sequences, strict=True
-            ):
-                entry = self.chain.entry_at(sequence)
-                if entry is None or entry.input_hash != record.record_hash:
+            for sequence in self._sequences:
+                if sequence < self.chain.base_sequence:
+                    continue
+                if not isinstance(self.chain.entry_at(sequence), AuditEventEntry):
                     return False
             return True
+
+    def to_payload(self) -> dict[str, Any]:
+        """Return the chain document, the same as ``chain.to_dict()``."""
+        with self._lock:
+            return self.chain.to_dict()
 
 
 __all__ = [
     "AuditRecord",
     "AuditSink",
     "CoreAuditSink",
-    "HashChainAuditLog",
 ]

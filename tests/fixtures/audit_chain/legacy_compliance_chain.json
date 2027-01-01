@@ -1,0 +1,36 @@
+{
+  "genesis_hash": "sha256:778f125d8717df1495d9a5dad67a9698187d7d5454308fa6944338e12985d630",
+  "records": [
+    {
+      "event_type": "dsar.export",
+      "payload": {
+        "audit_references": [
+          "run-synthetic-01"
+        ],
+        "categories": [
+          "ID_NUM",
+          "PERSON"
+        ],
+        "entry_count": 2,
+        "identifier_count": 2,
+        "subject_ref": "sha256:ec78f441f59583a94ed5a8f64b24a694df0166c3cbf5d08d4b2fe0f8cbd663a5",
+        "text_hashes": []
+      },
+      "previous_hash": "sha256:778f125d8717df1495d9a5dad67a9698187d7d5454308fa6944338e12985d630",
+      "record_hash": "sha256:8818848057cef3d27fb61a9083c91e2720f2be7623f24c5791913cc246112097",
+      "sequence": 0
+    },
+    {
+      "event_type": "dsar.erasure_preview",
+      "payload": {
+        "destructive": false,
+        "erasable_count": 2,
+        "subject_ref": "sha256:ec78f441f59583a94ed5a8f64b24a694df0166c3cbf5d08d4b2fe0f8cbd663a5",
+        "text_hashes": []
+      },
+      "previous_hash": "sha256:8818848057cef3d27fb61a9083c91e2720f2be7623f24c5791913cc246112097",
+      "record_hash": "sha256:385f9bac8a7ecfb3a966c47a0d8ddb8d6585f794fac0d2a74983697e15b8c9fd",
+      "sequence": 1
+    }
+  ]
+}

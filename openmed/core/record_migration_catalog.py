@@ -11,7 +11,8 @@ Registered edges:
   ``openmed.clinical.review_packet_migrations.migrate_review_packet``.
 - ``clinical_review_packet_mapping`` 1 to 2, lossless, through
   ``openmed.clinical.review_packet_mapping_migrations.migrate_review_packet``.
-- ``decision_result`` 1.0.0 to 1.1.0 and 1.1.0 to 1.2.0, lossless, through
+- ``decision_result`` 1.0.0 to 1.1.0 and 1.1.0 to 1.2.0, lossless, and 1.2.0
+  to 2.0.0, lossy (the receipt is a ``not_recorded`` marker), through
   ``openmed.structured.decision.migrate_decision_result``.
 - ``dp_budget_ledger`` unversioned to ``openmed.dp_budget_ledger.v1``, lossy,
   through ``openmed.risk.budget_migration.BudgetLedgerSnapshot`` and checked
@@ -89,7 +90,7 @@ def register_record_migrations(registry: MigratorRegistry) -> None:
     )
     registry.register_schema(
         DECISION_RESULT,
-        current_version="1.2.0",
+        current_version="2.0.0",
         matcher=_is_decision_result,
     )
     for source, target in (("1.0.0", "1.1.0"), ("1.1.0", "1.2.0")):
@@ -101,6 +102,16 @@ def register_record_migrations(registry: MigratorRegistry) -> None:
             lossless=True,
             fixture=f"decision_result/{source}-to-{target}",
         )
+    # A 4.x result has no receipt and none can be issued for a past decision:
+    # the step adds a not_recorded marker, so it is declared lossy.
+    registry.register_migrator(
+        DECISION_RESULT,
+        "1.2.0",
+        "2.0.0",
+        _decision_result_to("2.0.0"),
+        lossless=False,
+        fixture="decision_result/1.2.0-to-2.0.0",
+    )
     registry.register_schema(
         DP_BUDGET_LEDGER,
         current_version=DP_BUDGET_LEDGER_VERSION,

@@ -1,10 +1,11 @@
-"""Opt-in policy receipts on REST de-identification and decision responses.
+"""Policy receipts on REST de-identification and decision responses.
 
 OpenMed 5.0 attaches a :class:`~openmed.core.schemas.policy_receipt.PolicyReceipt`
 to every ``POST /pii/deidentify`` and ``POST /v1/decisions`` response
-(platform contract item P5). In 4.3 a client opts in early with the RFC 7240
+(platform contract item P5). Every ``POST /v1/decisions`` response carries a
+``receipt`` member. For de-identification a client opts in with the RFC 7240
 preference ``Prefer: return=receipt`` or the ``include_receipt=true`` query
-flag, and the response gains a ``receipt`` member. Responses that do not opt in
+flag, and the response gains a ``receipt`` member; responses that do not opt in
 keep their 4.x body and announce the change with ``Deprecation`` and ``Link``
 headers.
 
@@ -23,10 +24,18 @@ content digests, so ``verify_policy_receipt`` reports ``receipt_unsigned``.
 
 Receipts are value-free. A de-identification receipt holds the method, entity
 counts by canonical label, and, when signed, keyed digests of the input and
-output text (see :func:`receipt_content_digest`). A decision receipt holds the
-result state and reason codes, mode, backend kind and schema version, the
-access and review flags and the number of options. Neither holds source text, replacements, identifiers or
-scores.
+output text (see :func:`receipt_content_digest`). A decision receipt is the
+one :func:`openmed.structured.decision.decide` builds: the result state and
+reason codes, mode, contract version, backend kind and identifier, calibration
+profile identifier and version, the access and review flags, the option and
+question counts, and digests of the calibration profile, backend identity,
+model license and access policy. The service adds the issue time and, when
+signed, a keyed digest of the input text. Neither receipt holds source text,
+replacements, identifiers or scores.
+
+:func:`complete_receipt` is the shared last step for every service receipt
+(decisions, the privacy gateway and later surfaces): it sets the issue time,
+adds keyed content digests when a key is configured and signs.
 """
 
 from __future__ import annotations
@@ -35,11 +44,13 @@ import hashlib
 import hmac
 import re
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Final, Optional
 
 from openmed.core.labels import CANONICAL_LABELS
 from openmed.core.schemas.policy_receipt import PolicyReceipt, ReceiptPolicy
+from openmed.structured.decision import decision_policy_receipt
 
 from .signing_keys import SigningKey, SigningKeyResolver, keyring_resolver_from_env
 
@@ -65,10 +76,8 @@ RECEIPT_COMPLETED: Final = "completed"
 # Domain separation for keyed content digests: the signing key never MACs
 # content directly, so a content digest can never equal a receipt signature.
 _CONTENT_DIGEST_CONTEXT: Final = b"openmed.policy_receipt.content_digest.v1"
-_TOKEN_RE: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _LABEL_RE: Final = re.compile(r"[a-z0-9][a-z0-9_.:+-]{0,127}")
 _POLICY_ID_RE: Final = re.compile(r"[a-z][a-z0-9_.-]{0,127}")
-_POLICY_VERSION_RE: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
 _LABEL_KEY_RE: Final = re.compile(r"[A-Za-z0-9_]{1,64}")
 _UNMAPPED_LABEL: Final = "unmapped"
 
@@ -224,85 +233,102 @@ def decision_receipt(
     *,
     issued_at: str,
     signing_key: Optional[SigningKey] = None,
+    input_text: Optional[str] = None,
 ) -> PolicyReceipt:
-    """Build the receipt for one ``/v1/decisions`` response.
+    """Build the receipt for one ``/v1/decisions`` response body.
 
     Args:
-        result: The OpenMed decision result, or an OpenAI-compatible response
-            that embeds it under ``openmed``.
+        result: The OpenMed decision result (1.x or 2.0.0 rendering), or an
+            OpenAI-compatible response that embeds it under ``openmed``.
         issued_at: ``YYYY-MM-DDTHH:MM:SSZ`` issue time.
         signing_key: Active receipt key, or ``None`` for an unsigned receipt.
+        input_text: The request input, used only for a keyed digest when the
+            receipt is signed.
 
     Returns:
         The receipt, signed when ``signing_key`` is given.
     """
 
-    embedded = result.get("openmed")
-    body = embedded if isinstance(embedded, Mapping) else result
-    state = body.get("state")
-    labels: dict[str, str] = {}
-    for name in ("mode", "schema_version"):
-        value = body.get(name)
-        if isinstance(value, str) and _LABEL_RE.fullmatch(value):
-            labels[name] = value
-    backend = body.get("backend")
-    if isinstance(backend, Mapping):
-        kind = backend.get("kind")
-        if isinstance(kind, str) and _LABEL_RE.fullmatch(kind):
-            labels["backend_kind"] = kind
-    flags: dict[str, bool] = {}
-    autonomous_action = body.get("autonomous_action")
-    if isinstance(autonomous_action, bool):
-        flags["autonomous_action"] = autonomous_action
-    access = body.get("access")
-    policy = None
-    if isinstance(access, Mapping):
-        allowed = access.get("allowed")
-        if isinstance(allowed, bool):
-            flags["access_allowed"] = allowed
-        namespace = access.get("namespace")
-        version = access.get("policy_version")
-        if isinstance(namespace, str) and _POLICY_ID_RE.fullmatch(namespace):
-            policy = ReceiptPolicy(
-                policy_id=namespace,
-                version=(
-                    version
-                    if isinstance(version, str)
-                    and _POLICY_VERSION_RE.fullmatch(version)
-                    else None
-                ),
-            )
-    review = body.get("review")
-    flags["review_required"] = (
-        isinstance(review, Mapping) and review.get("required") is True
-    )
-    reasons = review.get("reasons") if isinstance(review, Mapping) else None
-    code = body.get("code")
-    reason_codes = [
-        value
-        for value in [code, *(reasons if isinstance(reasons, list) else [])]
-        if isinstance(value, str) and _TOKEN_RE.fullmatch(value)
-    ]
-    counts: dict[str, int] = {}
-    scores = body.get("option_scores")
-    if isinstance(scores, list):
-        counts["options"] = len(scores)
-    receipt = PolicyReceipt(
-        receipt_type=DECISION_RECEIPT_TYPE,
-        decision=(
-            state
-            if isinstance(state, str) and _TOKEN_RE.fullmatch(state)
-            else "unknown"
-        ),
-        source_schema=DECISION_SOURCE_SCHEMA,
-        policy=policy,
-        reason_codes=tuple(reason_codes),
-        counts=counts,
-        labels=labels,
-        flags=flags,
+    return sign_decision_receipt(
+        decision_policy_receipt(result),
         issued_at=issued_at,
+        signing_key=signing_key,
+        input_text=input_text,
     )
-    return _sign(receipt, signing_key)
+
+
+def sign_decision_receipt(
+    receipt: PolicyReceipt,
+    *,
+    issued_at: str,
+    signing_key: Optional[SigningKey] = None,
+    input_text: Optional[str] = None,
+) -> PolicyReceipt:
+    """Complete a decision receipt with its issue time and optional signature.
+
+    Use it on :attr:`DecisionResult.receipt
+    <openmed.structured.decision.DecisionResult.receipt>`. With a signing key
+    the receipt also gains a keyed ``input_text`` digest (see
+    :func:`receipt_content_digest`) and an HMAC-SHA256 signature; without one
+    it stays unsigned and carries no content digest.
+
+    Args:
+        receipt: The unsigned decision receipt.
+        issued_at: ``YYYY-MM-DDTHH:MM:SSZ`` issue time.
+        signing_key: Active receipt key, or ``None`` for an unsigned receipt.
+        input_text: The request input, used only for the keyed digest.
+
+    Returns:
+        A new receipt; ``receipt`` is unchanged.
+    """
+
+    return complete_receipt(
+        receipt,
+        issued_at=issued_at,
+        signing_key=signing_key,
+        content={"input_text": input_text} if isinstance(input_text, str) else {},
+    )
+
+
+def complete_receipt(
+    receipt: PolicyReceipt,
+    *,
+    issued_at: str,
+    signing_key: Optional[SigningKey] = None,
+    content: Optional[Mapping[str, str]] = None,
+) -> PolicyReceipt:
+    """Set a receipt's issue time, add keyed content digests and sign it.
+
+    This is the shared last step for service receipts: a surface builds its
+    unsigned, value-free receipt and passes the texts it may bind by digest.
+    With a signing key, each ``content`` entry becomes a keyed digest under
+    its name (see :func:`receipt_content_digest`) and the receipt is signed
+    with HMAC-SHA256. Without one, the receipt stays unsigned and carries no
+    content digest, because an unkeyed digest of short text can be reversed
+    by guessing. Digests named in ``content`` are always replaced, so a stale
+    digest never survives.
+
+    Args:
+        receipt: The unsigned receipt.
+        issued_at: ``YYYY-MM-DDTHH:MM:SSZ`` issue time.
+        signing_key: Active receipt key, or ``None`` for an unsigned receipt.
+        content: Digest names mapped to the text each digest covers, for
+            example ``{"input_text": text}``. The text is never stored.
+
+    Returns:
+        A new receipt; ``receipt`` is unchanged.
+    """
+
+    texts = dict(content or {})
+    digests = {
+        name: value for name, value in receipt.digests.items() if name not in texts
+    }
+    if signing_key is not None and signing_key.secret is not None:
+        for name, text in sorted(texts.items()):
+            if isinstance(text, str):
+                digests[name] = receipt_content_digest(signing_key.secret, name, text)
+    completed = replace(receipt, digests=digests, issued_at=issued_at, signature=None)
+    return _sign(completed, signing_key)
 
 
 def _sign(receipt: PolicyReceipt, signing_key: Optional[SigningKey]) -> PolicyReceipt:
@@ -324,10 +350,12 @@ __all__ = [
     "RECEIPT_SIGNING_KEY_ID_ENV_VAR",
     "RECEIPT_SIGNING_SECRET_ENV_VAR",
     "RECEIPT_SIGNING_SECRET_FILE_ENV_VAR",
+    "complete_receipt",
     "decision_receipt",
     "deidentification_receipt",
     "prefers_receipt",
     "receipt_content_digest",
     "receipt_issued_at",
     "receipt_signing_keyring_from_env",
+    "sign_decision_receipt",
 ]

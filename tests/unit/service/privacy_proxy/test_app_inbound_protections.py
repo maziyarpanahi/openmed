@@ -171,7 +171,7 @@ def _stream_content(text: str) -> str:
     return "".join(
         event["choices"][0]["delta"].get("content", "")
         for event in _stream_events(text)
-        if "choices" in event
+        if event.get("choices")
     )
 
 

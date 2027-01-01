@@ -43,7 +43,7 @@ from openmed.service.journey_workflows import (
 )
 from openmed.structured.decision import (
     DECISION_COMPATIBILITY_POLICY,
-    DECISION_SCHEMA_VERSION,
+    DECISION_RESULT_SCHEMA_VERSION,
     DEFAULT_CALIBRATION_ID,
     decision_request_schema,
     decision_result_schema,
@@ -1950,14 +1950,15 @@ def _decision_tool_spec() -> ToolSpec:
         idempotent_hint=True,
         network_egress=False,
         parameters=parameters,
-        output_schema=decision_result_schema(),
+        output_schema=decision_result_schema(allow_not_recorded=False),
     )
     for metadata_key in ("$id", "$schema", "title"):
         request_contract.pop(metadata_key, None)
     return replace(
         spec,
         input_schema=request_contract,
-        version=DECISION_SCHEMA_VERSION,
+        # The tool version follows its output: the receipted result document.
+        version=DECISION_RESULT_SCHEMA_VERSION,
     )
 
 

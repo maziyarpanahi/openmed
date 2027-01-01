@@ -2,11 +2,18 @@
 
 The proxy accepts the common ``/v1/chat/completions`` request shape, redacts
 text locally, and passes only the redacted JSON document to an injected
-transport. Tool-call identifiers are preserved while JSON-encoded arguments
-are redacted leaf by leaf and remain parseable. Placeholder mappings stay in
+transport.  Tool-call identifiers are preserved while JSON-encoded arguments
+are redacted leaf by leaf and remain parseable.  Placeholder mappings stay in
 the request call stack and are never included in transport metadata,
-responses, or logs. A second route without the ``/v1`` prefix is provided for
+responses, or logs.  A second route without the ``/v1`` prefix is provided for
 clients whose base URL already contains the version path.
+``POST /v1/responses`` accepts the OpenAI Responses shape through
+:mod:`openmed.service.privacy_proxy.responses_api`, ``POST /v1/embeddings``
+redacts embedding inputs through
+:mod:`openmed.service.privacy_proxy.embeddings_api`, ``POST /v1/decisions``
+screens OpenAI-compatible Decisions requests through
+:mod:`openmed.service.privacy_proxy.decisions`, and ``POST /v1/messages``
+accepts the Messages shape through :mod:`openmed.service.privacy_proxy.messages`.
 
 The factory applies the shared service inbound controls before a request body
 is parsed: a loopback-only trusted-host allowlist, opt-in API-key or JWT
@@ -14,10 +21,18 @@ authentication, and the operational request-byte bound.  Message count, total
 text characters and streaming duration are bounded before redaction or any
 transport call, with controlled ``privacy_proxy_*`` error codes.
 
+Every successful chat completion carries a value-free policy receipt (see
+:mod:`openmed.service.privacy_proxy.receipts`): a top-level
+``openmed_receipt`` object on JSON responses, and a final chunk with empty
+``choices`` immediately before ``data: [DONE]`` on streams. The
+``x-openmed-receipt-id`` header names the receipt. With a receipt signing key
+the receipt is signed and verifies offline with
+:func:`openmed.core.schemas.verify_policy_receipt`.
+
 Errors on a client-SDK route use the error shape that SDK parses: the OpenAI
-shape on the chat-completions routes and the Messages shape on
-``/v1/messages``.  Both carry the OpenMed reason under ``openmed_reason``,
-keep the status code, and never include request text.
+shape on the chat-completions, Responses, embeddings and Decisions routes and
+the Messages shape on ``/v1/messages``.  Both carry the OpenMed reason under
+``openmed_reason``, keep the status code, and never include request text.
 """
 
 from __future__ import annotations
@@ -31,12 +46,13 @@ from collections.abc import (
     AsyncIterable,
     AsyncIterator,
     Callable,
+    Iterable,
     Iterator,
     Mapping,
     Sequence,
 )
-from dataclasses import dataclass, field
-from typing import Any, Optional, cast
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -47,6 +63,10 @@ from openmed.core.errors import LegacyRootedError
 from openmed.guard.operational_limits import OperationalLimits
 
 from ..auth import ServiceAuth, ServiceAuthConfig
+from ..model_router.bindings import ModelRouteDenied, RoutedTransport
+from ..model_router.evidence import RouteEvidence
+from ..model_router.providers import ApiShape
+from ..model_router.routes import RouteSurface, RouteTable, request_task
 from ..privacy_gateway import (
     DEFAULT_PRIVACY_GATEWAY_MIN_CONFIDENCE,
     PrivacyGatewayError,
@@ -54,14 +74,17 @@ from ..privacy_gateway import (
     PrivacyGatewayTransportResponse,
     PrivacyTripwireViolation,
     coerce_gateway_entities,
+    entity_counts,
     redact_text,
     reidentify_placeholders,
     safety_sweep_tripwire,
     sha256_text,
 )
+from ..receipts import receipt_issued_at, receipt_signing_keyring_from_env
 from ..request_id import is_valid_request_id
 from ..request_limits import BoundedRequestBodyMiddleware
 from ..security_headers import ErrorEnvelopeTrustedHostMiddleware
+from ..signing_keys import SigningKey, SigningKeyError, SigningKeyResolver
 from .inbound import (
     InboundPlaceholderRestorer,
     InboundRestorationError,
@@ -72,6 +95,23 @@ from .outbound import (
     UnsupportedContentTypeError,
     _normalize_content_type,
 )
+from .receipts import (
+    PROXY_RECEIPT_ID_HEADER,
+    PROXY_RECEIPT_MEMBER,
+    ProxyRedactionSummary,
+    merge_entity_counts,
+    new_receipt_id,
+    proxy_policy_receipt,
+    receipt_stream_chunk,
+)
+from .routing import (
+    CHAT_COMPLETIONS_API_SHAPES,
+    MESSAGES_API_SHAPES,
+    PROXY_TASK,
+    injected_transport_binding,
+    proxy_route_binding,
+    proxy_route_context,
+)
 from .settings import (
     PrivacyProxyLimits,
     privacy_proxy_limits_from_env,
@@ -80,11 +120,17 @@ from .settings import (
     resolve_trusted_hosts,
 )
 
+if TYPE_CHECKING:
+    from ..resilience import ResilienceManager
+
 DEFAULT_MODEL = "openmed-local"
 DEFAULT_REDACTION_MODEL = "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1"
 CHAT_COMPLETIONS_PATH = "/v1/chat/completions"
 CHAT_COMPLETIONS_COMPATIBILITY_PATH = "/chat/completions"
 CHAT_COMPLETIONS_API = "chat.completions"
+RESPONSES_API = "responses"
+EMBEDDINGS_API = "embeddings"
+DECISIONS_API = "decisions"
 _MESSAGES_API = "messages"
 _ERROR_MESSAGE = "Privacy proxy request failed"
 _REASON_CODE_PATTERN = re.compile(r"[a-z][a-z0-9_]*")
@@ -104,6 +150,16 @@ _MESSAGES_ERROR_TYPES = {
     429: "rate_limit_error",
     504: "timeout_error",
 }
+# Paths of the API-shaped routes registered below, answered in the OpenAI
+# error shape like the chat-completions routes.
+_OPENAI_SHAPED_ROUTE_PATHS = (
+    "/v1/responses",
+    "/responses",
+    "/v1/embeddings",
+    "/embeddings",
+    "/v1/decisions",
+    "/decisions",
+)
 _REQUEST_ID_HEADER = "x-request-id"
 _PLACEHOLDER_PREFIX = "<<OPENMED_PHI_"
 _PLACEHOLDER_PATTERN = re.compile(r"<<OPENMED_PHI_[A-Z0-9_]+_[0-9A-F]{8}_[0-9]{6,}>>")
@@ -182,7 +238,13 @@ class _UnsupportedContentPartError(PrivacyProxyRequestError):
 
 
 class PrivacyProxyConfigurationError(PrivacyProxyError):
-    """Raised when no local transport has been injected."""
+    """Raised when no transport is configured or the model router denies a call.
+
+    The reason is ``missing_transport`` or the router's reason code, such as
+    ``no_route``. Also raised, with the reason ``receipt_key_unavailable``,
+    when a receipt signing keyring is configured but its active key cannot be
+    resolved.
+    """
 
     status_code = 503
     error_code = "privacy_proxy_not_configured"
@@ -238,7 +300,13 @@ class _MissingTransport:
 
 @dataclass(frozen=True)
 class RedactedChatRequest:
-    """Request-scoped redacted payload and in-memory restoration state."""
+    """Request-scoped redacted payload and in-memory restoration state.
+
+    ``receipt_id`` names the policy receipt the response will carry, and
+    ``entity_counts`` holds the redacted entities by category; both are
+    value-free. ``route`` holds the route decision once the request has been
+    routed, so the receipt can name the provider and route table.
+    """
 
     payload: Mapping[str, Any]
     request_id: str
@@ -247,6 +315,9 @@ class RedactedChatRequest:
     model: str
     stream: bool
     placeholder_map: Mapping[str, str] = field(repr=False)
+    receipt_id: str = field(default_factory=new_receipt_id)
+    entity_counts: Mapping[str, int] = field(default_factory=dict)
+    route: Optional[RouteEvidence] = None
     api: str = CHAT_COMPLETIONS_API
 
 
@@ -317,7 +388,37 @@ class _StreamState:
 
 
 class PrivacyProxy:
-    """Redact chat requests before an injected transport and restore locally."""
+    """Redact chat requests, route them, call the upstream and restore locally.
+
+    Every request is resolved to a model-router decision before any transport
+    is called. With ``route_table``, the decision picks the provider and its
+    transport from ``upstreams``. With only ``transport``, the injected
+    transport serves every task and model alias as the ``local_only`` provider
+    ``injected-transport``.
+
+    Args:
+        transport: Injected in-process transport. Mutually exclusive with
+            ``route_table``.
+        extractor: PHI extractor used to redact request text.
+        tripwire_extractor: Residual-PHI check run on redacted text.
+        policy: Privacy-gateway policy applied to detected entities.
+        redaction_model: Model name passed to the default extractor.
+        limits: Message, text and streaming bounds.
+        route_table: Model-router table that decides every request.
+        upstreams: Transport for each provider id in ``route_table``.
+        resilience: Optional resilience manager. With ``route_table``, its
+            circuit breakers decide fallback between a route's providers and
+            record every upstream call.
+        audit_sink: Optional audit chain or sink (for example
+            ``CoreAuditSink(chain)``) that receives one value-free
+            ``model_route.decision`` event for every routing decision,
+            including denials.
+
+    Raises:
+        ValueError: If ``transport`` and ``route_table`` are both set, or
+            ``upstreams`` or ``resilience`` is set without ``route_table``.
+        ModelProviderError: If ``upstreams`` names an undeclared provider.
+    """
 
     def __init__(
         self,
@@ -328,7 +429,30 @@ class PrivacyProxy:
         policy: Optional[PrivacyGatewayPolicy] = None,
         redaction_model: str = DEFAULT_REDACTION_MODEL,
         limits: Optional[PrivacyProxyLimits] = None,
+        route_table: Optional[RouteTable] = None,
+        upstreams: Optional[Mapping[str, ChatTransport]] = None,
+        resilience: Optional[ResilienceManager] = None,
+        receipt_id_factory: Callable[[], str] = new_receipt_id,
+        audit_sink: Any = None,
     ) -> None:
+        if route_table is not None and transport is not None:
+            raise ValueError("privacy proxy takes a transport or a route table")
+        if upstreams is not None and route_table is None:
+            raise ValueError("privacy proxy upstreams require a route table")
+        if resilience is not None and route_table is None:
+            raise ValueError("privacy proxy resilience requires a route table")
+        self.route_table = route_table
+        self.audit_sink = audit_sink
+        self._route_binding = (
+            proxy_route_binding(
+                route_table,
+                upstreams,
+                resilience=resilience,
+                audit_sink=audit_sink,
+            )
+            if route_table is not None
+            else None
+        )
         self.transport: ChatTransport = transport or _MissingTransport()
         self.extractor = extractor or _default_extractor
         self.tripwire_extractor = tripwire_extractor or safety_sweep_tripwire
@@ -337,11 +461,14 @@ class PrivacyProxy:
         )
         self.redaction_model = redaction_model
         self.limits = limits or PrivacyProxyLimits()
+        self.receipt_id_factory = receipt_id_factory
 
     @property
     def configured(self) -> bool:
-        """Return whether a transport other than the fail-closed default exists."""
-        return not isinstance(self.transport, _MissingTransport)
+        """Return whether a route table or a non-default transport exists."""
+        return self.route_table is not None or not isinstance(
+            self.transport, _MissingTransport
+        )
 
     def prepare(
         self,
@@ -366,6 +493,7 @@ class PrivacyProxy:
         _refuse_unsupported_content_parts(normalized["messages"])
         request_id = _stable_request_id(normalized, request_id_header)
         placeholder_map: dict[str, str] = {}
+        counts: dict[str, int] = {}
 
         def _redact(value: str, path: tuple[str, ...]) -> str:
             return self._redact_value(
@@ -373,6 +501,7 @@ class PrivacyProxy:
                 path=path,
                 request_id=request_id,
                 placeholder_map=placeholder_map,
+                counts=counts,
             )
 
         redacted_payload = _walk_json_strings(normalized, _redact)
@@ -386,20 +515,105 @@ class PrivacyProxy:
             model=model,
             stream=bool(normalized.get("stream", False)),
             placeholder_map=placeholder_map,
+            receipt_id=self.receipt_id_factory(),
+            entity_counts=dict(counts),
         )
+
+    def receipt_summary(self, prepared: RedactedChatRequest) -> ProxyRedactionSummary:
+        """Return the value-free redaction summary of a prepared request."""
+        return ProxyRedactionSummary(
+            receipt_id=prepared.receipt_id,
+            policy=self.policy,
+            redaction_model=self.redaction_model,
+            entity_counts=dict(prepared.entity_counts),
+            placeholder_count=len(prepared.placeholder_map),
+            route=prepared.route,
+        )
+
+    def route(
+        self,
+        prepared: RedactedChatRequest,
+        *,
+        transport: Optional[ChatTransport] = None,
+        task: Any = PROXY_TASK,
+        api_shapes: Iterable[ApiShape] = CHAT_COMPLETIONS_API_SHAPES,
+    ) -> RoutedTransport:
+        """Resolve one prepared request to a route decision and its transport.
+
+        :meth:`prepare` runs the outbound tripwire on every redacted text leaf
+        and refuses the request when it finds anything, so the decision is
+        resolved with ``tripwire_passed=True``. With an audit sink, the
+        decision is recorded before this method returns or raises; attach
+        ``routed.evidence`` to the request (``dataclasses.replace(prepared,
+        route=routed.evidence)``) so its receipt names the route.
+
+        Args:
+            prepared: The redacted request.
+            transport: Injected transport to use instead of ``self.transport``
+                when no route table is configured.
+            task: Task the request names, usually ``request_task("proxy",
+                headers)``; ``chat`` by default.
+            api_shapes: API shapes the route may call; an allowed provider
+                that speaks another shape is refused with
+                ``api_shape_unsupported``. ``openai_chat`` and
+                ``openmed_local`` by default; the Decisions route passes
+                ``openai_decisions``.
+
+        Returns:
+            The ``allow`` decision and the transport that serves it.
+
+        Raises:
+            PrivacyProxyConfigurationError: Before any transport call, with
+                ``missing_transport`` when nothing is configured, or with the
+                router's reason code (for example ``no_route``) when the
+                request is denied. The error carries no request content.
+        """
+        if self._route_binding is not None:
+            binding = self._route_binding
+        else:
+            active_transport = transport or self.transport
+            if isinstance(active_transport, _MissingTransport):
+                raise PrivacyProxyConfigurationError()
+            binding = injected_transport_binding(
+                active_transport, audit_sink=self.audit_sink
+            )
+        try:
+            return binding.select(
+                proxy_route_context(prepared.model, task=task, tripwire_passed=True),
+                api_shapes=api_shapes,
+                request_id=prepared.request_id,
+            )
+        except ModelRouteDenied as exc:
+            raise PrivacyProxyConfigurationError(reason_code=exc.reason_code) from None
 
     async def call(
         self,
         prepared: RedactedChatRequest,
         *,
         transport: Optional[ChatTransport] = None,
+        routed: Optional[RoutedTransport] = None,
     ) -> Any:
-        """Call the configured transport with only the redacted request."""
-        active_transport = transport or self.transport
-        if isinstance(active_transport, _MissingTransport):
-            raise PrivacyProxyConfigurationError()
+        """Call the routed transport with only the redacted request.
+
+        Args:
+            prepared: The redacted request.
+            transport: Injected transport, used when no route table is
+                configured.
+            routed: A decision already made by :meth:`route`; when omitted,
+                the request is routed here first.
+
+        Returns:
+            The transport result.
+
+        Raises:
+            PrivacyProxyConfigurationError: When routing refuses the request.
+            PrivacyProxyTransportError: When the transport fails.
+        """
+        if routed is None:
+            routed = self.route(prepared, transport=transport)
+        active_transport = routed.transport
         try:
-            result = _invoke_transport(active_transport, prepared)
+            result = routed.run(lambda: _invoke_transport(active_transport, prepared))
             if inspect.isawaitable(result):
                 result = await result
             return result
@@ -407,6 +621,80 @@ class PrivacyProxy:
             raise
         except Exception:
             raise PrivacyProxyTransportError() from None
+
+    def restore_completion(
+        self,
+        response: Any,
+        prepared: RedactedChatRequest,
+        *,
+        signing_key: Optional[SigningKey] = None,
+    ) -> dict[str, Any]:
+        """Restore a non-streaming transport response into OpenAI shape.
+
+        The result carries the request's policy receipt as a top-level
+        ``openmed_receipt`` object. With ``signing_key`` the receipt is signed
+        and binds keyed digests of the redacted request and the transport
+        response; without it the receipt is unsigned.
+
+        Args:
+            response: The transport response.
+            prepared: The prepared request.
+            signing_key: Active receipt signing key, if configured.
+
+        Returns:
+            An OpenAI-shaped ``chat.completion`` mapping.
+
+        Raises:
+            PrivacyProxyResponseError: If the response cannot be restored.
+        """
+        completion = self._restored_completion(response, prepared)
+        value = (
+            response.text
+            if isinstance(response, PrivacyGatewayTransportResponse)
+            else response
+        )
+        content = {"redacted_request": _canonical_json(prepared.payload)}
+        response_text = _response_digest_text(value)
+        if response_text is not None:
+            content["transport_response"] = response_text
+        receipt = proxy_policy_receipt(
+            self.receipt_summary(prepared),
+            restored_placeholders=len(_placeholder_tokens(value)),
+            stream=False,
+            issued_at=receipt_issued_at(time.time()),
+            signing_key=signing_key,
+            content=content,
+        )
+        completion[PROXY_RECEIPT_MEMBER] = receipt.to_dict()
+        return completion
+
+    def _restored_completion(
+        self,
+        response: Any,
+        prepared: RedactedChatRequest,
+    ) -> dict[str, Any]:
+        """Restore a non-streaming response without attaching a receipt."""
+        restored = self.restore_value(response, prepared)
+        if isinstance(restored, Mapping) and _has_choices(restored):
+            result = dict(restored)
+            result.pop(PROXY_RECEIPT_MEMBER, None)
+            result.setdefault("id", prepared.completion_id)
+            result.setdefault("object", "chat.completion")
+            result.setdefault("created", prepared.created)
+            result.setdefault("model", prepared.model)
+            return result
+        try:
+            content = _transport_content(restored)
+        except PrivacyProxyError:
+            raise
+        except Exception:
+            raise PrivacyProxyResponseError() from None
+        return _completion_response(
+            content,
+            completion_id=prepared.completion_id,
+            created=prepared.created,
+            model=prepared.model,
+        )
 
     def restore_value(self, response: Any, prepared: RedactedChatRequest) -> Any:
         """Restore placeholders in a non-streaming transport response tree."""
@@ -434,39 +722,35 @@ class PrivacyProxy:
         except Exception:
             raise PrivacyProxyResponseError() from None
 
-    def restore_completion(
-        self,
-        response: Any,
-        prepared: RedactedChatRequest,
-    ) -> dict[str, Any]:
-        """Restore a non-streaming transport response into OpenAI shape."""
-        restored = self.restore_value(response, prepared)
-        if isinstance(restored, Mapping) and _has_choices(restored):
-            result = dict(restored)
-            result.setdefault("id", prepared.completion_id)
-            result.setdefault("object", "chat.completion")
-            result.setdefault("created", prepared.created)
-            result.setdefault("model", prepared.model)
-            return result
-        try:
-            content = _transport_content(restored)
-        except PrivacyProxyError:
-            raise
-        except Exception:
-            raise PrivacyProxyResponseError() from None
-        return _completion_response(
-            content,
-            completion_id=prepared.completion_id,
-            created=prepared.created,
-            model=prepared.model,
-        )
-
     async def stream_events(
         self,
         response: Any,
         prepared: RedactedChatRequest,
+        *,
+        signing_key: Optional[SigningKey] = None,
     ) -> AsyncIterable[dict[str, Any] | object]:
-        """Yield restored OpenAI-compatible chunks and a final ``[DONE]`` marker."""
+        """Yield restored OpenAI-compatible chunks and a final ``[DONE]`` marker.
+
+        The last chunk before ``[DONE]`` carries the request's policy receipt
+        under ``openmed_receipt`` with an empty ``choices`` list. It is sent
+        exactly once, also when the transport ends without a finish reason.
+        ``[DONE]`` markers from the transport are not forwarded early: the
+        proxy sends a single one after the receipt. A stream that fails sends
+        an error event instead, with no receipt and no ``[DONE]``.
+
+        Args:
+            response: The transport response or chunk iterable.
+            prepared: The prepared request.
+            signing_key: Active receipt signing key, if configured; it signs
+                the receipt and binds a keyed digest of the redacted request.
+
+        Yields:
+            Chunk mappings, then the ``[DONE]`` sentinel.
+
+        Raises:
+            PrivacyProxyResponseError: If a chunk cannot be restored.
+            PrivacyProxyTimeoutError: If the stream bound passes.
+        """
         state = _StreamState(prepared)
         try:
             async for item in _bounded_items(
@@ -475,12 +759,11 @@ class PrivacyProxy:
             ):
                 for event in _stream_item_events(item, state):
                     if event is _DONE:
-                        state.done_sent = True
-                    else:
-                        state.emitted = True
-                        if _event_finishes(cast(dict[str, Any], event)):
-                            state.finish_sent = True
-                    yield event
+                        continue
+                    state.emitted = True
+                    if _event_finishes(cast(dict[str, Any], event)):
+                        state.finish_sent = True
+                    yield _without_receipt_member(cast(dict[str, Any], event))
 
             tail = state.raw_restorer.finish()
             if tail:
@@ -492,9 +775,22 @@ class PrivacyProxy:
             if not state.finish_sent:
                 state.finish_sent = True
                 yield _finish_stream_chunk(state)
-            if not state.done_sent:
-                state.done_sent = True
-                yield _DONE
+            receipt = proxy_policy_receipt(
+                self.receipt_summary(prepared),
+                restored_placeholders=len(state.seen_placeholders),
+                stream=True,
+                issued_at=receipt_issued_at(time.time()),
+                signing_key=signing_key,
+                content={"redacted_request": _canonical_json(prepared.payload)},
+            )
+            yield receipt_stream_chunk(
+                receipt,
+                completion_id=prepared.completion_id,
+                created=prepared.created,
+                model=prepared.model,
+            )
+            state.done_sent = True
+            yield _DONE
         except PrivacyProxyError:
             raise
         except Exception:
@@ -507,6 +803,7 @@ class PrivacyProxy:
         path: tuple[str, ...],
         request_id: str,
         placeholder_map: dict[str, str],
+        counts: Optional[dict[str, int]] = None,
     ) -> str:
         """Redact one text leaf and merge its mapping into this request."""
         if not text:
@@ -555,6 +852,10 @@ class PrivacyProxy:
             if placeholder in placeholder_map:
                 raise PrivacyProxyRedactionError(reason_code="placeholder_collision")
             placeholder_map[placeholder] = original
+        if counts is not None:
+            merged = merge_entity_counts(counts, entity_counts(entities))
+            counts.clear()
+            counts.update(merged)
         return session.redacted_text
 
 
@@ -569,6 +870,11 @@ def create_app(
     operational_limits: Optional[OperationalLimits] = None,
     limits: Optional[PrivacyProxyLimits] = None,
     auth_config: Optional[ServiceAuthConfig] = None,
+    route_table: Optional[RouteTable] = None,
+    upstreams: Optional[Mapping[str, ChatTransport]] = None,
+    resilience: Optional[ResilienceManager] = None,
+    receipt_signing_keyring: Optional[SigningKeyResolver] = None,
+    audit_sink: Any = None,
 ) -> FastAPI:
     """Create an import-safe local privacy-proxy FastAPI application.
 
@@ -576,7 +882,19 @@ def create_app(
     be synchronous or asynchronous.  For streaming requests it may return a
     synchronous or asynchronous iterable of text chunks or OpenAI-style
     response chunks.  Omitting it leaves the app healthy but makes completion
-    requests fail closed without attempting any network call.
+    requests fail closed without attempting any network call.  A transport
+    that accepts a ``metadata`` keyword finds the API shape of the request in
+    ``metadata["api"]``: ``chat.completions``, ``responses``, ``embeddings``
+    or ``decisions``.
+
+    Every completion request is resolved to a model-router decision on the
+    ``proxy`` surface before any transport is called.  With ``route_table``,
+    the decision picks the provider and its transport from ``upstreams``; a
+    denied request returns ``503 privacy_proxy_not_configured`` with the
+    router's reason code and calls nothing.  The task comes from the
+    ``x-openmed-task`` header, ``chat`` when it is absent.  With only
+    ``transport``, the transport serves every task and model alias as the
+    ``local_only`` provider ``injected-transport``.
 
     Untrusted ``Host`` headers, missing or invalid credentials (when auth is
     enabled) and oversized bodies are rejected in that order, before the body
@@ -597,13 +915,28 @@ def create_app(
             ``OPENMED_PRIVACY_PROXY_MAX_*`` settings.
         auth_config: Authentication settings. Defaults to the shared
             ``OPENMED_SERVICE_AUTH_*`` settings, which are off unless enabled.
+        route_table: Model-router table that decides every request. Mutually
+            exclusive with ``transport``.
+        upstreams: Transport for each provider id in ``route_table``.
+        resilience: Optional resilience manager whose circuit breakers decide
+            fallback between a route's providers and record every upstream
+            call. Requires ``route_table``.
+        receipt_signing_keyring: Keyring whose active key signs response
+            receipts. Defaults to the shared
+            ``OPENMED_SERVICE_RECEIPT_SIGNING_*`` settings; without either,
+            receipts are unsigned.
+        audit_sink: Optional audit chain or sink that receives one
+            value-free ``model_route.decision`` event per routing decision,
+            including denials. Each receipt then names the event's entry hash.
 
     Returns:
         The configured FastAPI application.
 
     Raises:
-        ValueError: If a security setting is invalid. Messages name the
-            setting and never echo its value.
+        ValueError: If a security setting is invalid, or if ``transport`` and
+            ``route_table`` are both set. Messages name the setting and never
+            echo its value.
+        ModelProviderError: If ``upstreams`` names an undeclared provider.
     """
     hosts = resolve_trusted_hosts(trusted_hosts)
     request_limits = operational_limits or privacy_proxy_request_limits_from_env()
@@ -623,9 +956,18 @@ def create_app(
         policy=policy,
         redaction_model=redaction_model,
         limits=limits or privacy_proxy_limits_from_env(),
+        route_table=route_table,
+        upstreams=upstreams,
+        resilience=resilience,
+        audit_sink=audit_sink,
     )
     fastapi_app.state.privacy_proxy = proxy
     fastapi_app.state.privacy_proxy_transport = transport
+    fastapi_app.state.receipt_signing = (
+        receipt_signing_keyring
+        if receipt_signing_keyring is not None
+        else receipt_signing_keyring_from_env()
+    )
     fastapi_app.state.trusted_hosts = hosts
     fastapi_app.state.operational_limits = request_limits
     fastapi_app.state.auth = auth
@@ -657,6 +999,7 @@ def create_app(
             CHAT_COMPLETIONS_COMPATIBILITY_PATH: CHAT_COMPLETIONS_API,
             _MESSAGES_V1: _MESSAGES_API,
             _MESSAGES_ALIAS: _MESSAGES_API,
+            **dict.fromkeys(_OPENAI_SHAPED_ROUTE_PATHS, CHAT_COMPLETIONS_API),
         },
     )
 
@@ -670,7 +1013,8 @@ def create_app(
                 "privacy_proxy_transport",
                 None,
             )
-            is not None,
+            is not None
+            or proxy.route_table is not None,
         }
 
     async def chat_completions(request: Request) -> Any:
@@ -682,32 +1026,44 @@ def create_app(
                 "privacy_proxy_transport",
                 active_proxy.transport,
             )
-            if active_transport is None:
+            if active_transport is None and active_proxy.route_table is None:
                 raise PrivacyProxyConfigurationError()
             prepared = active_proxy.prepare(
                 payload,
                 request_id_header=request.headers.get(_REQUEST_ID_HEADER),
             )
-            result = await active_proxy.call(
+            # Resolve the receipt key before any transport call, so an
+            # unusable keyring fails closed without sending the request.
+            signing_key = _receipt_signing_key(request.app.state)
+            routed = active_proxy.route(
                 prepared,
                 transport=active_transport,
+                task=request_task(RouteSurface.PROXY, request.headers),
             )
+            prepared = replace(prepared, route=routed.evidence)
+            result = await active_proxy.call(prepared, routed=routed)
             if prepared.stream:
                 return StreamingResponse(
-                    _stream_body(active_proxy, result, prepared),
+                    _stream_body(active_proxy, result, prepared, signing_key),
                     media_type="text/event-stream",
                     headers={
                         "cache-control": "no-cache",
                         "x-privacy-proxy": "local",
                         "x-request-id": prepared.request_id,
+                        PROXY_RECEIPT_ID_HEADER: prepared.receipt_id,
                     },
                 )
-            response = active_proxy.restore_completion(result, prepared)
+            response = active_proxy.restore_completion(
+                result,
+                prepared,
+                signing_key=signing_key,
+            )
             return JSONResponse(
                 response,
                 headers={
                     "x-privacy-proxy": "local",
                     "x-request-id": prepared.request_id,
+                    PROXY_RECEIPT_ID_HEADER: prepared.receipt_id,
                 },
             )
         except PrivacyProxyError as exc:
@@ -729,6 +1085,63 @@ def create_app(
         include_in_schema=False,
     )
 
+    # Deferred: the route modules below build on this module's helpers.
+    from .decisions import (
+        DECISIONS_COMPATIBILITY_PATH,
+        DECISIONS_PATH,
+        decisions_endpoint,
+    )
+    from .embeddings_api import (
+        EMBEDDINGS_COMPATIBILITY_PATH,
+        EMBEDDINGS_PATH,
+        embeddings_endpoint,
+    )
+    from .responses_api import (
+        RESPONSES_COMPATIBILITY_PATH,
+        RESPONSES_PATH,
+        responses_endpoint,
+    )
+
+    fastapi_app.add_api_route(
+        RESPONSES_PATH,
+        responses_endpoint,
+        methods=["POST"],
+        name="responses_v1",
+    )
+    fastapi_app.add_api_route(
+        RESPONSES_COMPATIBILITY_PATH,
+        responses_endpoint,
+        methods=["POST"],
+        name="responses_compatibility",
+        include_in_schema=False,
+    )
+    fastapi_app.add_api_route(
+        EMBEDDINGS_PATH,
+        embeddings_endpoint,
+        methods=["POST"],
+        name="embeddings_v1",
+    )
+    fastapi_app.add_api_route(
+        EMBEDDINGS_COMPATIBILITY_PATH,
+        embeddings_endpoint,
+        methods=["POST"],
+        name="embeddings_compatibility",
+        include_in_schema=False,
+    )
+    fastapi_app.add_api_route(
+        DECISIONS_PATH,
+        decisions_endpoint,
+        methods=["POST"],
+        name="decisions_v1",
+    )
+    fastapi_app.add_api_route(
+        DECISIONS_COMPATIBILITY_PATH,
+        decisions_endpoint,
+        methods=["POST"],
+        name="decisions_compatibility",
+        include_in_schema=False,
+    )
+
     from .messages import (
         MESSAGES_COMPATIBILITY_PATH,
         MESSAGES_PATH,
@@ -745,7 +1158,7 @@ def create_app(
                 "privacy_proxy_transport",
                 active_proxy.transport,
             )
-            if active_transport is None:
+            if active_transport is None and active_proxy.route_table is None:
                 raise PrivacyProxyConfigurationError()
             prepared = prepare_messages_request(
                 active_proxy,
@@ -754,7 +1167,16 @@ def create_app(
                     payload, request.headers.get(_REQUEST_ID_HEADER)
                 ),
             )
-            result = await active_proxy.call(prepared, transport=active_transport)
+            # Routed like the other API shapes: a route-table provider must
+            # speak the Messages API, or be the in-process transport.
+            routed = active_proxy.route(
+                prepared,
+                transport=active_transport,
+                task=request_task(RouteSurface.PROXY, request.headers),
+                api_shapes=MESSAGES_API_SHAPES,
+            )
+            prepared = replace(prepared, route=routed.evidence)
+            result = await active_proxy.call(prepared, routed=routed)
             restored = active_proxy.restore_value(result, prepared)
             return JSONResponse(
                 messages_response(restored, prepared),
@@ -812,6 +1234,62 @@ async def _bounded_items(
             await aclose()
 
 
+def _receipt_signing_key(app_state: Any) -> Optional[SigningKey]:
+    """Return the active receipt signing key, or ``None`` when unconfigured."""
+    resolver = getattr(app_state, "receipt_signing", None)
+    if resolver is None:
+        return None
+    try:
+        return resolver.current().signing_key()
+    except SigningKeyError:
+        raise PrivacyProxyConfigurationError(
+            reason_code="receipt_key_unavailable"
+        ) from None
+
+
+def _configured_transport(
+    request: Request, proxy: PrivacyProxy
+) -> Optional[ChatTransport]:
+    """Return the injected transport, refusing a proxy with nothing configured.
+
+    Raises:
+        PrivacyProxyConfigurationError: With ``missing_transport`` when neither
+            a transport nor a route table is configured, before the request
+            body is redacted or any transport is called.
+    """
+    transport = getattr(request.app.state, "privacy_proxy_transport", None)
+    if transport is None and proxy.route_table is None:
+        raise PrivacyProxyConfigurationError()
+    return transport
+
+
+def _route_prepared(
+    request: Request,
+    proxy: PrivacyProxy,
+    prepared: RedactedChatRequest,
+    transport: Optional[ChatTransport],
+) -> tuple[RedactedChatRequest, RoutedTransport]:
+    """Route a prepared request and attach the decision for its receipt.
+
+    The task comes from the ``x-openmed-task`` header (``chat`` without it).
+    With an audit sink, the decision is recorded before this returns or
+    raises.
+
+    Returns:
+        The request with its ``route`` evidence, and the routed transport.
+
+    Raises:
+        PrivacyProxyConfigurationError: With the router's reason code when
+            the request is denied; nothing is sent.
+    """
+    routed = proxy.route(
+        prepared,
+        transport=transport,
+        task=request_task(RouteSurface.PROXY, request.headers),
+    )
+    return replace(prepared, route=routed.evidence), routed
+
+
 async def _read_json_payload(request: Request) -> Mapping[str, Any]:
     """Return the JSON object body or raise a coded media-type/JSON error."""
     content_types = request.headers.getlist("content-type")
@@ -834,10 +1312,15 @@ async def _stream_body(
     proxy: PrivacyProxy,
     response: Any,
     prepared: RedactedChatRequest,
+    signing_key: Optional[SigningKey] = None,
 ) -> AsyncIterable[bytes]:
     """Encode restored response chunks as server-sent events."""
     try:
-        async for event in proxy.stream_events(response, prepared):
+        async for event in proxy.stream_events(
+            response,
+            prepared,
+            signing_key=signing_key,
+        ):
             if event is _DONE:
                 yield b"data: [DONE]\n\n"
             else:
@@ -881,6 +1364,11 @@ def _enforce_request_limits(
     """Reject oversized work before any extractor or transport call."""
     if len(payload["messages"]) > limits.max_messages:
         raise PrivacyProxyLimitError(reason_code="message_count_exceeded")
+    _enforce_text_limit(payload, limits)
+
+
+def _enforce_text_limit(payload: Any, limits: PrivacyProxyLimits) -> None:
+    """Reject a payload whose redactable text exceeds ``max_text_chars``."""
     # Count the same string leaves that ``_walk_json_strings`` redacts, without
     # recursion so deeply nested payloads cannot exhaust the stack here.
     total = 0
@@ -1286,6 +1774,45 @@ def _has_choices(response: Mapping[str, Any]) -> bool:
     return isinstance(response.get("choices"), list)
 
 
+def _without_receipt_member(event: dict[str, Any]) -> dict[str, Any]:
+    """Drop a transport-supplied receipt member; only the proxy issues one."""
+    if PROXY_RECEIPT_MEMBER in event:
+        event = dict(event)
+        event.pop(PROXY_RECEIPT_MEMBER, None)
+    return event
+
+
+def _placeholder_tokens(value: Any) -> set[str]:
+    """Return the distinct placeholder tokens in a response tree."""
+    tokens: set[str] = set()
+    pending: list[Any] = [value]
+    while pending:
+        current = pending.pop()
+        if isinstance(current, bytes):
+            current = current.decode("utf-8", errors="replace")
+        if isinstance(current, str):
+            tokens.update(_PLACEHOLDER_PATTERN.findall(current))
+        elif isinstance(current, Mapping):
+            for key, child in current.items():
+                pending.append(key)
+                pending.append(child)
+        elif isinstance(current, (list, tuple)):
+            pending.extend(current)
+    return tokens
+
+
+def _response_digest_text(value: Any) -> Optional[str]:
+    """Return the text a receipt binds for a transport response, if any."""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    if isinstance(value, str):
+        return value
+    try:
+        return _canonical_json(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _stream_item_events(
     item: Any, state: _StreamState
 ) -> list[dict[str, Any] | object]:
@@ -1668,8 +2195,13 @@ __all__ = [
     "CHAT_COMPLETIONS_API",
     "CHAT_COMPLETIONS_COMPATIBILITY_PATH",
     "CHAT_COMPLETIONS_PATH",
+    "DECISIONS_API",
     "DEFAULT_MODEL",
     "DEFAULT_REDACTION_MODEL",
+    "PROXY_RECEIPT_ID_HEADER",
+    "PROXY_RECEIPT_MEMBER",
+    "EMBEDDINGS_API",
+    "RESPONSES_API",
     "PrivacyProxy",
     "PrivacyProxyConfigurationError",
     "PrivacyProxyError",

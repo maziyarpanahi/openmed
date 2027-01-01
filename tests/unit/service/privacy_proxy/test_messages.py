@@ -308,3 +308,72 @@ def test_messages_routes_require_auth_even_when_deny_by_default_is_off(
 
     assert response.status_code == 401
     assert transport.calls == []
+
+
+def _messages_route_table(api_shape: str) -> Any:
+    from openmed.service.model_router import RouteTable
+
+    return RouteTable.from_mapping(
+        {
+            "providers": [
+                {
+                    "provider_id": "lab-provider",
+                    "api_shape": api_shape,
+                    "egress_class": "loopback",
+                    "endpoint": "http://127.0.0.1:9131/v1/messages",
+                }
+            ],
+            "routes": [
+                {
+                    "route_id": "lab-messages",
+                    "surface": "proxy",
+                    "tasks": ["chat"],
+                    "models": ["lab-model"],
+                    "providers": ["lab-provider"],
+                    "data_class": "redacted_text",
+                }
+            ],
+        }
+    )
+
+
+def test_messages_route_through_the_model_router_by_api_shape() -> None:
+    from openmed.compliance.audit_chain import CoreAuditSink
+
+    sent: list[Any] = []
+
+    def provider(payload: Any, **kwargs: Any) -> dict[str, Any]:
+        sent.append(kwargs.get("metadata", {}).get("api"))
+        return {
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "text", "text": "ok"}],
+        }
+
+    body = {
+        "model": "lab-model",
+        "max_tokens": 16,
+        "messages": [{"role": "user", "content": "Synthetic text."}],
+    }
+    results = {}
+    for api_shape in ("messages", "openai_chat"):
+        sink = CoreAuditSink()
+        app = create_app(
+            route_table=_messages_route_table(api_shape),
+            upstreams={"lab-provider": provider},
+            extractor=lambda *_args, **_kwargs: [],
+            tripwire_extractor=lambda *_args, **_kwargs: [],
+            audit_sink=sink,
+        )
+        with TestClient(app, base_url="http://127.0.0.1") as client:
+            results[api_shape] = (client.post("/v1/messages", json=body), sink)
+
+    allowed, allowed_sink = results["messages"]
+    assert allowed.status_code == 200, allowed.text
+    assert sent == ["messages"]
+    assert allowed_sink.records[0].payload["provider_id"] == "lab-provider"
+    refused, refused_sink = results["openai_chat"]
+    assert refused.status_code == 503
+    assert refused.json()["error"]["openmed_reason"] == "api_shape_unsupported"
+    assert refused_sink.records[0].payload["refusal_code"] == "api_shape_unsupported"
+    assert sent == ["messages"]

@@ -166,6 +166,10 @@ promoting the new version.
 
 ## Planned 5.0 changes
 
+The [4.x to 5.0 migration guide](migration/4.3-to-5.0.md) has one section per
+5.0 break, with before and after examples and the matching `openmed migrate`
+rule or codemod.
+
 The [removals ledger](migration/5.0-removals.json) tracks the warning status and
 replacement for each planned change. Run
 `python scripts/release/check_removals_ledger.py` from the repository root to
@@ -180,13 +184,18 @@ as a list. See the [4.3 migration entry](migration/4.2-to-4.3.md#free-form-span-
 
 ### Audit chain
 
-Direct construction of `HashChainAuditLog` is deprecated in 4.3 for removal
-in 5.0. Pass `CoreAuditSink(chain)` from `openmed.compliance` to
+Direct construction of `HashChainAuditLog` is deprecated in 4.3 and removed
+in 5.0, where `CoreAuditSink` records each compliance event as a value-free
+entry of the core chain (see [Audit chain](migration/4.3-to-5.0.md#audit-chain)).
+Pass `CoreAuditSink(chain)` from `openmed.compliance` to
 `assemble_dsar_package(..., audit_sink=sink)` or `Part11AuditEmitter(audit_sink=sink)`,
 where `chain` is an `openmed.core.audit_chain.AuditChain`. The core ledger
-holds only commitments. Existing Part 11 exports keep their wire format.
+holds only commitments. In 5.0 Part 11 records are `part11.audit` events on
+that chain and exports are version 2; a 4.x version 1 Part 11 export is
+re-anchored with `openmed migrate audit-chain` (see
+[Part 11 and DSAR](migration/4.3-to-5.0.md#audit-chain-part11-dsar)).
 Persist the core chain separately with `chain.write(path)` for independent
-verification with `openmed audit verify`.
+verification with `openmed audit verify-chain`.
 
 ### Policy receipts
 

@@ -90,7 +90,6 @@ from .audit_chain import (
     AuditRecord,
     AuditSink,
     CoreAuditSink,
-    HashChainAuditLog,
 )
 from .audit_envelope import (
     AUDIT_ENVELOPE_MAX_BYTES,
@@ -443,7 +442,6 @@ __all__ = [
     "AuditRecord",
     "AuditSink",
     "CoreAuditSink",
-    "HashChainAuditLog",
     "DEFAULT_DATA_USE_POLICY",
     "DEFAULT_DENIED_ACTIONS",
     "DataUseAction",

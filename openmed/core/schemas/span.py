@@ -41,6 +41,7 @@ SCHEMA_NAMES = (
     "error_code_registry",
     "evidence_ref",
     "policy_receipt",
+    "model_route_table",
 )
 _SCHEMA_ALIASES: dict[str, str] = {
     # ``audit`` stays the bundled name; ``audit_event`` is the unambiguous

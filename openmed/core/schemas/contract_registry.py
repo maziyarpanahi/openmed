@@ -93,7 +93,10 @@ _PYTHON_SOURCE_RE = re.compile(
     r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_]*$"
 )
 _FILE_SOURCE_RE = re.compile(r"^openmed(?:/[A-Za-z0-9_.-]+)+\.schema\.json$")
-_BUILTIN_REGISTRATIONS: tuple[str, ...] = ("openmed.training.private_training_schemas",)
+_BUILTIN_REGISTRATIONS: tuple[str, ...] = (
+    "openmed.training.private_training_schemas",
+    "openmed.service.model_router.schema",
+)
 
 
 class SchemaContractError(ConfigurationError):
@@ -470,7 +473,8 @@ def default_schema_contract_registry() -> SchemaContractRegistry:
     Built-in modules are imported on first use and each module's
     ``register_schema_contracts(registry)`` adds its contracts. Today the
     built-ins are the private-training catalog
-    (``openmed.training.private_training_schemas``).
+    (``openmed.training.private_training_schemas``) and the model route-table
+    file format (``openmed.service.model_router.schema``).
 
     Returns:
         The shared registry.

@@ -1,5 +1,10 @@
 # Checking stored records with `openmed migrate`
 
+`openmed migrate` checks stored records against the
+[record migration registry](../api/record-migrations.md) and re-anchors
+pre-5.0 audit chains on the unified audit chain (see
+[`openmed migrate audit-chain`](#re-anchoring-a-pre-50-audit-chain-with-openmed-migrate-audit-chain)).
+
 `openmed migrate check` tells you whether one stored OpenMed record (a review
 packet, a decision result, a budget ledger snapshot or any other family in the
 [record migration registry](../api/record-migrations.md)) is current, and what
@@ -34,6 +39,21 @@ dry run: no file was written
 ```
 
 A current record prints `migrate check: current (<schema id> <version>)`.
+
+A step that cannot carry every value forward is reported as lossy. A decision
+result written by OpenMed 4.x, for example, has no policy receipt and none can
+be issued for a past decision, so its step to the 5.0 result document adds a
+`{"status": "not_recorded", "receipt_type": "decision"}` marker:
+
+```text
+migrate check: migratable (decision_result 1.2.0 -> 2.0.0, lossy)
+  added: /receipt
+  moved: none
+  changed: /schema_version
+  dropped: none
+  step: 1.2.0 -> 2.0.0 (lossy)
+dry run: no file was written
+```
 
 With `--json`, the [result envelope](result-envelope.md) `data` object holds
 `status` (`current` or `migratable`), `schema_id`, `source_version`,
@@ -117,3 +137,58 @@ The walk is bounded and never leaves the directory:
 
 The command exits `0` once the walk completes, whatever the outcome counts, and
 `2` when the directory cannot be read or a limit stops the run.
+
+## Re-anchoring a pre-5.0 audit chain with `openmed migrate audit-chain`
+
+OpenMed 5.0 records compliance, Part 11, privacy-gateway and re-identification
+events in the core [tamper-evident audit chain](../security/tamper-evident-audit-log.md).
+A 4.x compliance chain payload or a version 1 Part 11 export cannot be
+extended, and rewriting it would destroy its tamper evidence. This command
+starts a new unified chain that anchors it:
+
+```bash
+openmed migrate audit-chain stored/legacy-chain.json --output stored/audit-chain.json
+openmed migrate audit-chain stored/part11-audit-trail.json --output stored/audit-chain.json --json
+openmed audit verify-chain stored/audit-chain.json --legacy stored/legacy-chain.json
+```
+
+The command accepts a 4.x compliance payload (`{"genesis_hash": ...,
+"records": [...]}`), a version 1 `openmed.part11-audit-trail` export, or a
+report-only core chain (versions 1 and 2, which also keep working in 5.0
+without migration). It:
+
+1. Verifies the legacy document and refuses a broken one, naming the
+   verification code and the sequence number at which it failed.
+2. Writes `--output` as a new version 3 chain whose first entry is an
+   `audit_chain.anchor` event: the legacy format and version, entry count,
+   genesis and head hashes, the Part 11 trail hash when present, and the
+   `sha256:` digest of the legacy file's exact bytes.
+3. Leaves the legacy file untouched. It is opened read-only, and an existing
+   `--output` file is never overwritten.
+
+```text
+migrate audit-chain: anchored openmed.compliance.audit (2 entries)
+  legacy head: sha256:...
+  legacy document: sha256:...
+  new chain head: sha256:... (version 3)
+the legacy file was not modified
+```
+
+With `--json`, the [result envelope](result-envelope.md) `data` object holds
+`status: "anchored"`, `legacy_format`, `legacy_version`, `legacy_entry_count`,
+`legacy_head_hash`, `legacy_document_hash`, `chain_version`,
+`chain_head_hash`, `legacy_modified: false` and `written: true`. File paths and
+record values never appear in the output or in error messages.
+
+Keep the legacy file next to the new chain. `openmed audit verify-chain
+NEW --legacy LEGACY` verifies both and checks every anchor field against the
+legacy file, so a later edit, replacement or reformatting of the legacy file
+fails with code `head_mismatch`.
+
+| Exit code | When |
+| ---: | --- |
+| 0 | The legacy chain verified and the new chain was written. |
+| 1 | The legacy chain failed verification (`legacy_chain_unverified`) or the new chain could not be written (`output_write_failed`). Nothing is written on failure. |
+| 2 | The file could not be read (`record_unreadable`, `record_too_large`), is not UTF-8 JSON (`legacy_chain_unreadable`), is not a pre-5.0 audit chain (`legacy_chain_unrecognized`), or `--output` already exists (`output_exists`). |
+
+The legacy file may be at most 256 MiB.

@@ -23,6 +23,7 @@ from openmed.mcp.tool_registry import (
     validate_registered_tool_output,
     validate_registered_workflow_artifact,
 )
+from openmed.service.model_router.bindings import ModelRouteDenied
 
 WorkflowStepExecutor = Callable[..., Any]
 StringDeidentifier = Callable[[str], str]
@@ -322,7 +323,10 @@ def execute_clinical_pipeline(
     The full stage list, handler availability, options, canonical input spans,
     and privacy-gateway requirement are preflighted before any stage runs.
     External-LLM-capable stages never receive source text and cannot execute
-    directly when external routing is enabled.
+    directly when external routing is enabled. When the model router denies an
+    external stage, the pipeline fails with ``model_route_denied``, the
+    router's reason code, provider id and egress class, and keeps the
+    artifacts of the stages that ran.
 
     Args:
         stages: Declarative clinical stages in canonical relative order.
@@ -414,6 +418,19 @@ def execute_clinical_pipeline(
             )
             artifact = artifact.advance(stage, output)
             trace.append({"stage": stage, "status": "completed"})
+        except ModelRouteDenied as exc:
+            return _clinical_pipeline_payload(
+                status="failed",
+                stages=normalized_stages,
+                artifacts=artifact.artifacts,
+                error=_clinical_execution_error(
+                    code="model_route_denied",
+                    message="The model router denied the external clinical stage.",
+                    stage=stage,
+                    details=exc.to_safe_details(),
+                ),
+                trace=trace,
+            )
         except Exception as exc:
             return _clinical_pipeline_payload(
                 status="failed",

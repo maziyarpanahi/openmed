@@ -386,3 +386,65 @@ def test_non_sdk_routes_and_success_bodies_are_untouched() -> None:
 )
 def test_only_the_shared_envelope_is_reshaped(body: bytes) -> None:
     assert app_module._reshape_service_error(body, 400, "messages") is None
+
+
+API_SHAPED_PATHS = (
+    "/v1/responses",
+    "/responses",
+    "/v1/embeddings",
+    "/embeddings",
+    "/v1/decisions",
+    "/decisions",
+)
+
+
+def test_api_shaped_route_paths_match_the_registered_routes() -> None:
+    from openmed.service.privacy_proxy import decisions, embeddings_api, responses_api
+
+    registered = {
+        responses_api.RESPONSES_PATH,
+        responses_api.RESPONSES_COMPATIBILITY_PATH,
+        embeddings_api.EMBEDDINGS_PATH,
+        embeddings_api.EMBEDDINGS_COMPATIBILITY_PATH,
+        decisions.DECISIONS_PATH,
+        decisions.DECISIONS_COMPATIBILITY_PATH,
+    }
+    assert set(app_module._OPENAI_SHAPED_ROUTE_PATHS) == registered
+    assert set(API_SHAPED_PATHS) == registered
+
+
+@pytest.mark.parametrize("path", API_SHAPED_PATHS)
+def test_pre_route_rejections_on_api_shaped_routes_use_the_openai_shape(
+    path: str,
+) -> None:
+    limits = OperationalLimits(max_request_bytes=64)
+    with _client(auth_config=_auth()) as client:
+        unauthenticated = client.post(path, json=_chat())
+        rebound = client.post(
+            path,
+            json=_chat(),
+            headers={"host": "rebound.attacker.example.test"},
+        )
+    with _client(operational_limits=limits) as client:
+        oversized = client.post(path, json=_chat())
+
+    assert unauthenticated.status_code == 401
+    assert _openai_error(unauthenticated)["code"] == "authentication_required"
+    assert "www-authenticate" in unauthenticated.headers
+    assert rebound.status_code == 400
+    assert _openai_error(rebound)["code"] == "bad_request"
+    assert oversized.status_code == 413
+    assert _openai_error(oversized)["type"] == "invalid_request_error"
+    for response in (unauthenticated, rebound, oversized):
+        _assert_value_free(response)
+
+
+@pytest.mark.parametrize("path", API_SHAPED_PATHS)
+def test_refused_api_shaped_request_returns_openai_shape(path: str) -> None:
+    with _client() as client:
+        response = client.post(path, json={"model": "", SENTINEL: SYNTHETIC_NAME})
+
+    assert response.status_code in {400, 503}
+    error = _openai_error(response)
+    assert error["openmed_reason"] == error["details"]["reason"]
+    _assert_value_free(response)

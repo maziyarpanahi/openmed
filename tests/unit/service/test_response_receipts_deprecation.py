@@ -1,4 +1,8 @@
-"""Opt-in policy receipts and the receipt-free shape announcement (P5)."""
+"""Policy receipts on REST responses and the receipt-free shape announcement (P5).
+
+De-identification receipts stay opt-in with the 4.3 announcement. Every
+decision response carries a receipt since 5.0 (#5109).
+"""
 
 import importlib
 import json
@@ -84,12 +88,20 @@ def test_receipt_notice_on_legacy_successes_only():
         decision = client.post("/v1/decisions", json=body)
         pii = client.post("/pii/deidentify", json={"text": SOURCE_TEXT})
         assert decision.status_code == pii.status_code == 200
-        assert decision.json() == decide(DecisionRequest.from_dict(body)).to_dict()
         assert pii.json() == DEIDENTIFIED
-        for response in (pii, decision):
-            _assert_legacy_notice(response)
+        _assert_legacy_notice(pii)
         assert "deprecation" not in client.get("/health").headers
         assert "deprecation" not in client.post("/pii/deidentify", json={}).headers
+
+    # The receipt-free decision shape is gone, and so is its announcement.
+    for header in ("deprecation", "link", "preference-applied"):
+        assert header not in decision.headers
+    expected = decide(DecisionRequest.from_dict(body)).to_dict()
+    assert {**decision.json(), "receipt": None} == {**expected, "receipt": None}
+    assert decision.json()["receipt"] == {
+        **expected["receipt"],
+        "issued_at": decision.json()["receipt"]["issued_at"],
+    }
 
 
 def test_prefer_header_adds_a_verified_deidentification_receipt():
@@ -135,35 +147,79 @@ def test_prefer_header_adds_a_verified_deidentification_receipt():
     )
 
 
-def test_query_flag_adds_receipts_to_both_decision_shapes():
+def test_every_decision_shape_carries_a_signed_receipt():
     with _signed_client() as client:
-        openmed = client.post("/v1/decisions?include_receipt=true", json=_payload())
-        openai = client.post(
-            "/v1/decisions", json=_openai_body(), params={"include_receipt": "true"}
+        openmed = client.post("/v1/decisions", json=_payload())
+        openai = client.post("/v1/decisions", json=_openai_body())
+        # The 4.3 opt-ins still work; they no longer change the body.
+        flagged = client.post("/v1/decisions?include_receipt=true", json=_payload())
+        preferred = client.post(
+            "/v1/decisions",
+            json=_payload(),
+            headers={"Prefer": "return=receipt"},
         )
 
-    for response in (openmed, openai):
+    inputs = (_payload()["input_text"], PRIVATE_INPUT, _payload()["input_text"])
+    for response, input_text in zip((openmed, openai, flagged), inputs, strict=True):
         assert response.status_code == 200
         assert "deprecation" not in response.headers
         assert "preference-applied" not in response.headers
         receipt = response.json()["receipt"]
-        assert verify_policy_receipt(receipt, SECRET).valid
+        assert verify_policy_receipt(receipt, SECRET, key_id=KEY_ID).valid
         assert receipt["receipt_type"] == "decision"
         assert receipt["flags"]["autonomous_action"] is False
-        assert receipt["digests"] == {}
-        assert PRIVATE_INPUT not in json.dumps(receipt)
+        assert set(receipt["digests"]) == {
+            "backend",
+            "calibration_profile",
+            "input_text",
+        }
+        assert receipt["digests"]["input_text"] == receipt_content_digest(
+            SECRET, "input_text", input_text
+        )
+        assert input_text not in json.dumps(receipt)
+    assert preferred.headers["preference-applied"] == "return=receipt"
+    assert verify_policy_receipt(preferred.json()["receipt"], SECRET).valid
 
     result = openmed.json()
-    expected = decide(DecisionRequest.from_dict(_payload())).to_dict()
-    assert {key: value for key, value in result.items() if key != "receipt"} == (
-        expected
-    )
+    decided = decide(DecisionRequest.from_dict(_payload()))
+    expected = decided.to_dict()
+    assert {key: value for key, value in result.items() if key != "receipt"} == {
+        key: value for key, value in expected.items() if key != "receipt"
+    }
     assert result["receipt"]["decision"] == expected["state"]
     assert result["receipt"]["labels"]["mode"] == expected["mode"]
     assert result["receipt"]["counts"] == {"options": len(expected["option_scores"])}
+    assert result["receipt"]["policy"] == expected["receipt"]["policy"]
     openai_receipt = openai.json()["receipt"]
     assert openai_receipt["decision"] == openai.json()["openmed"]["state"]
     assert openai_receipt["flags"]["review_required"] is True
+
+    tampered = {**result["receipt"], "decision": "abstained"}
+    assert verify_policy_receipt(tampered, SECRET).reason_code == "signature_mismatch"
+
+
+def test_unsigned_decision_receipts_carry_no_content_digest():
+    with _client() as client:
+        response = client.post("/v1/decisions", json=_payload())
+
+    receipt = response.json()["receipt"]
+    assert receipt["signature"] is None
+    assert receipt["issued_at"].endswith("Z")
+    assert "input_text" not in receipt["digests"]
+    assert verify_policy_receipt(receipt, SECRET).reason_code == "receipt_unsigned"
+
+
+def test_unavailable_signing_key_fails_decisions_closed_without_detail():
+    class BrokenResolver:
+        def current(self):
+            raise KeyringIntegrityError("keyring_unreadable")
+
+    with _client(receipt_signing_keyring=BrokenResolver()) as client:
+        response = client.post("/v1/decisions", json=_payload())
+
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "internal_error"
+    assert _payload()["input_text"] not in response.text
 
 
 def test_receipts_are_unsigned_without_a_key():
@@ -258,9 +314,24 @@ def test_prefer_header_parsing(headers, expected):
     assert prefers_receipt(headers) is expected
 
 
+def test_openapi_documents_the_required_decision_receipt():
+    operation = create_app().openapi()["paths"]["/v1/decisions"]["post"]
+    parameters = {item["name"] for item in operation.get("parameters", [])}
+    ok = operation["responses"]["200"]
+
+    assert "include_receipt" not in parameters
+    assert set(ok["headers"]) == {"Preference-Applied"}
+    for shape in ok["content"]["application/json"]["schema"]["oneOf"]:
+        receipt = shape["properties"]["receipt"]
+        assert "receipt" in shape["required"]
+        assert receipt["type"] == "object"
+        assert "signature" in receipt["required"]
+        assert "$ref" not in json.dumps(receipt)
+
+
 def test_openapi_documents_the_opt_in_and_the_optional_member():
     spec = create_app().openapi()
-    for path in ("/pii/deidentify", "/v1/decisions"):
+    for path in ("/pii/deidentify",):
         operation = spec["paths"][path]["post"]
         parameters = {item["name"]: item for item in operation["parameters"]}
         flag = parameters["include_receipt"]

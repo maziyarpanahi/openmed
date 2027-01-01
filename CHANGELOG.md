@@ -29,6 +29,201 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Detect GitLab, SendGrid and DigitalOcean tokens and Slack incoming-webhook
   URLs in the local secret detector (#6096).
 - Use `--no-offsets` for counts-only redaction reports (#6115).
+- Add `openmed.service.model_router` provider declarations: each `ProviderSpec` names an API shape, endpoint, credential-file reference and a required egress class (`local_only`, `loopback`, `private_network`, `public_internet`) that is checked against the endpoint without DNS, `ProviderRegistry` denies undeclared providers with `provider_not_declared`, and each provider projects onto a value-free capability entry and the egress-policy request (#5134).
+- Add `openmed.service.model_router.routes`: a `RouteTable` maps a surface,
+  task and model alias to an ordered provider list with a data-class
+  requirement, and `RouteTable.resolve` returns a deterministic `RouteDecision`
+  (allow or deny, reason code, route id, provider id, egress class, table
+  digest). Resolution denies by default with `no_route`, `invalid_context` or
+  `data_class_not_allowed`, never raises, and `RouteDecision.to_safe_dict()`
+  carries no request text (#5135).
+- Add the model-router data-class matrix in
+  `openmed.service.model_router.policy`: raw text reaches only in-process
+  `local_only` providers, or `loopback` providers on routes that set
+  `allow_raw_text`; `private_network` and `public_internet` providers receive
+  redacted text only with a passing tripwire (`RouteContext.tripwire_passed`).
+  Route decisions deny with `raw_text_not_permitted` or `tripwire_not_passed`,
+  and a table that would send raw text to a remote provider fails to load with
+  `raw_text_to_remote_provider` (#5137).
+- Define the model route-table file format as the registered JSON Schema
+  `model_route_table.schema.json`, listed in `SCHEMA_NAMES`, the schema
+  contract registry and both fingerprint snapshots. `RouteTable.from_file`,
+  `RouteTable.from_toml` and `RouteTable.from_mapping` validate TOML or JSON
+  tables against it, and every refusal names the offending field by JSON
+  pointer (for example `missing_field` at `/providers/1/egress_class`) without
+  its value (#5142).
+- Add `openmed router check <file>`, which validates a route table offline
+  and prints its providers (with endpoint digests, never URLs) and routes, or
+  exits 1 with the reason code and JSON pointer, and `openmed router explain`,
+  which prints the decision the router returns for one synthetic call. Both
+  support `--json` (#5175).
+- Enforce task allow-lists on model routes: tasks come from a closed
+  vocabulary (`chat`, `summarize`, `extract`, `classify`, `deidentify`,
+  `code_lookup`) in the route-table schema, every route must declare them,
+  `request_task` reads the `x-openmed-task` header or the surface default,
+  and an unknown or unlisted task is denied with `task_not_allowed` without
+  being echoed (#5136).
+- Never fail over to a provider with a broader egress class: when a route's
+  primary provider has an open circuit in the service circuit breaker, the
+  router picks the next available provider whose egress class is no broader
+  and that passes the data-class matrix (`fallback_selected`, with the
+  fallback reason and source on the decision), or denies with
+  `no_eligible_fallback` (#5138).
+- Deny every non-local model route in offline and local-only mode: when
+  `OPENMED_OFFLINE` or `config.local_only` is on, only `local_only` and
+  `loopback` providers are eligible, everything else is denied with
+  `offline_mode` ahead of any allow rule, and `openmed router explain` shows
+  the mode and gains `--offline` to preview it (#5145).
+- Route privacy-proxy requests through the model router:
+  `openmed.service.privacy_proxy.create_app` takes a `route_table` and
+  per-provider `upstreams`, resolves each request's `model` to a
+  `RouteDecision` on the `proxy` surface before any transport call, and
+  refuses a denied request with `503 privacy_proxy_not_configured` and the
+  router's reason code (for example `no_route`, `task_not_allowed`,
+  `offline_mode`, `api_shape_unsupported` or `provider_transport_missing`).
+  The task comes from the `x-openmed-task` header, the decision is resolved
+  after the outbound tripwire passed, and `create_app(resilience=...)` runs
+  upstream calls through a circuit breaker per provider so an open primary
+  fails over without widening the egress class. An injected `transport` keeps
+  working as the `local_only` provider `injected-transport`.
+  `openmed.service.model_router.bindings` adds `RouteBinding`,
+  `RoutedTransport.run` and the value-free `ModelRouteDenied` error that the
+  other surfaces reuse (#5143).
+- Route `POST /privacy-gateway/complete` through the model router: the
+  endpoint resolves a `RouteDecision` on the `gateway` surface, with the task
+  from the `x-openmed-task` header, before any transport call, taking the
+  transport from `app.state.model_route_table` (with
+  `app.state.model_route_transports`, sharing the runtime's circuit
+  breakers), then an injected `app.state.privacy_gateway_transport` (the
+  `local_only` provider `injected-transport`), then
+  `OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT`, which becomes the single
+  `public_internet` provider `legacy-privacy-gateway` whose route accepts
+  only redacted text. A denied route, including `offline_mode`, returns
+  `503 privacy_gateway_not_configured` with the router's reason code and
+  makes no network call (#5144).
+- Route the MCP clinical pipeline's external `ground` stage through the model
+  router: `openmed_clinical_pipeline`, `build_mcp_tool_handlers` and
+  `create_mcp_server` take `model_route_table` and `model_route_transports`,
+  and the stage resolves a `RouteDecision` on the `mcp` surface with the
+  `code_lookup` task before the privacy gateway calls anything; route-table
+  providers share the service runtime's circuit breakers. Without a
+  table, an injected privacy-gateway provider and then the legacy
+  `OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT` translation apply. A denied stage
+  fails the pipeline with `model_route_denied` (reason code, provider id and
+  egress class only), keeps the artifacts of the stages that ran and makes no
+  network call (#5176).
+- Add shadow challengers to `openmed.service.model_router`: a route may name a
+  `challenger` provider with a `sample_fraction` (default 0) in the route-table
+  schema, the table refuses
+  a challenger whose egress class is broader than the route's first provider,
+  and `ShadowRunner` calls the challenger after the champion answers on sampled
+  `redacted_text` or `value_free` calls (deterministic by request-id digest),
+  discards its output and appends a value-free comparison of placeholder
+  integrity, schema validity, refusal and reported usage to the audit sink
+  (#5139).
+- Add route-table versions to `openmed.service.model_router`:
+  `RouteTableStore` stores each validated table as canonical JSON under its
+  SHA-256 digest and routes through an atomically replaced pointer that keeps
+  the `previous` and `last_known_good` digests; `openmed router stage`,
+  `promote <digest>`, `rollback` and `status` drive it, an invalid or altered
+  version is never activated, and each transition is appended to the audit
+  sink (`--audit-chain` on the command line) before the pointer moves (#5140).
+- Add per-route budgets to `openmed.service.model_router`: a route may carry a
+  `budget` (part of the route-table schema) capping requests, redacted input
+  characters and upstream-reported tokens per window, and `RouteBudgetLedger`
+  keeps in-process counters on an injected clock, denies with `budget_exceeded`
+  before the provider is called and emits value-free budget events (route id,
+  dimension and counts) (#5141).
+- Register decision-server backends as model-router providers: a route table
+  declares a decision server with `"kind": "decision_server"` (the
+  `system_one` or `openai_decisions` API shape, `loopback` or
+  `private_network` only, `public_internet` refused),
+  `load_decision_provider` derives its egress class from the backend's scope
+  and refuses a mismatch, and `route_decision_backend` resolves a route
+  decision before every call, so an unrouted call, or a redacted request that
+  trips the safety sweep, returns `decision_route_denied` before any socket
+  opens. The service and MCP decision surfaces route when a table is
+  configured (#5178).
+- `docs/migration/4.3-to-5.0.md` opens the 4.x to 5.0 migration guide with one
+  section per planned break, and `scripts/release/check_migration_guide_coverage.py`
+  fails when an `announced_breaks` entry, a REST break-allowlist entry or a
+  removed ledger entry does not link to a section of it. The removals ledger
+  accepts a `removed` status for entries that 5.0 deleted (#5099).
+- The `decision_result` record migrator moves stored 4.x decision results to
+  the receipted 2.0.0 result document with a
+  `{"status": "not_recorded", "receipt_type": "decision"}` marker in place of
+  the receipt and reports the step as lossy; `openmed migrate check` shows it.
+  `openmed.core.schemas.policy_receipt.verify_policy_receipt` reports the
+  marker as `receipt_not_recorded`, never as valid, and
+  `not_recorded_receipt` and `is_not_recorded_receipt` build and recognize it
+  (#5164).
+- `openmed migrate audit-chain LEGACY --output NEW` re-anchors a verified 4.x
+  compliance chain payload or version 1 Part 11 export on the unified audit
+  chain: it refuses a broken legacy chain with the failing sequence number,
+  writes a new chain whose first `audit_chain.anchor` event records the legacy
+  format, entry count, head hash and file digest, and never modifies the
+  legacy file. `openmed audit verify-chain NEW --legacy LEGACY` checks the
+  anchor, and `verify-chain` verifies version 1 Part 11 exports read-only
+  (#5163).
+- Privacy-proxy and privacy-gateway receipts carry a signed route section
+  (`route.provider_id`, `route.egress_class`, `route.reason_code`,
+  `route.route_id`, `route.fallback_reason`, `route.fallback_from`,
+  `route.table`, `route.decision_event` and `route.shadow`), and every
+  model-router decision, including a denial, appends a value-free
+  `model_route.decision` event to the unified audit chain: the proxy with
+  `create_app(audit_sink=...)`, the REST gateway on its audit trail, and
+  routed decision backends with `audit_sink=`. An allowed decision that
+  cannot be recorded is refused with `route_audit_unavailable` before any
+  egress. `model_route.decision`, the shadow comparison and the route-table
+  transition events are registered audit-event allowlists (#5146).
+- The local privacy proxy redacts embeddings requests at `POST /v1/embeddings`
+  (and `/embeddings`). Each string input is redacted on its own and only the
+  redacted text reaches the transport; token-array inputs are refused with
+  `token_input_unsupported` and no upstream call. The transport's vectors are
+  returned unchanged with a value-free `openmed_receipt` policy receipt, and
+  `OpenAICompatibleUpstream` posts these requests to `/embeddings`. (#6013)
+- The local privacy proxy accepts OpenAI Responses API requests at
+  `POST /v1/responses` (and `/responses`). Text in `input`, `instructions`,
+  function-call arguments and function-call outputs is redacted with the same
+  placeholder map as the chat route. `tools`, `tool_choice` and `text` are
+  forwarded unredacted and fail closed on identifiers. Restored responses
+  carry a value-free `openmed_receipt` policy receipt built by the shared
+  `openmed.service.privacy_proxy.receipts` helper. Image, audio and file
+  parts, streaming, `previous_response_id`, `conversation`, `background` and
+  stored prompts are refused with typed reason codes before any extractor or
+  transport call. (#6006)
+- `openmed.service.privacy_proxy.upstreams.OpenAICompatibleUpstream` sends
+  privacy-proxy requests to a remote OpenAI-compatible provider. Each call
+  needs an egress-policy decision before the credential is read or the
+  redacted body is serialized (a denial returns HTTP 503 and opens no socket),
+  reads the provider key from a mounted secret file instead of inbound
+  headers, refuses redirects, applies connect and read timeouts, and reports
+  failures with value-free reason codes and an endpoint digest only. The
+  shared `EgressCheckedUpstream` base carries the same guarantees for other
+  provider shapes. (#5126)
+- The privacy proxy serves OpenAI-compatible Decisions calls at
+  `POST /v1/decisions` and `/decisions`. The input, instructions, choice
+  values and descriptions and level labels are redacted and tripwire-checked
+  before anything is sent, questions and choices travel as `q{i}` and
+  `option_{j}` ordinals, and only a route-table provider with the
+  `openai_decisions` API shape (task `classify`) may serve the request,
+  usually through the new `DecisionsUpstream`. Answers are validated against
+  the screened request (an answer holding a placeholder is refused with
+  `unexpected_placeholder`), each choice is recomputed from the returned
+  probabilities, and the caller's names come back with a decision advisory
+  and a signed receipt marked `remote_unqualified`, `review_required` and not
+  an `autonomous_action`. The System One screening rules moved to the shared
+  `openmed.service.decision_screening` helper, and the chat, Responses,
+  embeddings and Decisions receipts now come from one
+  `openmed.service.privacy_proxy.receipts` module. (#5193)
+- The privacy-proxy no-egress proof covers Decisions traffic: the sentinel
+  suite plants the synthetic corpus in the Decisions context document,
+  question instructions, every choice value and description, every level
+  label, the question names and inbound headers, and checks the bytes handed
+  to an injected upstream and to `DecisionsUpstream` behind
+  `httpx.MockTransport`. A test double that skips option-label redaction makes
+  the suite fail at exactly those labels, and the release-gate row for the
+  proof lists the chat-completions, Messages and Decisions shapes. (#6011)
 
 ### Changed
 
@@ -43,6 +238,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   carry the OpenMed reason under `openmed_reason` and keep their status
   codes; the chat shape keeps the 4.x `code`, `message` and `details` fields
   (#5131).
+- `openmed.structured.decision.decide` attaches a value-free `decision` policy
+  receipt to every result, binding it to the backend identity, calibration
+  profile, model license digest and access policy. `DecisionResult.to_dict`
+  and `decision_result_schema()` move to result document schema 2.0.0 with a
+  required `receipt`; `to_unreceipted_dict()` and
+  `unreceipted_decision_result_schema()` keep the 1.x result for the native
+  kits. `POST /v1/decisions` returns a receipt in both request shapes without
+  an opt-in, signed with the receipt signing key when one is configured, and
+  the MCP `openmed_decide` tool moves to version 2.0.0 (#5109).
+- `POST /privacy-gateway/complete` returns a value-free
+  `privacy_gateway.completion` policy receipt, signed with the receipt signing
+  key, in place of the in-process `audit` hash. `PrivacyGatewayResult` drops
+  `audit_record_hash` and `audit_verified` for `receipt`, and the new
+  `openmed.service.receipts.complete_receipt` completes and signs service
+  receipts (#5110).
+- Privacy-proxy chat completions carry a value-free
+  `privacy_proxy.chat_completion` policy receipt: a top-level
+  `openmed_receipt` on JSON responses and one final chunk with empty
+  `choices` before a single `data: [DONE]` on streams, with an
+  `x-openmed-receipt-id` header. Receipts are signed with the service receipt
+  key settings or `create_app(receipt_signing_keyring=...)` (#5094).
+- `openmed.core.audit_chain.AuditChain` records value-free audit events next to
+  de-identification reports, so one `verify_chain()` call or
+  `openmed audit verify-chain` checks both. `AuditChain.append_event` and
+  `openmed.compliance.CoreAuditSink` check each payload against a per-event
+  allowlist and refuse free text before hashing. A chain holding events is
+  written as version 3 without rehashing existing entries; verification
+  results and the CLI name the failing sequence number, and `verify-chain`
+  verifies a 4.x compliance chain payload read-only (#5093).
+- Part 11 audit trails and GDPR DSAR exports record value-free events on the
+  core audit chain, so they verify with de-identification reports in one
+  `openmed audit verify-chain` call. `Part11AuditEmitter` takes an `AuditChain`
+  or `CoreAuditSink`, writes export version 2, requires whitespace-free actor,
+  action and reason labels, and refuses a 4.x version 1 export with a message
+  naming the `openmed migrate audit-chain` rule. `DsarPackage.audit_record`
+  and `ErasurePlan.audit_record` are core `AuditEventEntry` values (#5105).
+- The privacy gateway and the authorized re-identifier record value-free
+  `privacy_gateway.*` and `reidentification.*` events on the core audit chain
+  instead of their own hash chains. `PrivacyGatewayAuditTrail` and
+  `ReidentificationAuditTrail` take an optional `AuditChain`, `records` returns
+  `AuditEventEntry` values, and the gateway receipt's `digests.audit_record`
+  is the `sha256:` entry hash checked by `openmed audit verify-chain` (#5106).
+
+### Removed
+
+- `openmed.compliance.HashChainAuditLog`, deprecated in 4.3, is removed. Use
+  `CoreAuditSink(AuditChain())`; its `append` now returns the core
+  `AuditEventEntry` and it no longer exposes `GENESIS_HASH` (#5093).
+- `PrivacyGatewayAuditTrail.verify_records` and
+  `openmed.interop.retrieval.ReidentificationAuditRecord` are removed. Verify a
+  stored chain with `openmed.core.audit_chain.verify_chain` or
+  `openmed audit verify-chain` (#5106).
 
 ### Fixed
 

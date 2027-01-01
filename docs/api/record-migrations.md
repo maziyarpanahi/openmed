@@ -169,6 +169,7 @@ the owning packages are imported only when one of their migrators runs.
 | `clinical_review_packet` | `1.0.0` to `1.1.0` | yes | `openmed.clinical.review_packet_migrations.migrate_review_packet` | yes |
 | `clinical_review_packet_mapping` | `1` to `2` | yes | `openmed.clinical.review_packet_mapping_migrations.migrate_review_packet` | no, pass `schema_id` |
 | `decision_result` | `1.0.0` to `1.1.0`, `1.1.0` to `1.2.0` | yes | `openmed.structured.decision.migrate_decision_result` | yes |
+| `decision_result` | `1.2.0` to `2.0.0` | no | `openmed.structured.decision.migrate_decision_result` | yes |
 | `dp_budget_ledger` | `unversioned` to `openmed.dp_budget_ledger.v1` | no | `openmed.risk.budget_migration.BudgetLedgerSnapshot`, checked with `enforce_budget_migration` | yes |
 
 The budget step turns an accountant payload (`compositions`, `policies` and the
@@ -176,6 +177,13 @@ per-spend `ledger`) into the canonical aggregate snapshot. It drops the
 per-spend ledger and policy details, so it is registered as lossy and its
 report lists `/compositions`, `/ledger` and `/policies` as dropped. The budget
 verifier still rejects the step if the aggregate budget would weaken.
+
+The decision step to the receipted 2.0.0 result document drops nothing, but a
+4.x result has no policy receipt and none can be issued for a past decision.
+The step therefore adds a `{"status": "not_recorded", "receipt_type":
+"decision"}` marker in `receipt`, which `verify_policy_receipt` reports as
+`receipt_not_recorded`, and is registered as lossy. Its report lists
+`/receipt` as added.
 
 Integer-versioned review packet mappings carry no distinctive fields, so they
 are not identified automatically; pass `schema_id="clinical_review_packet_mapping"`.

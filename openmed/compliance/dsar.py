@@ -13,10 +13,14 @@ recomputes each ``text_hash`` through the existing vault configuration, and
 selects only the vault entries whose hash matches. The package therefore
 contains only data tied to the requested identifiers.
 
-Export generation is recorded to an injected :class:`AuditSink`; the audit
-payload carries counts, the subject reference, and content hashes only -- never
-raw PHI. The Article 17 companion lists what *would* be erased and is
-non-destructive by default.
+Export generation is recorded to an injected :class:`AuditSink`. With
+:class:`~openmed.compliance.audit_chain.CoreAuditSink` each export and erasure
+preview is a value-free event entry of the core audit chain, verified together
+with de-identification reports. The payload carries counts, the subject
+reference, category labels, content hashes and caller audit references only --
+never raw PHI -- and is checked against the ``dsar.export`` and
+``dsar.erasure_preview`` allowlists before it is hashed. The Article 17
+companion lists what *would* be erased and is non-destructive by default.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from openmed.core.audit import stable_hash
+from openmed.core.audit_chain import AuditEventEntry
 from openmed.core.surrogate_vault import (
     JsonFileSurrogateStore,
     SurrogateKey,
@@ -33,7 +38,7 @@ from openmed.core.surrogate_vault import (
 )
 from openmed.core.surrogate_vault_crypto import SurrogateVaultCrypto
 
-from .audit_chain import AuditRecord, AuditSink
+from .audit_chain import AuditSink
 from .withdrawal import ParticipantPlan
 
 DSAR_ADVISORY = (
@@ -72,23 +77,31 @@ class DsarEntry:
 
 @dataclass(frozen=True)
 class DsarPackage:
-    """A structured Article 15 subject-access package."""
+    """A structured Article 15 subject-access package.
+
+    ``audit_record`` is the core audit-chain event entry appended for the
+    export when an ``audit_sink`` was passed.
+    """
 
     subject_ref: str
     entries: tuple[DsarEntry, ...]
     categories: tuple[str, ...]
     audit_references: tuple[str, ...] = ()
-    audit_record: AuditRecord | None = None
+    audit_record: AuditEventEntry | None = None
 
 
 @dataclass(frozen=True)
 class ErasurePlan:
-    """A non-destructive Article 17 erasure companion."""
+    """A non-destructive Article 17 erasure companion.
+
+    ``audit_record`` is the core audit-chain event entry appended for the
+    preview when an ``audit_sink`` was passed.
+    """
 
     subject_ref: str
     erasable: tuple[DsarEntry, ...]
     executed: bool = False
-    audit_record: AuditRecord | None = None
+    audit_record: AuditEventEntry | None = None
 
 
 def _subject_ref(text_hashes: Iterable[str]) -> str:
@@ -137,6 +150,10 @@ def assemble_dsar_package(
     Only vault entries whose ``text_hash`` matches one of the recomputed
     identifier hashes are included. When ``audit_sink`` is provided, the export
     is recorded with counts / subject reference / hashes only (no raw PHI).
+
+    Raises:
+        AuditEventError: If ``audit_sink`` is a ``CoreAuditSink`` and an audit
+            reference is not a label without whitespace. Nothing is recorded.
     """
 
     identifiers = list(identifiers)
@@ -145,7 +162,7 @@ def assemble_dsar_package(
     subject_ref = _subject_ref(subject_hashes)
     categories = tuple(sorted({entry.canonical_label for entry in entries}))
 
-    record: AuditRecord | None = None
+    record: AuditEventEntry | None = None
     if audit_sink is not None:
         record = audit_sink.append(
             EXPORT_EVENT,
@@ -206,7 +223,7 @@ def plan_erasure(
         entry for entry in package.entries if entry.text_hash in live_hashes
     )
 
-    record: AuditRecord | None = None
+    record: AuditEventEntry | None = None
     if audit_sink is not None:
         record = audit_sink.append(
             ERASURE_PREVIEW_EVENT,

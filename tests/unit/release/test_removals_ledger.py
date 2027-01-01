@@ -118,3 +118,42 @@ def test_entries_need_a_migration_heading_and_the_5_0_release(tmp_path):
         "release: invalid since version",
         "release: remove_in must be 5.0",
     ]
+
+
+def test_removed_entries_need_no_source_but_keep_their_anchor(tmp_path):
+    ledger = tmp_path / LEDGER
+    ledger.parent.mkdir(parents=True)
+    (tmp_path / "docs/migration.md").write_text("# Migration\n\n## Gone\n")
+    row = dict(
+        surfaces=["python"],
+        replacement="New",
+        status="removed",
+        migration_anchor="docs/migration.md#gone",
+    )
+    ledger.write_text(
+        json.dumps(
+            [
+                {**row, "id": "gone", "symbols": {"openmed/deleted.py": ["Old"]}},
+                {**row, "id": "empty", "symbols": {"openmed/deleted.py": []}},
+                {
+                    **row,
+                    "id": "anchor",
+                    "symbols": {"openmed/deleted.py": ["Other"]},
+                    "migration_anchor": "docs/migration.md#missing",
+                },
+                {
+                    **row,
+                    "id": "status",
+                    "status": "retired",
+                    "symbols": {"openmed/deleted.py": ["Retired"]},
+                },
+            ]
+        )
+    )
+
+    assert validate(tmp_path) == [
+        "empty: invalid source or symbols",
+        "anchor: missing migration anchor",
+        "status: duplicate id or invalid status",
+        "status: invalid source or symbols",
+    ]

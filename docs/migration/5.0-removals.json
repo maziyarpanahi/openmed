@@ -31,8 +31,8 @@
       ]
     },
     "replacement": "openmed.core.audit_chain.AuditChain",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#audit-chain",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#audit-chain",
     "since": "4.3",
     "remove_in": "5.0"
   },
@@ -43,13 +43,28 @@
     ],
     "symbols": {
       "docs/api/openapi.json": [
-        "POST /pii/deidentify",
+        "POST /pii/deidentify"
+      ]
+    },
+    "replacement": "Policy receipts attached to de-identification responses (opt in with Prefer: return=receipt)",
+    "status": "deprecated",
+    "migration_anchor": "docs/migration.md#policy-receipts",
+    "since": "4.3",
+    "remove_in": "5.0"
+  },
+  {
+    "id": "P5-decisions",
+    "surfaces": [
+      "rest"
+    ],
+    "symbols": {
+      "docs/api/openapi.json": [
         "POST /v1/decisions"
       ]
     },
-    "replacement": "Policy receipts attached to de-identification and decision responses (opt in with Prefer: return=receipt)",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#policy-receipts",
+    "replacement": "Every POST /v1/decisions response carries a policy receipt (result document schema 2.0.0)",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#decision-receipts",
     "since": "4.3",
     "remove_in": "5.0"
   },
