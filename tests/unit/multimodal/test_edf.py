@@ -7,7 +7,11 @@ from dataclasses import replace
 import pytest
 
 from openmed.multimodal.edf import EDF_NOTICE, EdfError, EdfLimits, read_edf
-from tests.fixtures.multimodal.edf import replace_field, synthetic_edf
+from tests.fixtures.multimodal.edf import (
+    replace_field,
+    synthetic_edf,
+    synthetic_hypnogram_edf,
+)
 
 
 @pytest.mark.parametrize("kind", ["EDF", "EDF+C", "EDF+D"])
@@ -370,3 +374,26 @@ def test_non_header_free_text_is_withheld_and_bad_stream_contract_is_safe():
     with pytest.raises(EdfError, match="^edf_stream_read_error$") as caught:
         read_edf(BadStream())
     assert caught.value.__context__ is None
+
+
+def test_hypnogram_counts_stage_runs_without_returning_their_text():
+    stages = (
+        ["Sleep stage W"] * 2
+        + ["Sleep stage 1"]
+        + ["Sleep stage 2"] * 3
+        + ["Sleep stage 3"] * 2
+        + ["Sleep stage R"]
+    )
+    # A zero-duration record ends the default window after one second.
+    result = read_edf(synthetic_hypnogram_edf(stages), end_seconds=270)
+    assert result.signals == ()
+    assert [(a.onset_seconds, a.duration_seconds) for a in result.annotations] == [
+        (0, 60),
+        (60, 30),
+        (90, 90),
+        (180, 60),
+        (240, 30),
+    ]
+    assert result.report()["annotation_count"] == 5
+    output = repr(result) + json.dumps(result.report())
+    assert "Sleep stage" not in output
