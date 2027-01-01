@@ -1,7 +1,11 @@
 package com.openmed.openmedkit.catalog
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,6 +17,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
 class ModelCatalogTest {
+    @Test
+    fun legacyCopyRetainsReviewRequirements() {
+        val row = ModelCatalogEntry(
+            "fixture", emptyList(), null, null, emptyList(), null, "synthetic",
+            regulatoryTier = "restricted", capability = "visual_qa",
+        )
+        val copied = row.copy(repoId = "second")
+        assertEquals("second", copied.repoId)
+        assertEquals("restricted", copied.regulatoryTier)
+        assertEquals("visual_qa", copied.capability)
+    }
+
     @Test
     fun parsesCatalogEntries() {
         val catalog = ModelCatalog.fromJsonLines(SAMPLE_CATALOG)
@@ -34,6 +50,36 @@ class ModelCatalogTest {
             ),
             catalog.byRepoId("OpenMed/tiny-onnx"),
         )
+    }
+
+    @Test
+    fun ignoresNewManifestFields() {
+        val row = SAMPLE_CATALOG.lineSequence().first()
+        val original = Json.parseToJsonElement(row).jsonObject
+        val unknown = Json.parseToJsonElement(
+            """{"regulatory_tier":"example","capability":{"id":"example"},"evidence":[{"version":1}]}""",
+        ).jsonObject
+
+        val extended = JsonObject(original + unknown)
+
+        assertEquals(
+            ModelCatalog.fromJsonLines(row).entries,
+            ModelCatalog.fromJsonLines(extended.toString()).entries,
+        )
+    }
+
+    @Test
+    fun stillRejectsMissingRepoIdWhenNewFieldsArePresent() {
+        val row = SAMPLE_CATALOG.lineSequence().first()
+        val original = Json.parseToJsonElement(row).jsonObject
+        val newFields = Json.parseToJsonElement("""{"regulatory_tier":"example"}""").jsonObject
+        val missingId = JsonObject(original + newFields - "repo_id")
+
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            ModelCatalog.fromJsonLines("$row\n$missingId")
+        }
+
+        assertEquals("Catalog entry missing repo_id on line 2", error.message)
     }
 
     @Test
@@ -110,6 +156,27 @@ class ModelCatalogTest {
                 license = "mit",
             ).map { it.repoId },
         )
+    }
+
+    @Test
+    fun readsReviewMetadataAndAppliesStrictSafeguardsForUnknownTiers() {
+        val catalog = ModelCatalog.fromJsonLines(
+            """
+                {"repo_id":"known","reproducibility_hash":"fixture","regulatory_tier":"assistive_review","capability":"analyze_text"}
+                {"repo_id":"legacy","reproducibility_hash":"fixture"}
+                {"repo_id":"future","reproducibility_hash":"fixture","regulatory_tier":"future","capability":{"id":"future"}}
+            """.trimIndent(),
+        )
+        val known = catalog.filter(regulatoryTier = "assistive_review").single()
+        assertEquals("analyze_text", known.capability)
+        assertEquals("assistive_review", known.regulatoryTier)
+        assertEquals(setOf("notice_required", "acknowledgement_required"), known.regulatoryObligations)
+        val strict = setOf("notice_required", "acknowledgement_required", "clinician_mode_required", "crisis_routing_required")
+        assertEquals(strict, catalog.byRepoId("legacy")!!.regulatoryObligations)
+        assertEquals(strict, catalog.byRepoId("future")!!.regulatoryObligations)
+        assertEquals(null, catalog.byRepoId("legacy")!!.regulatoryTier)
+        assertEquals(null, catalog.byRepoId("future")!!.regulatoryTier)
+        assertEquals(null, catalog.byRepoId("future")!!.capability)
     }
 
     @Test

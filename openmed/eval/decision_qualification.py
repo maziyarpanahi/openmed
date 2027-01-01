@@ -22,6 +22,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
+from openmed.core.clinician_mode import ClinicianModeError, require_clinician_mode
 from openmed.structured.decision import (
     DECISION_SCHEMA_VERSION,
     DecisionBackend,
@@ -193,7 +194,8 @@ def fit_decision_thresholds(
 
     Raises:
         DecisionQualificationError: If the backend, policy or examples are
-            invalid.
+            invalid, or with ``clinician_mode_required`` outside an
+            acknowledged clinician review scope.
     """
     _require_backend(backend)
     if not isinstance(policy, DecisionQualificationPolicy):
@@ -280,8 +282,9 @@ def qualify_decision_backend(
         support and recall keyed by option digest, and controlled reasons.
 
     Raises:
-        DecisionQualificationError: If inputs are unreadable or malformed. The
-            error carries only a controlled code.
+        DecisionQualificationError: If inputs are unreadable or malformed, or
+            with ``clinician_mode_required`` outside an acknowledged clinician
+            review scope. The error carries only a controlled code.
     """
     _require_backend(backend)
     if not isinstance(policy, DecisionQualificationPolicy):
@@ -541,6 +544,12 @@ def _by_mode(
 def _record(
     backend: DecisionBackend, examples: Sequence[DecisionCalibrationExample]
 ) -> dict[DecisionRequest, Any]:
+    # Refuse before scoring: outside the scope every decision would be denied
+    # and the report would read as a misleading ``not_qualified``.
+    try:
+        require_clinician_mode("decisions")
+    except ClinicianModeError:
+        raise DecisionQualificationError("clinician_mode_required") from None
     outcomes: dict[DecisionRequest, Any] = {}
     for example in examples:
         request = example.request

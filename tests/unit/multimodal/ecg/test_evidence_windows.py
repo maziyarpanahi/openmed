@@ -32,6 +32,8 @@ from .test_interval_candidates import (
     policy as interval_policy,
 )
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 
 def window_policy(**changes):
     return replace(

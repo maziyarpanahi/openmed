@@ -67,7 +67,9 @@ _FEDERATED_EVAL_KEY_ENV = "OPENMED_FEDERATED_EVAL_KEY"
 _RELATION_SCORECARD_KEY_ENV = "OPENMED_RELATION_SCORECARD_KEY"
 RELATION_SCORECARD_ARTIFACT = "openmed.eval.relation_scorecard"
 RELATION_SCORECARD_SCHEMA_VERSION = 1
-DUA_RELATION_PROMOTION_CORPORA = frozenset({"biored", "n2c2-2018", "n2c2-2022"})
+DUA_RELATION_PROMOTION_CORPORA = frozenset(
+    {"biored", "n2c2-2018", "n2c2-2018-track2", "n2c2-2022"}
+)
 DEFAULT_CONTEXT_MULTILINGUAL_FIXTURE = (
     Path(__file__).resolve().parent
     / "golden"
@@ -1824,6 +1826,18 @@ def run_benchmark(
         source_text=corpus_text,
         **_consistency_metric_inputs(fixtures),
     )
+    gold_by_label = defaultdict(list)
+    predictions_by_label = defaultdict(list)
+    for span in gold_spans:
+        gold_by_label[span.label].append(span)
+    for span in predicted_spans:
+        predictions_by_label[span.label].append(span)
+    metrics["exact_span_f1_by_label"] = {
+        label: compute_exact_span_f1(
+            gold_by_label[label], predictions_by_label[label]
+        ).to_dict()
+        for label in sorted(gold_by_label.keys() | predictions_by_label.keys())
+    }
     faithfulness_metrics = [
         compute_span_grounded_faithfulness(
             facts,
@@ -1954,6 +1968,19 @@ def run_dua_relation_promotion_benchmark(
         "cache_corpus_rows": False,
         "task": "relation",
     }
+    if resolved_suite == "n2c2-2018-track2":
+        report_metadata["data_origin"] = (
+            "credentialed"
+            if report_metadata.get("data_origin") == "credentialed"
+            and fixtures
+            and all(
+                fixture.metadata.get("eval_only") is True
+                and fixture.metadata.get("source_path_hash")
+                and not fixture.metadata.get("synthetic")
+                for fixture in fixtures
+            )
+            else "synthetic"
+        )
     report = run_relation_benchmark(
         fixtures,
         suite=resolved_suite,

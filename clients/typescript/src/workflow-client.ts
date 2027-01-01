@@ -4,8 +4,10 @@ import type {
   GovernedWorkflowReview,
 } from "./index.js";
 
+/** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
 export type WorkflowPhase = "queued" | "preflight" | "ready" | "running" |
   "waiting-review" | "completed" | "aborted";
+/** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
 export interface WorkflowEffect {
   readonly ordinal: number;
   readonly action_id: string;
@@ -18,11 +20,13 @@ export interface WorkflowEffect {
   readonly state: "pending" | "committed";
   readonly commit_evidence_digest: string | null;
 }
+/** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
 export interface WorkflowOutcome {
   readonly schema_version: "openmed.agent.outcome.v1";
   readonly outcome_class: "success" | "abstained" | "review_required" | "policy_denied" | "failed";
   readonly reason_code: string;
 }
+/** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
 export interface WorkflowSnapshot {
   readonly schema_version: "openmed.service.workflow_response.v1";
   readonly run_id: string;
@@ -38,16 +42,19 @@ export interface WorkflowSnapshot {
   readonly receipt_digest: string | null;
   readonly cancellation_requested: boolean;
 }
+/** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
 export interface WorkflowReadOptions {
   maxAttempts?: number;
   retryDelayMs?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
 }
+/** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
 export interface WorkflowMutationOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
 }
+/** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
 export interface WorkflowPollOptions {
   maxRequests?: number;
   timeoutMs?: number;
@@ -56,6 +63,7 @@ export interface WorkflowPollOptions {
   /** Monotonic milliseconds; injectable for offline tests. */
   clock?: () => number;
 }
+/** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */
 export type WorkflowMutationOutcome = "not_applicable" | "not_attempted" | "refused" | "unknown";
 
 const MAX_RESPONSE_BYTES = 262144;
@@ -86,7 +94,9 @@ const READ_PATHS = new Set(["/v1/workflows/preflight", "/v1/workflows/preview", 
 const MUTATION_PATHS = new Set(["/v1/workflows/review-receipts", "/v1/workflows/cancel"]);
 const VALIDATED_SNAPSHOTS = new WeakSet<object>();
 
-/** Fixed diagnostics; raw envelopes, credentials and protected content are discarded. */
+/** Fixed diagnostics; raw envelopes, credentials and protected content are discarded.
+ * @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0.
+ */
 export class WorkflowClientError extends Error {
   readonly code: string;
   readonly status: number | undefined;
@@ -223,7 +233,9 @@ async function hash(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Parse metadata and recompute native preview/run-bound effect commitments. */
+/** Parse metadata and recompute native preview/run-bound effect commitments.
+ * @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0.
+ */
 export async function parseWorkflowResponse(raw: Uint8Array, reference: GovernedWorkflowReference): Promise<WorkflowSnapshot> {
   try { return await parseWorkflowSnapshot(raw, reference); }
   catch (error) {

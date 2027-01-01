@@ -20,6 +20,8 @@ from openmed.clinical import (
     parse_unit,
 )
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 
 def test_parse_unit_records_alias_provenance():
     parsed = parse_unit("mg per dL")

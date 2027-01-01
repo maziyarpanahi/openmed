@@ -118,6 +118,23 @@ can themselves be linkable.
 Suppression removes all rows belonging to a suppressed privacy unit, and the
 privacy-unit column is removed before release output is written.
 
+### Checking successive releases
+
+`openmed.risk.release_composition.assess_release_composition` takes two or more
+`ReleasedTable` objects with keyed unit tokens, declared QIs and an optional
+generalization node and hierarchy. Supply level zero for values already
+generalized. Composed k uses the distinct units present in every release.
+Each single-release k counts every distinct unit in that release, so a class
+that is large in each release but small among the units the releases share is
+reported as an increase.
+
+The result gives k for each individual release and for the joint intersection,
+the number of linked units below target and the one-based release pairs whose
+intersection, over the units common to both, shrinks a unit’s class below its
+size in both releases. Higher-order intersections can shrink classes further. Use `result.evidence` as the composition input to the
+expert-review report. Missing keys or an empty common cohort yield an
+unassessed result.
+
 ### l-diversity
 
 OpenMed supports two variants:
@@ -196,6 +213,18 @@ and separate sample, reference, schema, policy, and integrity digests. It does
 not serialize profile keys, cell values, privacy-unit identifiers, or source
 paths. The integrity digest detects mutation; use an external signature when
 authenticity or provenance matters.
+
+### Comparing non-DP count releases
+
+Call `openmed.risk.differencing.check_differencing(releases,
+dimensions=["region", "band"], threshold=5)` with comparable snapshots.
+Each row supplies an integer `count` and its dimension values. Omitting a
+dimension denotes a subtotal. The checker compares observed cells across all
+snapshots and compares published subtotals with individual subgroups and the
+sum of disjoint subgroups at the same grain. Set the threshold for your
+release and supply explicit zeros when absence conveys zero. The output
+contains only the number of distinct flagged cells and their dimension codes.
+The check assumes consistent populations, categories and counting rules.
 
 ### Longitudinal cross-document linkage
 
@@ -876,6 +905,21 @@ global lower bound: the remaining positive-loss candidates are pruned,
 unenumerated suppression-subset total is recorded as `null` rather than
 invented or computed through an unbounded combinatorial count.
 
+### Recording a release history
+
+Use `openmed.risk.release_history.ReleaseHistory(path, lineage_id)` to keep
+successive releases in a local SQLite ledger. Pass the result of
+`anonymize_release` to `history.append(result, released_on=release_date)`.
+Each append returns a chain head that can be retained independently. The
+ledger records the dataset and schema digests, declared QI columns and levels,
+suppressed row count, achieved k and release date. `history.entries()` verifies
+the stored head, record digests and chain links before returning the history.
+The ledger is not keyed, so a file rewritten consistently in place, or truncated
+together with its stored head, still verifies on its own. Keep the head returned
+by the latest append outside the ledger and pass it as
+`history.entries(expected_head=head)` or `history.verify(expected_head=head)` to
+detect that.
+
 ## Current limitations
 
 - Complete assessment and anonymization load the table into memory. Use bounded
@@ -909,3 +953,49 @@ invented or computed through an unbounded combinatorial count.
 
 For the broader legal and operational boundary, see
 [Compliance Posture](compliance.md).
+
+## Generalizing quasi-identifiers from free text
+
+`openmed.risk.text_qi_bridge.bridge_text_qis` accepts local documents with
+detected spans and a `TextQIPolicy`. It verifies offsets and surfaces, then
+groups exact ages into bands, full dates into years, US ZIP codes into
+three-digit prefixes and location, occupation or job-title labels into
+caller-supplied group codes. A surface the policy cannot generalize is counted
+as unmapped in the column profile and left out of the row, so the row looks the
+same as one with no detection for that column. Treat any k computed while
+unmapped counts are non-zero as an upper bound, and extend the policy until
+they reach zero.
+
+Feed `result.rows` directly to `kanon_report` and specify the relevant column
+names from `result.profile["columns"]`. Rows stay local. To treat multiple
+documents as one unit, pass `by_unit=True` and attach a keyed unit digest to
+each document. For `OpenMedSpan` inputs, pass `span_hmac_key` to verify each
+surface at its declared offsets against the stored text HMAC.
+
+Use `text_qi_risk(documents, policy, target_k=...)` to report sample k by
+distinct keyed privacy unit. To measure exact k-map, also pass
+`reference_population=reference_documents` and `target_k_map=...`. Both
+collections use the same generalization policy and group repeated notes by
+keyed unit. If any sample or reference surface stays unmapped, the report adds
+the `unmapped_spans_excluded` limitation because k and k-map were measured
+without those values. An unmatched profile gives k-map zero. A reference frequency
+below the sample frequency fails the reference consistency check. Only
+counts, threshold decisions and coverage limitations leave the scorer.
+
+Pass a measured `text_qi_risk` result as `text_qi_report` to
+`build_release_expert_review_evidence` to attach its aggregate k, target,
+unit and span counts, limitations, and source report digest for qualified
+review. The structured release-risk gate fails when the attached k is below
+its target; unmapped spans are reported, not scored. The reviewer must confirm
+that the supplied text cohort corresponds
+to the release. Images and genomic data still require separate assessment.
+
+To include rare attributes in the joint QI profile, supply both
+`TextQIPolicy.concept_frequencies` (a local map from canonical label and
+surface pairs to population proportions) and `rare_frequency_threshold`.
+Use proportions from the population relevant to the release. The extra
+`rare_attribute` column is 1 when any verified span for that unit has a
+known frequency strictly below the threshold, and 0 otherwise. The coverage
+profile counts unmatched surfaces of declared label types. A zero can
+therefore include unrecognized concepts, and `text_qi_risk` then adds the
+`unmapped_spans_excluded` limitation. Only the indicator enters scoring.

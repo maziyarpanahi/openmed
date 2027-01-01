@@ -22,6 +22,28 @@ contain any other text.
 If you do not have a merged pull request yet, comment on the issue to ask a
 maintainer before starting work. A short "I'd like to take this" is enough.
 
+### Issues reserved for first-time contributors
+
+Issues labelled
+[`contributor-reserved`](https://github.com/maziyarpanahi/openmed/issues?q=is%3Aissue+is%3Aopen+label%3Acontributor-reserved)
+are kept for people who have never had a pull request merged into this
+repository. If that is you, pick one, comment that you are taking it, and open
+a pull request whose description says `Closes #<ISSUE_NUMBER>`.
+
+The `Reserved issue eligibility` check runs on every pull request. It reads the
+issues the pull request links (`Closes`, `Fixes`, `Resolves` or `Refs`) and
+fails when one of them is reserved and the author already has a merged pull
+request here. The check also explains itself in a comment. Once your first
+pull request is merged, the rest of the
+[`help wanted`](https://github.com/maziyarpanahi/openmed/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22+-label%3Acontributor-reserved)
+list is open to you, and `/assign` does not apply to reserved issues.
+
+Maintainers are exempt: the repository owner, organization members and
+collaborators can always work on a reserved issue. To let someone else take
+one, a maintainer removes the `contributor-reserved` label from the issue and
+re-runs the check from the pull request, or runs the
+`Reserved issue eligibility` workflow manually with the pull request number.
+
 If the issue does not match the available templates, open a new item from the
 [issue forms](https://github.com/maziyarpanahi/openmed/issues/new/choose) and
 include the smallest reproducible scope you can.
