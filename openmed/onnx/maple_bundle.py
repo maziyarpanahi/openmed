@@ -219,7 +219,11 @@ def validate_maple_onnx_bundle(bundle_path: str | Path) -> MapleBundleBuild:
             if entries[0].file_size > _MAX_MANIFEST_BYTES:
                 raise MapleBundleError(f"{MAPLE_BUNDLE_FILENAME} is too large")
             try:
-                manifest = json.loads(archive.read(entries[0]).decode("utf-8"))
+                manifest = json.loads(
+                    archive.read(entries[0]).decode("utf-8"),
+                    object_pairs_hook=_unique_manifest_object,
+                    parse_constant=_reject_manifest_constant,
+                )
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                 raise MapleBundleError(
                     f"{MAPLE_BUNDLE_FILENAME} must be valid UTF-8 JSON"
@@ -256,6 +260,19 @@ def validate_maple_onnx_bundle(bundle_path: str | Path) -> MapleBundleBuild:
     except zipfile.BadZipFile as exc:
         raise MapleBundleError("Maple bundle must be a valid ZIP archive") from exc
     return MapleBundleBuild(bundle_path=path, manifest=manifest)
+
+
+def _unique_manifest_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise MapleBundleError("Maple bundle manifest contains duplicate keys")
+        result[key] = value
+    return result
+
+
+def _reject_manifest_constant(value: str) -> Any:
+    raise MapleBundleError(f"Maple bundle manifest must not contain {value} values")
 
 
 def _validate_manifest(manifest: Any) -> None:

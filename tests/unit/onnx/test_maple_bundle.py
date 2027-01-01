@@ -15,6 +15,29 @@ from openmed.onnx.maple_bundle import (
 )
 
 
+def _rebuild_bundle(original_path, target_path, manifest_bytes):
+    with zipfile.ZipFile(original_path) as source_archive:
+        with zipfile.ZipFile(
+            target_path, "w", compression=zipfile.ZIP_STORED
+        ) as output:
+            output.writestr(MAPLE_BUNDLE_FILENAME, manifest_bytes)
+            for entry in source_archive.infolist()[1:]:
+                output.writestr(entry.filename, source_archive.read(entry))
+
+
+def _manifest_text(original_path):
+    with zipfile.ZipFile(original_path) as archive:
+        return archive.read(MAPLE_BUNDLE_FILENAME).decode("utf-8")
+
+
+def _rebuilt_from_manifest(original_path, target_path, manifest):
+    _rebuild_bundle(
+        original_path,
+        target_path,
+        json.dumps(manifest, indent=2).encode("utf-8"),
+    )
+
+
 def _write_fake_export(root):
     files = {
         "decoder_model.ort": b"prefill-graph",
@@ -153,3 +176,93 @@ def test_rejects_undeclared_archive_entry(tmp_path):
 
     with pytest.raises(MapleBundleError, match="exactly match"):
         validate_maple_onnx_bundle(invalid)
+
+
+def test_rejects_duplicate_manifest_keys(tmp_path):
+    source = tmp_path / "export"
+    source.mkdir()
+    _write_fake_export(source)
+    original = build_maple_onnx_bundle(source, tmp_path / "maple.zip")
+    raw = _manifest_text(original.bundle_path)
+    duplicate = raw.replace("{", '{"runtime": "synthetic-duplicate",', 1).encode(
+        "utf-8"
+    )
+    target = tmp_path / "duplicate.zip"
+    _rebuild_bundle(original.bundle_path, target, duplicate)
+
+    with pytest.raises(MapleBundleError, match="duplicate keys") as excinfo:
+        validate_maple_onnx_bundle(target)
+    assert "synthetic-duplicate" not in str(excinfo.value)
+
+
+def test_rejects_nonfinite_manifest_numbers(tmp_path):
+    source = tmp_path / "export"
+    source.mkdir()
+    _write_fake_export(source)
+    original = build_maple_onnx_bundle(source, tmp_path / "maple.zip")
+    raw = _manifest_text(original.bundle_path).replace(
+        '"schema_version": 1', '"schema_version": NaN', 1
+    )
+    target = tmp_path / "nan.zip"
+    _rebuild_bundle(original.bundle_path, target, raw.encode("utf-8"))
+
+    with pytest.raises(MapleBundleError, match="NaN"):
+        validate_maple_onnx_bundle(target)
+
+
+def test_rejects_oversized_manifest(tmp_path):
+    source = tmp_path / "export"
+    source.mkdir()
+    _write_fake_export(source)
+    original = build_maple_onnx_bundle(source, tmp_path / "maple.zip")
+    oversized = b"{" + b" " * (1024**2 + 64) + b"}"
+    target = tmp_path / "oversized.zip"
+    _rebuild_bundle(original.bundle_path, target, oversized)
+
+    with pytest.raises(MapleBundleError, match="too large"):
+        validate_maple_onnx_bundle(target)
+
+
+def test_rejects_unknown_runtime(tmp_path):
+    source = tmp_path / "export"
+    source.mkdir()
+    _write_fake_export(source)
+    original = build_maple_onnx_bundle(source, tmp_path / "maple.zip")
+    manifest = json.loads(_manifest_text(original.bundle_path))
+    manifest["runtime"] = "synthetic-runtime"
+    target = tmp_path / "unknown-runtime.zip"
+    _rebuilt_from_manifest(original.bundle_path, target, manifest)
+
+    with pytest.raises(MapleBundleError, match="runtime must be") as excinfo:
+        validate_maple_onnx_bundle(target)
+    assert "synthetic-runtime" not in str(excinfo.value)
+
+
+def test_rejects_non_hex_sha256(tmp_path):
+    source = tmp_path / "export"
+    source.mkdir()
+    _write_fake_export(source)
+    original = build_maple_onnx_bundle(source, tmp_path / "maple.zip")
+    manifest = json.loads(_manifest_text(original.bundle_path))
+    manifest["files"][0]["sha256"] = "z" * 64
+    target = tmp_path / "bad-sha.zip"
+    _rebuilt_from_manifest(original.bundle_path, target, manifest)
+
+    with pytest.raises(MapleBundleError, match="valid SHA-256") as excinfo:
+        validate_maple_onnx_bundle(target)
+    assert "z" * 64 not in str(excinfo.value)
+
+
+def test_rejects_short_source_revision(tmp_path):
+    source = tmp_path / "export"
+    source.mkdir()
+    _write_fake_export(source)
+    original = build_maple_onnx_bundle(source, tmp_path / "maple.zip")
+    manifest = json.loads(_manifest_text(original.bundle_path))
+    manifest["source_revision"] = "abc123"
+    target = tmp_path / "short-revision.zip"
+    _rebuilt_from_manifest(original.bundle_path, target, manifest)
+
+    with pytest.raises(MapleBundleError, match="commit SHA") as excinfo:
+        validate_maple_onnx_bundle(target)
+    assert "abc123" not in str(excinfo.value)
