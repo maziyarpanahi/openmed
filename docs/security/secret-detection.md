@@ -84,6 +84,9 @@ PII-only run with the same result shape.
   values;
 - values of secret-named URL query parameters such as `api_key`, `access_token`,
   and `token`, with offsets and fingerprints based on the original encoded value;
+- passwords embedded in URL userinfo such as `postgresql://user:password@host/db`
+  or `redis://:password@host` (category `url_credential`); only the password
+  segment is reported, and URLs without a password are ignored;
 - secret-looking values assigned to names such as `API_KEY`, `ACCESS_TOKEN`,
   `PASSWORD`, `DATABASE_URL`, `PRIVATE_KEY`, and `CLIENT_SECRET`;
 - the same names and headers as quoted keys in JSON, Python dictionaries, and

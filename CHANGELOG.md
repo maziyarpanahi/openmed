@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Detect passwords embedded in connection-string URLs as a `url_credential`
+  category in the local secret detector, reporting only the password segment
+  and skipping placeholders and runtime references (#5189).
 - `openmed.service.privacy_proxy` answers non-streaming `POST /v1/messages`
   requests with a Messages `message` object. It restores the request's own
   placeholders in `text` blocks and `tool_use` inputs, wraps plain-text
