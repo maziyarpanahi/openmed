@@ -572,6 +572,69 @@ floors on the supplied files. It is not clinical validation, the defaults are
 tooling defaults rather than clinical requirements, and every decision still
 requires human review.
 
+## Shadow a challenger backend
+
+`ShadowDecisionRunner` in `openmed.structured.decision_shadow` scores a
+candidate backend on the same requests as the backend in use, without
+changing what callers receive. The champion is decided exactly as `decide`
+would decide it, and its result (or its exception) is returned unchanged. The
+challenger is decided on a separate thread that inherits the caller's
+clinician-review scope:
+
+```python
+from openmed.structured.decision_shadow import ShadowDecisionRunner
+
+runner = ShadowDecisionRunner(
+    champion_backend,
+    challenger_backend,
+    calibration_profiles=profiles,
+    timeout_ms=2000,
+    sink=records.append,
+)
+comparison = runner.compare(request, request_ref="case-001")
+result = comparison.result  # the champion's result, unchanged
+record = comparison.record.to_dict()  # value-free paired outcome
+```
+
+`runner.decide(request)` returns only the result. `runner.shadow(request,
+result)` scores only the challenger for a result the champion already
+returned, for use off the response path.
+
+The challenger starts first and runs while the champion is decided; the call
+then waits for it at most `timeout_ms` (default: the request's `timeout_ms`),
+measured from the start of the call. A challenger that raises, returns a
+malformed output or runs out of time never changes the result:
+
+| `outcome` | `failure_code` | When |
+| --- | --- | --- |
+| `compared` | none | The challenger returned a result that is not a backend failure. |
+| `challenger_failed` | the challenger result's code, such as `backend_failure` | The challenger result is a `failure`. |
+| `challenger_timeout` | `shadow_timeout` | The challenger did not return within its budget. |
+| `challenger_error` | `shadow_error` | The challenger could not be decided or paired. |
+| `challenger_busy` | `shadow_busy` | `max_in_flight` challengers (default 1) were still running. |
+
+A challenger that overruns its budget keeps its slot until it returns, so a
+hung challenger produces `challenger_busy` records rather than more threads.
+
+Each record holds, per question and in request order, the question ID, mode,
+definition digest and option and level counts, and for each side the state,
+code, chosen and ranked option indices, calibrated option or level scores,
+confidence, margin, scalar score and expected level. It adds the confidence
+delta (challenger minus champion), agreement, both backend identities, the
+outcome, a random `pair_id`, the optional caller `request_ref` and a keyed
+`hmac-sha256:` request digest. Both sides agree when they reach the same
+state and choose the same option indices; `scalar_score` questions agree when
+both scalar scores are within `scalar_tolerance` (default 0.05). Agreement is
+`null` without a challenger result. Records never contain the input, options,
+levels, instructions or descriptions, and `runner.snapshot()` returns
+cumulative counts only. The digest key is random per runner unless you pass
+`digest_key`.
+
+`comparison.challenger_result` keeps the challenger's full result in memory
+for pairs you label after review; it is not part of the record. The runner
+records evidence only: it never promotes a backend, and both results still
+require human review.
+
 ## Limits and privacy
 
 - input text is capped at 8,192 characters and 32,768 UTF-8 bytes unless

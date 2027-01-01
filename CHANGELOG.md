@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `openmed.structured.decision_shadow.ShadowDecisionRunner` scores a
+  challenger decision backend on the same requests as the serving champion,
+  within its own timeout and on its own thread, and returns the champion's
+  result unchanged. Each shadowed request yields a value-free paired record
+  with both states, chosen option indices, calibrated scores, the confidence
+  delta, agreement and both backend identities; challenger errors, timeouts
+  and busy slots are recorded with fixed failure codes and never change the
+  response (#5037).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
