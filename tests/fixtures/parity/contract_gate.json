@@ -354,8 +354,10 @@
           ]
         },
         "swift": {
-          "status": "not_applicable",
-          "reason": "OpenMedKit for Swift attaches de-identification receipts in #6009, which adds its consumer."
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/PolicyReceiptTests.swift"
+          ]
         },
         "kotlin": {
           "status": "required",
@@ -484,8 +486,10 @@
           ]
         },
         "swift": {
-          "status": "not_applicable",
-          "reason": "OpenMedKit for Swift types span evidence in #6007, which adds its consumer."
+          "status": "required",
+          "consumers": [
+            "swift/OpenMedKit/Tests/OpenMedKitTests/EvidenceRefTests.swift"
+          ]
         },
         "kotlin": {
           "status": "required",

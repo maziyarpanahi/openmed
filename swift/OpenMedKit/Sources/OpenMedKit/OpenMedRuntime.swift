@@ -295,6 +295,17 @@ public actor OpenMedRuntime {
     /// The admission, release and pressure policy.
     public nonisolated let configuration: OpenMedRuntimeConfiguration
 
+    /// How de-identification results build their policy receipt; set it with
+    /// ``setReceiptOptions(_:)``. The default attaches unsigned receipts.
+    public private(set) var receiptOptions: OpenMedReceiptOptions = .unsigned
+
+    /// Sets how later de-identification results build their policy receipt.
+    ///
+    /// - Parameter options: Receipt options, for example with a signing key.
+    public func setReceiptOptions(_ options: OpenMedReceiptOptions) {
+        receiptOptions = options
+    }
+
     private let loader: @Sendable () async throws -> any OpenMedRuntimeModel
     private let memoryPressureSource: any OpenMedMemoryPressureSource
     private let backgroundExecution: any OpenMedBackgroundExecutionProvider
@@ -457,7 +468,8 @@ public actor OpenMedRuntime {
         confidenceThreshold: Float = 0.5,
         useSmartMerging: Bool = true
     ) async throws -> PolicyDeidentificationResult {
-        try await perform { model, checkpoint in
+        let options = receiptOptions
+        return try await perform { model, checkpoint in
             let entities = try await Self.detectPII(
                 model: model,
                 text: text,
@@ -469,7 +481,8 @@ public actor OpenMedRuntime {
                 text,
                 entities: entities,
                 policy: policy,
-                checkpoint: checkpoint
+                checkpoint: checkpoint,
+                receiptOptions: options
             )
         }
     }
@@ -489,7 +502,8 @@ public actor OpenMedRuntime {
         confidenceThreshold: Float = 0.5,
         useSmartMerging: Bool = true
     ) async throws -> DeidentificationResult {
-        try await perform { model, checkpoint in
+        let options = receiptOptions
+        return try await perform { model, checkpoint in
             let entities = try await Self.detectPII(
                 model: model,
                 text: text,
@@ -501,7 +515,8 @@ public actor OpenMedRuntime {
                 text,
                 entities: entities,
                 method: method,
-                checkpoint: checkpoint
+                checkpoint: checkpoint,
+                receiptOptions: options
             )
         }
     }
