@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Optional
 
+from ..utils import deprecation as _deprecation
 from .pii import DeidentificationMethod
 from .pipeline import DEFAULT_HASH_SECRET, STAGE_NAMES, Pipeline
 from .schemas.span import OpenMedSpan
@@ -53,6 +54,12 @@ class StreamingDeidentifier:
     retaining at most ``max_buffer`` source characters as carry-over context.
     """
 
+    @_deprecation.deprecated_parameter(
+        "shift_dates",
+        since="4.3",
+        remove_in="5.0",
+        replacement='method="shift_dates"',
+    )
     def __init__(
         self,
         *,
@@ -237,17 +244,23 @@ class StreamingDeidentifier:
                 audit_record=None,
             )
 
-        result = self.pipeline.run(
-            stripped,
-            method=self.method,
-            keep_year=self.keep_year,
-            shift_dates=self.shift_dates,
-            date_shift_days=self.date_shift_days,
-            keep_mapping=self.keep_mapping,
-            consistent=self.consistent,
-            seed=self.seed,
-            locale=self.locale,
-        )
+        # The constructor already warned about the shift_dates alias.
+        with _deprecation._forwarded_parameter("shift_dates"):
+            result = self.pipeline.run(
+                stripped,
+                method=self.method,
+                keep_year=self.keep_year,
+                **(
+                    {}
+                    if self.shift_dates is None
+                    else {"shift_dates": self.shift_dates}
+                ),
+                date_shift_days=self.date_shift_days,
+                keep_mapping=self.keep_mapping,
+                consistent=self.consistent,
+                seed=self.seed,
+                locale=self.locale,
+            )
         self._last_window_audit = result.audit_record
 
         prefix = text[:leading_length]

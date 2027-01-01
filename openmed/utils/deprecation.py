@@ -4,12 +4,21 @@ from __future__ import annotations
 
 import inspect
 import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import wraps
 from importlib import import_module
 from threading import Lock
 from typing import Any, Callable, TypeVar, cast
 
 F = TypeVar("F", bound=Callable[..., Any])
+
+# Deprecated parameters this call chain already warned about. OpenMed forwards
+# a caller's argument through several public layers; only the outermost warns.
+_FORWARDED_PARAMETERS: ContextVar[frozenset[str]] = ContextVar(
+    "openmed_forwarded_deprecated_parameters", default=frozenset()
+)
 
 __all__ = [
     "deprecated",
@@ -115,6 +124,20 @@ def deprecated(
     return decorator
 
 
+@contextmanager
+def _forwarded_parameter(parameter: str) -> Iterator[None]:
+    """Keep nested OpenMed calls quiet about an argument the caller was warned about.
+
+    The marker lives in a context variable, so threads and tasks that do not
+    inherit this context still warn.
+    """
+    token = _FORWARDED_PARAMETERS.set(_FORWARDED_PARAMETERS.get() | {parameter})
+    try:
+        yield
+    finally:
+        _FORWARDED_PARAMETERS.reset(token)
+
+
 def deprecated_parameter(
     parameter: str,
     /,
@@ -122,14 +145,24 @@ def deprecated_parameter(
     since: str,
     remove_in: str,
     replacement: str | None = None,
+    ignore_default: bool = False,
 ) -> Callable[[F], F]:
     """Warn when a caller explicitly supplies a deprecated parameter.
 
+    Decorating a class warns when its constructor receives the parameter. This
+    covers generated constructors, such as a dataclass field, and returns the
+    same class with only its ``__init__`` wrapped. When OpenMed forwards the
+    argument to another decorated callable, only the outermost call warns.
+
     Args:
-        parameter: Name in the wrapped function or method's signature.
+        parameter: Name in the wrapped function, method or constructor signature.
         since: First OpenMed version that warns about the parameter.
         remove_in: Earliest release in which removal is planned.
         replacement: Optional replacement parameter or API name.
+        ignore_default: Stay silent when the supplied value is the parameter's
+            default object. Use it for callables that receive every argument
+            whether or not the caller set it, such as MCP tool functions or
+            dataclasses copied with ``dataclasses.replace``.
 
     Returns:
         A decorator that preserves the signature and the wrapped callable.
@@ -143,6 +176,10 @@ def deprecated_parameter(
         signature = inspect.signature(target)
         if parameter not in signature.parameters:
             raise ValueError(f"Unknown deprecated parameter {parameter!r}")
+        default = signature.parameters[parameter].default
+        keyword_only = (
+            signature.parameters[parameter].kind is inspect.Parameter.KEYWORD_ONLY
+        )
         qualified_name = getattr(target, "__qualname__", type(target).__qualname__)
         message = _message(
             f"Parameter {parameter!r} of {qualified_name}",
@@ -151,28 +188,55 @@ def deprecated_parameter(
             replacement,
         )
 
-        def warn_if_supplied(args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
+        def warn_if_supplied(args: tuple[Any, ...], kwargs: dict[str, Any]) -> bool:
+            if parameter in _FORWARDED_PARAMETERS.get():
+                return False
+            if keyword_only and parameter not in kwargs:
+                # Skip binding on hot paths that never pass the parameter.
+                return False
             try:
                 arguments = signature.bind(*args, **kwargs).arguments
             except TypeError:
                 # Let the wrapped function raise its usual argument error.
-                return
-            if parameter in arguments:
-                warnings.warn(message, DeprecationWarning, stacklevel=3)
+                return False
+            if parameter not in arguments:
+                return False
+            if ignore_default and arguments[parameter] is default:
+                return False
+            warnings.warn(message, DeprecationWarning, stacklevel=3)
+            return True
+
+        if inspect.isclass(target):
+            original_init = target.__init__
+
+            @wraps(original_init)
+            def warned_init(self: Any, *args: Any, **kwargs: Any) -> None:
+                if not warn_if_supplied(args, kwargs):
+                    original_init(self, *args, **kwargs)
+                    return
+                with _forwarded_parameter(parameter):
+                    original_init(self, *args, **kwargs)
+
+            target.__init__ = warned_init  # type: ignore[misc]
+            return target
 
         if inspect.iscoroutinefunction(target):
 
             @wraps(target)
             async def warned_async(*args: Any, **kwargs: Any) -> Any:
-                warn_if_supplied(args, kwargs)
-                return await target(*args, **kwargs)
+                if not warn_if_supplied(args, kwargs):
+                    return await target(*args, **kwargs)
+                with _forwarded_parameter(parameter):
+                    return await target(*args, **kwargs)
 
             return cast(F, warned_async)
 
         @wraps(target)
         def warned(*args: Any, **kwargs: Any) -> Any:
-            warn_if_supplied(args, kwargs)
-            return target(*args, **kwargs)
+            if not warn_if_supplied(args, kwargs):
+                return target(*args, **kwargs)
+            with _forwarded_parameter(parameter):
+                return target(*args, **kwargs)
 
         return cast(F, warned)
 
