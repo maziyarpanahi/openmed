@@ -11,7 +11,8 @@ string leaf of ``input`` redacted.  ``tool_result`` blocks keep
 ``tool_use_id`` and ``is_error`` byte for byte and have string content or
 ``text`` blocks redacted.  Other content blocks, including an image or
 document inside a ``tool_result``, are refused until their redaction rules
-exist, so no unredacted media or thinking payload reaches a transport.
+exist. Signed thinking text is checked before forwarding. Tool definitions
+are passed through only after the same checks as the chat route.
 
 Responses are restored into the Messages ``message`` shape.  Placeholders are
 restored only in ``text`` blocks and in the string leaves of ``tool_use``
@@ -77,7 +78,7 @@ _ROLES = frozenset({"user", "assistant"})
 # ``thinking`` is the request's extended-thinking setting, validated as tokens
 # and numbers only, not a content block.
 _UNTOUCHED_FIELDS = frozenset({"model", "stop_sequences", "stream", "thinking"})
-# Tool definitions are contract, not content (#5124); refused until #5518's rule lands here.
+# Check tool definitions before transport and preserve their exact schema.
 _TOOL_FIELDS = ("tools", "tool_choice")
 _TEXT_BLOCK = "text"
 _TOOL_USE_BLOCK = "tool_use"
@@ -131,8 +132,6 @@ def validate_messages_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     stream = payload.get("stream", False)
     if not isinstance(stream, bool):
         raise PrivacyProxyRequestError(reason_code="stream_invalid")
-    if any(field in payload for field in _TOOL_FIELDS):
-        raise PrivacyProxyRequestError(reason_code="tools_unsupported")
     if "thinking" in payload:
         _validate_thinking_config(payload["thinking"])
 
@@ -163,6 +162,11 @@ def prepare_messages_request(
     normalized = validate_messages_payload(payload)
     _enforce_request_limits(normalized, proxy.limits)
     _enforce_redacted_text_limit(normalized, proxy.limits.max_text_chars)
+    for field in _TOOL_FIELDS:
+        if field in normalized and proxy._config_contains_identifier(normalized[field]):
+            raise PrivacyProxyRequestError(
+                reason_code="tool_definition_contains_identifier"
+            )
     placeholder_map: dict[str, str] = {}
 
     def redact(value: str, path: tuple[str, ...]) -> str:
@@ -1106,6 +1110,9 @@ def _enforce_redacted_text_limit(normalized: Mapping[str, Any], limit: int) -> N
             raise PrivacyProxyLimitError(reason_code="text_length_exceeded")
         return value
 
+    for field in _TOOL_FIELDS:
+        if field in normalized:
+            _walk_json_strings(normalized[field], count, (field,))
     _redact_payload(normalized, count, lambda text: count(text, ()))
 
 
@@ -1116,7 +1123,7 @@ def _redact_payload(
 ) -> dict[str, Any]:
     redacted = {
         key: value
-        if key in _UNTOUCHED_FIELDS or key in {"system", "messages"}
+        if key in _UNTOUCHED_FIELDS or key in {"system", "messages", *_TOOL_FIELDS}
         else _walk_json_strings(value, redact, (key,))
         for key, value in normalized.items()
     }

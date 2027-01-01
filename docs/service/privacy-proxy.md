@@ -1206,11 +1206,13 @@ The proxy requires `model`, a positive integer `max_tokens`, and a non-empty
 `messages` list with `user` and `assistant` roles. `content` and `system` may
 be a string or a list of `text` blocks. The `system` text and every text block
 go through the same detector, outbound tripwire and placeholder map as the
-chat route. Extra text-block fields such as `citations` are not forwarded
-verbatim: their string leaves are redacted, except under `model`, `role` and
-`type` keys. `model`, `role`, `type`, `stop_sequences` and numeric fields are
-forwarded unchanged. Other string fields, such as `metadata`, are redacted the
-same way as on the chat route. Transport metadata carries `"api": "messages"`.
+chat route. Extra text-block fields such as `citations` are redacted
+along with other metadata. Top-level `tools` and `tool_choice` are tool contract, not
+content: they are forwarded byte-identical, and a request whose tool fields hold
+an identifier fails closed (`tool_definition_contains_identifier`), the same
+boundary as the chat route (#5518). Other string fields, such as `metadata`, are
+redacted the same way as on the chat route. Transport metadata carries
+`"api": "messages"`.
 
 Messages requests go through the [model router](#model-routing) like the
 other routes: with a route table, only a provider declared with the
@@ -1263,9 +1265,7 @@ including tool-input text under `type` keys.
 Invalid requests return HTTP 400 with a stable `reason` such as
 `max_tokens_invalid`, `messages_required` or `message_role_invalid`, and no
 request text. Until their redaction rules exist, the route fails closed on
-other content blocks (`content_block_unsupported`) and on top-level
-`tools` or `tool_choice` (`tools_unsupported`), so a tool schema is never
-rewritten by the detector. Signed `thinking` and `redacted_thinking` blocks
+other content blocks (`content_block_unsupported`). Signed `thinking` and `redacted_thinking` blocks
 on `assistant` turns are accepted; see
 [Reasoning and thinking](#reasoning-and-thinking). The message-count and text-length limits apply here too.
 Inbound `x-api-key` and `Authorization` headers are never passed to the
