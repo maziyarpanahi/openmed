@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Document every built-in MCP tool with its version and read-only,
+  destructive, idempotent and open-world hints in `docs/mcp-tools.md`,
+  generated from the tool registry and guarded by a drift test (#5187).
 - Add opt-in Prometheus metrics to the local privacy proxy. With
   `OPENMED_PRIVACY_PROXY_METRICS_ENABLED=true`, `GET /metrics` exports
   `openmed_proxy_requests_total{api_shape,outcome,reason}` and
@@ -327,6 +330,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Restore privacy placeholders split across streamed OpenAI tool-call argument
+  fragments in the local privacy proxy, flushing each tool call's buffer before
+  its choice finishes, instead of forwarding partial tokens (#5120).
+- Keep empty DICOM UID values empty during header de-identification instead
+  of refusing the file with `profile_uid_invalid`. DICOM allows zero-length
+  Type 2 and Type 3 UIDs such as `StorageMediaFileSetUID` and
+  `ReferencedFrameOfReferenceUID`. An empty `SOPInstanceUID`,
+  `StudyInstanceUID` or `SeriesInstanceUID` is still refused (#6003).
 - Reject an invalid transport, port or HTTP path when `openmed-mcp` starts,
   from a flag or an environment variable, instead of accepting it silently
   (#6102).
@@ -1364,11 +1375,6 @@ remains a separate qualification check.
 
 ### Fixed
 
-- Keep empty DICOM UID values empty during header de-identification instead
-  of refusing the file with `profile_uid_invalid`. DICOM allows zero-length
-  Type 2 and Type 3 UIDs such as `StorageMediaFileSetUID` and
-  `ReferencedFrameOfReferenceUID`. An empty `SOPInstanceUID`,
-  `StudyInstanceUID` or `SeriesInstanceUID` is still refused (#6003).
 - Keep the `hf`, `mlx`, `onnx-runtime` and `edge-sbc` extras on `tokenizers`
   0.x. tokenizers 1.0 removed the encoding, padding and truncation methods
   that ONNX inference, zero-shot export and the GLiClass decision loader
@@ -1379,9 +1385,6 @@ remains a separate qualification check.
   `RecursionError` and the interpreter's integer digit limit (#3880).
 - Refuse NaN budget bounds in the committed `EpsilonPolicy` JSON Schema,
   which plain numeric bounds accepted (#3615).
-- Restore privacy placeholders split across streamed OpenAI tool-call argument
-  fragments in the local privacy proxy, flushing each tool call's buffer before
-  its choice finishes, instead of forwarding partial tokens (#5120).
 
 ## [4.1.0] - 2026-12-06
 
