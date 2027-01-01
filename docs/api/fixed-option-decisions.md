@@ -218,9 +218,10 @@ curl --request POST http://127.0.0.1:8080/v1/decisions \
   }'
 ```
 
-The typed clients keep one method per shape: Python
-`client.openai_decisions(body)`, TypeScript `client.openaiDecisions(body)` and
-Go `client.OpenAIDecisions(ctx, openmed.OpenAIDecisionsRequest{...})`. The
+The Python client keeps one method per shape, `client.openai_decisions(body)`.
+The generated TypeScript client has one method for the route,
+`client.fixedOptionDecision(body)`, whose body type is the union of both
+shapes, and Go `client.OpenAIDecisions(ctx, openmed.OpenAIDecisionsRequest{...})`. The
 canonical JSON Schemas are `openai_decisions_request_schema()` and
 `openai_decisions_response_schema()` in
 `openmed.structured.decision_interop`, committed as

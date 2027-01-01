@@ -25,6 +25,7 @@ PLANNED_SECTIONS = {
     "P3": "audit-chain",
     "P5": "policy-receipts",
     "G2": "generated-clients",
+    "G2-typescript": "generated-clients-typescript",
     "C2": "service-settings",
     "android-mlx": "android-model-acquisition",
     "mcp-non-loopback-bind": "mcp-local-only",

@@ -932,7 +932,7 @@ Server cancellation records intent and does not undo committed effects.
 
 TypeScript provides the equivalent `WorkflowSnapshot`, `WorkflowReadOptions`,
 `WorkflowMutationOptions`, `WorkflowPollOptions` and `WorkflowClientError`, using
-`AbortSignal` and millisecond bounds. `workflowSubmitReceipt` preserves exact v2 receipt metadata and rejects role or
+`AbortSignal` and millisecond bounds. `workflowReviewReceipts` preserves exact v2 receipt metadata and rejects role or
 timestamp fields; the client cannot infer authority from serialized metadata.
 
 A successful receipt response must acknowledge the submitted receipt digest.
