@@ -229,3 +229,11 @@ condition = "AND"
 regexTarget = "line"
 paths = ['''^tests/web/test_receipt_verification\.spec\.ts$''']
 regexes = ['''^\s*const key = "synthetic-key-sentinel-7b1f";\s*$''']
+
+[[allowlists]]
+targetRules = ["generic-api-key"]
+description = "Exact synthetic credentials in the URL credential detector test"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^tests/unit/core/test_secrets\.py$''']
+regexes = ['''^\s*password = "synthetic-pass-123"\s*$''']
