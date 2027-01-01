@@ -230,9 +230,13 @@ DEFAULT_CONVERSATION_MAX_ENTRIES: Final = 4096
 CONVERSATION_VAULT_STORES: Final = ("memory", "file")
 
 # Codes carried by :class:`PrivacyProxyConfigFinding`. Secret-file failures
-# reuse the shared ``secret_file_*`` codes.
+# reuse the shared ``secret_file_*`` codes. ``api_shape_unavailable``,
+# ``app_configuration_invalid`` and ``non_loopback_bind_requires_auth`` come
+# from preparing the app in ``privacy_proxy.serve``.
 PRIVACY_PROXY_CONFIG_ERROR_CODES: Final = frozenset(
     {
+        "api_shape_unavailable",
+        "app_configuration_invalid",
         "auth_credentials_empty",
         "auth_credentials_required",
         "config_file_too_large",
@@ -248,6 +252,7 @@ PRIVACY_PROXY_CONFIG_ERROR_CODES: Final = frozenset(
         "invalid_value",
         "missing_required",
         "non_finite_number",
+        "non_loopback_bind_requires_auth",
         "not_allowed",
         "out_of_range",
         "unknown_key",

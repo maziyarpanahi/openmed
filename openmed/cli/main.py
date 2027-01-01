@@ -719,6 +719,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .service_diagnostics import add_service_command
 
     add_service_command(subparsers)
+    from .proxy import add_proxy_command
+
+    add_proxy_command(subparsers)
     add_calibrate_command(subparsers)
     add_gates_command(subparsers)
     add_repro_command(subparsers)
