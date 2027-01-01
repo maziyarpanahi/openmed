@@ -642,6 +642,7 @@ openmed = "openmed.cli:main"
 openmed-sidecar = "openmed.service.sidecar:main"
 openmed-executable-udf = "openmed.integrations.executable_udf:main"
 openmed-mcp = "openmed.mcp.server:main"
+openmed-med-codes = "openmed.mcp.med_codes.server:main"
 openmed-journey = "openmed.deploy.journey:main"
 
 [tool.uv]
