@@ -94,7 +94,7 @@ configuration, zero-shot GLiNER workflows, and advanced processing helpers.
 
 ## Latest release highlights
 
-- [OpenMed 4.3.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#430---2026-12-22) – intended-use declarations, validation evidence packs and the 4.3 LTS line.
+- [OpenMed 4.3.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#430---2026-12-29) – intended-use declarations, validation evidence packs and the 4.3 LTS line.
 - [OpenMed 4.2.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#420---2026-12-19) – experimental private learning, FHIR reference-server suite and injection cue packs.
 - [OpenMed 4.1.0 release notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#410---2026-12-06) – task packs, capability discovery and cross-runtime contracts.
 - [OpenMed 4.0.0 Release Notes](https://github.com/maziyarpanahi/openmed/blob/master/CHANGELOG.md#400---2026-11-25) – service job recovery, portable runtimes, and installation coordinates.
