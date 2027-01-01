@@ -476,6 +476,14 @@ def compute_drift_report(
     with network_blocked_if_offline(local_only=offline):
         reference_window = _as_window(reference)
         observation_window = _as_window(observation)
+        reference_bins = len(reference_window.score_histogram)
+        observation_bins = len(observation_window.score_histogram)
+        if reference_bins != observation_bins:
+            raise DriftInputError(
+                "score_histogram bin counts must match: "
+                f"reference has {reference_bins} bins, observation has "
+                f"{observation_bins} bins"
+            )
 
         families = tuple(
             _family_divergence(

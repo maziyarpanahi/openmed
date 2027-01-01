@@ -18,12 +18,14 @@ import pytest
 from openmed.core.offline import OFFLINE_ENV_VAR
 from openmed.eval.drift_monitor import (
     DEFAULT_DRIFT_THRESHOLD,
+    DEFAULT_SCORE_BINS,
     DRIFT_FAMILIES,
     DRIFT_TRIGGER_SCHEMA_VERSION,
     LABEL_RATE_FAMILY,
     VERDICT_DRIFT,
     VERDICT_STABLE,
     DriftAggregateWindow,
+    DriftInputError,
     DriftPrivacyError,
     assert_no_raw_text,
     build_drift_window,
@@ -268,3 +270,53 @@ def test_computation_opens_no_socket(monkeypatch):
     )
     assert report.drift_detected
     assert attempts == []
+
+
+def _window_with_default_histogram(window_id: str = "default-histogram"):
+    return DriftAggregateWindow.from_mapping(
+        {
+            "window_id": window_id,
+            "label_counts": dict(_BASE_LABELS),
+            "length_histogram": dict(_BASE_LENGTHS),
+            "script_histogram": dict(_BASE_SCRIPTS),
+        }
+    )
+
+
+def _window_with_score_bins(count: int):
+    return build_drift_window(
+        "custom-bins",
+        label_counts=dict(_BASE_LABELS),
+        score_histogram=[1] * count,
+        length_histogram=dict(_BASE_LENGTHS),
+        script_histogram=dict(_BASE_SCRIPTS),
+    )
+
+
+def test_mismatched_score_histogram_bin_counts_raise_naming_both_lengths():
+    with pytest.raises(DriftInputError) as excinfo:
+        compute_drift_report(_baseline_window(), _window_with_score_bins(20))
+
+    message = str(excinfo.value)
+    assert "10" in message
+    assert "20" in message
+
+
+def test_matching_score_histogram_bin_counts_behave_as_before():
+    report = compute_drift_report(_baseline_window(), _stable_window())
+
+    assert report.verdict == VERDICT_STABLE
+    assert report.dominant_drifting_label is None
+
+
+def test_default_histogram_matches_ten_bins_and_rejects_other_lengths():
+    default_window = _window_with_default_histogram()
+
+    assert len(default_window.score_histogram) == DEFAULT_SCORE_BINS
+    report = compute_drift_report(_baseline_window(), default_window)
+    assert report.reference_sample_count == sum(_BASE_LABELS.values())
+    with pytest.raises(DriftInputError) as excinfo:
+        compute_drift_report(_window_with_score_bins(20), default_window)
+    message = str(excinfo.value)
+    assert "20" in message
+    assert "10" in message
