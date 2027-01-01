@@ -94,7 +94,7 @@ def _subprocess_env(tmp_path: Path) -> dict[str, str]:
         HF_HOME=str(tmp_path / "hf-home"),
         HF_HUB_OFFLINE="1",
         OPENMED_CACHE_DIR=str(tmp_path / "openmed-cache"),
-        PYTHONPATH=str(ROOT),
+        PYTHONPATH=os.pathsep.join(filter(None, (str(ROOT), env.get("PYTHONPATH")))),
     )
     return env
 

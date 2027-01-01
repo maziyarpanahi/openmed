@@ -62,9 +62,10 @@ def _forbidden(modules: Iterable[str]) -> list[str]:
 
 def _loaded_modules(script: str, *extra_paths: Path) -> list[str]:
     env = {key: value for key, value in os.environ.items() if key != "HF_TOKEN"}
-    env["PYTHONPATH"] = os.pathsep.join(
-        [str(ROOT), *(str(path) for path in extra_paths)]
-    )
+    # Nix supplies installed dependencies through PYTHONPATH. Keep the checkout
+    # and the isolation probes ahead of them in the child interpreter.
+    paths = [str(ROOT), *map(str, extra_paths)]
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, (*paths, env.get("PYTHONPATH"))))
     completed = subprocess.run(
         [sys.executable, "-c", script + _MODULE_DUMP],
         cwd=ROOT,

@@ -405,7 +405,10 @@ def test_proxy_check_runs_without_torch_or_transformers(tmp_path: Path) -> None:
         for key, value in os.environ.items()
         if not key.startswith(("HF_", "OPENMED_"))
     }
-    env.update({"OPENMED_PROFILE": "prod", "PYTHONPATH": str(ROOT)})
+    env["OPENMED_PROFILE"] = "prod"
+    env["PYTHONPATH"] = os.pathsep.join(
+        filter(None, (str(ROOT), env.get("PYTHONPATH")))
+    )
 
     result = subprocess.run(
         [sys.executable, "-c", script, str(path)],
