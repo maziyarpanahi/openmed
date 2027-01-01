@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import json
 import math
 import os
@@ -50,6 +51,10 @@ _FORMAT_ALIASES = {
     "ndjson": "jsonl",
 }
 _SAFE_LABEL = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+
+
+class UnknownEncodingError(ValueError):
+    """Raised when the requested text encoding has no registered codec."""
 
 
 @dataclass(frozen=True)
@@ -159,6 +164,7 @@ def add_redact_files_command(subparsers: argparse._SubParsersAction) -> None:
     )
     parser.add_argument(
         "--encoding",
+        type=_encoding_arg,
         default="utf-8",
         help="Input and redacted-output text encoding (default: utf-8).",
     )
@@ -269,6 +275,12 @@ def run_from_args(args: argparse.Namespace, *, config: Any | None = None) -> int
             code="encoding_error",
             exit_code=EXIT_ERROR,
         ) from None
+    except UnknownEncodingError:
+        raise CliError(
+            "Unknown text encoding. Pass a Python codec name to --encoding.",
+            code="unknown_encoding",
+            exit_code=EXIT_USAGE,
+        ) from None
     except ValueError:
         raise CliError(
             "File redaction arguments or input are invalid.",
@@ -333,6 +345,10 @@ def redact_file(
     The replacement path is always seeded and consistent. Callers must provide
     a cached model or a local model path; the local-only guard prevents an
     implicit model download.
+
+    Raises:
+        UnknownEncodingError: If ``encoding`` is not a known codec name. It is
+            raised before the input file is opened.
     """
     source = Path(input_path)
     target = Path(output_path)
@@ -346,6 +362,7 @@ def redact_file(
         raise ValueError("unsupported redaction method")
     if not math.isfinite(confidence_threshold) or not 0 <= confidence_threshold <= 1:
         raise ValueError("confidence threshold must be between 0 and 1")
+    _check_encoding(encoding)
 
     with source.open("r", encoding=encoding, newline="") as handle:
         source_text = handle.read()
@@ -603,6 +620,21 @@ def _format_arg(value: str) -> str:
     return normalized
 
 
+def _check_encoding(encoding: str) -> None:
+    try:
+        codecs.lookup(encoding)
+    except (LookupError, ValueError):
+        raise UnknownEncodingError("unknown text encoding") from None
+
+
+def _encoding_arg(value: str) -> str:
+    try:
+        _check_encoding(value)
+    except UnknownEncodingError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+    return value
+
+
 def _policy_arg(value: str) -> str:
     try:
         return canonical_policy_name(value)
@@ -687,6 +719,7 @@ __all__ = [
     "FileRedactionSummary",
     "RedactionOffset",
     "REDACTION_METHODS",
+    "UnknownEncodingError",
     "add_redact_files_command",
     "redact_file",
     "run_from_args",

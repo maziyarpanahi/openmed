@@ -249,6 +249,9 @@ been recorded yet.
 
 ### Fixed
 
+- Report an unknown `openmed redact-files --encoding` name as a usage error
+  (`unknown_encoding`, exit status 2) before the input is opened, instead of
+  the generic `redaction_failed` (#6098).
 - Return source offsets from `extract_pii(preserve_whitespace=True)` when the
   text starts with whitespace. Spans were shifted left by the leading
   whitespace, so masking by offset covered the wrong characters. The fix also
