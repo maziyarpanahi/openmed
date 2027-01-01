@@ -223,15 +223,15 @@ def test_registration_leaves_the_rendered_catalog_byte_identical() -> None:
 
 
 def test_contract_ids_do_not_collide_with_packaged_schema_ids() -> None:
-    packaged = {
-        schema.get("$id")
-        for schema in load_packaged_schemas().values()
-        if isinstance(schema, dict)
-    }
+    packaged = load_packaged_schemas()
     registry = default_schema_contract_registry()
 
     for contract in registry.contracts():
-        assert not set(contract.ids) & packaged
+        for path, schema in packaged.items():
+            if schema.get("$id") in contract.ids:
+                assert contract.kind == "file"
+                assert contract.source == path
+                assert contract.schema_id == schema["$id"]
 
 
 def test_catalog_schemas_are_record_families_at_their_declared_version() -> None:

@@ -107,3 +107,38 @@ Only provenance metadata, checksums, dates, policy decisions, and aggregate
 freshness counts appear in these reports. Terminology values, caller note text,
 paths containing source content, credentials, and network responses are out of
 scope.
+
+## Vocabulary packages
+
+`VocabularyPackageManifest` in `openmed.clinical.terminology.package` describes
+the metadata of a local vocabulary release before any package content is read.
+The versioned schema is registered as `vocabulary_package`. The manifest lists
+relative filenames and SHA-256 digests for source and content artifacts, with
+one concepts file required and optional hierarchy, properties and designations
+files. It records release and builder versions, effective and optional expiry
+dates, and declared license and notice information.
+
+An optional top-level `languages` list records available display languages.
+For example, a synthetic multilingual package with English, Spanish and Hindi
+display titles can declare `"languages": ["en", "es", "hi"]`. Builders should
+derive the list from the titles and designations actually written, not a
+configured or assumed language. Omission means unspecified, never English;
+an explicitly empty list declares no available display languages. The Python
+manifest accepts common BCP 47 tags (language, optional script, region and
+variants), normalizes their casing and sorts unique tags deterministically.
+Case-equivalent duplicates are rejected. Localized titles and designations
+remain in the ordinary digested content files, not in the manifest or a
+separate language index.
+
+The manifest never stores concept rows or display text. A `user_licensed`
+package cannot be declared redistributable; a LOINC package must list a notice
+file. These checks concern the declaration, not a license determination or
+proof that a file exists. Building and verifying the package are separate
+operations.
+
+The three projection methods preserve the existing free-vocabulary, alias
+index, and freshness formats, regardless of the optional languages list. The
+cache projection requires a caller-built
+index and its own artifact digest, not the concepts file digest. The freshness
+projection requires the actual import time and treats a declared expiry date
+as exclusive from midnight UTC.
