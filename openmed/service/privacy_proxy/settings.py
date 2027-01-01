@@ -90,6 +90,9 @@ PRIVACY_PROXY_ROUTE_SCOPES: Final[Mapping[tuple[str, str], tuple[str, ...]]] = {
     ("POST", "/decisions"): DEFAULT_ROUTE_SCOPES[("POST", "/v1/decisions")],
     ("POST", "/v1/messages"): ("pii:write",),
     ("POST", "/messages"): ("pii:write",),
+    # Listing the advertised ids reads metadata only. Authentication still
+    # applies when it is enabled, but no data scope is required.
+    ("GET", "/v1/models"): (),
 }
 
 
