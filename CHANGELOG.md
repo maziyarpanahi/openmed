@@ -263,6 +263,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Return `x-privacy-proxy: local`, and `x-request-id` when a stable id can be
+  derived, on error responses from the privacy-proxy completion routes (#6097).
 - Declare the PHI class of each MCP tool in the registry. Only local,
   read-only catalog tools are PHI-free. Cache-only grounding is closed-world
   and network-capable routes keep their open-world hints (#5147, #5152).

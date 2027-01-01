@@ -1100,6 +1100,7 @@ def create_app(
             None,
         )
         api_shape = "chat_completions"
+        payload: Any = None
         try:
             payload = await _read_json_payload(request)
             if payload.get("stream") is True:
@@ -1165,10 +1166,12 @@ def create_app(
             )
         except PrivacyProxyError as exc:
             _record_error(metrics, api_shape, exc)
-            return _error_response(exc)
+            return _error_response(exc, request_id=_error_request_id(request, payload))
         except Exception:
             _record_error(metrics, api_shape, PrivacyProxyError())
-            return _error_response(PrivacyProxyError())
+            return _error_response(
+                PrivacyProxyError(), request_id=_error_request_id(request, payload)
+            )
 
     fastapi_app.add_api_route(
         CHAT_COMPLETIONS_PATH,
@@ -1609,6 +1612,21 @@ def _stable_request_id(
     else:
         source = _canonical_json(payload)
     return sha256_text(source)[:32]
+
+
+def _error_request_id(request: Request, payload: Any) -> Optional[str]:
+    """Return the id a successful response would carry, or None without one.
+
+    ``payload`` is the parsed body, or None when the request failed earlier.
+    """
+    header = request.headers.get(_REQUEST_ID_HEADER)
+    if header is None and not isinstance(payload, Mapping):
+        return None
+    try:
+        return _stable_request_id(payload, header)
+    except (PrivacyProxyRequestError, ValueError, RecursionError):
+        # An invalid header, or a body that cannot be hashed, has no stable id.
+        return None
 
 
 def _canonical_json(value: Any) -> str:
@@ -2217,10 +2235,18 @@ def _error_payload(
 
 
 def _error_response(
-    exc: PrivacyProxyError, *, api: str = CHAT_COMPLETIONS_API
+    exc: PrivacyProxyError,
+    *,
+    api: str = CHAT_COMPLETIONS_API,
+    request_id: Optional[str] = None,
 ) -> JSONResponse:
+    headers = {"x-privacy-proxy": "local"}
+    if request_id is not None:
+        headers["x-request-id"] = request_id
     return JSONResponse(
-        status_code=exc.status_code, content=_error_payload(exc, api=api)
+        status_code=exc.status_code,
+        content=_error_payload(exc, api=api),
+        headers=headers,
     )
 
 
