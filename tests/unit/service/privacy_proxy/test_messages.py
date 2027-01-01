@@ -201,7 +201,7 @@ def test_invalid_messages_requests_return_coded_400_without_text(
         response = client.post("/v1/messages", json=body)
 
     assert response.status_code == 400
-    assert response.json()["error"]["details"]["reason"] == reason
+    assert response.json()["error"]["openmed_reason"] == reason
     for value in (SYNTHETIC_NAME, SYNTHETIC_PHONE, SYNTHETIC_MRN):
         assert value not in response.text
     assert transport.calls == []
@@ -226,7 +226,7 @@ def test_non_text_content_blocks_fail_closed(block: dict[str, Any]) -> None:
         response = client.post("/v1/messages", json=_request(messages=messages))
 
     assert response.status_code == 400
-    assert response.json()["error"]["details"]["reason"] == "content_block_unsupported"
+    assert response.json()["error"]["openmed_reason"] == "content_block_unsupported"
     assert SYNTHETIC_NAME not in response.text
     assert transport.calls == []
 
@@ -238,7 +238,7 @@ def test_messages_without_transport_fail_closed() -> None:
         response = client.post("/v1/messages", json=_request())
 
     assert response.status_code == 503
-    assert response.json()["error"]["details"]["reason"] == "missing_transport"
+    assert response.json()["error"]["openmed_reason"] == "missing_transport"
 
 
 def test_other_top_level_string_fields_are_redacted() -> None:
@@ -266,7 +266,7 @@ def test_tool_fields_fail_closed_instead_of_being_rewritten(
         response = client.post("/v1/messages", json=_request(**extra))
 
     assert response.status_code == 400
-    assert response.json()["error"]["details"]["reason"] == "tools_unsupported"
+    assert response.json()["error"]["openmed_reason"] == "tools_unsupported"
     assert SYNTHETIC_NAME not in response.text
     assert transport.calls == []
 

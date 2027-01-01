@@ -296,8 +296,11 @@ def test_chat_completion_rejects_unsupported_media_type_without_reading_body(
     assert response.status_code == 415
     assert response.json() == {
         "error": {
-            "code": "privacy_proxy_invalid_request",
             "message": "Privacy proxy request failed",
+            "type": "invalid_request_error",
+            "param": None,
+            "code": "privacy_proxy_invalid_request",
+            "openmed_reason": "unsupported_content_type",
             "details": {"reason": "unsupported_content_type"},
         }
     }

@@ -121,10 +121,68 @@ read them without sending a request. They hold no raw credentials.
 
 ## Error codes
 
-Proxy errors share one envelope:
-`{"error": {"code": ..., "message": ..., "details": {"reason": ...}}}`. The
-message is fixed, and no error carries message text, placeholders or the
-replacement map.
+Each route answers errors in the shape its client SDK parses, so an SDK
+raises its typed error with the refusal reason instead of a parse failure.
+The status code is the same on every route, the message is fixed, and no
+error carries request text, placeholders or the replacement map.
+
+The chat-completions routes use the OpenAI error shape. It keeps the 4.x
+OpenMed fields `code`, `message` and `details`, so existing clients that read
+`error.details.reason` keep working:
+
+```json
+{
+  "error": {
+    "message": "Privacy proxy request failed",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": "privacy_proxy_invalid_request",
+    "openmed_reason": "stream_invalid",
+    "details": {"reason": "stream_invalid"}
+  }
+}
+```
+
+The Messages routes use the Messages error shape, with the OpenMed code and
+reason under namespaced keys:
+
+```json
+{
+  "type": "error",
+  "error": {
+    "type": "invalid_request_error",
+    "message": "Privacy proxy request failed",
+    "openmed_code": "privacy_proxy_invalid_request",
+    "openmed_reason": "max_tokens_invalid"
+  }
+}
+```
+
+Read `openmed_reason` for the stable reason code. The error `type` follows
+the status code:
+
+| Status | OpenAI `type` (chat routes) | Messages `type` (`/v1/messages`) |
+| --- | --- | --- |
+| 400, 408, 415 | `invalid_request_error` | `invalid_request_error` |
+| 401 | `authentication_error` | `authentication_error` |
+| 403 | `permission_error` | `permission_error` |
+| 413 | `invalid_request_error` | `request_too_large` |
+| 429 | `rate_limit_error` | `rate_limit_error` |
+| 502, 503 | `server_error` | `api_error` |
+| 504 | `server_error` | `timeout_error` |
+
+Host, authentication and body-size rejections happen before routing, in the
+shared service envelope. On these four routes the proxy re-renders them in
+the route's shape, keeping their status and headers such as
+`WWW-Authenticate` and `Retry-After`. Their `openmed_reason` is the shared
+error code, for example `authentication_required` or
+`request_size_exceeded`. `GET /health` and unknown paths are not changed.
+
+Errors raised after a stream has started use the same shapes. A chat stream
+ends with a `data:` event holding the OpenAI-shaped error. The Messages route
+does not stream yet; `messages_stream_error_event` in
+`openmed.service.privacy_proxy.messages` builds the `event: error` frame,
+with the Messages-shaped error as its data, that a Messages stream ends with.
 
 | Status | Code | Reasons |
 | --- | --- | --- |
@@ -138,7 +196,7 @@ replacement map.
 | 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk` and restoration reasons |
 | 502 | `privacy_proxy_error` | `privacy_proxy_error` (unexpected failure) |
 | 503 | `privacy_proxy_not_configured` | `missing_transport` |
-| Stream event | `privacy_proxy_timeout` | `stream_duration_exceeded` |
+| 504 or stream event | `privacy_proxy_timeout` | `stream_duration_exceeded` |
 
 These checks cover inbound requests only. The transport you inject still
 decides where redacted payloads go.
