@@ -227,6 +227,7 @@ _AUTHORIZATION_HEADER_PATTERN = re.compile(
     r"(?<![A-Za-z0-9_-])"
     r"(?:authorization|proxy-authorization|x-api-key|x-auth-token|"
     r"x-access-token|api-key|api-token|client-secret)"
+    r"(?P<key_quote>[\"'])?"
     r"\s*:\s*"
     r"(?:(?:bearer|basic|token)\s+)?"
     r"(?:\"[^\r\n\"]*\"|'[^\r\n']*'|[^\s,;\]}#]+)"
@@ -245,6 +246,16 @@ _ENVIRONMENT_ASSIGNMENT_PATTERN = re.compile(
     r"[A-Za-z][A-Za-z0-9_-]{0,95}"
     r"\s*[:=]\s*"
     r"(?:\"[^\r\n\"]*\"|'[^\r\n']*'|\[[^\r\n\]]*\]|[^\s,;\]}#]+)"
+)
+# Quoted keys are matched without their values, so a non-secret key such as
+# ``"headers"`` never consumes the nested object or string that follows it.
+_QUOTED_KEY_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_-])"
+    r"(?P<name>[A-Za-z][A-Za-z0-9_-]{0,95})"
+    r"[\"']\s*[:=]\s*"
+)
+_QUOTED_KEY_VALUE_PATTERN = re.compile(
+    r"\"[^\r\n\"]*\"|'[^\r\n']*'|\[[^\r\n\]]*\]|(?!\{)[^\s,;\]}#]+"
 )
 
 _SECRET_NAME_PARTS = frozenset(
@@ -452,6 +463,15 @@ def _header_candidate(text: str, match: re.Match[str]) -> _Candidate | None:
         return None
     start = match.start() + separator.end()
     end = match.end()
+    opening_quote = text[match.start() - 1 : match.start()]
+    if match["key_quote"]:
+        if text[start] == "{":
+            return None
+    elif opening_quote in {'"', "'"} and text[start] not in "\"'":
+        # The whole header is quoted, as in ``curl -H "Name: value"``.
+        closing_quote = text.find(opening_quote, start, end)
+        if closing_quote != -1:
+            end = closing_quote
     start, end = _trim_value_bounds(text, start, end)
     if start >= end:
         return None
@@ -489,6 +509,30 @@ def _environment_candidate(text: str, match: re.Match[str]) -> _Candidate | None
         ENVIRONMENT_SECRET,
         60,
     )
+
+
+def _quoted_key_candidates(text: str) -> list[_Candidate]:
+    """Extract values assigned to quoted JSON, Python or YAML secret names."""
+    candidates: list[_Candidate] = []
+    resume_at = 0
+    for key in _QUOTED_KEY_PATTERN.finditer(text):
+        name = key["name"]
+        # The header pass owns ``Authorization`` because it removes the scheme.
+        if (
+            key.start() < resume_at
+            or name.casefold() == "authorization"
+            or not _is_secret_name(name)
+        ):
+            continue
+        value = _QUOTED_KEY_VALUE_PATTERN.match(text, key.end())
+        if value is None:
+            continue
+        resume_at = value.end()
+        start, end = _trim_value_bounds(text, *value.span())
+        candidate = _candidate(text, start, end, ENVIRONMENT_SECRET, 60)
+        if candidate is not None:
+            candidates.append(candidate)
+    return candidates
 
 
 def _parameterized_header_candidate(
@@ -566,6 +610,8 @@ def _collect_candidates(text: str) -> list[_Candidate]:
         candidate = _environment_candidate(text, match)
         if candidate is not None:
             candidates.append(candidate)
+
+    candidates.extend(_quoted_key_candidates(text))
 
     return candidates
 
