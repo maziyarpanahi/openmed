@@ -12,6 +12,11 @@ Pick the track that matches how you'll use OpenMed:
 | **App developer** | Call de-identification from a service or agent | [App developer](#app-developer) |
 | **Data engineer** | Redact files, directories, and datasets at scale | [Data engineer](#data-engineer) |
 
+Only need to scrub text files? The
+[offline redaction quickstart](offline-redaction-quickstart.md) installs the
+slim `openmed[pii]` extra and redacts PII and secrets from a file or a pipe with
+no network after a one-time model download.
+
 To generate the matching config, offline defaults, README, and starter script
 instead of assembling them by hand, use the
 [`openmed init` project scaffold](cli/openmed-init.md).

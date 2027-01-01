@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run-i18n-cjk-indic: ${{ steps.i18n_changes.outputs.should_run }}
+      run-pii-smoke: ${{ steps.pii_changes.outputs.should_run }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
@@ -67,6 +68,37 @@ jobs:
           tests/fixtures/i18n; then
           echo "should_run=false" >> "$GITHUB_OUTPUT"
           echo "No CJK or Indic test paths changed."
+        else
+          echo "should_run=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Detect packaging and PII path changes
+      id: pii_changes
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: |
+        if [[ "$EVENT_NAME" != "pull_request" ]]; then
+          echo "should_run=true" >> "$GITHUB_OUTPUT"
+        elif git diff --quiet "$BASE_SHA" HEAD -- \
+          pyproject.toml \
+          uv.lock \
+          packaging \
+          scripts/install/smoke_check.py \
+          openmed/__init__.py \
+          openmed/cli/redact_files.py \
+          openmed/core/backends.py \
+          openmed/core/bundled_pii.py \
+          openmed/core/models.py \
+          openmed/core/offline.py \
+          openmed/core/pii.py \
+          openmed/core/pii_i18n.py \
+          openmed/core/pipeline.py \
+          openmed/onnx \
+          tests/fixtures/onnx \
+          .github/workflows/ci.yml; then
+          echo "should_run=false" >> "$GITHUB_OUTPUT"
+          echo "No packaging or PII path changed."
         else
           echo "should_run=true" >> "$GITHUB_OUTPUT"
         fi
@@ -488,12 +520,30 @@ jobs:
         --artifacts "$RUNNER_TEMP/compat-dist"
         --constraints "$RUNNER_TEMP/compat-constraints.txt"
         --report sdk-compatibility.json
+    - name: Redact offline from a clean openmed[pii] install
+      # Linux and macOS only, on pushes and on pull requests that touch
+      # packaging or the PII path. The venv uses Python 3.12 because ONNX
+      # Runtime publishes no wheels for the newest matrix interpreter. The
+      # install may download dependencies; the redaction runs with the offline
+      # flags and a socket guard that fails the check on any connection.
+      if: runner.os != 'Windows' && needs.repo-policy.outputs.run-pii-smoke == 'true'
+      shell: bash
+      run: |
+        uv export --frozen --no-hashes --no-emit-project --extra pii --output-file "$RUNNER_TEMP/pii-constraints.txt"
+        python scripts/install/smoke_check.py \
+          --artifacts "$RUNNER_TEMP/compat-dist" \
+          --profile pii \
+          --pii-python 3.12 \
+          --constraints "$RUNNER_TEMP/pii-constraints.txt" \
+          --report sdk-pii.json
     - name: Upload value-free compatibility evidence
       if: always()
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
       with:
         name: sdk-compatibility-${{ matrix.os }}-${{ matrix.python-version }}
-        path: sdk-compatibility.json
+        path: |
+          sdk-compatibility.json
+          sdk-pii.json
         if-no-files-found: warn
 
   sdk-compatibility-gate:

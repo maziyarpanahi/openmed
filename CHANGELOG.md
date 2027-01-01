@@ -9,6 +9,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `openmed[pii]` is the smallest de-identification install: ONNX Runtime,
+  `tokenizers` and NumPy, without Torch or Transformers. With only that extra
+  installed, `openmed.deidentify()` and `openmed redact` pick the ONNX backend
+  automatically, the ONNX availability probe no longer requires
+  `huggingface_hub`, and missing-runtime errors name `openmed[pii]` (#5157).
+- `packaging/pii-model-en/` builds the `openmed-pii-model-en` companion wheel
+  reproducibly with the standard library. Model files are read from a local
+  snapshot, or fetched with `--fetch` from the Hugging Face revision pinned in
+  `manifest.json`. Every file must match its committed size and sha256 before
+  the wheel is written. The installed package exposes `model_dir()`,
+  `manifest()` and `verify()` and ships LICENSE and NOTICE. The pinned
+  ClinicalE5 INT8 model is marked `not_qualified`, and the wheel is not
+  published or added to `openmed[pii]` (#5158).
+- When the `openmed-pii-model-en` companion wheel is installed, the ONNX
+  backend resolves the default English PII model to the bundled files. It
+  verifies their sizes and sha256 digests and makes no network call, so a first
+  `openmed.deidentify()` or `openmed redact` succeeds offline. Results record
+  value-free `metadata["model_source"]` (`bundled`, `hub` or `local`).
+  Tampered files raise `BundledModelIntegrityError`. Explicit model ids are
+  unchanged, and without the companion the default fails fast with an install
+  hint (#5159).
+- `scripts/install/smoke_check.py --artifacts DIR --profile pii` installs the
+  built wheel with `[pii]` and a synthetic companion model into a fresh venv.
+  It then redacts a synthetic note through the installed `openmed redact` while a
+  `sitecustomize` socket guard refuses and records every connection. The profile
+  fails on any connection attempt, on any synthetic identifier left in the output,
+  if Torch or Transformers resolves, or if the default model does not come from
+  the bundled companion. The `sdk-compatibility` CI job runs it on Linux and
+  macOS for pushes and for pull requests that touch packaging or the PII path
+  (#5160).
+- `docs/offline-redaction-quickstart.md` walks through the slim
+  `openmed[pii]` install: secret redaction with no model, a one-time pinned
+  model download, PII and secret redaction of a file, piped text through
+  `/dev/stdin`, and a report-based exit status for scripts. It is linked from
+  the persona quickstarts and the README quick start, and a test runs every
+  documented command against synthetic samples with sockets and Torch
+  blocked (#5180).
 - Add the model router operator guide (`docs/service/model-router.md`): egress
   classes, the data-class matrix and the tripwire rule per surface, the
   deny-by-default rule, how the proxy, REST gateway and MCP surfaces find

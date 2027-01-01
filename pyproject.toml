@@ -597,6 +597,18 @@ onnx-runtime = [
   "tokenizers>=0.15,<1",
 ]
 
+# Smallest de-identification install: openmed.deidentify and `openmed redact`
+# through ONNX Runtime, without Torch or Transformers. tokenizers depends on
+# huggingface-hub, so its filelock and fsspec security floors are repeated here
+# for pip users who do not get the uv constraints below.
+pii = [
+  "filelock>=4.3.3",
+  "fsspec>=2026.6.0",
+  "numpy>=1.26",
+  "onnxruntime>=1.16",
+  "tokenizers>=0.15,<1",
+]
+
 # Minimal, local-artifact ONNX Runtime profile for aarch64 SBCs. It excludes
 # graph-building, Torch, and Transformers dependencies; use onnx-runtime when
 # the application also needs OpenMed's Hub download path.

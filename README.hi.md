@@ -292,6 +292,12 @@ pip install --upgrade "openmed[mlx]"
 Successfully installed openmed-...
 ```
 
+केवल टेक्स्ट से PII और सीक्रेट छिपाने हैं? `openmed[pii]` Torch के बिना ONNX
+Runtime इंस्टॉल करता है, और
+[ऑफ़लाइन PII छिपाने की क्विकस्टार्ट](docs/offline-redaction-quickstart.md) एक
+बार मॉडल डाउनलोड करने के बाद बिना नेटवर्क के किसी फ़ाइल या पाइप से PII और
+सीक्रेट छिपाती है।
+
 <table>
 <tr>
 <td width="33%" valign="top">

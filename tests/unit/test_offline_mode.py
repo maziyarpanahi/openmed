@@ -441,3 +441,50 @@ def test_pii_deidentification_path_runs_with_sockets_blocked(monkeypatch):
 
     assert deid_result.deidentified_text == "Patient [PERSON] called [PHONE]."
     assert blocked_attempts == []
+
+
+def test_default_deidentify_uses_bundled_companion_with_sockets_blocked(
+    monkeypatch, tmp_path
+):
+    pytest.importorskip("onnxruntime")
+    pytest.importorskip("tokenizers")
+    import sys
+
+    from openmed.core import bundled_pii
+    from openmed.core.pii import deidentify
+    from tests.fixtures.onnx.companion import (
+        SYNTHETIC_REPO_ID,
+        install_synthetic_companion,
+    )
+
+    _clear_offline_env(monkeypatch)
+    monkeypatch.delitem(sys.modules, "openmed_pii_model_en", raising=False)
+    install_synthetic_companion(tmp_path / "site")
+    monkeypatch.syspath_prepend(str(tmp_path / "site"))
+    bundled_pii.clear_verification_cache()
+    blocked_attempts = []
+
+    def fail_socket(*args, **kwargs):
+        blocked_attempts.append((args, kwargs))
+        raise AssertionError("network egress attempted")
+
+    monkeypatch.setattr(socket.socket, "connect", fail_socket)
+    monkeypatch.setattr(socket.socket, "connect_ex", fail_socket)
+    monkeypatch.setattr(socket, "create_connection", fail_socket)
+    config = OpenMedConfig(backend="onnx", local_only=True)
+
+    try:
+        with network_blocked_if_offline(config):
+            result = deidentify(
+                "Patient Avery Quill, email avery.quill@example.org.",
+                config=config,
+            )
+    finally:
+        sys.modules.pop("openmed_pii_model_en", None)
+        bundled_pii.clear_verification_cache()
+
+    assert "Avery" not in result.deidentified_text
+    assert "avery.quill@example.org" not in result.deidentified_text
+    assert result.metadata["model_source"]["source"] == "bundled"
+    assert result.metadata["model_source"]["repo_id"] == SYNTHETIC_REPO_ID
+    assert blocked_attempts == []
