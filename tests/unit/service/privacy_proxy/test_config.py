@@ -105,7 +105,10 @@ def test_every_documented_toml_example_validates(tmp_path: Path) -> None:
 
 
 def test_documented_full_example_matches_the_defaults(tmp_path: Path) -> None:
-    documented = load_privacy_proxy_config(_write(tmp_path, _docs_toml_blocks()[0]))
+    section = DOCS.read_text(encoding="utf-8").split("## Configuration file", 1)[1]
+    defaults = re.search(r"```toml\n(.*?)```", section, flags=re.DOTALL)
+    assert defaults, "missing default configuration example"
+    documented = load_privacy_proxy_config(_write(tmp_path, defaults[1]))
     empty = load_privacy_proxy_config(_write(tmp_path, "", "empty.toml"))
 
     keys = ("listen", "api", "redaction", "policy", "limits", "conversation_vault")

@@ -170,6 +170,16 @@ _REQUEST_ID_HEADER = "x-request-id"
 _MODEL_CREATED_AT = "1970-01-01T00:00:00Z"
 _PLACEHOLDER_PREFIX = "<<OPENMED_PHI_"
 _PLACEHOLDER_PATTERN = re.compile(r"<<OPENMED_PHI_[A-Z0-9_]+_[0-9A-F]{8}_[0-9]{6,}>>")
+# Top-level request settings forwarded like ``model``: never redacted, and
+# validated as short lowercase tokens so free text cannot ride along.
+_UNREDACTED_TOP_LEVEL_KEYS = frozenset({"reasoning_effort"})
+_SETTING_TOKEN = re.compile(r"[a-z][a-z0-9_]{0,31}")
+REASONING_FIELDS_RESTORE = "restore"
+REASONING_FIELDS_DROP = "drop"
+REASONING_FIELDS_MODES = (REASONING_FIELDS_RESTORE, REASONING_FIELDS_DROP)
+# Unsigned reasoning text some OpenAI-compatible servers return next to
+# ``content``.  Unlike a signed Messages ``thinking`` block it can be restored.
+_REASONING_KEYS = ("reasoning_content", "reasoning")
 _DONE = object()
 
 # Chat-completions content-part types the proxy can redact. Any other part
@@ -326,6 +336,8 @@ class RedactedChatRequest:
     entity_counts: Mapping[str, int] = field(default_factory=dict)
     route: Optional[RouteEvidence] = None
     api: str = CHAT_COMPLETIONS_API
+    api: str = "chat.completions"
+    thinking_block_count: int = 0
 
 
 class _IncrementalRestorer:
@@ -380,8 +392,14 @@ class _IncrementalRestorer:
 class _StreamState:
     """Mutable state used only while one streaming response is encoded."""
 
-    def __init__(self, prepared: RedactedChatRequest) -> None:
+    def __init__(
+        self,
+        prepared: RedactedChatRequest,
+        *,
+        drop_reasoning: bool = False,
+    ) -> None:
         self.prepared = prepared
+        self.drop_reasoning = drop_reasoning
         self.seen_placeholders: set[str] = set()
         self.raw_restorer = _IncrementalRestorer(
             prepared.placeholder_map,
@@ -444,6 +462,7 @@ class PrivacyProxy:
         policy: Optional[PrivacyGatewayPolicy] = None,
         redaction_model: str = DEFAULT_REDACTION_MODEL,
         limits: Optional[PrivacyProxyLimits] = None,
+        reasoning_fields: str = REASONING_FIELDS_RESTORE,
         route_table: Optional[RouteTable] = None,
         upstreams: Optional[Mapping[str, ChatTransport]] = None,
         resilience: Optional[ResilienceManager] = None,
@@ -468,6 +487,9 @@ class PrivacyProxy:
             if route_table is not None
             else None
         )
+        if reasoning_fields not in REASONING_FIELDS_MODES:
+            raise ValueError("reasoning_fields must be 'restore' or 'drop'")
+        self.reasoning_fields = reasoning_fields
         self.transport: ChatTransport = transport or _MissingTransport()
         self.extractor = extractor or _default_extractor
         self.tripwire_extractor = tripwire_extractor or safety_sweep_tripwire
@@ -533,6 +555,13 @@ class PrivacyProxy:
             PrivacyProxyRedactionError: If redaction or its tripwire fails.
         """
         normalized = _validate_request_payload(payload)
+        if self.reasoning_fields == REASONING_FIELDS_DROP:
+            normalized["messages"] = [
+                _without_reasoning(message)
+                if isinstance(message, Mapping) and message.get("role") == "assistant"
+                else message
+                for message in normalized["messages"]
+            ]
         _enforce_request_limits(normalized, self.limits)
         _validate_request_id_header(request_id_header)
         # Classify parts before the body is serialized for the request ID, so
@@ -563,10 +592,14 @@ class PrivacyProxy:
         # Redact conversation content only; tool/response-format config is
         # left byte-identical so the model still sees the exact schema (#5124).
         redacted_payload = _walk_json_strings(
-            {k: v for k, v in normalized.items() if k not in _TOOL_CONFIG_FIELDS},
+            {
+                k: v
+                for k, v in normalized.items()
+                if k not in _TOOL_CONFIG_FIELDS and k not in _UNREDACTED_TOP_LEVEL_KEYS
+            },
             _redact,
         )
-        for _field in _TOOL_CONFIG_FIELDS:
+        for _field in (*_TOOL_CONFIG_FIELDS, *_UNREDACTED_TOP_LEVEL_KEYS):
             if _field in normalized:
                 redacted_payload[_field] = normalized[_field]
         model = str(normalized.get("model", DEFAULT_MODEL))
@@ -738,6 +771,8 @@ class PrivacyProxy:
         prepared: RedactedChatRequest,
     ) -> dict[str, Any]:
         """Restore a non-streaming response without attaching a receipt."""
+        if self.reasoning_fields == REASONING_FIELDS_DROP:
+            response = _drop_choice_reasoning(response)
         restored = self.restore_value(response, prepared)
         if isinstance(restored, Mapping) and _has_choices(restored):
             result = dict(restored)
@@ -816,7 +851,11 @@ class PrivacyProxy:
             PrivacyProxyTimeoutError: If the stream bound passes.
         """
         async for event in self._stream_state_events(
-            response, _StreamState(prepared), signing_key=signing_key
+            response,
+            _StreamState(
+                prepared, drop_reasoning=self.reasoning_fields == REASONING_FIELDS_DROP
+            ),
+            signing_key=signing_key,
         ):
             yield event
 
@@ -844,10 +883,10 @@ class PrivacyProxy:
             tail = state.raw_restorer.finish()
             if tail:
                 yield _raw_stream_chunk(tail, state)
-            for restorer in state.mapping_restorers.values():
+            for path, restorer in state.mapping_restorers.items():
                 tail = restorer.finish()
                 if tail:
-                    yield _raw_stream_chunk(tail, state)
+                    yield _restorer_tail_chunk(path, tail, state)
             for choice_index in dict.fromkeys(k[0] for k in state.tool_call_restorers):
                 tool_calls = _finish_tool_call_arguments(state, choice_index)
                 if tool_calls:
@@ -957,6 +996,7 @@ def create_app(
     receipt_signing_keyring: Optional[SigningKeyResolver] = None,
     audit_sink: Any = None,
     metrics_enabled: Optional[bool] = None,
+    reasoning_fields: str = REASONING_FIELDS_RESTORE,
 ) -> FastAPI:
     """Create an import-safe local privacy-proxy FastAPI application.
 
@@ -1015,16 +1055,22 @@ def create_app(
         metrics_enabled: Serve value-free Prometheus counters at
             ``GET /metrics``. Defaults to
             ``OPENMED_PRIVACY_PROXY_METRICS_ENABLED`` or off.
+        reasoning_fields: Handling of the unsigned ``reasoning_content`` and
+            ``reasoning`` fields on the chat route. ``"restore"`` (default)
+            restores placeholders in them like ``content``; ``"drop"`` removes
+            them from responses and from assistant messages in requests.
 
     Returns:
         The configured FastAPI application.
 
     Raises:
-        ValueError: If a security setting is invalid, or if ``transport`` and
+        ValueError: If a security setting or reasoning_fields is invalid, or if ``transport`` and
             ``route_table`` are both set. Messages name the setting and never
             echo its value.
         ModelProviderError: If ``upstreams`` names an undeclared provider.
     """
+    if reasoning_fields not in REASONING_FIELDS_MODES:
+        raise ValueError("reasoning_fields must be 'restore' or 'drop'")
     hosts = resolve_trusted_hosts(trusted_hosts)
     request_limits = operational_limits or privacy_proxy_request_limits_from_env()
     auth = ServiceAuth(
@@ -1047,6 +1093,7 @@ def create_app(
         upstreams=upstreams,
         resilience=resilience,
         audit_sink=audit_sink,
+        reasoning_fields=reasoning_fields,
     )
     fastapi_app.state.privacy_proxy = proxy
     fastapi_app.state.privacy_proxy_transport = transport
@@ -1308,6 +1355,7 @@ def create_app(
     from .messages import (
         MESSAGES_COMPATIBILITY_PATH,
         MESSAGES_PATH,
+        messages_stream_body,
         prepare_messages_request,
         restore_messages_response,
     )
@@ -1340,6 +1388,16 @@ def create_app(
             )
             prepared = replace(prepared, route=routed.evidence)
             result = await active_proxy.call(prepared, routed=routed)
+            if prepared.stream:
+                return StreamingResponse(
+                    messages_stream_body(active_proxy, result, prepared),
+                    media_type="text/event-stream",
+                    headers={
+                        "cache-control": "no-cache",
+                        "x-privacy-proxy": "local",
+                        "x-request-id": prepared.request_id,
+                    },
+                )
             return JSONResponse(
                 restore_messages_response(active_proxy, result, prepared),
                 headers={
@@ -1479,7 +1537,9 @@ async def _stream_body(
     metrics: Optional[PrivacyProxyMetrics] = None,
 ) -> AsyncIterable[bytes]:
     """Encode restored response chunks as server-sent events."""
-    state = _StreamState(prepared)
+    state = _StreamState(
+        prepared, drop_reasoning=proxy.reasoning_fields == REASONING_FIELDS_DROP
+    )
     recorded = False
     try:
         async for event in proxy._stream_state_events(
@@ -1572,7 +1632,40 @@ def _validate_request_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     stream = payload.get("stream", False)
     if not isinstance(stream, bool):
         raise PrivacyProxyRequestError(reason_code="stream_invalid")
+    if "reasoning_effort" in payload and not (
+        isinstance(payload["reasoning_effort"], str)
+        and _SETTING_TOKEN.fullmatch(payload["reasoning_effort"])
+    ):
+        raise PrivacyProxyRequestError(reason_code="reasoning_effort_invalid")
     return dict(payload)
+
+
+def _without_reasoning(message: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        str(key): value
+        for key, value in message.items()
+        if str(key) not in _REASONING_KEYS
+    }
+
+
+def _drop_choice_reasoning(response: Any) -> Any:
+    """Remove reasoning fields from each choice before anything restores them."""
+    if not isinstance(response, Mapping):
+        return response
+    choices = response.get("choices")
+    if not isinstance(choices, list):
+        return response
+    cleaned: list[Any] = []
+    for choice in choices:
+        if isinstance(choice, Mapping):
+            choice = {
+                str(key): _without_reasoning(value)
+                if str(key) in ("message", "delta") and isinstance(value, Mapping)
+                else value
+                for key, value in choice.items()
+            }
+        cleaned.append(choice)
+    return {**dict(response), "choices": cleaned}
 
 
 def _enforce_request_limits(
@@ -1916,6 +2009,7 @@ def _invoke_transport(transport: ChatTransport, prepared: RedactedChatRequest) -
         "stream": prepared.stream,
         "placeholder_count": len(prepared.placeholder_map),
         "api": prepared.api,
+        "thinking_block_count": prepared.thinking_block_count,
     }
     kwargs = {
         "request_id": prepared.request_id,
@@ -2079,6 +2173,11 @@ def _stream_mapping_events(
     item: Mapping[str, Any],
     state: _StreamState,
 ) -> list[dict[str, Any] | object]:
+    if state.drop_reasoning:
+        stripped = _drop_choice_reasoning(item)
+        if stripped != item and _is_empty_chunk(stripped):
+            return []
+        item = stripped
     try:
         restored = _restore_stream_value(item, state)
     except PrivacyGatewayError:
@@ -2139,7 +2238,7 @@ def _restore_stream_value(
                 ),
             )
             return restorer.feed(value)
-        if path and path[-1] == "content":
+        if (path and path[-1] == "content") or _is_choice_reasoning_path(path):
             restorer = state.mapping_restorers.setdefault(
                 path,
                 _IncrementalRestorer(
@@ -2208,6 +2307,52 @@ def _tool_call_stream_chunk(
         {"index": choice_index, "delta": delta, "finish_reason": finish_reason}
     ]
     return chunk
+
+
+def _is_choice_reasoning_path(path: tuple[str, ...]) -> bool:
+    """Return whether ``path`` is ``choices.<i>.delta|message.<reasoning key>``."""
+    return (
+        len(path) == 4
+        and path[0] == "choices"
+        and path[1].isdigit()
+        and path[2] in ("delta", "message")
+        and path[3] in _REASONING_KEYS
+    )
+
+
+def _is_empty_chunk(chunk: Any) -> bool:
+    """Return whether a chunk has no delta content and no finish reason left."""
+    if not isinstance(chunk, Mapping):
+        return False
+    choices = chunk.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return False
+    for choice in choices:
+        if not isinstance(choice, Mapping) or choice.get("finish_reason") is not None:
+            return False
+        for key in ("delta", "message"):
+            if choice.get(key):
+                return False
+    return True
+
+
+def _restorer_tail_chunk(
+    path: tuple[str, ...],
+    text: str,
+    state: _StreamState,
+) -> dict[str, Any]:
+    """Return the chunk that carries a restorer's held-back tail."""
+    if not _is_choice_reasoning_path(path):
+        return _raw_stream_chunk(text, state)
+    return {
+        "id": state.prepared.completion_id,
+        "object": "chat.completion.chunk",
+        "created": state.prepared.created,
+        "model": state.prepared.model,
+        "choices": [
+            {"index": int(path[1]), "delta": {path[3]: text}, "finish_reason": None}
+        ],
+    }
 
 
 def _raw_stream_chunk(text: str, state: _StreamState) -> dict[str, Any]:
@@ -2517,6 +2662,9 @@ __all__ = [
     "PrivacyProxyResponseError",
     "PrivacyProxyTimeoutError",
     "PrivacyProxyTransportError",
+    "REASONING_FIELDS_DROP",
+    "REASONING_FIELDS_MODES",
+    "REASONING_FIELDS_RESTORE",
     "RedactedChatRequest",
     "app",
     "create_app",

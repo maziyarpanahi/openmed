@@ -187,7 +187,6 @@ def test_inbound_credentials_never_reach_the_transport() -> None:
         ({"system": 42}, "system_invalid"),
         ({"system": [{"type": "text", "text": 7}]}, "content_block_invalid"),
         ({"stream": "yes"}, "stream_invalid"),
-        ({"stream": True}, "stream_unsupported"),
     ],
 )
 def test_invalid_messages_requests_return_coded_400_without_text(

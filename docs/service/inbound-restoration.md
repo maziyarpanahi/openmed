@@ -1,5 +1,9 @@
 # Local inbound placeholder restoration
 
+!!! tip "Looking for the HTTP proxy?"
+    The [local privacy proxy](privacy-proxy.md) wraps this boundary in an HTTP
+    endpoint for OpenAI-shaped and Messages-shaped clients.
+
 `openmed.service.privacy_proxy.inbound` restores placeholders in a local
 inference response after the response returns from a model. The mapping stays
 inside the caller's process: this boundary makes no network request and does
