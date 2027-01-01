@@ -29,6 +29,7 @@ import org.junit.rules.TemporaryFolder
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
@@ -62,8 +63,41 @@ class SdkConfigParityTest {
             val text = case.getValue("config").toString()
 
             assertEquals(emptyList(), OpenMedSdkConfig.validate(text).map { it.toString() }, id)
-            assertEquals(case.getValue("resolved").jsonObject, project(OpenMedSdkConfig.parse(text)), id)
+            val config = OpenMedSdkConfig.parse(text)
+            val resolved = case.getValue("resolved").jsonObject
+            assertEquals(resolved, project(config), id)
+            val serialized = config.toJson()
+            assertEquals(resolved, Json.parseToJsonElement(serialized), id)
+            assertEquals(
+                fixture.getValue("fields").jsonArray.map { it.jsonPrimitive.content },
+                Json.parseToJsonElement(serialized).jsonObject.keys.toList(),
+                id,
+            )
+            val restored = OpenMedSdkConfig.parse(serialized)
+            assertEquals(config, restored, id)
+            assertEquals(config.hashCode(), restored.hashCode(), id)
+            assertEquals(serialized, restored.toJson(), id)
+            assertEquals(config, OpenMedSdkConfig.parse(text), id)
         }
+    }
+
+    @Test
+    fun eachResolvedValueParticipatesInEquality() {
+        val original = OpenMedSdkConfig.parse("""{"model_id":"fixture"}""")
+        val changes = listOf(
+            """"confidence_threshold":0.1""",
+            """"local_only":false""",
+            """"model_revision":"rev2"""",
+            """"onnx_variant":"fp32"""",
+            """"policy_profile":"gdpr_pseudonymization"""",
+        )
+        for (change in changes) {
+            assertNotEquals(original, OpenMedSdkConfig.parse("""{"model_id":"fixture",$change}"""))
+        }
+        assertNotEquals(original, OpenMedSdkConfig.parse("""{"model_id":"other"}"""))
+        assertEquals(OpenMedSdkConfig.DEFAULT, OpenMedSdkConfig.parse("{}"))
+        assertTrue("modelId=fixture" in original.toString())
+        assertTrue("modelRevision=null" in original.toString())
     }
 
     @Test

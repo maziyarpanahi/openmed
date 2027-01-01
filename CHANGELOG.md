@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Save the resolved Android SDK configuration as portable JSON and compare
+  configurations by their six public values (#6114).
+
 ### Changed
 
 - Declare the PHI class of each MCP tool in the registry. Only local,
