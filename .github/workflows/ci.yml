@@ -87,11 +87,13 @@ jobs:
       run: |
         python scripts/licenses/kit_inventory.py
 
-    - name: Assert built wheel contains no restricted vocabulary data
+    - name: Assert built distributions contain no restricted vocabulary data
       run: |
         uv build --wheel --out-dir "$RUNNER_TEMP/openmed-wheel"
+        uv build --sdist --out-dir "$RUNNER_TEMP/openmed-sdist"
         python scripts/release/check_license_policy.py \
-          --wheel "$RUNNER_TEMP"/openmed-wheel/*.whl
+          --wheel "$RUNNER_TEMP"/openmed-wheel/*.whl \
+          --sdist "$RUNNER_TEMP"/openmed-sdist/*.tar.gz
 
     - name: Validate GitHub Actions references
       run: |

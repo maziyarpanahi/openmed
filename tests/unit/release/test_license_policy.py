@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import io
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts" / "release" / "check_license_policy.py"
@@ -307,3 +312,198 @@ dependencies = ["example-gpl>=1"]
     monkeypatch.setattr(policy, "REVIEWED_LICENSES", {"example-gpl": "GPL-3.0-only"})
 
     assert policy.main(["--pyproject", str(pyproject)]) == 1
+
+
+# Synthetic layouts deliberately contain no real vocabulary terms or records.
+RF2_HEADER = b"id\teffectiveTime\tactive\tmoduleId\tconceptId\ttypeId\tterm\r\n"
+CPT_HEADER = b"CPT_CODE|SHORT_DESCRIPTION|LONG_DESCRIPTION\n"
+
+
+def _rrf_row(sab: str, *, trailing_separator: bool = True) -> bytes:
+    fields = ["synthetic"] * 18
+    fields[11] = sab
+    return ("|".join(fields) + ("|" if trailing_separator else "") + "\n").encode(
+        "ascii"
+    )
+
+
+@pytest.mark.parametrize(
+    "directory",
+    ["openmed", "tests/fixtures", "docs", "examples", "deploy/docker", "eval"],
+)
+@pytest.mark.parametrize("contents", [RF2_HEADER, _rrf_row("SNOMEDCT_US"), CPT_HEADER])
+def test_renamed_restricted_data_is_detected(tmp_path, directory, contents):
+    target = tmp_path / directory / "terms.tsv"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(contents)
+
+    assert policy.audit_restricted_vocab_data(tmp_path) == [
+        Path(directory) / "terms.tsv"
+    ]
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        RF2_HEADER,
+        b"\xef\xbb\xbf" + RF2_HEADER,
+        _rrf_row("SNOMEDCT_US", trailing_separator=False),
+        b"\n" + _rrf_row("CPT4"),
+        b"CPT Code,Long Descriptor\r\n",
+    ],
+)
+def test_signature_not_dependent_on_filename_or_extension(tmp_path, contents):
+    target = tmp_path / "terms"
+    target.write_bytes(contents)
+    assert policy.audit_restricted_vocab_data(tmp_path) == [Path("terms")]
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        _rrf_row("RXNORM"),
+        b"one|two|SNOMEDCT_US|four\n",
+        b"id\teffectiveTime\tactive\tmoduleIdExtra\n",
+        b"zip_code,description\n00001,Synthetic place\n",
+        b"CPT_CODE,unrelated_column\n",
+        b"Describes an RF2 header: id\teffectiveTime\tactive\tmoduleId\n",
+    ],
+)
+def test_no_signature_for_unrelated_data(tmp_path, contents):
+    (tmp_path / "terms.tsv").write_bytes(contents)
+    assert policy.audit_restricted_vocab_data(tmp_path) == []
+
+
+def test_exact_digest_allowlist_rejects_modified_or_appended_fixture(
+    tmp_path, monkeypatch
+):
+    digest = hashlib.sha256(RF2_HEADER).hexdigest()
+    monkeypatch.setattr(
+        policy, "REVIEWED_SYNTHETIC_VOCAB_DIGESTS", {digest: "Synthetic RF2 header"}
+    )
+    fixture = tmp_path / "tests" / "fixtures" / "synthetic.tsv"
+    fixture.parent.mkdir(parents=True)
+    fixture.write_bytes(RF2_HEADER)
+    assert policy.audit_restricted_vocab_data(tmp_path) == []
+    fixture.write_bytes(RF2_HEADER + b"synthetic additional record\n")
+    assert policy.audit_restricted_vocab_data(tmp_path) == [
+        fixture.relative_to(tmp_path)
+    ]
+    fixture.write_bytes(RF2_HEADER + b"x" * policy.VOCAB_PREFIX_BYTES)
+    assert policy.audit_restricted_vocab_data(tmp_path) == [
+        fixture.relative_to(tmp_path)
+    ]
+
+
+def test_candidate_read_is_bounded_and_prefix_digest_is_not_full_digest(monkeypatch):
+    monkeypatch.setattr(policy, "VOCAB_PREFIX_BYTES", len(RF2_HEADER))
+    digest = hashlib.sha256(RF2_HEADER).hexdigest()
+    # Even a digest of the bounded read, not just of the normal prefix,
+    # cannot allow a truncated file.
+    digest_plus_one = hashlib.sha256(RF2_HEADER + b"x").hexdigest()
+    monkeypatch.setattr(
+        policy,
+        "REVIEWED_SYNTHETIC_VOCAB_DIGESTS",
+        {digest: "Synthetic header", digest_plus_one: "Synthetic extended header"},
+    )
+
+    class BoundedStream(io.BytesIO):
+        def read(self, size=-1):
+            assert size == len(RF2_HEADER) + 1
+            return super().read(size)
+
+    stream = BoundedStream(RF2_HEADER + b"x" * 20)
+    assert policy._restricted_vocab_entry("terms.tsv", stream)
+    assert stream.tell() == len(RF2_HEADER) + 1
+
+
+def _write_sdist(path, entries):
+    with tarfile.open(path, mode="w:gz") as archive:
+        for name, contents in entries:
+            member = tarfile.TarInfo(name)
+            member.size = len(contents)
+            archive.addfile(member, io.BytesIO(contents))
+
+
+def test_distributions_reject_renamed_content_and_preserve_old_name_check(tmp_path):
+    entries = [
+        ("openmed/data/terms.tsv", RF2_HEADER),
+        ("openmed/data/renamed", _rrf_row("SNOMEDCT_US")),
+        ("openmed/data/descriptor.dat", CPT_HEADER),
+        ("openmed/data/sct2_legacy.txt", b"synthetic marker only"),
+        ("openmed/data/public.tsv", _rrf_row("RXNORM")),
+        ("openmed/restricted.py", b"# code-only adapter"),
+    ]
+    wheel = tmp_path / "openmed.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for name, contents in entries:
+            archive.writestr(name, contents)
+    sdist = tmp_path / "openmed.tar.gz"
+    _write_sdist(sdist, [("openmed-0/" + name, contents) for name, contents in entries])
+
+    expected = sorted(name for name, _ in entries[:4])
+    assert policy.audit_restricted_vocab_wheel(wheel) == expected
+    assert policy.audit_restricted_vocab_sdist(sdist) == [
+        "openmed-0/" + name for name in expected
+    ]
+
+
+def test_exact_synthetic_digest_applies_across_distributions(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        policy,
+        "REVIEWED_SYNTHETIC_VOCAB_DIGESTS",
+        {hashlib.sha256(RF2_HEADER).hexdigest(): "Synthetic RF2 header"},
+    )
+    wheel = tmp_path / "openmed.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("openmed/data/fixture.tsv", RF2_HEADER)
+        archive.writestr("openmed/data/changed.tsv", RF2_HEADER + b"x")
+    sdist = tmp_path / "openmed.tar.gz"
+    _write_sdist(
+        sdist,
+        [
+            ("openmed-0/tests/fixtures/fixture.tsv", RF2_HEADER),
+            ("openmed-0/tests/fixtures/changed.tsv", RF2_HEADER + b"x"),
+        ],
+    )
+    assert policy.audit_restricted_vocab_wheel(wheel) == ["openmed/data/changed.tsv"]
+    assert policy.audit_restricted_vocab_sdist(sdist) == [
+        "openmed-0/tests/fixtures/changed.tsv"
+    ]
+
+
+def test_main_rejects_sdist_and_reports_only_member_name(tmp_path, monkeypatch, capsys):
+    sdist = tmp_path / "openmed.tar.gz"
+    sentinel = b"SYNTHETIC_CONTENT_MUST_NOT_BE_PRINTED"
+    _write_sdist(sdist, [("openmed-0/data/terms.tsv", RF2_HEADER + sentinel)])
+    # The fixture is otherwise a valid policy checkout, so this tests the
+    # sdist result independently of dependency or notice failures.
+    monkeypatch.setattr(policy, "audit_pyproject", lambda _: [])
+    monkeypatch.setattr(policy, "audit_bundled_license_notices", lambda _: [])
+    assert policy.main(["--project-root", str(tmp_path), "--sdist", str(sdist)]) == 1
+    report = capsys.readouterr()
+    assert "openmed-0/data/terms.tsv" in report.err
+    assert sentinel.decode() not in report.err + report.out
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        b"0000F\tSynthetic alpha\n0000T\tSynthetic beta\n0000U\tSynthetic gamma\n",
+        b"".join(
+            f"{code} {'Synthetic descriptor':<28}\n".encode("ascii")
+            for code in ("00000", "00001", "00002")
+        ),
+    ],
+)
+def test_headerless_cpt_descriptor_layout(tmp_path, contents):
+    (tmp_path / "renamed.dat").write_bytes(contents)
+    assert policy.audit_restricted_vocab_data(tmp_path) == [Path("renamed.dat")]
+
+
+def test_generic_headerless_numeric_description_rows_are_not_cpt(tmp_path):
+    target = tmp_path / "public.tsv"
+    target.write_bytes(
+        b"00001\tSynthetic city\n00002\tSynthetic town\n00003\tVillage\n"
+    )
+    assert policy.audit_restricted_vocab_data(tmp_path) == []

@@ -21,6 +21,42 @@ an active ignore fail CI so exceptions stay visible. Each ignore must include:
 Expired ignores fail CI. Remove an ignore as soon as the dependency can be
 upgraded.
 
+## Restricted vocabulary redistribution gate
+
+The offline `scripts/release/check_license_policy.py` gate checks the checkout
+(including test fixtures, documentation, examples and Docker build contexts)
+as well as the built wheel and source distribution. Existing restricted
+filename checks remain, and each regular file or distribution member is
+checked for recognizable RF2 headers, restricted-source 18-field MRCONSO RRF
+records, and CPT-specific code/descriptor table headers or repeated recognizable
+descriptor records, regardless of filename. The [AMA data-file description](https://www.ama-assn.org/practice-management/cpt/easily-import-codes-using-new-cpt-2015-data-file)
+documents fixed-field and tab-delimited formats;
+[descriptor widths](https://www.ama-assn.org/practice-management/medicare-medicaid/get-definitive-resource-medicare-coding-and-billing)
+and [alphanumeric code structure](https://www.ama-assn.org/practice-management/cpt/category-ii-codes)
+provide conservative additional signatures. A generic numeric-code table with
+no distinguishing layout is not sufficient to establish CPT content.
+Only a bounded 64 KiB prefix plus one byte is read: this is a signature gate,
+not a general content classifier or a recursive nested-archive scanner.
+
+The digest allowlist in the gate is restricted to reviewed, wholly synthetic
+fixtures, identified by SHA-256 of the complete original bytes (at most 64 KiB).
+No pathname exemption is accepted. A changed or appended fixture must be
+reviewed again. Do not add licensed vocabulary records or patient data to an
+exception. The current repository needs no digest exceptions.
+
+To check locally, build into an external temporary directory and pass both
+artifacts explicitly:
+
+```sh
+python scripts/release/check_license_policy.py
+uv build --out-dir /tmp/openmed-license-check
+python scripts/release/check_license_policy.py \
+  --wheel /tmp/openmed-license-check/*.whl \
+  --sdist /tmp/openmed-license-check/*.tar.gz
+```
+
+Findings report only checkout-relative or archive entry paths, not contents.
+
 ## Image dependencies and Python compatibility
 
 The `agents`, `beam`, `llamaindex`, `mlx`, `multimodal`, and `ocr-paddle` extras
