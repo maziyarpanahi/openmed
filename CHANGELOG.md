@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Detect secrets assigned to quoted JSON, Python and YAML keys, and end header
   values at the closing quote of a quoted shell argument, so offsets and
   fingerprints match the same value elsewhere (#6101).
+- Reject unknown file-redaction encoding names before reading input (#6098).
 
 ### Security
 
