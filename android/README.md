@@ -117,6 +117,12 @@ cd android
 ./gradlew :openmedkit:verifyDependencyBoundary :openmedkit-mlkit:verifyDependencyBoundary
 ```
 
+The release build stores individual entries in `classes.jar` without compression
+so the outer AAR can compress related classes together. Measure the final AAR
+for the download budget. The R8 consumer check measures the installed APK
+separately. After an Android Gradle plugin upgrade, check the output of
+`syncReleaseLibJars` and rerun both size checks.
+
 Reviewable ceilings live in `gradle/budgets.properties`. Measurements are
 written to `openmedkit/build/reports/budgets/` and published in the GitHub
 Actions job summary. Budget increases should include an explicit review of the

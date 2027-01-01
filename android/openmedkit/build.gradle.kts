@@ -1,5 +1,9 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Properties
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import org.gradle.api.artifacts.type.ArtifactTypeDefinition
 import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -303,6 +307,30 @@ apply(from = rootProject.file("gradle/dependency-boundary.gradle.kts"))
 
 tasks.matching { it.name.endsWith("Assets") }.configureEach {
     dependsOn(generateAndroidModelCatalog)
+}
+
+// The AAR already deflates classes.jar. Store the entries of that nested
+// archive verbatim so the outer compressor can share a dictionary across
+// class boundaries. Keep the original order, timestamps, sizes and CRCs.
+tasks.matching { it.name == "syncReleaseLibJars" }.configureEach {
+    doLast {
+        val classes = outputs.files.single { it.name == "classes.jar" }
+        val stored = temporaryDir.resolve("classes-stored.jar")
+        ZipFile(classes).use { jar ->
+            ZipOutputStream(stored.outputStream().buffered()).use { output ->
+                for (entry in jar.entries()) {
+                    val copy = ZipEntry(entry).apply {
+                        method = ZipEntry.STORED
+                        compressedSize = size
+                    }
+                    output.putNextEntry(copy)
+                    jar.getInputStream(entry).use { it.copyTo(output) }
+                    output.closeEntry()
+                }
+            }
+        }
+        Files.move(stored.toPath(), classes.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    }
 }
 
 val verifyReleaseConsumerRules by tasks.registering {
