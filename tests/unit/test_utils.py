@@ -172,6 +172,13 @@ class TestValidation:
         ):
             validate_confidence_threshold(1.1)
 
+    def test_validate_confidence_threshold_rejects_nan(self):
+        """NaN compares false against every score, so it must not pass."""
+        with pytest.raises(
+            ValueError, match="Confidence threshold must be between 0.0 and 1.0"
+        ):
+            validate_confidence_threshold(float("nan"))
+
     def test_validate_output_format_valid(self):
         """Test validate_output_format with valid formats."""
         assert validate_output_format("json") == "json"
