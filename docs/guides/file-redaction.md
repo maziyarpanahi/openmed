@@ -55,17 +55,88 @@ openmed redact-files support-export.txt support-export.redacted.txt \
   --no-offsets
 ```
 
-The input and output paths must be different. Output is written atomically
+Files use UTF-8 by default. The command checks the `--encoding` name before
+opening the input. Use a text codec such as `utf-16` or `latin-1`.
+
+The input, output, and report paths must all be different. Output is written atomically
 after processing succeeds.
 
-Files are read and written as UTF-8 unless `--encoding` names another Python
-codec, such as `utf-16` or `latin-1`. The name is checked before the input is
-opened:
+## Report fields
 
-| Error code | Exit status | Meaning |
+The printed summary and the `--report` file hold the same fields. None of them
+contains source text or a file path.
+
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `unknown_encoding` | 2 | `--encoding` is not a known codec name. |
-| `encoding_error` | 1 | The input could not be decoded with the selected encoding. |
+| `format` | string | Format used for the run after `auto` and aliases are resolved: `text`, `lines`, or `jsonl`. |
+| `input_format` | string | Same value as `format`. |
+| `documents` | integer | Text units processed: 1 for `text`, or the number of non-blank lines for `lines` and `jsonl`. |
+| `redacted_documents` | integer | Text units whose text changed. |
+| `total_spans` | integer | Number of detected spans, including any omitted from the report. |
+| `per_label_counts` | object | Number of spans for each label. |
+| `offsets` | array | One entry per span, or an empty list when omitted. |
+| `offsets_omitted` | boolean | True when `--no-offsets` is set. |
+
+Each entry in `offsets` has these fields:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `document` | integer | Zero-based index of the text unit. Blank lines are not counted. |
+| `line` | integer | One-based line number in the input file. Always 1 for `text`, which treats the whole file as one unit. |
+| `start` | integer | Zero-based character offset where the span starts in its text unit. |
+| `end` | integer | Character offset just after the span ends. |
+| `label` | string | Label of the detected identifier. |
+| `replacement_length` | integer | Length of the replacement text in characters, or 0 when none is recorded. |
+
+This synthetic example is the report for a three-line `lines` input whose second
+line is blank:
+
+```json
+{
+  "documents": 2,
+  "format": "lines",
+  "input_format": "lines",
+  "offsets_omitted": false,
+  "offsets": [
+    {
+      "document": 0,
+      "end": 22,
+      "label": "NAME",
+      "line": 1,
+      "replacement_length": 6,
+      "start": 7
+    },
+    {
+      "document": 1,
+      "end": 17,
+      "label": "PHONE",
+      "line": 3,
+      "replacement_length": 7,
+      "start": 9
+    }
+  ],
+  "per_label_counts": {
+    "NAME": 1,
+    "PHONE": 1
+  },
+  "redacted_documents": 2,
+  "total_spans": 2
+}
+```
+
+### JSON envelope
+
+With `--json`, the command writes one envelope to standard output for both
+success and failure:
+
+| Key | Present | Meaning |
+| --- | --- | --- |
+| `ok` | Always | `true` on success, `false` on failure. |
+| `command` | Always | The command name, `redact-files`, including when an alias was used. |
+| `data` | Success | The report fields above. |
+| `error` | Failure | An object with the `code` from the table below and a `message`. |
+
+The `--report` file always holds the bare report, without the envelope.
 
 ## Line-delimited files
 
@@ -74,6 +145,15 @@ Use `--format lines` for newline-delimited text or `--format jsonl` (also
 unit, blank lines and exact `LF`/`CRLF` endings are preserved, and offsets are
 relative to that line. The format is inferred as `jsonl` for `.jsonl` and
 `.ndjson` inputs when `--format` is omitted.
+
+`--format` accepts these values, in any letter case:
+
+| Value | Aliases | Input is read as |
+| --- | --- | --- |
+| `auto` (default) | None | `jsonl` for `.jsonl` and `.ndjson` files, otherwise `text`. |
+| `text` | `txt` | One text unit for the whole file. |
+| `lines` | `line`, `line-delimited` | One text unit for each non-blank line. |
+| `jsonl` | `ndjson` | One text unit for each non-blank line. |
 
 ```bash
 openmed redact-files raw-events.ndjson redacted-events.ndjson \
@@ -87,6 +167,33 @@ Replacement and date-shifting runs use a fixed seed and consistent surrogates
 by default. Use the existing `--policy`, `--lang`, `--method`,
 `--confidence-threshold`, `--keep-year`, `--model`, `--locale`, and
 `--no-safety-sweep` controls to match the library de-identification behavior.
+
+## Errors and exit status
+
+The exit status is 0 on success, 2 for a usage error, and 1 when the run itself
+fails. With `--json`, the code is in `error.code`. Without it, only the message
+is written, to standard error.
+
+| Code | Exit status | Cause | What to do |
+| --- | --- | --- | --- |
+| `stdin_requires_format` | 2 | Standard input has no explicit format. | Specify `--format text`, `lines` or `jsonl`. |
+| `stdout_json_conflict` | 2 | Redacted content and a JSON summary would share stdout. | Use `--report` with a separate file. |
+| `report_requires_path` | 2 | The report path is `-`. | Supply a report file path. |
+| `unknown_encoding` | 2 | The specified codec name is unknown. | Check `--encoding`. |
+| `missing_paths` | 2 | The input path, the output path, or both are missing. | Pass both paths. |
+| `duplicate_input` | 2 | The input path was given positionally and with `--input`. | Give it once. |
+| `duplicate_output` | 2 | The output path was given positionally and with `--output`. | Give it once. |
+| `same_path` | 2 | The report path is the same file as the input or the output. | Use a different report path. |
+| `invalid_argument` | 2 | An option value or the input was rejected during processing. | Check the option values and the input. |
+| `input_not_found` | 1 | The input file, or the folder for the output file, does not exist. | Check the input path and create the output folder. |
+| `encoding_error` | 1 | The text could not be decoded or encoded with `--encoding`. | Pass the encoding that the input file uses. |
+| `file_error` | 1 | A file could not be read or written, for example because of permissions. | Check permissions, free space, and that no path is a folder. |
+| `redaction_failed` | 1 | Redaction failed for another reason, such as an input and output path that are the same file. | Check that the paths differ, the encoding name is valid, and the model is cached or is a valid local path. |
+| `report_error` | 1 | The report could not be written. The redacted output already exists. | Fix the report path and run the command again. |
+
+A value that the option parser rejects, such as an unknown `--format`, also
+exits with status 2, but prints a usage message instead of a code, even with
+`--json`.
 
 The command is a redaction utility, not a compliance certification or a
 guarantee of zero residual risk. Validate synthetic fixtures and review the
