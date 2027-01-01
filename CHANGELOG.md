@@ -319,6 +319,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reject an invalid transport, port or HTTP path when `openmed-mcp` starts,
+  from a flag or an environment variable, instead of accepting it silently
+  (#6102).
 - Detect secret query parameter values in URLs without including adjacent
   parameters or fragments in their offsets and fingerprints (#6095).
 - Preserve OpenAI tool-call names and IDs while redacting JSON-encoded

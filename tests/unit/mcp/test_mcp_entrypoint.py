@@ -64,3 +64,64 @@ def test_console_entry_point_runs_transport(
         },
         "transport": expected_transport,
     }
+
+
+def test_invalid_transport_env_is_rejected(monkeypatch):
+    def fail_if_called(**kwargs):
+        pytest.fail("Server should not be created")
+
+    monkeypatch.setenv("OPENMED_MCP_TRANSPORT", "sse")
+    monkeypatch.setattr(server, "create_mcp_server", fail_if_called)
+
+    with pytest.raises(SystemExit) as error:
+        server.main([])
+
+    assert error.value.code == 2
+
+
+@pytest.mark.parametrize("bad_port", ["abc", "0", "65536"])
+def test_invalid_port_env_is_rejected(monkeypatch, bad_port):
+    def fail_if_called(**kwargs):
+        pytest.fail("Server should not be created")
+
+    monkeypatch.setenv("OPENMED_MCP_PORT", bad_port)
+    monkeypatch.setattr(server, "create_mcp_server", fail_if_called)
+
+    with pytest.raises(SystemExit) as error:
+        server.main([])
+
+    assert error.value.code == 2
+
+
+def test_invalid_path_env_is_rejected(monkeypatch):
+    def fail_if_called(**kwargs):
+        pytest.fail("Server should not be created")
+
+    monkeypatch.setenv("OPENMED_MCP_PATH", "mcp")
+    monkeypatch.setattr(server, "create_mcp_server", fail_if_called)
+
+    with pytest.raises(SystemExit) as error:
+        server.main([])
+
+    assert error.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("flag", "bad_value"),
+    [
+        ("--transport", "sse"),
+        ("--port", "abc"),
+        ("--streamable-http-path", "mcp-secret"),
+    ],
+)
+def test_invalid_flag_value_is_not_echoed(monkeypatch, capsys, flag, bad_value):
+    def fail_if_called(**kwargs):
+        pytest.fail("Server should not be created")
+
+    monkeypatch.setattr(server, "create_mcp_server", fail_if_called)
+
+    with pytest.raises(SystemExit) as error:
+        server.main([flag, bad_value])
+
+    assert error.value.code == 2
+    assert bad_value not in capsys.readouterr().err
