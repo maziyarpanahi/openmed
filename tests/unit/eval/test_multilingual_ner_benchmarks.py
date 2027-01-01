@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from openmed.core.labels import CONDITION, MEDICATION, OTHER, PROCEDURE
+from openmed.core.labels import CONDITION, DATE, MEDICATION, OTHER, PERSON, PROCEDURE
 from openmed.eval.datasets import (
     CANTEMIST,
     CMEEE,
@@ -22,6 +22,7 @@ from openmed.eval.datasets import (
 from openmed.eval.datasets.cantemist import load_cantemist
 from openmed.eval.datasets.cmeee import CMEEE_PATH_ENV, load_cmeee
 from openmed.eval.datasets.deft import load_deft
+from openmed.eval.datasets.licenses import license_for
 from openmed.eval.datasets.pharmaconer import load_pharmaconer
 from openmed.eval.harness import (
     BenchmarkFixture,
@@ -57,6 +58,195 @@ def test_loaders_parse_synthetic_smoke_fixtures() -> None:
             assert fixture.text[span.start : span.end] == span.text
             assert span.metadata["source_label"]
             assert span.metadata["unmapped_label"] is False
+
+
+@pytest.fixture
+def block_meddocan_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    def reject_network(*args: object, **kwargs: object) -> None:
+        pytest.fail("MEDDOCAN loader attempted to open a socket")
+
+    monkeypatch.setattr("socket.socket", reject_network)
+
+
+@pytest.mark.usefixtures("block_meddocan_network")
+@pytest.mark.parametrize("unknown_label", ["ETIQUETA_SINTETICA", "例FECHAS"])
+def test_meddocan_loads_synthetic_brat_pairs(
+    tmp_path: Path, unknown_label: str
+) -> None:
+    from openmed.eval.datasets.meddocan import load_meddocan
+
+    text = "Revisión de Ágata de Prueba.\r\nFecha: 8 de abril. Código: ZETA."
+    spans = [
+        ("NOMBRE_SUJETO_ASISTENCIA", "Ágata de Prueba", PERSON),
+        ("FECHAS", "8 de abril", DATE),
+        (unknown_label, "ZETA", OTHER),
+    ]
+    annotations = []
+    for index, (source_label, mention, _) in enumerate(spans, start=1):
+        start = text.index(mention)
+        end = start + len(mention)
+        annotations.append(f"T{index}\t{source_label} {start} {end}\t{mention}\n")
+    (tmp_path / "01-annotated.txt").write_bytes(text.encode("utf-8"))
+    (tmp_path / "01-annotated.ann").write_text("".join(annotations), encoding="utf-8")
+    (tmp_path / "02-empty.txt").write_text(
+        "Consulta de seguimiento sin identificadores.", encoding="utf-8"
+    )
+    (tmp_path / "02-empty.ann").write_text("", encoding="utf-8")
+
+    result = load_meddocan(tmp_path, split="validation")
+
+    assert result.benchmark == "meddocan"
+    assert result.split == "validation"
+    assert result.fixture_count == 2
+    assert result.unmapped_labels == (unknown_label,)
+    annotated, empty = result.to_benchmark_fixtures()
+    assert annotated.text == text
+    assert annotated.language == "es"
+    assert annotated.metadata["split"] == "validation"
+    assert annotated.metadata["suite"] == MULTILINGUAL_NER
+    assert annotated.metadata["task"] == "deidentification"
+    assert [
+        (span.source_label, span.text, span.canonical_label)
+        for span in result.records[0].spans
+    ] == spans
+    assert [(span.text, span.label) for span in annotated.gold_spans] == [
+        (mention, label) for _, mention, label in spans
+    ]
+    assert [span.metadata["unmapped_label"] for span in annotated.gold_spans] == [
+        False,
+        False,
+        True,
+    ]
+    for span in annotated.gold_spans:
+        assert annotated.text[span.start : span.end] == span.text
+    report = run_multilingual_ner_scorecard(
+        [annotated, empty], model_name="synthetic", runner=_identity_runner
+    )
+    (unknown_ref,) = report.metrics["unmapped_labels"]["meddocan"]
+    assert unknown_ref.startswith("sha256:")
+    assert annotated.gold_spans[-1].metadata["source_label"] == unknown_ref
+    assert unknown_label not in repr(report)
+    assert not empty.gold_spans
+    assert load_multilingual_ner_fixtures(
+        tmp_path, benchmarks=("meddocan",), split="validation"
+    ) == [annotated, empty]
+    assert license_for("meddocan").dataset.casefold() == "meddocan"
+
+
+def test_meddocan_scores_once_per_canonical_span(tmp_path: Path) -> None:
+    from openmed.eval.datasets.meddocan import load_meddocan
+
+    (tmp_path / "document.txt").write_text("Persona Ámbar", encoding="utf-8")
+    (tmp_path / "document.ann").write_text(
+        "T1\tNOMBRE_SUJETO_ASISTENCIA 0 13\tPersona Ámbar\n"
+        "T2\tNOMBRE_PERSONAL_SANITARIO 0 13\tPersona Ámbar\n",
+        encoding="utf-8",
+    )
+
+    result = load_meddocan(tmp_path)
+    assert len(result.records[0].spans) == 2
+    (fixture,) = result.to_benchmark_fixtures()
+    assert [(span.start, span.end, span.label) for span in fixture.gold_spans] == [
+        (0, 13, PERSON)
+    ]
+    report = run_multilingual_ner_scorecard(
+        [fixture], model_name="synthetic", runner=_identity_runner
+    )
+    (row,) = report.metrics["per_benchmark_language"]
+    assert row["exact_span_f1"]["f1"] == 1.0
+
+
+def test_meddocan_uses_requested_native_split(tmp_path: Path) -> None:
+    from openmed.eval.datasets.meddocan import load_meddocan
+
+    for native_split in ("dev", "test"):
+        brat = tmp_path / "meddocan" / native_split / "brat"
+        brat.mkdir(parents=True)
+        (brat / "document.txt").write_text(
+            f"Ejemplo sintético para {native_split}.", encoding="utf-8"
+        )
+        (brat / "document.ann").write_text("", encoding="utf-8")
+
+    result = load_meddocan(tmp_path, split="validation")
+
+    assert result.fixture_count == 1
+    assert result.records[0].text == "Ejemplo sintético para dev."
+
+
+@pytest.mark.usefixtures("block_meddocan_network")
+def test_meddocan_requires_explicit_local_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openmed.eval.datasets.meddocan import load_meddocan
+
+    with pytest.raises(MultilingualNerCorpusRequired, match="explicit local"):
+        load_meddocan()
+
+    with pytest.raises(MultilingualNerCorpusRequired) as error:
+        load_meddocan(tmp_path / "missing")
+
+    assert str(tmp_path) not in str(error.value)
+    (tmp_path / "document.txt").write_text("Nota de prueba.", encoding="utf-8")
+    (tmp_path / "document.ann").write_text("", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(MultilingualNerCorpusRequired, match="explicit local"):
+        load_meddocan("")
+    with pytest.raises(MultilingualNerCorpusRequired, match="explicit local"):
+        load_multilingual_ner_fixtures("", benchmarks=("meddocan",))
+    assert load_meddocan(Path(".")).fixture_count == 1
+
+
+def test_meddocan_rejects_split_directories_below_an_unknown_wrapper(
+    tmp_path: Path,
+) -> None:
+    from openmed.eval.datasets.meddocan import load_meddocan
+
+    for split in ("train", "test"):
+        directory = tmp_path / "wrapper" / split / "brat"
+        directory.mkdir(parents=True)
+        (directory / f"synthetic-{split}.txt").write_text(
+            "Nota de prueba.", encoding="utf-8"
+        )
+        (directory / f"synthetic-{split}.ann").write_text("", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="split"):
+        load_meddocan(tmp_path)
+
+
+@pytest.mark.parametrize("orphan_extension", [".ann", ".txt"])
+def test_meddocan_rejects_missing_brat_pair(
+    tmp_path: Path, orphan_extension: str
+) -> None:
+    from openmed.eval.datasets.meddocan import load_meddocan
+
+    (tmp_path / f"orphan{orphan_extension}").write_text("", encoding="utf-8")
+
+    with pytest.raises(ValueError) as error:
+        load_meddocan(tmp_path)
+
+    assert str(tmp_path) not in str(error.value)
+
+
+@pytest.mark.parametrize("offset_range", ["1 9", "0 999"])
+def test_meddocan_rejects_invalid_offsets_without_raw_text(
+    tmp_path: Path, offset_range: str
+) -> None:
+    from openmed.eval.datasets.meddocan import load_meddocan
+
+    text = "Ágata ficticia en consulta de prueba."
+    mention = "Ágata ficticia"
+    (tmp_path / "offsets.txt").write_text(text, encoding="utf-8")
+    (tmp_path / "offsets.ann").write_text(
+        f"T1\tNOMBRE_SUJETO_ASISTENCIA {offset_range}\t{mention}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError) as error:
+        load_meddocan(tmp_path)
+
+    assert str(tmp_path) not in str(error.value)
+    assert text not in str(error.value)
+    assert mention not in str(error.value)
 
 
 def test_cmeee_parses_native_inclusive_offsets() -> None:
