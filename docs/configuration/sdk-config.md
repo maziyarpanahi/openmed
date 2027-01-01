@@ -144,9 +144,16 @@ The Android OpenMedKit reads the document with `OpenMedSdkConfig`:
 val config = OpenMedSdkConfig.parse(configJson) // throws OpenMedSdkConfigException
 val issues = OpenMedSdkConfig.validate(configJson) // List<OpenMedSdkConfigIssue>
 
+val resolved = config.toJson()
+check(OpenMedSdkConfig.parse(resolved) == config)
+
 val openMed = OpenMed(backend = null, config = config)
 val downloader = ModelDownloader(cache, config)
 ```
+
+`toJson()` writes all six resolved keys in schema order, including explicit
+nulls for an unset model ID or revision. Equality and hashing use all six
+values, so an omitted default compares equal to an explicit default.
 
 `validate` returns the same ordered issues as Python. Each issue holds only
 `code` and `field`, and text that is not a JSON object yields
