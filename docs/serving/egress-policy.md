@@ -229,6 +229,31 @@ provider of that route serves the call. A context that leaves out its data
 class counts as `raw_text`. The same table and context always give the same
 decision.
 
+### Data-class matrix
+
+The provider a route picks must also be allowed to receive the request's data
+class. The matrix is fixed:
+
+| Data class | `local_only` | `loopback` | `private_network` | `public_internet` |
+| --- | --- | --- | --- | --- |
+| `value_free` | allowed | allowed | allowed | allowed |
+| `redacted_text` | allowed | allowed | tripwire passed | tripwire passed |
+| `raw_text` | allowed | `allow_raw_text = true` | never | never |
+
+Raw text reaches only in-process `local_only` providers, or `loopback`
+providers on a route that sets `allow_raw_text = true`. Remote providers
+receive redacted text only when the caller reports that the outbound tripwire
+passed (`RouteContext(tripwire_passed=True)`). No table can override the
+remote rule: a route that accepts `raw_text` and lists a `private_network` or
+`public_internet` provider, even as a fallback, fails to load with
+`raw_text_to_remote_provider`. A `raw_text` route with a `loopback` provider
+and no `allow_raw_text` fails with `allow_raw_text_required`, and
+`allow_raw_text` on a route that does not accept `raw_text` fails with
+`raw_text_flag_mismatch`. `data_class_denial()` and `route_policy_violation()`
+in `openmed.service.model_router.policy` expose the same checks.
+
+### Reason codes
+
 There is no implicit default route. `resolve` never raises; it returns a deny
 decision with one of these reason codes:
 
@@ -237,6 +262,8 @@ decision with one of these reason codes:
 | `route_matched` | Allowed: a route applies and its first provider serves the call. |
 | `no_route` | Denied: the table is empty or no route serves the surface, task and model alias. |
 | `data_class_not_allowed` | Denied: a route serves the call, but none accepts its data class. |
+| `raw_text_not_permitted` | Denied: the matrix forbids raw text for the route's provider. |
+| `tripwire_not_passed` | Denied: redacted text for a remote provider without a passing tripwire. |
 | `invalid_context` | Denied: the surface, data class, task or model alias is malformed. |
 
 `RouteDecision.to_safe_dict()` holds the outcome, reason code, route id,

@@ -16,7 +16,11 @@ route applies when its surface equals the context surface, its ``models``
 list holds the model alias (or the explicit wildcard ``"*"``), its ``tasks``
 list holds the task, and the request's data class is no more sensitive than
 the route's ``data_class``. The first provider of the winning route serves the
-call. The same table and the same context always produce the same decision.
+call when the data-class matrix in :mod:`openmed.service.model_router.policy`
+lets it receive the request: raw text only reaches in-process providers (or
+opted-in loopback ones), and remote providers only receive redacted text whose
+tripwire passed. The same table and the same context always produce the same
+decision.
 
 Decisions are value-free: they carry the outcome, a reason code, the route
 id, the provider id, its egress class and a digest of the table. They never
@@ -67,6 +71,13 @@ from enum import Enum
 from typing import Any, Final, Optional
 
 from openmed.core.errors import ConfigurationError
+from openmed.service.model_router.policy import (
+    DATA_CLASS_DENIAL_CODES,
+    ROUTE_POLICY_VIOLATION_CODES,
+    DataClass,
+    data_class_denial,
+    route_policy_violation,
+)
 from openmed.service.model_router.providers import (
     EgressClass,
     ModelProviderError,
@@ -84,19 +95,6 @@ class RouteSurface(str, Enum):
     DECISIONS = "decisions"
 
 
-class DataClass(str, Enum):
-    """What a request carries, from least to most sensitive.
-
-    * ``value_free``: codes, counts, digests and other value-free fields.
-    * ``redacted_text``: text that went through local redaction.
-    * ``raw_text``: text that may hold identifiers.
-    """
-
-    VALUE_FREE = "value_free"
-    REDACTED_TEXT = "redacted_text"
-    RAW_TEXT = "raw_text"
-
-
 class RouteOutcome(str, Enum):
     """Outcome of one route decision."""
 
@@ -104,36 +102,42 @@ class RouteOutcome(str, Enum):
     DENY = "deny"
 
 
-ROUTE_DECISION_REASON_CODES: Final = frozenset(
-    {
-        "data_class_not_allowed",
-        "invalid_context",
-        "no_route",
-        "provider_not_declared",
-        "route_matched",
-    }
+ROUTE_DECISION_REASON_CODES: Final = (
+    frozenset(
+        {
+            "data_class_not_allowed",
+            "invalid_context",
+            "no_route",
+            "provider_not_declared",
+            "route_matched",
+        }
+    )
+    | DATA_CLASS_DENIAL_CODES
 )
 """Reason codes a :class:`RouteDecision` can carry."""
 
-ROUTE_TABLE_REASON_CODES: Final = frozenset(
-    {
-        "duplicate_route",
-        "duplicate_route_model",
-        "duplicate_route_provider",
-        "duplicate_route_task",
-        "invalid_model_alias",
-        "invalid_route",
-        "invalid_route_id",
-        "invalid_route_table",
-        "invalid_task",
-        "missing_data_class",
-        "provider_not_declared",
-        "route_without_models",
-        "route_without_providers",
-        "route_without_tasks",
-        "unknown_data_class",
-        "unknown_surface",
-    }
+ROUTE_TABLE_REASON_CODES: Final = (
+    frozenset(
+        {
+            "duplicate_route",
+            "duplicate_route_model",
+            "duplicate_route_provider",
+            "duplicate_route_task",
+            "invalid_model_alias",
+            "invalid_route",
+            "invalid_route_id",
+            "invalid_route_table",
+            "invalid_task",
+            "missing_data_class",
+            "provider_not_declared",
+            "route_without_models",
+            "route_without_providers",
+            "route_without_tasks",
+            "unknown_data_class",
+            "unknown_surface",
+        }
+    )
+    | ROUTE_POLICY_VIOLATION_CODES
 )
 """Reason codes a :class:`ModelRouteError` can carry when a table is refused."""
 
@@ -144,9 +148,10 @@ _ROUTE_ID_RE: Final = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
 _TASK_RE: Final = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 _MODEL_ALIAS_RE: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
 _TABLE_FIELDS: Final = frozenset({"providers", "routes"})
-_ROUTE_FIELDS: Final = frozenset(
+_REQUIRED_ROUTE_FIELDS: Final = frozenset(
     {"route_id", "surface", "tasks", "models", "providers", "data_class"}
 )
+_ROUTE_FIELDS: Final = _REQUIRED_ROUTE_FIELDS | {"allow_raw_text"}
 _TABLE_DIGEST_DOMAIN: Final = b"openmed.model_router.route_table.v1\0"
 _DATA_CLASS_ORDER: Final = {value: rank for rank, value in enumerate(DataClass)}
 
@@ -192,6 +197,10 @@ class ModelRoute:
             rest are fallback candidates. At least one, no duplicates.
         data_class: Most sensitive data class the route accepts. Requests
             carrying a more sensitive class do not match the route.
+        allow_raw_text: Opt-in that lets a ``raw_text`` route list
+            ``loopback`` providers. It never admits ``private_network`` or
+            ``public_internet`` providers; see
+            :mod:`openmed.service.model_router.policy`.
 
     Raises:
         ModelRouteError: If a field is invalid.
@@ -203,6 +212,7 @@ class ModelRoute:
     models: tuple[str, ...]
     providers: tuple[str, ...]
     data_class: DataClass
+    allow_raw_text: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -210,6 +220,8 @@ class ModelRoute:
             or _ROUTE_ID_RE.fullmatch(self.route_id) is None
         ):
             raise ModelRouteError("invalid_route_id")
+        if not isinstance(self.allow_raw_text, bool):
+            raise ModelRouteError("invalid_route")
         object.__setattr__(
             self, "surface", _enum(RouteSurface, self.surface, "unknown_surface")
         )
@@ -250,8 +262,8 @@ class ModelRoute:
 
         Args:
             value: Mapping with ``route_id``, ``surface``, ``tasks``,
-                ``models``, ``providers`` and ``data_class``. Unknown fields
-                are refused.
+                ``models``, ``providers`` and ``data_class``, and optionally
+                ``allow_raw_text``. Unknown fields are refused.
 
         Returns:
             The validated route.
@@ -265,7 +277,7 @@ class ModelRoute:
             raise ModelRouteError("invalid_route")
         if "data_class" not in value:
             raise ModelRouteError("missing_data_class")
-        if not _ROUTE_FIELDS <= set(value):
+        if not _REQUIRED_ROUTE_FIELDS <= set(value):
             raise ModelRouteError("invalid_route")
         return cls(
             route_id=value["route_id"],
@@ -274,6 +286,7 @@ class ModelRoute:
             models=value["models"],
             providers=value["providers"],
             data_class=value["data_class"],
+            allow_raw_text=value.get("allow_raw_text", False),
         )
 
     def serves(self, surface: RouteSurface, task: str, model: str) -> bool:
@@ -306,8 +319,8 @@ class ModelRoute:
         Every field is operator configuration, not request content.
 
         Returns:
-            ``route_id``, ``surface``, ``tasks``, ``models``, ``providers``
-            and ``data_class``.
+            ``route_id``, ``surface``, ``tasks``, ``models``, ``providers``,
+            ``data_class`` and ``allow_raw_text``.
         """
 
         return {
@@ -317,6 +330,7 @@ class ModelRoute:
             "models": list(self.models),
             "providers": list(self.providers),
             "data_class": self.data_class.value,
+            "allow_raw_text": self.allow_raw_text,
         }
 
 
@@ -337,12 +351,17 @@ class RouteContext:
         data_class: Data class of the content the provider would receive.
             Defaults to ``raw_text``, the most sensitive class, so a caller
             that does not say what it sends is treated as sending raw text.
+        tripwire_passed: Whether the outbound tripwire ran on the redacted
+            content and found nothing. ``private_network`` and
+            ``public_internet`` providers receive ``redacted_text`` only when
+            this is the literal ``True``.
     """
 
     surface: Any
     task: Any = field(repr=False)
     model: Any = field(repr=False)
     data_class: Any = DataClass.RAW_TEXT
+    tripwire_passed: Any = False
 
 
 @dataclass(frozen=True)
@@ -401,9 +420,11 @@ class RouteTable:
         routes: Routes in priority order; route ids must be unique.
 
     Raises:
-        ModelRouteError: With ``duplicate_route`` for a repeated route id or
+        ModelRouteError: With ``duplicate_route`` for a repeated route id,
             ``provider_not_declared`` when a route names an undeclared
-            provider.
+            provider, or a data-class matrix code (for example
+            ``raw_text_to_remote_provider``) when a route could send raw text
+            where the matrix forbids it.
     """
 
     def __init__(
@@ -421,11 +442,17 @@ class RouteTable:
             if route.route_id in seen:
                 raise ModelRouteError("duplicate_route")
             seen.add(route.route_id)
+            egress_classes = []
             for provider_id in route.providers:
                 try:
-                    registry.get(provider_id)
+                    egress_classes.append(registry.get(provider_id).egress_class)
                 except ModelProviderError:
                     raise ModelRouteError("provider_not_declared") from None
+            violation = route_policy_violation(
+                route.data_class, route.allow_raw_text, egress_classes
+            )
+            if violation is not None:
+                raise ModelRouteError(violation)
             checked.append(route)
         self._registry = registry
         self._routes = tuple(checked)
@@ -521,7 +548,9 @@ class RouteTable:
             first route that applies; otherwise ``deny`` with
             ``invalid_context`` for a malformed context,
             ``data_class_not_allowed`` when a route serves the surface, task
-            and alias but none accepts the data class, or ``no_route``.
+            and alias but none accepts the data class,
+            ``raw_text_not_permitted`` or ``tripwire_not_passed`` when the
+            data-class matrix forbids the provider, or ``no_route``.
         """
 
         if not isinstance(context, RouteContext):
@@ -548,7 +577,7 @@ class RouteTable:
                 if refused_route is None:
                     refused_route = route.route_id
                 continue
-            return self._allow(route)
+            return self._allow(route, data_class, context.tripwire_passed)
         if refused_route is not None:
             return self._deny("data_class_not_allowed", route_id=refused_route)
         return self._deny("no_route")
@@ -569,12 +598,22 @@ class RouteTable:
             "routes": [route.to_safe_dict() for route in self._routes],
         }
 
-    def _allow(self, route: ModelRoute) -> RouteDecision:
+    def _allow(
+        self, route: ModelRoute, data_class: DataClass, tripwire_passed: Any
+    ) -> RouteDecision:
         provider_id = route.providers[0]
         try:
             provider = self._registry.get(provider_id)
         except ModelProviderError:
             return self._deny("provider_not_declared", route_id=route.route_id)
+        denial = data_class_denial(
+            data_class,
+            provider.egress_class,
+            allow_raw_text=route.allow_raw_text,
+            tripwire_passed=tripwire_passed is True,
+        )
+        if denial is not None:
+            return self._deny(denial, route_id=route.route_id)
         return RouteDecision(
             outcome=RouteOutcome.ALLOW,
             reason_code="route_matched",
