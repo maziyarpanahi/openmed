@@ -157,7 +157,10 @@ the most recent earlier stable version in its history. To check the same
 inputs locally after generating the API and golden reports, run
 
 ```bash
+python scripts/release/check_scheduled_removals.py --version 5.0.0 \
+  --json scheduled-removals.json
 python -m openmed.eval.release_readiness --sdk-baseline v4.3.0 \
+  --scheduled-removals-report scheduled-removals.json \
   --migration-guide docs/migration/4.3-to-5.0.md \
   --api-compat-report api-surface-diff.json \
   --e2e-report e2e-golden-report.json --version 5.0.0 \
