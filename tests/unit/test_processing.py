@@ -69,6 +69,18 @@ class TestTextProcessor:
         assert "BP" in result or "bp" in result
         assert "HR" in result or "hr" in result
 
+    def test_clean_text_lowercase_restores_medical_abbreviations(self):
+        """Lowercasing must not leak abbreviation placeholders."""
+        processor = TextProcessor(lowercase=True)
+        result = processor.clean_text("Patient BP stable, MRI ordered")
+        assert result == "patient bp stable, mri ordered"
+
+    def test_clean_text_keeps_medical_abbreviation_case(self):
+        """Without lowercase, protected abbreviations keep their original case."""
+        processor = TextProcessor()
+        result = processor.clean_text("Patient BP stable, MRI ordered")
+        assert result == "Patient BP stable, MRI ordered"
+
     def test_segment_sentences(self):
         """Test sentence segmentation."""
         processor = TextProcessor()
