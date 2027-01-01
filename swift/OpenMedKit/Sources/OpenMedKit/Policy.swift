@@ -624,6 +624,32 @@ public struct PolicyDeidentificationResult: Equatable, Sendable {
     public let redactedText: String
     public let policyName: String
     public let actions: [DeidentifiedSpanAction]
+    /// The value-free policy receipt: the policy name, version and digest, span
+    /// counts by canonical label and action, and, when receipt options carry a
+    /// key, keyed input and output digests and an HMAC-SHA256 signature. See
+    /// ``OpenMedReceiptOptions``.
+    public let receipt: OpenMedPolicyReceipt
+
+    init(
+        redactedText: String,
+        policyName: String,
+        actions: [DeidentifiedSpanAction],
+        receipt: OpenMedPolicyReceipt? = nil
+    ) {
+        self.redactedText = redactedText
+        self.policyName = policyName
+        self.actions = actions
+        self.receipt =
+            receipt
+            ?? OpenMedPolicyReceipt.deidentification(
+                originalText: "",
+                deidentifiedText: redactedText,
+                spans: actions.map { ($0.canonicalLabel, $0.action.rawValue) },
+                method: nil,
+                policy: OpenMedPolicyReceipt.receiptPolicy(name: policyName, version: nil, digest: nil),
+                options: .unsigned
+            )
+    }
 }
 
 private struct ManifestDocument: Decodable {

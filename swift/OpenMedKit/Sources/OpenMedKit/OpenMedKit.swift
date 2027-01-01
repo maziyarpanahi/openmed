@@ -45,6 +45,13 @@
         private let tokenizer: (any Tokenizer)?
         private let maxSeqLength: Int
 
+        /// How de-identification results build their policy receipt.
+        ///
+        /// The default, ``OpenMedReceiptOptions/unsigned``, attaches an
+        /// unsigned receipt to every result. Set options with a key to sign
+        /// receipts and record keyed input and output digests.
+        public var receiptOptions: OpenMedReceiptOptions = .unsigned
+
         /// Release cached MLX buffers that are no longer referenced by model objects.
         ///
         /// OpenMedKit runtimes own their model weights via ARC. Apps that swap between
@@ -419,7 +426,8 @@
                 text,
                 entities: entities,
                 policy: policy,
-                checkpoint: checkpoint
+                checkpoint: checkpoint,
+                receiptOptions: receiptOptions
             )
         }
 
@@ -441,7 +449,8 @@
                 text,
                 entities: entities,
                 method: method,
-                checkpoint: checkpoint
+                checkpoint: checkpoint,
+                receiptOptions: receiptOptions
             )
         }
 

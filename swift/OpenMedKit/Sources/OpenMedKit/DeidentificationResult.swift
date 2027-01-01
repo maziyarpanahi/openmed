@@ -17,6 +17,13 @@ public enum DeidentificationMethod: String, Codable, Equatable, Sendable {
 /// with a per-process key so the digest never reveals the covered text. A
 /// stored 4.x result whose `evidence` is a free-form mapping decodes with an
 /// empty list.
+///
+/// Every result also carries a value-free ``receipt`` (`receipt` in JSON),
+/// built from the method and the span counts by canonical label and action.
+/// Results from ``OpenMed`` and ``OpenMedRuntime`` follow their receipt
+/// options: with a key, the receipt has keyed input and output digests and an
+/// HMAC-SHA256 signature. A stored result without a receipt decodes with an
+/// unsigned one rebuilt from its records.
 public struct DeidentificationResult: Codable, Equatable, Sendable {
     /// A single PII entity record in the Python-compatible export schema.
     public struct PIIEntityRecord: Codable, Equatable, Sendable {
@@ -147,7 +154,10 @@ public struct DeidentificationResult: Codable, Equatable, Sendable {
     public let timestamp: Date
     public let numEntitiesRedacted: Int
     public let metadata: [String: String]
+    /// The value-free policy receipt; see ``DeidentificationResult``.
+    public let receipt: OpenMedPolicyReceipt
 
+    /// Creates a result with an unsigned receipt.
     public init(
         originalText: String,
         deidentifiedText: String,
@@ -155,6 +165,27 @@ public struct DeidentificationResult: Codable, Equatable, Sendable {
         method: String,
         timestamp: Date = Date(),
         metadata: [String: String] = [:]
+    ) {
+        self.init(
+            originalText: originalText,
+            deidentifiedText: deidentifiedText,
+            piiEntities: piiEntities,
+            method: method,
+            timestamp: timestamp,
+            metadata: metadata,
+            receiptOptions: .unsigned
+        )
+    }
+
+    /// Creates a result whose receipt follows `receiptOptions`.
+    init(
+        originalText: String,
+        deidentifiedText: String,
+        piiEntities: [PIIEntityRecord],
+        method: String,
+        timestamp: Date,
+        metadata: [String: String],
+        receiptOptions: OpenMedReceiptOptions
     ) {
         self.originalText = originalText
         self.deidentifiedText = deidentifiedText
@@ -166,6 +197,32 @@ public struct DeidentificationResult: Codable, Equatable, Sendable {
         self.timestamp = timestamp
         self.numEntitiesRedacted = normalizedEntities.count
         self.metadata = metadata
+        self.receipt = Self.receipt(
+            originalText: originalText,
+            deidentifiedText: deidentifiedText,
+            records: normalizedEntities,
+            method: method,
+            options: receiptOptions
+        )
+    }
+
+    /// The receipt of a method result: spans counted by the portable canonical
+    /// label of each record's detector label, and by the record's action.
+    static func receipt(
+        originalText: String,
+        deidentifiedText: String,
+        records: [PIIEntityRecord],
+        method: String,
+        options: OpenMedReceiptOptions
+    ) -> OpenMedPolicyReceipt {
+        OpenMedPolicyReceipt.deidentification(
+            originalText: originalText,
+            deidentifiedText: deidentifiedText,
+            spans: records.map { (Policy.canonicalLabel(for: $0.label), $0.action) },
+            method: method,
+            policy: nil,
+            options: options
+        )
     }
 
     public init(
@@ -213,5 +270,27 @@ public struct DeidentificationResult: Codable, Equatable, Sendable {
         case timestamp
         case numEntitiesRedacted = "num_entities_redacted"
         case metadata
+        case receipt
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.originalText = try container.decode(String.self, forKey: .originalText)
+        self.deidentifiedText = try container.decode(String.self, forKey: .deidentifiedText)
+        self.piiEntities = try container.decode([PIIEntityRecord].self, forKey: .piiEntities)
+        self.method = try container.decode(String.self, forKey: .method)
+        self.timestamp = try container.decode(Date.self, forKey: .timestamp)
+        self.numEntitiesRedacted = try container.decode(Int.self, forKey: .numEntitiesRedacted)
+        self.metadata = try container.decode([String: String].self, forKey: .metadata)
+        // Results written before 5.0 carry no receipt; rebuild an unsigned one.
+        self.receipt =
+            try container.decodeIfPresent(OpenMedPolicyReceipt.self, forKey: .receipt)
+            ?? Self.receipt(
+                originalText: originalText,
+                deidentifiedText: deidentifiedText,
+                records: piiEntities,
+                method: method,
+                options: .unsigned
+            )
     }
 }

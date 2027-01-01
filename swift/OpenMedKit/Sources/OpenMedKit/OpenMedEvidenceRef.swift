@@ -464,12 +464,25 @@ extension OpenMedEvidenceRef {
 }
 
 /// The ASCII grammars of the shared contract records, checked by whole match.
-enum OpenMedContractGrammar {
+enum OpenMedContractGrammar: CaseIterable {
     case token
     case digest
     case schemaID
     case mediaType
     case locator
+    /// A dotted receipt type such as `deidentification`.
+    case receiptType
+    /// A receipt map key such as `entities.FIRST_NAME`.
+    case receiptKey
+    case countBand
+    case label
+    case version
+    case timestamp
+    case keyID
+    case signatureValue
+    case revision
+    /// A hub-style model id (`org/name`), before it becomes a receipt label.
+    case hubModelID
 
     private var pattern: String {
         switch self {
@@ -478,13 +491,23 @@ enum OpenMedContractGrammar {
         case .schemaID: return "[a-z][a-z0-9_.-]{0,127}"
         case .mediaType: return "(?=.{3,127}\\z)[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*"
         case .locator: return "[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}"
+        case .receiptType: return "(?=.{1,128}\\z)[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*"
+        case .receiptKey: return "[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}"
+        case .countBand: return "[a-z0-9][a-z0-9_.+-]{0,63}"
+        case .label: return "[a-z0-9][a-z0-9_.:+-]{0,127}"
+        case .version: return "[A-Za-z0-9][A-Za-z0-9._+-]{0,63}"
+        case .timestamp: return "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
+        case .keyID: return "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"
+        case .signatureValue: return "[0-9a-f]{64}"
+        case .revision: return "[0-9a-f]{7,64}"
+        case .hubModelID: return "[A-Za-z0-9][A-Za-z0-9._-]{0,95}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,95})?"
         }
     }
 
     // NSRegularExpression is immutable and documented as thread-safe.
     private static let expressions: [String: NSRegularExpression] = {
         var table: [String: NSRegularExpression] = [:]
-        for grammar in [OpenMedContractGrammar.token, .digest, .schemaID, .mediaType, .locator] {
+        for grammar in OpenMedContractGrammar.allCases {
             table[grammar.pattern] = try? NSRegularExpression(pattern: "\\A(?:" + grammar.pattern + ")\\z")
         }
         return table

@@ -247,10 +247,16 @@ enum OpenMedInferenceCore {
         _ text: String,
         entities: [EntityPrediction],
         policy: Policy,
-        checkpoint: OpenMedInferenceCheckpoint
+        checkpoint: OpenMedInferenceCheckpoint,
+        receiptOptions: OpenMedReceiptOptions = .unsigned
     ) throws -> PolicyDeidentificationResult {
         try checkpoint.check(.serialization)
-        let result = try OpenMedRedaction.deidentify(text, entities: entities, policy: policy)
+        let result = try OpenMedRedaction.deidentify(
+            text,
+            entities: entities,
+            policy: policy,
+            receiptOptions: receiptOptions
+        )
         try checkpoint.check(.serialization)
         return result
     }
@@ -259,7 +265,8 @@ enum OpenMedInferenceCore {
         _ text: String,
         entities: [EntityPrediction],
         method: DeidentificationMethod,
-        checkpoint: OpenMedInferenceCheckpoint
+        checkpoint: OpenMedInferenceCheckpoint,
+        receiptOptions: OpenMedReceiptOptions = .unsigned
     ) throws -> DeidentificationResult {
         try checkpoint.check(.serialization)
         let deidentifiedText = OpenMedRedaction.deidentifiedText(
@@ -270,8 +277,11 @@ enum OpenMedInferenceCore {
         let result = DeidentificationResult(
             originalText: text,
             deidentifiedText: deidentifiedText,
-            entities: entities,
-            method: method.rawValue
+            piiEntities: entities.map { DeidentificationResult.PIIEntityRecord(entity: $0, action: method.rawValue) },
+            method: method.rawValue,
+            timestamp: Date(),
+            metadata: [:],
+            receiptOptions: receiptOptions
         )
         try checkpoint.check(.serialization)
         return result
@@ -290,7 +300,8 @@ enum OpenMedRedaction {
         _ text: String,
         entities: [EntityPrediction],
         policy: Policy,
-        surrogateKey: Data? = nil
+        surrogateKey: Data? = nil,
+        receiptOptions: OpenMedReceiptOptions = .unsigned
     ) throws -> PolicyDeidentificationResult {
         let textLength = PostProcessing.unicodeScalarCount(in: text)
         let detections =
@@ -311,6 +322,16 @@ enum OpenMedRedaction {
             detections: detections,
             surrogateKey: surrogateKey
         )
+        return policyResult(text, outcome: outcome, policy: policy, receiptOptions: receiptOptions)
+    }
+
+    /// The public result of one policy engine run, with its receipt.
+    static func policyResult(
+        _ text: String,
+        outcome: PolicyDecisionResult,
+        policy: Policy,
+        receiptOptions: OpenMedReceiptOptions
+    ) -> PolicyDeidentificationResult {
         let actions = outcome.result.spans.map { span in
             DeidentifiedSpanAction(
                 label: span.label,
@@ -328,10 +349,19 @@ enum OpenMedRedaction {
                 ).map { [$0] } ?? []
             )
         }
+        let receipt = OpenMedPolicyReceipt.deidentification(
+            originalText: text,
+            deidentifiedText: outcome.result.deidentifiedText,
+            spans: outcome.result.spans.map { ($0.canonicalLabel, $0.action) },
+            method: nil,
+            policy: OpenMedPolicyReceipt.receiptPolicy(for: policy),
+            options: receiptOptions
+        )
         return PolicyDeidentificationResult(
             redactedText: outcome.result.deidentifiedText,
             policyName: policy.name,
-            actions: actions
+            actions: actions,
+            receipt: receipt
         )
     }
 

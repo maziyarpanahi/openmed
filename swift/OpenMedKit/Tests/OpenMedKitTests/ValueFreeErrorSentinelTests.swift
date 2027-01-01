@@ -68,7 +68,7 @@ final class ValueFreeErrorSentinelTests: XCTestCase {
     /// Struct errors that store only closed reason enums, or nothing at all.
     private static let reasonStructErrors: Set<String> = [
         "DecisionCalibrationError", "DocumentRedactionPDF.Malformed", "ExecutionPlanResolver.MetadataInvalid",
-        "OpenMedBundleArchive.Failure", "OpenMedBundleCacheError", "OpenMedEvidenceRefError", "OpenMedManagedImportError",
+        "OpenMedBundleArchive.Failure", "OpenMedBundleCacheError", "OpenMedEvidenceRefError", "OpenMedManagedImportError", "OpenMedPolicyReceiptError",
         "OpenMedSDKConfigError", "PortableBundle.Refusal", "PortableBundleCalibration.Malformed", "PortableBundleError",
         "PortableBundleJSON.Invalid",
     ]
@@ -762,6 +762,10 @@ final class ValueFreeErrorSentinelTests: XCTestCase {
         add(
             OpenMedEvidenceRefError.Reason.allCases.map { OpenMedEvidenceRefError($0) }
                 + OpenMedEvidenceRefError.Field.allCases.map { OpenMedEvidenceRefError(.tokenInvalid, field: $0) }
+        )
+        add(
+            OpenMedPolicyReceiptError.Reason.allCases.map { OpenMedPolicyReceiptError($0) }
+                + OpenMedPolicyReceiptError.Field.allCases.map { OpenMedPolicyReceiptError(.fieldMissing, field: $0) }
         )
         add(PortableBundleReason.allCases.map(PortableBundleError.init))
         add(PortableBundleReason.allCases.map(PortableBundle.Refusal.init))
