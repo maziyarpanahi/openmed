@@ -229,3 +229,27 @@ condition = "AND"
 regexTarget = "line"
 paths = ['''^tests/web/test_receipt_verification\.spec\.ts$''']
 regexes = ['''^\s*const key = "synthetic-key-sentinel-7b1f";\s*$''']
+
+[[allowlists]]
+targetRules = ["generic-api-key"]
+description = "Exact synthetic credentials in the URL credential detector test"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^tests/unit/core/test_secrets\.py$''']
+regexes = ['''^\s*password = "synthetic-pass-123"\s*$''']
+
+[[allowlists]]
+targetRules = ["generic-api-key"]
+description = "Exact synthetic credentials in the decision provider test"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^tests/unit/service/model_router/test_decision_providers\.py$''']
+regexes = ['''^\s*SYNTHETIC_TOKEN = "synthetic-bearer-key-0042"\s*$''']
+
+[[allowlists]]
+targetRules = ["generic-api-key"]
+description = "Exact synthetic credentials in the Messages upstream test"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^tests/unit/service/privacy_proxy/test_messages_upstream\.py$''']
+regexes = ['''^\s*INBOUND_KEY = "synthetic-inbound-key-0001"\s*$''', '''^\s*assert keys == \[API_KEY, "synthetic-rotated-key-0002"\]\s*$''']
