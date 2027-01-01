@@ -253,6 +253,123 @@ def test_constructor_parameter_helper_covers_the_class(repo):
     assert run_gate(repo, "5.0.0", "HEAD") == []
 
 
+FIELD_CLASS = (
+    '@deprecated_parameter("old", since="4.3", remove_in="5.0")\n'
+    "@dataclass(frozen=True)\n"
+    "class Config:\n"
+    "    new: int = 0\n"
+    "    old: bool | None = None\n"
+)
+STORED_ARGUMENT = (
+    "class Streamer:\n"
+    '    @deprecated_parameter("old", since="4.3", remove_in="5.0")\n'
+    "    def __init__(self, *, new=None, old=None):\n"
+    "        self.new = new\n"
+    "        self.old = old\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("source", "symbol", "after", "listed", "expected"),
+    [
+        (
+            FIELD_CLASS,
+            "Config.old",
+            "@dataclass(frozen=True)\nclass Config:\n    new: int = 0\n",
+            True,
+            [],
+        ),
+        (
+            FIELD_CLASS,
+            "Config.old",
+            "@dataclass(frozen=True)\nclass Config:\n    new: int = 0\n",
+            False,
+            ["openmed.api.Config.old"],
+        ),
+        (
+            STORED_ARGUMENT,
+            "Streamer.__init__.old",
+            "class Streamer:\n"
+            "    def __init__(self, *, new=None):\n"
+            "        self.new = new\n",
+            True,
+            [],
+        ),
+        (
+            STORED_ARGUMENT,
+            "Streamer.__init__.old",
+            "class Streamer:\n"
+            "    def __init__(self, *, new=None):\n"
+            "        self.new = new\n",
+            False,
+            ["openmed.api.Streamer", "openmed.api.Streamer.old"],
+        ),
+    ],
+    ids=["field-ledger", "field-no-ledger", "stored-ledger", "stored-no-ledger"],
+)
+def test_constructor_parameter_helper_covers_its_stored_attribute(
+    repo, source, symbol, after, listed, expected
+):
+    header = "from dataclasses import dataclass\n"
+    release(
+        repo,
+        {"openmed/__init__.py": "", "openmed/api.py": header + source},
+        "v4.3.0",
+        [entry("openmed/api.py", symbol)] if listed else [],
+    )
+    release(repo, {"openmed/api.py": header + after})
+    assert run_gate(repo, "5.0.0", "HEAD") == expected
+
+
+def test_constructor_parameter_helper_covers_only_its_own_attribute(repo):
+    source = (
+        "class Model:\n"
+        '    @deprecated_parameter("old", since="4.3", remove_in="5.0")\n'
+        "    def __init__(self, old=None, other=None):\n"
+        "        self.old = old\n"
+        "        self.other = other\n"
+    )
+    release(
+        repo,
+        {"openmed/__init__.py": "", "openmed/api.py": source},
+        "v4.3.0",
+        [entry("openmed/api.py", "Model.__init__.old")],
+    )
+    release(
+        repo,
+        {
+            "openmed/api.py": (
+                "class Model:\n"
+                "    def __init__(self, old=None):\n"
+                "        self.old = old\n"
+            )
+        },
+    )
+    assert run_gate(repo, "5.0.0", "HEAD") == [
+        "openmed.api.Model",
+        "openmed.api.Model.other",
+    ]
+
+
+def test_function_parameter_helper_does_not_cover_an_attribute(repo):
+    source = (
+        '@deprecated_parameter("old", since="4.3", remove_in="5.0")\n'
+        "def Model(old=None): pass\n"
+        "class Holder:\n    old = None\n"
+    )
+    release(
+        repo,
+        {"openmed/__init__.py": "", "openmed/api.py": source},
+        "v4.3.0",
+        [entry("openmed/api.py", "Model.old")],
+    )
+    release(
+        repo,
+        {"openmed/api.py": "def Model(old=None): pass\nclass Holder:\n    pass\n"},
+    )
+    assert run_gate(repo, "5.0.0", "HEAD") == ["openmed.api.Holder.old"]
+
+
 @pytest.mark.parametrize("listed", [True, False], ids=["ledger", "no-ledger"])
 def test_helper_deprecated_attribute_can_be_removed(repo, listed):
     source = (

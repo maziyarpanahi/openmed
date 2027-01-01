@@ -287,6 +287,10 @@ with a due `remove_in` and the same release's removals ledger
 (`docs/migration/X.0-removals.json`) listed that surface as `deprecated`. A
 ledger entry without the released runtime warning does not count.
 
+A `deprecated_parameter` marker on a class, or on its `__init__`, also
+announces the removal of the attribute that stores that constructor field,
+such as a dataclass field. The same ledger rule applies.
+
 `python scripts/release/check_scheduled_removals.py --version X.Y.Z` checks the
 other direction: from 5.0.0 on it fails while an API that the removals ledger
 scheduled still ships, while a ledger entry is not yet `removed`, or while a
