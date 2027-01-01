@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Derive the DICOM date-shift key from PatientID and a caller-supplied secret
+  with `derive_patient_key`, and accept an integer `seed`, in
+  `DicomHeaderDeidPolicy` (#6004).
 - `openmed migrate code PATH... [--write]` rewrites the three Python aliases
   removed in 5.0 in your own source: `shift_dates=True` becomes
   `method="shift_dates"`, imports of the FHIR Bulk compatibility module point
@@ -429,6 +432,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** Refuse to retain modified DICOM dates without a patient key,
+  fixed offset or seed. Each file previously got its own random shift, which
+  silently scrambled the intervals between files of one patient. See the
+  [migration guide](docs/migration/4.3-to-5.0.md#dicom-date-retention-needs-a-stable-shift) (#6004).
 - The Go REST client parity test renders the client from
   `docs/api/openapi.json` in memory and diffs it against the committed
   `clients/go/client_gen.go` instead of matching hand-maintained regular
