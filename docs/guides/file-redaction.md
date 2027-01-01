@@ -21,13 +21,15 @@ openmed redact-files support-export.txt support-export.redacted.txt \
   --method mask
 ```
 
-Use `--report` to write the same PHI-free summary to a separate JSON file:
+Use `--report` to write the same PHI-free summary to a separate JSON file, and
+pass `--no-offsets` when you want counts only without per-span offsets:
 
 ```bash
 openmed redact-files \
   --input support-export.txt \
   --output support-export.redacted.txt \
-  --report support-export.redaction-report.json
+  --report support-export.redaction-report.json \
+  --no-offsets
 ```
 
 The input and output paths must be different. Output is written atomically
