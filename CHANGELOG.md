@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read-only catalog tools are PHI-free. Cache-only grounding is closed-world
   and network-capable routes keep their open-world hints (#5147, #5152).
 
+### Fixed
+
+- Detect secret query parameter values in URLs without including adjacent
+  parameters or fragments in their offsets and fingerprints (#6095).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
