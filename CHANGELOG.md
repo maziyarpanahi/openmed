@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add a secret-token detector to OpenMedKit Swift:
+  `OpenMedSecretTokenDetector.detect(in:)` ports the provider token shapes and
+  the private-key block rule of `openmed.core.secrets`, and returns
+  `OpenMedSecretTokenFinding` values that hold a category and Unicode scalar
+  offsets, never the matched text (#6100).
 - Document every local privacy-proxy reason code with its HTTP status,
   meaning and next step in `docs/service/privacy-proxy.md`, with an AST-based
   test that fails when a new code is left undocumented (#5183).
