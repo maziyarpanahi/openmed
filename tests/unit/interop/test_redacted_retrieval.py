@@ -22,6 +22,7 @@ from openmed.interop.retrieval import (
     MappingVaultIntegrityError,
     RedactedIndex,
     RedactedRetriever,
+    ReidentificationAuditRecord,
     ReidentificationAuditTrail,
     UnauthorizedPrincipalError,
 )
@@ -429,3 +430,19 @@ def test_chain_refuses_a_direct_external_model_boundary():
             reidentifier=reidentifier,
             deidentifier=_detector({}),
         )
+
+
+def test_legacy_reidentification_record_remains_readable():
+    record = ReidentificationAuditRecord(
+        request_id="synthetic",
+        timestamp="2026-01-01T00:00:00Z",
+        principal_hash="a" * 64,
+        document_keys=("b" * 64,),
+        status="denied",
+        reason_code="unauthorized",
+        placeholder_count=0,
+        previous_hash="0" * 64,
+        record_hash="c" * 64,
+    )
+    assert record.to_dict()["document_keys"] == ["b" * 64]
+    assert record.to_dict()["status"] == "denied"

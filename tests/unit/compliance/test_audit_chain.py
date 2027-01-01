@@ -53,6 +53,7 @@ def test_core_sink_events_form_one_chain() -> None:
 
     assert isinstance(first, AuditEventEntry)
     assert (first.sequence, second.sequence) == (0, 1)
+    assert CoreAuditSink.GENESIS_HASH == AuditChain.GENESIS_HASH
     assert first.previous_hash == AuditChain.GENESIS_HASH
     assert second.previous_hash == first.entry_hash
     assert first.record_hash == first.entry_hash

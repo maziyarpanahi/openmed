@@ -120,3 +120,33 @@ def test_inline_response_properties_and_removed_operation_scope(repo):
     assert run_gate(repo, "5.0.0", "HEAD") == [
         "REST operation POST /stay response 200 application/json unused"
     ]
+
+
+def test_released_class_notice_covers_members_only_with_their_owner(repo):
+    source = (
+        '@deprecated(since="4.3",remove_in="5.0")\n'
+        "class Legacy:\n"
+        "    TOKEN = 1\n"
+        "    def method(self): pass\n"
+    )
+    commit(repo, source, "v4.3.0")
+    commit(repo, "class Legacy: pass\n")
+    assert run_gate(repo, "5.0.0", "HEAD") == [
+        "openmed.Legacy.TOKEN",
+        "openmed.Legacy.method",
+    ]
+    commit(repo, "")
+    assert run_gate(repo, "5.0.0", "HEAD") == []
+
+
+def test_later_member_notice_is_preserved_when_class_is_removed(repo):
+    commit(
+        repo,
+        '@deprecated(since="4.3",remove_in="5.0")\n'
+        "class Legacy:\n"
+        '    @deprecated(since="4.3",remove_in="6.0")\n'
+        "    def method(self): pass\n",
+        "v4.3.0",
+    )
+    commit(repo, "")
+    assert run_gate(repo, "5.0.0", "HEAD") == ["openmed.Legacy.method"]

@@ -98,6 +98,26 @@ def test_privacy_gateway_round_trip_redacts_before_transport_and_reidentifies():
     assert result.receipt.signature is None
     assert result.receipt.issued_at is None
     assert gateway.audit_trail.verify() is True
+    entry = gateway.audit_trail.records[-1]
+    assert result.audit_record_hash == entry.entry_hash.removeprefix("sha256:")
+    assert result.audit_verified is True
+    assert "audit_verified" not in result.to_dict()
+    assert "audit_record_hash" not in result.to_dict()
+    assert PrivacyGatewayAuditTrail.verify_records(gateway.audit_trail.records)
+
+
+def test_legacy_audit_records_require_complete_unchanged_links():
+    rows = []
+    previous = "0" * 64
+    for status in ("blocked", "forwarded"):
+        row = {"status": status, "previous_hash": previous}
+        encoded = json.dumps(row, separators=(",", ":"), sort_keys=True)
+        previous = hashlib.sha256(encoded.encode()).hexdigest()
+        rows.append(dict(row, record_hash=previous))
+    assert PrivacyGatewayAuditTrail.verify_records(rows)
+    assert not PrivacyGatewayAuditTrail.verify_records(rows[1:])
+    rows[0]["status"] = "forwarded"
+    assert not PrivacyGatewayAuditTrail.verify_records(rows)
 
 
 def test_privacy_gateway_low_confidence_fails_closed_and_forwards_nothing():

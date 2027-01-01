@@ -287,8 +287,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the MCP `openmed_decide` tool moves to version 2.0.0 (#5109).
 - `POST /privacy-gateway/complete` returns a value-free
   `privacy_gateway.completion` policy receipt, signed with the receipt signing
-  key, in place of the in-process `audit` hash. `PrivacyGatewayResult` drops
-  `audit_record_hash` and `audit_verified` for `receipt`, and the new
+  key, in place of the in-process `audit` hash. `PrivacyGatewayResult` adds
+  `receipt` and retains both Python audit attributes. The new
   `openmed.service.receipts.complete_receipt` completes and signs service
   receipts (#5110).
 - Privacy-proxy chat completions carry a value-free
@@ -322,12 +322,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - `openmed.compliance.HashChainAuditLog`, deprecated in 4.3, is removed. Use
-  `CoreAuditSink(AuditChain())`; its `append` now returns the core
-  `AuditEventEntry` and it no longer exposes `GENESIS_HASH` (#5093).
-- `PrivacyGatewayAuditTrail.verify_records` and
-  `openmed.interop.retrieval.ReidentificationAuditRecord` are removed. Verify a
-  stored chain with `openmed.core.audit_chain.verify_chain` or
-  `openmed audit verify-chain` (#5106).
+  `CoreAuditSink(AuditChain())`. Its `append` now returns the core
+  `AuditEventEntry` and its genesis hash follows the core chain (#5093).
 
 ### Fixed
 

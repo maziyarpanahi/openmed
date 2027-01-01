@@ -211,6 +211,9 @@ class PrivacyGatewayResult:
     entity_counts: Mapping[str, int]
     placeholder_hashes: tuple[str, ...]
     receipt: PolicyReceipt
+    # Keep the 4.x Python attributes separate from the public receipt payload.
+    audit_record_hash: str = ""
+    audit_verified: bool = False
 
     def with_receipt(self, receipt: PolicyReceipt) -> "PrivacyGatewayResult":
         """Return a copy carrying ``receipt``, for example a signed one.
@@ -405,6 +408,33 @@ class PrivacyGatewayAuditTrail:
         """Return whether the core chain, including every gateway event, verifies."""
         with self._lock:
             return bool(self._chain.verify())
+
+    @staticmethod
+    def verify_records(
+        records: Sequence[Mapping[str, Any]] | Sequence[AuditEventEntry],
+    ) -> bool:
+        """Verify a complete sequence of 4.x gateway records or core events.
+
+        For mixed or pruned chains, use the complete chain document instead.
+        """
+        if records and isinstance(records[0], AuditEventEntry):
+            events = [entry for entry in records if isinstance(entry, AuditEventEntry)]
+            return len(events) == len(records) and bool(AuditChain(events).verify())
+
+        previous_hash = "0" * 64
+        for record in records:
+            if (
+                not isinstance(record, Mapping)
+                or record.get("previous_hash") != previous_hash
+            ):
+                return False
+            material = {k: v for k, v in record.items() if k != "record_hash"}
+            previous_hash = sha256_text(
+                json.dumps(material, separators=(",", ":"), sort_keys=True, default=str)
+            )
+            if record.get("record_hash") != previous_hash:
+                return False
+        return True
 
     def contains_plaintext(self, values: Sequence[str]) -> bool:
         """Return whether any plaintext value appears in the serialized chain."""
@@ -673,6 +703,8 @@ class PrivacyGateway:
                 reidentified_text=reidentified,
                 entity_counts=session.entity_counts,
                 placeholder_hashes=session.placeholder_hashes,
+                audit_record_hash=record.entry_hash.removeprefix("sha256:"),
+                audit_verified=self.audit_trail.verify(),
                 receipt=privacy_gateway_receipt(
                     policy=active_policy,
                     detector=model_name,

@@ -156,6 +156,8 @@ class CoreAuditSink:
             :class:`~openmed.core.audit_chain.AuditChain` is used when omitted.
     """
 
+    GENESIS_HASH = AuditChain.GENESIS_HASH
+
     def __init__(self, chain: AuditChain | None = None) -> None:
         if chain is not None and not isinstance(chain, AuditChain):
             raise TypeError("CoreAuditSink requires an openmed AuditChain")

@@ -54,6 +54,19 @@ def python_violations(
         )
         for name in tuple(pending):
             symbol = surface.get(name)
+            # A class-level removal notice covers its members only when
+            # that class itself disappears. A retained class still needs a
+            # separate notice for each removed or changed member.
+            owner = name.rpartition(".")[0]
+            parent = surface.get(owner)
+            if (
+                symbol is not None
+                and parent is not None
+                and parent.kind == "class"
+                and owner not in after
+                and not symbol.deprecated
+            ):
+                symbol = parent
             if symbol and symbol.deprecated and symbol.remove_in:
                 try:
                     due = _version(symbol.remove_in) <= target

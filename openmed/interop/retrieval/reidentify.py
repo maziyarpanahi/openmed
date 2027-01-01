@@ -19,6 +19,7 @@ import tempfile
 import threading
 import uuid
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
@@ -299,6 +300,36 @@ class EncryptedMappingVault:
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(<{len(self)} encrypted documents>)"
+
+
+@dataclass(frozen=True)
+class ReidentificationAuditRecord:
+    """Reader for a stored 4.x audit record. New trails return core events."""
+
+    request_id: str
+    timestamp: str
+    principal_hash: str
+    document_keys: tuple[str, ...]
+    status: str
+    reason_code: str | None
+    placeholder_count: int
+    previous_hash: str
+    record_hash: str
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-serializable PHI-free record."""
+
+        return {
+            "request_id": self.request_id,
+            "timestamp": self.timestamp,
+            "principal_hash": self.principal_hash,
+            "document_keys": list(self.document_keys),
+            "status": self.status,
+            "reason_code": self.reason_code,
+            "placeholder_count": self.placeholder_count,
+            "previous_hash": self.previous_hash,
+            "record_hash": self.record_hash,
+        }
 
 
 class ReidentificationAuditTrail:
@@ -727,6 +758,7 @@ __all__ = [
     "PLACEHOLDER_PATTERN",
     "PrivacyGatewayProxyError",
     "REIDENTIFICATION_EVENT_PREFIX",
+    "ReidentificationAuditRecord",
     "ReidentificationAuditTrail",
     "ReidentificationError",
     "UnauthorizedPrincipalError",
