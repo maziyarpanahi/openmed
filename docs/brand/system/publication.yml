@@ -550,6 +550,7 @@ classification:
     - evaluation/mixed-script-integrity.md
     - evaluation/doctype-calibration.md
     - evaluation/holdout-commitments.md
+    - training/site-readiness-checklist.md
     - evaluation/feedback-budgets.md
     - evaluation/overlap-forensics.md
     - evaluation/blinded-adjudication.md

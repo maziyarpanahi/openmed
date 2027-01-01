@@ -484,6 +484,7 @@ nav:
       - Mixed-script Span Integrity: evaluation/mixed-script-integrity.md
       - Document-type Calibration: evaluation/doctype-calibration.md
       - Sealed Holdout Commitments: evaluation/holdout-commitments.md
+      - Site Readiness Checklist: training/site-readiness-checklist.md
       - Adaptive Benchmark Feedback Budgets: evaluation/feedback-budgets.md
       - Benchmark Overlap Forensics: evaluation/overlap-forensics.md
       - Blinded Clinician Adjudication: evaluation/blinded-adjudication.md
