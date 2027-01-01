@@ -496,6 +496,7 @@ nav:
       - Synthetic Memorization Audit: evaluation/synthetic-memorization.md
       - Clinical Validation Protocol: clinical-validation-protocol.md
       - Public Benchmark Leaderboard: eval/leaderboard.md
+      - Benchmark Rules and Conflicts of Interest: evaluation/benchmark-rules.md
       - ARM SMS Latency Budget: benchmarks/arm-latency.md
       - Raspberry Pi & Jetson Edge Benchmark: runtimes/edge-sbc.md
       - CPU INT8 Classification Fast Path: runtimes/cpu-fastpath.md

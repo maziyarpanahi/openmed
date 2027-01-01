@@ -10,6 +10,11 @@ F1 and recall remain visible as secondary metrics, but a higher F1 can never
 outrank a report with lower leakage. Tabs separate benchmark suites, and model
 family headings keep comparisons within the same model class legible.
 
+Before participating in the planned submission program, read the
+[benchmark rules and conflicts of interest](../evaluation/benchmark-rules.md).
+They specify identical scoring for maintainer and independent submissions,
+ranking, rerun budgets, contamination checks and the appeal path.
+
 ## Public artifacts
 
 The stable publication path is

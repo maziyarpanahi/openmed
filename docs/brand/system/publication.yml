@@ -562,6 +562,7 @@ classification:
     - evaluation/synthetic-memorization.md
     - clinical-validation-protocol.md
     - eval/leaderboard.md
+    - evaluation/benchmark-rules.md
     - benchmarks/arm-latency.md
     - runtimes/edge-sbc.md
     - runtimes/cpu-fastpath.md
