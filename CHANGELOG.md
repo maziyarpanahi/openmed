@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scripts/release/qualify_bundled_pii_model.py` qualifies a small English PII
+  model for the slim `openmed[pii]` install: it measures FP32 and INT8 ONNX
+  bundle sizes against PyPI's per-file limit, checks licenses and training-data
+  provenance against the committed candidate list, and scores direct-identifier
+  recall, critical leakage and the per-label INT8 recall delta on synthetic
+  fixtures with sockets blocked. `docs/release/pii-bundled-model.md` records the
+  evidence: no candidate qualifies yet, and the ClinicalE5-Small-33M INT8
+  artifact is the only one that fits a companion wheel. A tiny synthetic ONNX
+  PII classifier in `tests/fixtures/onnx/tiny_pii` backs offline runtime
+  tests (#5156).
 - Add `openmed.redact`, which redacts PII and secrets in one call and returns
   one merged, value-free span set with label, offsets and source detector.
   A secret finding wins over an overlapping credential-labelled PII span,

@@ -637,12 +637,16 @@ def test_local_checkpoint_meets_the_span_and_label_contract() -> None:
     )
 
 
-# Randomly initialised test models committed on purpose, mapped to the fixture
-# that records their digest. Only the exact recorded bytes are exempt, so a
-# real checkpoint copied over one of these paths still fails the guard.
-_SYNTHETIC_TEST_MODELS = {
-    "android/openmedkit/src/androidTest/assets/emulator-lane/model/model.onnx": (
-        "android/openmedkit/src/androidTest/assets/emulator-lane/expected.json"
+# The Android fixture records its digest in expected.json. The two lookup
+# tables from tests/fixtures/onnx/build_tiny_pii.py have no model manifest.
+# Require both their exact paths and the reproducible bytes.
+_ANDROID_FIXTURE = "android/openmedkit/src/androidTest/assets/emulator-lane"
+_TINY_PII_DIGESTS = {
+    "tests/fixtures/onnx/tiny_pii/model.onnx": (
+        "50cc67c99e31032d6edded71a28769a57acbd8299375528769b62fa797d840fb"
+    ),
+    "tests/fixtures/onnx/tiny_pii/model_int8.onnx": (
+        "4c3d84506672b05697060bf8547592a7cdffecf2a565be312ab78577d024ae93"
     ),
 }
 
@@ -650,13 +654,32 @@ _SYNTHETIC_TEST_MODELS = {
 def _is_recorded_synthetic_test_model(name: str) -> bool:
     """Return True for a committed synthetic test model with its recorded digest."""
 
-    fixture_name = _SYNTHETIC_TEST_MODELS.get(name)
-    if fixture_name is None:
-        return False
-    fixture = json.loads((REPO_ROOT / fixture_name).read_text(encoding="utf-8"))
-    recorded = fixture["model"]["files"][Path(name).name]["sha256"]
+    if name == f"{_ANDROID_FIXTURE}/model/model.onnx":
+        fixture_path = REPO_ROOT / _ANDROID_FIXTURE / "expected.json"
+        fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+        recorded = fixture["model"]["files"][Path(name).name]["sha256"]
+    else:
+        recorded = _TINY_PII_DIGESTS.get(name)
+        if recorded is None:
+            return False
     digest = hashlib.sha256((REPO_ROOT / name).read_bytes()).hexdigest()
     return digest == recorded
+
+
+@pytest.mark.parametrize("name", sorted(_TINY_PII_DIGESTS))
+def test_tiny_pii_requires_exact_path_and_bytes(
+    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = (REPO_ROOT / name).read_bytes()
+    monkeypatch.setitem(globals(), "REPO_ROOT", tmp_path)
+    target = tmp_path / name
+    target.parent.mkdir(parents=True)
+    target.write_bytes(data)
+    assert _is_recorded_synthetic_test_model(name)
+    (tmp_path / target.name).write_bytes(data)
+    assert not _is_recorded_synthetic_test_model(target.name)
+    target.write_bytes(data + b"changed")
+    assert not _is_recorded_synthetic_test_model(name)
 
 
 def _looks_like_model_weights(name: str) -> bool:
