@@ -374,7 +374,6 @@ type PIIDeidentifyRequest struct {
 	ModelName           string                 `json:"model_name,omitempty"`
 	ConfidenceThreshold *float64               `json:"confidence_threshold,omitempty"`
 	KeepYear            bool                   `json:"keep_year,omitempty"`
-	ShiftDates          *bool                  `json:"shift_dates,omitempty"`
 	DateShiftDays       *int                   `json:"date_shift_days,omitempty"`
 	KeepMapping         bool                   `json:"keep_mapping,omitempty"`
 	Policy              PrivacyPolicy          `json:"policy,omitempty"`
@@ -395,7 +394,6 @@ type PIIDeidentifyStreamRequest struct {
 	ModelName           string                 `json:"model_name,omitempty"`
 	ConfidenceThreshold *float64               `json:"confidence_threshold,omitempty"`
 	KeepYear            bool                   `json:"keep_year,omitempty"`
-	ShiftDates          *bool                  `json:"shift_dates,omitempty"`
 	DateShiftDays       *int                   `json:"date_shift_days,omitempty"`
 	KeepMapping         bool                   `json:"keep_mapping,omitempty"`
 	Policy              PrivacyPolicy          `json:"policy,omitempty"`
@@ -542,7 +540,6 @@ type DeidentifyJobRequest struct {
 	ModelName           string                  `json:"model_name,omitempty"`
 	ConfidenceThreshold *float64                `json:"confidence_threshold,omitempty"`
 	KeepYear            bool                    `json:"keep_year,omitempty"`
-	ShiftDates          *bool                   `json:"shift_dates,omitempty"`
 	DateShiftDays       *int                    `json:"date_shift_days,omitempty"`
 	KeepMapping         bool                    `json:"keep_mapping,omitempty"`
 	Policy              PrivacyPolicy           `json:"policy,omitempty"`

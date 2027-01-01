@@ -37,7 +37,6 @@ from typing import TYPE_CHECKING, Any, Dict, Literal, NoReturn, Optional, Sequen
 
 from ..processing.outputs import EntityPrediction, PredictionResult
 from ..processing.text import validate_pii_input
-from ..utils import deprecation as _deprecation
 from .budget import BudgetClock, RequestBudget, coerce_budget
 from .capabilities import MissingOptionalDependencyError
 from .capabilities import install_hint as _optional_dependency_install_instruction
@@ -1539,23 +1538,14 @@ def extract_pii(
 
 def _resolve_deidentification_method(
     method: DeidentificationMethod,
-    shift_dates: Optional[bool],
     date_shift_days: Optional[int],
     *,
     patient_key: Optional[str | bytes] = None,
     date_shift_max_days: Optional[int] = None,
     date_shift_secret: Optional[str | bytes] = None,
 ) -> DeidentificationMethod:
-    """Resolve method aliases and validate date-shift-only parameters."""
+    """Validate the parameters that only ``method="shift_dates"`` accepts."""
     effective_method = method
-    if shift_dates is True and method != "shift_dates":
-        effective_method = "shift_dates"
-    elif shift_dates is False and method == "shift_dates":
-        raise InputError(
-            "shift_dates=false conflicts with method='shift_dates'. Remove the "
-            "shift_dates argument or choose a non-date method."
-        )
-
     if date_shift_days is not None and effective_method != "shift_dates":
         raise InputError(
             "date_shift_days requires method='shift_dates'. Select shift_dates "
@@ -2439,7 +2429,6 @@ def _deidentify_batch(
     model_name: str = _DEFAULT_EN_MODEL,
     confidence_threshold: float = 0.7,
     keep_year: bool = False,
-    shift_dates: Optional[bool] = None,
     date_shift_days: Optional[int] = None,
     patient_key: Optional[str | bytes] = None,
     date_shift_max_days: Optional[int] = None,
@@ -2479,7 +2468,6 @@ def _deidentify_batch(
 
     effective_method = _resolve_deidentification_method(
         method,
-        shift_dates,
         date_shift_days,
         patient_key=patient_key,
         date_shift_max_days=date_shift_max_days,
@@ -2601,16 +2589,12 @@ def _deidentify_batch(
     return results
 
 
-@_deprecation.deprecated_parameter(
-    "shift_dates", since="4.3", remove_in="5.0", replacement='method="shift_dates"'
-)
 def deidentify(
     text: str | bytes | bytearray | memoryview,
     method: DeidentificationMethod = "mask",
     model_name: str = _DEFAULT_EN_MODEL,
     confidence_threshold: float = 0.7,  # Higher threshold for safety
     keep_year: bool = False,
-    shift_dates: Optional[bool] = None,
     date_shift_days: Optional[int] = None,
     patient_key: Optional[str | bytes] = None,
     date_shift_max_days: Optional[int] = None,
@@ -2671,7 +2655,6 @@ def deidentify(
         model_name: PII detection model
         confidence_threshold: Minimum confidence for redaction (default 0.7 for safety)
         keep_year: For dates, keep the year unchanged
-        shift_dates: Deprecated alias for ``method="shift_dates"``.
         date_shift_days: Specific number of days to shift when ``patient_key``
             is omitted. When ``patient_key`` is supplied, this is treated as a
             legacy maximum absolute offset bound unless ``date_shift_max_days``
@@ -2863,9 +2846,6 @@ def deidentify(
         text,
         method=method,
         keep_year=keep_year,
-        # Forward the deprecated alias only when set, so method-only calls
-        # stay free of Pipeline.run's deprecation warning.
-        **({} if shift_dates is None else {"shift_dates": shift_dates}),
         date_shift_days=date_shift_days,
         patient_key=patient_key,
         date_shift_max_days=date_shift_max_days,

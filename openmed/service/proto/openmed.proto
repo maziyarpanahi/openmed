@@ -111,7 +111,9 @@ message DeidentifyRequest {
   optional string model_name = 3;
   optional double confidence_threshold = 4;
   optional bool keep_year = 5;
-  optional bool shift_dates = 6;
+  // OpenMed 5.0 removed the shift_dates boolean; use method "shift_dates".
+  reserved 6;
+  reserved "shift_dates";
   optional int32 date_shift_days = 7;
   optional bool keep_mapping = 8;
   optional string policy = 9;

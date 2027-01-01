@@ -185,7 +185,6 @@ export interface PIIDeidentifyRequest {
   model_name?: string;
   confidence_threshold?: number;
   keep_year?: boolean;
-  shift_dates?: boolean | null;
   date_shift_days?: number | null;
   keep_mapping?: boolean;
   policy?: string | null;
@@ -452,7 +451,6 @@ export interface DeidentifyJobRequest {
   model_name?: string;
   confidence_threshold?: number;
   keep_year?: boolean;
-  shift_dates?: boolean | null;
   date_shift_days?: number | null;
   keep_mapping?: boolean;
   policy?: string | null;

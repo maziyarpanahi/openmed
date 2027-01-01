@@ -1762,6 +1762,7 @@ def _tool_spec(
     destructive_hint: bool = False,
     idempotent_hint: bool = True,
     open_world_hint: bool = False,
+    version: str = "1.0.0",
 ) -> ToolSpec:
     return ToolSpec(
         name=name,
@@ -1774,6 +1775,7 @@ def _tool_spec(
         destructive_hint=destructive_hint,
         idempotent_hint=idempotent_hint,
         open_world_hint=open_world_hint,
+        version=version,
     )
 
 
@@ -2048,7 +2050,6 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
             _PII_MODEL_NAME_PARAMETER,
             _DEID_CONFIDENCE_PARAMETER,
             _parameter("keep_year", _schema("boolean"), bool, False),
-            _parameter("shift_dates", _nullable("boolean"), Optional[bool], None),
             _parameter("date_shift_days", _nullable("integer"), Optional[int], None),
             _parameter("keep_mapping", _schema("boolean"), bool, False),
             _parameter("use_smart_merging", _schema("boolean"), bool, True),
@@ -2057,6 +2058,8 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
             _KEEP_ALIVE_PARAMETER,
         ),
         output_schema=_DEIDENTIFY_OUTPUT,
+        # 2.0.0 removed the shift_dates boolean alias (OpenMed 5.0).
+        version="2.0.0",
     ),
     _tool_spec(
         name="openmed_list_models",

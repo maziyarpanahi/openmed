@@ -185,11 +185,6 @@ class OpenMedGrpcServicer(openmed_pb2_grpc.OpenMedServiceServicer):
                 model_name=payload.model_name,
                 confidence_threshold=payload.confidence_threshold,
                 keep_year=payload.keep_year,
-                **(
-                    {}
-                    if payload.shift_dates is None
-                    else {"shift_dates": payload.shift_dates}
-                ),
                 date_shift_days=payload.date_shift_days,
                 keep_mapping=payload.keep_mapping,
                 config=self.runtime.config,
@@ -628,7 +623,6 @@ def _deidentify_request_from_proto(
             "model_name",
             "confidence_threshold",
             "keep_year",
-            "shift_dates",
             "date_shift_days",
             "keep_mapping",
             "policy",

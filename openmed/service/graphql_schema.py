@@ -362,13 +362,6 @@ class AnalyzeInput:
         )
 
 
-@_deprecation.deprecated_parameter(
-    "shift_dates",
-    since="4.3",
-    remove_in="5.0",
-    replacement='method="shift_dates"',
-    ignore_default=True,
-)
 @strawberry.input
 class DeidentifyInput:
     """Inputs accepted by the ``deidentify`` query."""
@@ -378,7 +371,6 @@ class DeidentifyInput:
     model_name: str = _DEFAULT_PII_MODEL
     confidence_threshold: float = 0.7
     keep_year: bool = False
-    shift_dates: Optional[bool] = None
     date_shift_days: Optional[int] = None
     keep_mapping: bool = False
     policy: Optional[str] = None
@@ -396,7 +388,6 @@ class DeidentifyInput:
             model_name=self.model_name,
             confidence_threshold=self.confidence_threshold,
             keep_year=self.keep_year,
-            shift_dates=self.shift_dates,
             date_shift_days=self.date_shift_days,
             keep_mapping=self.keep_mapping,
             policy=self.policy,

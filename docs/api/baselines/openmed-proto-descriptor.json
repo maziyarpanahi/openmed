@@ -145,12 +145,6 @@
           "proto3_optional": true
         },
         {
-          "name": "shift_dates",
-          "number": 6,
-          "type": "bool",
-          "proto3_optional": true
-        },
-        {
           "name": "date_shift_days",
           "number": 7,
           "type": "int32",
@@ -198,6 +192,15 @@
           "type": "string",
           "proto3_optional": true
         }
+      ],
+      "reserved_numbers": [
+        [
+          6,
+          6
+        ]
+      ],
+      "reserved_names": [
+        "shift_dates"
       ]
     },
     {
