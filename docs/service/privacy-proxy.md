@@ -96,11 +96,11 @@ Authentication reuses the REST service settings and is off unless
 `OPENMED_SERVICE_AUTH_ENABLED=true`. API keys
 (`OPENMED_SERVICE_AUTH_API_KEYS`) and JWT bearer tokens
 (`OPENMED_SERVICE_AUTH_JWKS` or `OPENMED_SERVICE_AUTH_JWKS_FILE`) work as
-described in [REST authentication](../serving/authentication.md). Both
-completion routes require the `pii:write` scope, the same scope as
-`POST /privacy-gateway/complete`. They require credentials even when
+described in [REST authentication](../serving/authentication.md). The
+chat-completions and Messages routes require the `pii:write` scope, the same
+scope as `POST /privacy-gateway/complete`. They require credentials even when
 `OPENMED_SERVICE_AUTH_DENY_BY_DEFAULT=false`. To use other scopes, pass an
-`auth_config` whose `route_scopes` already lists the two routes.
+`auth_config` whose `route_scopes` already lists those routes.
 
 ```bash
 OPENMED_SERVICE_AUTH_ENABLED=true \
@@ -142,6 +142,78 @@ replacement map.
 
 These checks cover inbound requests only. The transport you inject still
 decides where redacted payloads go.
+
+## Messages-shaped requests
+
+Clients built on the Anthropic Messages API shape can point their base URL at
+the proxy and use `POST /v1/messages` (or `POST /messages` when the base URL
+already ends in `/v1`). The same content-type rules apply.
+
+```json
+{
+  "model": "local-fixture",
+  "max_tokens": 256,
+  "system": "The patient is Avery Example.",
+  "messages": [
+    {"role": "user", "content": [{"type": "text", "text": "Call 555-0100."}]}
+  ]
+}
+```
+
+The proxy requires `model`, a positive integer `max_tokens`, and a non-empty
+`messages` list with `user` and `assistant` roles. `content` and `system` may
+be a string or a list of `text` blocks. The `system` text and every text block
+go through the same detector, outbound tripwire and placeholder map as the
+chat route. `model`, `role`, `type`, `stop_sequences` and numeric fields are
+forwarded unchanged. Other string fields, such as `metadata`, are redacted the
+same way as on the chat route. Transport metadata carries `"api": "messages"`.
+
+Invalid requests return HTTP 400 with a stable `reason` such as
+`max_tokens_invalid`, `messages_required` or `message_role_invalid`, and no
+request text. Until their redaction rules exist, the route fails closed on
+non-text content blocks (`content_block_unsupported`), on
+`"stream": true` (`stream_unsupported`) and on top-level `tools` or
+`tool_choice` (`tools_unsupported`), so a tool schema is never rewritten by
+the detector. The message-count and text-length limits apply here too.
+Inbound `x-api-key` and `Authorization` headers are never passed to the
+transport.
+
+### Messages responses
+
+The proxy always answers a non-streaming Messages request with a Messages
+`message` object, whatever the transport returns:
+
+- A Messages-shaped mapping keeps its content blocks, `stop_reason`,
+  `stop_sequence` and `usage`. Missing envelope fields get defaults.
+- Plain text, a `PrivacyGatewayTransportResponse` or a chat-completions
+  mapping becomes one `text` block. A chat `finish_reason` of `length` becomes
+  `stop_reason: "max_tokens"`; anything else becomes `end_turn`.
+- A proxy-built message gets a deterministic `msg_` id derived from the
+  request digest. Its `usage` reports zero tokens, because the proxy does not
+  count tokens for a plain-text transport.
+
+```json
+{
+  "id": "msg_0f3c9a1b2d4e5f60718293a4",
+  "type": "message",
+  "role": "assistant",
+  "model": "local-fixture",
+  "content": [{"type": "text", "text": "Calling Avery Example at 555-0100."}],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {"input_tokens": 0, "output_tokens": 0}
+}
+```
+
+Placeholders are restored in `text` blocks and in the string leaves of
+`tool_use` `input` objects, which stay JSON objects. Every other block type,
+such as `thinking`, is returned exactly as the transport produced it. The
+proxy restores only placeholders that its own redaction created for that
+request. An unknown placeholder (`unknown_placeholder`), one used twice
+(`duplicate_placeholder`) or a truncated or altered one (`mangled_placeholder`)
+rejects the whole reply with HTTP 502 and no response text. A reply with no
+usable Messages shape or text returns HTTP 502 with
+`invalid_transport_response`.
 
 This is a privacy boundary, not a compliance certification or a clinical
 decision system. Use synthetic fixtures in development and validate residual
