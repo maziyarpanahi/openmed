@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from openmed.clinical import (
     ASSISTIVE_EVENT_DISCLAIMER,
     EventFrame,
@@ -18,6 +20,8 @@ from openmed.clinical import (
     score_event_frame_corpus,
 )
 from openmed.core.schemas import OpenMedSpan, hmac_text_hash
+
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
 
 _CORPUS_PATH = (
     Path(__file__).parents[2] / "fixtures" / "clinical" / "event_frames.jsonl"
