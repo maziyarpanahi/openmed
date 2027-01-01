@@ -3,6 +3,7 @@ from __future__ import annotations
 import inspect
 import json
 from copy import deepcopy
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -557,3 +558,57 @@ def _schema_projection(definitions: tuple[dict[str, Any], ...]) -> list[dict[str
         }
         for definition in definitions
     ]
+
+
+def test_builtin_phi_classes_and_behavioral_hints() -> None:
+    specs = TOOL_REGISTRY.latest_specs()
+    local_catalog = {
+        "openmed_list_models",
+        "openmed_search_models",
+        "openmed_list_pii_languages",
+        "openmed_loaded_models",
+    }
+    stateful = {
+        "openmed_unload_model",
+        "openmed_run_workflow",
+        "openmed_workflow_request_review",
+    }
+    remote = {"openmed_ground_concepts", "openmed_clinical_pipeline"}
+    for spec in specs:
+        expected = "phi_free" if spec.name in local_catalog else "phi_capable"
+        assert spec.phi_class == spec.document()["phi_class"] == expected, spec.name
+        fields = spec.input_schema.get("properties", {})
+        if {
+            "text",
+            "input_text",
+            "document",
+            "documents",
+            "span",
+            "spans",
+        } & fields.keys():
+            assert spec.phi_class == "phi_capable", spec.name
+        assert spec.open_world_hint == (spec.name in remote), spec.name
+        assert spec.read_only_hint == (spec.name not in stateful), spec.name
+        if spec.phi_class == "phi_free":
+            assert spec.read_only_hint
+            assert not spec.destructive_hint
+            assert not spec.open_world_hint
+
+
+def test_unclassified_tool_defaults_to_sensitive_and_hints_fail_closed() -> None:
+    spec = ToolSpec(
+        name="example", description="Synthetic", input_schema={}, output_schema={}
+    )
+    assert spec.phi_class == "phi_capable"
+    with pytest.raises(ValueError, match="PHI class"):
+        replace(spec, phi_class="unknown")
+    catalog = TOOL_REGISTRY.get("openmed_list_models")
+    for invalid in (
+        {"open_world_hint": True},
+        {"destructive_hint": True},
+        {"read_only_hint": False},
+    ):
+        with pytest.raises(ValueError, match="phi_free"):
+            replace(catalog, **invalid)
+    with pytest.raises(ValueError, match="phi_capable"):
+        replace(TOOL_REGISTRY.get("openmed_deidentify"), phi_class="phi_free")
