@@ -138,3 +138,74 @@ def _missing_dependency_runner(
 ) -> tuple[object, ...]:
     del fixture, model_name, device
     raise ImportError("weak comparator dependency missing")
+
+
+def test_scrubadub_comparator_runner_scores_and_reuses_scrubber(monkeypatch) -> None:
+    import sys
+    import types
+
+    from openmed.eval.comparators import DEFAULT_COMPARATOR_ADAPTERS
+
+    assert "scrubadub" not in DEFAULT_COMPARATOR_ADAPTERS
+
+    created: list[object] = []
+
+    class FakeFilth:
+        def __init__(self, beg: int, end: int, text: str, filth_type: str) -> None:
+            self.beg = beg
+            self.end = end
+            self.text = text
+            self.type = filth_type
+
+    class FakeScrubber:
+        def __init__(self) -> None:
+            created.append(self)
+
+        def iter_filth(self, text: str):
+            idx = text.find("John")
+            if idx >= 0:
+                yield FakeFilth(idx, idx + 4, "John", "name")
+
+    fake_mod = types.ModuleType("scrubadub")
+    fake_mod.Scrubber = FakeScrubber  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "scrubadub", fake_mod)
+
+    fixtures = [
+        _fixture(),
+        BenchmarkFixture.from_mapping(
+            {
+                "id": "synthetic-note-2",
+                "text": "Patient John returned.",
+                "language": "en",
+                "gold_spans": [{"start": 8, "end": 12, "label": "PERSON"}],
+            }
+        ),
+    ]
+    report = run_comparator_matrix(
+        fixtures,
+        adapters=["scrubadub"],
+        suite_name="scrubadub-suite",
+        openmed_runner=_exact_openmed_runner,
+    )
+
+    rows = {row.system: row for row in report.rows}
+    assert len(created) == 1
+    assert rows["scrubadub"].status == STATUS_SCORED
+    assert rows["scrubadub"].fixture_count == 2
+    assert rows["scrubadub"].character_recall > 0.0
+
+
+def test_scrubadub_comparator_runner_reports_missing_extra(monkeypatch) -> None:
+    import sys
+
+    monkeypatch.setitem(sys.modules, "scrubadub", None)  # type: ignore[arg-type]
+    report = run_comparator_matrix(
+        [_fixture()],
+        adapters=["scrubadub"],
+        suite_name="scrubadub-missing",
+        openmed_runner=_exact_openmed_runner,
+    )
+
+    rows = {row.system: row for row in report.rows}
+    assert rows["scrubadub"].status == STATUS_NOT_AVAILABLE
+    assert "openmed[scrubadub]" in (rows["scrubadub"].reason or "")
