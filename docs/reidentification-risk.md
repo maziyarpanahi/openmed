@@ -86,6 +86,52 @@ contains a comma. These forms also preserve spaces and Unicode exactly. They
 can be combined with their comma-separated counterparts, and duplicate names
 are removed before the policy canonicalizes them deterministically.
 
+## Threat models
+
+Disclosure-control policies usually set thresholds against three standard
+attacker models. They differ in what the attacker already knows and in how many
+people the attacker is trying to identify. OpenMed reports an estimate for each
+one; the fields below are the attribute names in the Python API.
+
+| Attacker model | Emitted field | Computed by |
+|---|---|---|
+| Prosecutor | `max_sample_identity_risk` | `assess_release()` |
+| Journalist | `max_exact_linkage_risk` | `assess_population_risk()` |
+| Marketer | `mean_sample_identity_risk` | `assess_release()` |
+
+**Prosecutor risk.** The attacker looks for one specific person and already
+knows that this person is in the released data. The risk for a record is
+\(1/f\), where \(f\) is the number of privacy units in the release that share
+its quasi-identifier values. `max_sample_identity_risk` is the highest such
+value, so it belongs to the most exposed person.
+
+**Journalist risk.** The attacker wants to re-identify any one person, often to
+show that it can be done, and does not know who is in the release. They match
+records against a larger population, so the risk for a record is \(1/F\), where
+\(F\) is the number of matching units in the reference population.
+`max_exact_linkage_risk` is the highest such value, and it exists only when you
+supply a reviewed reference table.
+
+**Marketer risk.** The attacker wants to re-identify as many records as
+possible and accepts some wrong matches. What matters is the expected share of
+correct matches over the whole release, not the exposure of one person.
+`mean_sample_identity_risk` is that average.
+
+In the JSON release assessment, the prosecutor and marketer values are
+`sample_identity_risk.max` and `sample_identity_risk.mean`.
+
+### Which figure to report
+
+Lead a public release with the **maximum** risk: `max_sample_identity_risk`,
+together with `max_exact_linkage_risk` when a reference population was assessed.
+Anyone can download a public file, including someone who knows that a given
+person is in it. An average can look low while one person remains unique, so
+report `mean_sample_identity_risk` next to the maximum, never in its place.
+
+These values cover exact matches on the declared quasi-identifiers only. They do
+not set a threshold for you, and choosing the attacker model that fits a release
+remains a decision for the qualified expert.
+
 ## Privacy models and exact semantics
 
 OpenMed does not choose a universal regulatory threshold. The caller must set
