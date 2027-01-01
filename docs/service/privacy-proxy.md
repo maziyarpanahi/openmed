@@ -886,6 +886,78 @@ different list with `OPENMED_PRIVACY_PROXY_MODELS` (comma separated) or the
 `anthropic-version` header the same ids are returned in the Messages model
 list shape. An empty declaration returns an empty list rather than an error.
 
+## Writing a transport
+
+`create_app(transport=...)` accepts either a callable or an object exposing
+methods:
+
+- **Method dispatch:** For streaming requests (`"stream": true`), the proxy
+  prefers a callable `transport.stream(...)` method when present. Otherwise, if
+  `transport` itself is not callable, it calls `transport.complete(...)`.
+- **Call signature:** The proxy always passes the redacted `payload` mapping as
+  the first positional argument. Using `inspect.signature`, it passes optional
+  keyword arguments `request_id`, `stream`, and `metadata` only when the
+  target accepts them (or accepts `**kwargs`).
+- **`metadata` keys:** `metadata` is a dictionary containing `request_id`,
+  `model`, `stream`, and `placeholder_count`.
+
+### Accepted return shapes
+
+- **Non-streaming (`"stream": false`):** `str`, `bytes` (UTF-8),
+  `PrivacyGatewayTransportResponse`, an awaitable resolving to one of those, or
+  a mapping containing one of `"content"`, `"text"`, `"response"`,
+  `"completion"`, `"output"`, or OpenAI-style `choices[0].message.content` /
+  `choices[0].text`.
+- **Streaming (`"stream": true`):** Any synchronous or asynchronous iterable
+  (or awaitable yielding one) of text chunks, `bytes`, chunk mappings, or
+  server-sent event (`data: ...`) lines.
+
+### Transport rules
+
+A transport must **never**:
+
+- attempt to restore `OPENMED_PHI` placeholders itself (restoration happens only
+  inside the proxy);
+- log or persist the payload or response text;
+- expect the placeholder replacement map in `metadata` or `payload`.
+
+### Transport examples
+
+Callable transport accepting `metadata`:
+
+```python
+from typing import Any
+
+
+def metadata_transport(
+    payload: dict[str, Any],
+    *,
+    request_id: str,
+    metadata: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "content": (
+            f"{request_id}:{metadata['model']}:"
+            f"{metadata['placeholder_count']}:{payload['messages'][-1]['content']}"
+        )
+    }
+```
+
+Object transport with separate `complete` and `stream` methods:
+
+```python
+from collections.abc import Iterator
+from typing import Any
+
+
+class ObjectTransport:
+    def complete(self, payload: dict[str, Any]) -> str:
+        return payload["messages"][-1]["content"]
+
+    def stream(self, payload: dict[str, Any]) -> Iterator[str]:
+        yield payload["messages"][-1]["content"]
+```
+
 ## Inbound protections
 
 `create_app` uses the same inbound controls as the REST service. They run in
