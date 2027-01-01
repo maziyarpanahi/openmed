@@ -310,6 +310,12 @@ class TerminologySnapshotCache:
             except SnapshotIntegrityError:
                 self._corruptions += 1
                 continue
+            if snapshot.index.restricted_license and (
+                not self.allow_restricted or not is_restricted
+            ):
+                continue
+            if is_restricted and not snapshot.index.restricted_license:
+                continue
             self._hits += 1
             return replace(snapshot, cache_hit=True)
 
@@ -340,12 +346,23 @@ class TerminologySnapshotCache:
             release_version=release_version,
             content_hash=content_hash,
         )
-        is_restricted = _restricted_system(snapshot.system_uri, restricted)
+        is_restricted = snapshot.index.restricted_license or _restricted_system(
+            snapshot.system_uri, restricted
+        )
         if is_restricted and not self.allow_restricted:
             raise SnapshotPolicyError(
                 "restricted terminology snapshots require allow_restricted=True"
             )
 
+        if is_restricted and not snapshot.index.restricted_license:
+            snapshot = replace(
+                snapshot,
+                index=VocabularyIndex(
+                    snapshot.index.system,
+                    snapshot.index.concepts,
+                    restricted_license=True,
+                ),
+            )
         artifact = _index_payload(snapshot.index)
         artifact_bytes = _canonical_json_bytes(artifact)
         artifact_sha256 = hashlib.sha256(artifact_bytes).hexdigest()
@@ -389,7 +406,12 @@ class TerminologySnapshotCache:
             raise TypeError("builder must be callable")
         normalized_uri = _normalize_system_uri(system_uri)
         normalized_release = _normalize_release_version(release_version)
-        is_restricted = _restricted_system(normalized_uri, restricted)
+        # A bound loader method carries its own source policy before the
+        # cache lookup. Other callables should pass the restriction explicitly.
+        builder_owner = getattr(builder, "__self__", None)
+        is_restricted = getattr(
+            builder_owner, "restricted_license", False
+        ) is True or _restricted_system(normalized_uri, restricted)
         cached = self.load(
             normalized_uri,
             normalized_release,
@@ -407,6 +429,7 @@ class TerminologySnapshotCache:
             release_version=normalized_release,
             content_hash=content_hash,
         )
+        is_restricted = is_restricted or snapshot.index.restricted_license
         if is_restricted and not self.allow_restricted:
             return snapshot
         return self.store(snapshot, restricted=is_restricted)
@@ -817,11 +840,16 @@ def _index_payload(index: VocabularyIndex) -> dict[str, Any]:
             tuple(sorted(row["language_aliases"].items())),
         ),
     )
-    return {
+    payload = {
         "concepts": concepts,
         "schema_version": SNAPSHOT_SCHEMA_VERSION,
         "system": index.system,
     }
+    # Keep the original public artifact shape. The existing artifact hash
+    # binds the policy flag for newly stored restricted indexes.
+    if index.restricted_license:
+        payload["restricted_license"] = True
+    return payload
 
 
 def _concept_payload(concept: VocabConcept) -> dict[str, Any]:
@@ -838,8 +866,12 @@ def _concept_payload(concept: VocabConcept) -> dict[str, Any]:
 
 
 def _index_from_payload(payload: Mapping[str, Any]) -> VocabularyIndex:
-    if set(payload) != {"concepts", "schema_version", "system"}:
+    required_keys = {"concepts", "schema_version", "system"}
+    if set(payload) not in (required_keys, required_keys | {"restricted_license"}):
         raise SnapshotIntegrityError("terminology index artifact fields are invalid")
+    restricted_license = payload.get("restricted_license", False)
+    if "restricted_license" in payload and restricted_license is not True:
+        raise SnapshotIntegrityError("terminology index restriction flag is invalid")
     if payload.get("schema_version") != SNAPSHOT_SCHEMA_VERSION:
         raise SnapshotIntegrityError("unsupported terminology index schema version")
     system = payload.get("system")
@@ -902,7 +934,7 @@ def _index_from_payload(payload: Mapping[str, Any]) -> VocabularyIndex:
             )
         )
     try:
-        return VocabularyIndex(system, concepts)
+        return VocabularyIndex(system, concepts, restricted_license=restricted_license)
     except (TypeError, ValueError) as exc:
         raise SnapshotIntegrityError(
             "terminology index could not be reconstructed"

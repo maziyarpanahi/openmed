@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import csv
 import json
+import zipfile
 from pathlib import Path
+
+import pytest
 
 from openmed.clinical.grounding import (
     RXNORM_SYSTEM_URI,
+    RestrictedVocabularyLoaderError,
     RxNormLoader,
+    SnapshotPolicyError,
+    TerminologySnapshotCache,
     VocabularyLoaderRegistry,
     validate_vocabulary_loader,
 )
@@ -19,12 +26,13 @@ def _conso_row(
     term: str,
     *,
     preferred: bool = True,
+    sab: str = "RXNORM",
 ) -> str:
     fields = [""] * 18
     fields[0] = rxcui
     fields[1] = "ENG"
     fields[6] = "Y" if preferred else "N"
-    fields[11] = "RXNORM"
+    fields[11] = sab
     fields[12] = tty
     fields[13] = rxcui
     fields[14] = term
@@ -152,3 +160,164 @@ def test_jsonl_projection_supports_inline_ingredient_relationship(tmp_path):
     assert match is not None
     assert match.code == "100"
     assert match.metadata["tty"] == "SBD"
+
+
+def _mixed_release(tmp_path: Path) -> Path:
+    conso = tmp_path / "RXNCONSO.RRF"
+    conso.write_text(
+        "\n".join(
+            [
+                _conso_row("100", "IN", "Synthetic public atom"),
+                _conso_row("100", "IN", "Synthetic private alias", sab="SRC_A"),
+                _conso_row("200", "IN", "Synthetic private A", sab="SRC_A"),
+                _conso_row("300", "SCD", "Synthetic private B", sab="SRC_B"),
+                _conso_row("400", "IN", "Synthetic unknown source", sab=""),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return conso
+
+
+def test_rrf_filters_to_rxnorm_and_reports_source_counts(tmp_path):
+    loader = RxNormLoader(_mixed_release(tmp_path))
+
+    assert loader.allowed_sources == {"RXNORM"}
+    assert loader.redistributable
+    assert not loader.restricted_license
+    assert set(loader.load()) == {"Synthetic public atom"}
+    assert loader.resolve_one("Synthetic private alias") is None
+    assert loader.resolve_one("Synthetic private B") is None
+    assert loader.provenance == {
+        "excluded_rows_by_source": {"SRC_A": 2, "SRC_B": 1, "UNKNOWN": 1}
+    }
+    assert "Synthetic" not in json.dumps(loader.provenance)
+    assert not loader.get_index().restricted_license
+
+
+def test_explicit_source_opt_in_is_restricted_and_not_cached_without_permission(
+    tmp_path,
+):
+    conso = _mixed_release(tmp_path)
+    loader = RxNormLoader(conso, allowed_sources=("rxnorm", "src_a"))
+
+    assert loader.restricted_license
+    assert not loader.redistributable
+    with pytest.raises(RestrictedVocabularyLoaderError):
+        VocabularyLoaderRegistry().register(loader)
+    assert set(loader.load()) == {
+        "Synthetic public atom",
+        "Synthetic private alias",
+        "Synthetic private A",
+    }
+    assert loader.provenance == {"excluded_rows_by_source": {"SRC_B": 1, "UNKNOWN": 1}}
+
+    index = loader.get_index()
+    assert index.restricted_license
+    assert index.lookup("Synthetic private A").code == "200"
+    cache_dir = tmp_path / "snapshots"
+    cache = TerminologySnapshotCache(cache_dir, local_only=False)
+    with pytest.raises(SnapshotPolicyError, match="allow_restricted=True"):
+        cache.store(index, RXNORM_SYSTEM_URI, "synthetic")
+    with pytest.raises(SnapshotPolicyError, match="allow_restricted=True"):
+        cache.store(index, RXNORM_SYSTEM_URI, "synthetic", restricted=False)
+    transient = cache.load_or_build(RXNORM_SYSTEM_URI, "synthetic", loader.get_index)
+    assert transient.index.restricted_license
+    assert transient.artifact_path is None
+    assert not cache_dir.exists()
+
+    allowed = TerminologySnapshotCache(
+        cache_dir, allow_restricted=True, local_only=False
+    )
+    stored = allowed.store(index, RXNORM_SYSTEM_URI, "synthetic")
+    reloaded = allowed.load(
+        RXNORM_SYSTEM_URI, "synthetic", restricted=True, content_hash=index.content_hash
+    )
+    assert reloaded is not None
+    assert reloaded.index.restricted_license
+    assert reloaded.lookup("Synthetic private A").code == "200"
+    assert (
+        cache.load(RXNORM_SYSTEM_URI, "synthetic", content_hash=stored.content_hash)
+        is None
+    )
+    assert allowed.load(RXNORM_SYSTEM_URI, "synthetic") is None
+
+    public = RxNormLoader(conso)
+    public_snapshot = allowed.load_or_build(
+        RXNORM_SYSTEM_URI, "synthetic", public.get_index
+    )
+    assert not public_snapshot.index.restricted_license
+    assert public_snapshot.lookup("Synthetic private A") is None
+    restricted_snapshot = allowed.load_or_build(
+        RXNORM_SYSTEM_URI, "synthetic", loader.get_index
+    )
+    assert restricted_snapshot.index.restricted_license
+    assert restricted_snapshot.lookup("Synthetic private A").code == "200"
+
+
+@pytest.mark.parametrize("extension", ["csv", "tsv", "json", "jsonl"])
+@pytest.mark.parametrize("archive", [False, True])
+def test_projection_source_filtering_is_consistent_across_formats(
+    tmp_path, extension, archive
+):
+    projection = tmp_path / f"atoms.{extension}"
+    rows = [
+        {"rxcui": "100", "tty": "IN", "term": "Synthetic public", "SAB": "RXNORM"},
+        {"rxcui": "200", "tty": "IN", "term": "Synthetic private", "SAB": "SRC_A"},
+        {"rxcui": "300", "tty": "IN", "term": "Synthetic unknown", "SAB": ""},
+    ]
+    if extension in {"csv", "tsv"}:
+        with projection.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(
+                handle,
+                fieldnames=list(rows[0]),
+                delimiter="," if extension == "csv" else "\t",
+            )
+            writer.writeheader()
+            writer.writerows(rows)
+    elif extension == "json":
+        projection.write_text(json.dumps(rows), encoding="utf-8")
+    else:
+        projection.write_text(
+            "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
+        )
+    if archive:
+        path = tmp_path / "release.zip"
+        with zipfile.ZipFile(path, "w") as handle:
+            handle.write(projection, arcname=f"rrf/{projection.name}")
+    else:
+        path = projection
+
+    default = RxNormLoader(path)
+    assert set(default.load()) == {"Synthetic public"}
+    assert default.provenance == {"excluded_rows_by_source": {"SRC_A": 1, "UNKNOWN": 1}}
+    opted_in = RxNormLoader(path, allowed_sources=("RXNORM", "SRC_A"))
+    assert set(opted_in.load()) == {"Synthetic public", "Synthetic private"}
+
+
+@pytest.mark.parametrize("extension", ["csv", "tsv", "json", "jsonl"])
+def test_projection_without_sab_remains_compatible(tmp_path, extension):
+    projection = tmp_path / f"atoms.{extension}"
+    row = {"rxcui": "100", "tty": "IN", "term": "Synthetic legacy"}
+    if extension in {"csv", "tsv"}:
+        delimiter = "," if extension == "csv" else "\t"
+        projection.write_text(
+            delimiter.join(row) + "\n" + delimiter.join(row.values()) + "\n",
+            encoding="utf-8",
+        )
+    else:
+        projection.write_text(
+            json.dumps([row] if extension == "json" else row) + "\n",
+            encoding="utf-8",
+        )
+
+    loader = RxNormLoader(projection)
+    assert set(loader.load()) == {"Synthetic legacy"}
+    assert loader.provenance == {"excluded_rows_by_source": {}}
+
+
+@pytest.mark.parametrize("sources", ["RXNORM", (), ("",), ("contains text",)])
+def test_allowed_sources_rejects_invalid_source_configuration(tmp_path, sources):
+    with pytest.raises(ValueError, match="allowed_sources"):
+        RxNormLoader(tmp_path, allowed_sources=sources)

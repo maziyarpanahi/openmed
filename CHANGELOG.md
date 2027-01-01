@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Filter local RxNorm atoms to SAB=RXNORM by default, report excluded counts
+  by source, and require explicit licensed source and snapshot-cache opt-ins
+  for other atoms (#4560).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
