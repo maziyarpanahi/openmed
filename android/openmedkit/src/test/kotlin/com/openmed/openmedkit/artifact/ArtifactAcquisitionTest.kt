@@ -21,6 +21,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -340,12 +341,14 @@ class ArtifactAcquisitionTest {
     @Test
     fun cancellationMidDownloadKeepsBytesForResumeAndNeverExposesThem() = runBlocking<Unit> {
         val server = server()
-        val acquisition = ArtifactAcquisition(newCache(), server.client())
+        val cache = newCache()
+        val acquisition = ArtifactAcquisition(cache, server.client())
         val ref = onnxRef(server)
         server.pauseAfterBytes.set(64 * 1024)
 
         val pending = async(Dispatchers.Default) { acquisition.acquire(request(ref)) }
         assertTrue(server.paused.await(30, TimeUnit.SECONDS))
+        awaitStagedModelBytes(cache, ref, pending)
         assertNull(acquisition.cachedArtifact(ref))
         assertTrue(acquisition.cancel(ref))
         server.release.countDown()
@@ -366,7 +369,8 @@ class ArtifactAcquisitionTest {
     @Test
     fun cancellingTheOnlyCallerStopsTheSharedTransfer() = runBlocking<Unit> {
         val server = server()
-        val acquisition = ArtifactAcquisition(newCache(), server.client())
+        val cache = newCache()
+        val acquisition = ArtifactAcquisition(cache, server.client())
         val ref = onnxRef(server)
         server.pauseAfterBytes.set(64 * 1024)
 
@@ -374,6 +378,7 @@ class ArtifactAcquisitionTest {
             acquisition.acquire(request(ref))
         }
         assertTrue(server.paused.await(30, TimeUnit.SECONDS))
+        awaitStagedModelBytes(cache, ref, caller)
         caller.cancel()
         caller.join()
         server.release.countDown()
@@ -563,6 +568,16 @@ class ArtifactAcquisitionTest {
     }
 
     private fun newCache(): ModelCache = ModelCache(temporaryFolder.newFolder())
+
+    private suspend fun awaitStagedModelBytes(cache: ModelCache, ref: ArtifactRef, transfer: Job) {
+        // The server can finish flushing before the client writes its first chunk.
+        // Cancel only once the model has a partial file that can be resumed.
+        val staged = File(cache.resumableStagingDirectory(ref.identity), "model.onnx")
+        while (transfer.isActive && staged.length() == 0L) {
+            delay(5)
+        }
+        assertTrue(staged.length() in 1L until ONNX_BYTES.size.toLong())
+    }
 
     private fun assertModelBytes(artifact: AcquiredArtifact) {
         assertTrue(File(artifact.directory, "model.onnx").readBytes().contentEquals(ONNX_BYTES))
