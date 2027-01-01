@@ -17,6 +17,7 @@ import pytest
 from openmed.service import api_compatibility as gate
 from openmed.service.api_compatibility import (
     DEFAULT_GRAPHQL_BASELINE_PATH,
+    DEFAULT_PROTO_BASELINE_PATH,
     ERROR_CATEGORIES_EXTENSION,
     GRAPHQL_SURFACE,
     GRPC_SURFACE,
@@ -885,6 +886,24 @@ def test_live_proto_source_passes_the_committed_baseline() -> None:
     assert report.is_checked
     assert report.is_compatible, [issue.describe() for issue in report.breaking]
     assert report.before_definitions >= 12
+
+
+# Keep compiler calls in this suite. Nix runs it in a fresh interpreter
+# because grpcio-tools and PyArrow link incompatible protobuf libraries.
+def test_receipt_fields_are_committed_to_the_protobuf_baseline() -> None:
+    report = check_grpc_compatibility()
+    baseline = json.loads(DEFAULT_PROTO_BASELINE_PATH.read_text(encoding="utf-8"))
+    fields = {
+        message["name"]: {field["name"]: field for field in message["fields"]}
+        for message in baseline["messages"]
+    }
+
+    assert report.is_checked and report.breaking == ()
+    assert not [issue for issue in report.added if issue.member == "receipt"]
+    deidentify = fields["openmed.service.v1.DeidentifyResponse"]["receipt"]
+    stream = fields["openmed.service.v1.DeidentifyStreamResponse"]["receipt"]
+    assert (deidentify["number"], stream["number"]) == (10, 5)
+    assert "openmed.service.v1.PolicyReceipt" in fields
 
 
 # ---------------------------------------------------------------------------

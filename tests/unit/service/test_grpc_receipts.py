@@ -17,10 +17,6 @@ from openmed.core.schemas.evidence_ref import EvidenceRef
 from openmed.core.schemas.policy_receipt import ReceiptPolicy
 from openmed.core.streaming import StreamingDeidentificationEvent
 from openmed.service import runtime as service_runtime
-from openmed.service.api_compatibility import (
-    DEFAULT_PROTO_BASELINE_PATH,
-    check_grpc_compatibility,
-)
 from openmed.service.app import create_app
 from openmed.service.grpc_server import (
     create_grpc_server,
@@ -370,19 +366,3 @@ def test_message_round_trips_every_receipt_member():
     assert policy_receipt_to_dict(policy_receipt_message(minimal.to_dict())) == (
         minimal.to_dict()
     )
-
-
-def test_receipt_fields_are_committed_to_the_protobuf_baseline():
-    report = check_grpc_compatibility()
-    baseline = json.loads(DEFAULT_PROTO_BASELINE_PATH.read_text(encoding="utf-8"))
-    fields = {
-        message["name"]: {field["name"]: field for field in message["fields"]}
-        for message in baseline["messages"]
-    }
-
-    assert report.is_checked and report.breaking == ()
-    assert not [issue for issue in report.added if issue.member == "receipt"]
-    deidentify = fields["openmed.service.v1.DeidentifyResponse"]["receipt"]
-    stream = fields["openmed.service.v1.DeidentifyStreamResponse"]["receipt"]
-    assert (deidentify["number"], stream["number"]) == (10, 5)
-    assert "openmed.service.v1.PolicyReceipt" in fields
