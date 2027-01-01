@@ -235,3 +235,87 @@ def test_advisory_states_category_is_read_not_computed():
     assert "read verbatim" in lowered
     assert "never computed" in lowered
     assert "makes no assessment decision" in lowered
+
+
+# ---------------------------------------------------------------------------
+# Negative controls for reference, legend and template text
+# ---------------------------------------------------------------------------
+
+_NEGATIVE_POSITIVE_PAIRS = [
+    (
+        "BI-RADS 0-6 scale shown below.",
+        "IMPRESSION: BI-RADS 4.",
+        "BI-RADS",
+        "4",
+    ),
+    (
+        "Lexicon entry: BI-RADS 5 denotes highly suspicious.",
+        "IMPRESSION: BI-RADS category 5.",
+        "BI-RADS",
+        "5",
+    ),
+    (
+        "The ACR guideline describes Lung-RADS 4B as very suspicious.",
+        "IMPRESSION: Lung-RADS 4B.",
+        "Lung-RADS",
+        "4B",
+    ),
+    (
+        "Prior study described BI-RADS 3 findings.",
+        "IMPRESSION: BI-RADS 3.",
+        "BI-RADS",
+        "3",
+    ),
+    (
+        "Compare with prior BI-RADS 2 mammogram.",
+        "IMPRESSION: BI-RADS category 2.",
+        "BI-RADS",
+        "2",
+    ),
+    (
+        "BI-RADS category: [ ]",
+        "BI-RADS category: 1.",
+        "BI-RADS",
+        "1",
+    ),
+    (
+        "Lung-RADS assessment: ____",
+        "Lung-RADS assessment: 2.",
+        "Lung-RADS",
+        "2",
+    ),
+    (
+        "BI-RADS scale runs from 0 to 6.",
+        "Final assessment: BI-RADS 0.",
+        "BI-RADS",
+        "0",
+    ),
+    (
+        "Two BI-RADS 4 lesions were biopsied.",
+        "IMPRESSION: BI-RADS 4.",
+        "BI-RADS",
+        "4",
+    ),
+    (
+        "Template: Lung-RADS __ (repeat in 12 months).",
+        "IMPRESSION: Lung-RADS 4X.",
+        "Lung-RADS",
+        "4X",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("negative_text", "positive_text", "system", "category"),
+    _NEGATIVE_POSITIVE_PAIRS,
+)
+def test_reference_and_template_text_never_yields_a_category(
+    negative_text, positive_text, system, category
+):
+    negative = parse_radiology_report(negative_text)
+    positive = parse_radiology_report(positive_text)
+
+    assert negative["assessment_system"] is None
+    assert negative["assessment_category"] is None
+    assert positive["assessment_system"] == system
+    assert positive["assessment_category"] == category
