@@ -68,6 +68,58 @@ surrogate generators once the fixture has more than a handful of pairs. Choose
 a ceiling above the chance rate for your identifier format and fixture size,
 or run date and surrogate fixtures through separate gate evaluations.
 
+### Anchor-based reconstruction check
+
+A per-patient date shift only hides dates while the offset is secret. If an
+attacker knows one true date for a patient, such as a published admission
+date, the matching shifted date reveals the offset and undoes the patient's
+other dates. `reconstruction_attack` in `openmed.eval.attacks` measures this
+on evaluator-held data:
+
+- `ShiftedDate(group, role, shifted, original)` is one emitted date with its
+  true value. `group` is the shift unit (patient or document key) and `role`
+  is a caller label such as `"admission"`.
+- `DateAnchor(group, role, true_date)` declares a public fact the attacker is
+  assumed to know. Each anchor that matches an emitted date with the same
+  group and role implies an offset. The attack applies the most common
+  offset to the patient's dates with other roles and counts exact matches.
+- `surrogate_pairs` holds aligned `(original, surrogate)` identifiers. A
+  prefix is preserved when the first `prefix_length` characters match (6 by
+  default, a payment-card issuer prefix). A check digit is assessed only when
+  the validator accepts the original (Luhn by default) and is preserved when
+  the final characters match.
+
+```python
+# Fragment: the evaluator supplies the dates, key, anchor date and pairs.
+from openmed.eval.attacks import DateAnchor, reconstruction_attack
+from openmed.eval.release_gates import ReleaseGate
+
+result = reconstruction_attack(
+    shifted_dates,  # ShiftedDate records from the de-identified output
+    anchors=[DateAnchor(patient_key, "admission", known_admission_date)],
+    surrogate_pairs=identifier_pairs,
+)
+report = {"metrics": {"reconstruction_attack": result.to_metric()}}
+gate = ReleaseGate(reconstruction_attack_ceiling=0.0).preview(report)
+```
+
+`to_metric()` contains counts, rates and two statuses only: no dates,
+offsets, keys or identifiers, and the input records hide their values from
+`repr`. A patient counts as recovered when the anchor-derived offset
+reproduces at least one of its other true dates. Without a matching anchor
+the shift part reports `shift_status: "not_assessed"` and its rates are
+`null`, never `0`. A check-digit rate is `null` when no original passed the
+validator.
+
+`ReleaseGate(reconstruction_attack_ceiling=...)` adds the opt-in
+`reconstruction_attack` check, which `evaluate_reconstruction_attack_gate`
+also runs on its own. It recomputes each rate from the counts and fails with
+`recovery_above_ceiling` when the shift, date, check-digit or prefix rate is
+above the ceiling, so a ceiling of `0.0` fails as soon as one shift is
+recovered. Like the preservation check it fails closed: missing evidence, or
+a shift or surrogate part that was not assessed, reports `not_assessed` and
+blocks release. The chance-rate caveat above applies to the surrogate rates.
+
 ## Federated update egress approval
 
 A federated model update is a data product that leaves the institution, so

@@ -98,9 +98,13 @@ def test_openapi_and_mcp_share_the_canonical_decision_contract() -> None:
         "oneOf"
     ][0]["$ref"]
     component = openapi["components"]["schemas"][request_ref.rsplit("/", 1)[-1]]
-    rest_result = operation["responses"]["200"]["content"]["application/json"][
-        "schema"
-    ]["oneOf"][0]
+    rest_result = deepcopy(
+        operation["responses"]["200"]["content"]["application/json"]["schema"]["oneOf"][
+            0
+        ]
+    )
+    # The REST document adds only the optional opt-in receipt member (#5263).
+    assert rest_result["properties"].pop("receipt")["type"] == "object"
     mcp_spec = TOOL_REGISTRY.get("openmed_decide")
     mcp_request = deepcopy(request_schema)
     for metadata_key in ("$id", "$schema", "title"):
