@@ -663,6 +663,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The `openmed.interop.fhir_bulk` compatibility module, deprecated in 4.3, is
+  removed; importing it raises `ModuleNotFoundError`. Import the same names
+  from `openmed.interop.fhir.bulk`. See
+  [FHIR Bulk import path](docs/migration/4.3-to-5.0.md#fhir-bulk-import-path)
+  (#5171).
 - The `shift_dates` boolean alias, deprecated in 4.3, is gone from
   `openmed.deidentify`, `openmed.adeidentify`, `DocumentStreamDeidentifier`,
   `StreamingDeidentifier`, `Pipeline.run`, `PrivacyGatewayConfig`, the interop
