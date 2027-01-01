@@ -28,10 +28,16 @@ break every downstream install, so it follows SemVer and moves more slowly.
 |---|---|---|---|---|
 | Nightly / edge | `pip install openmed --pre` | Latest green code and gated model pins | every green merge or daily | early adopters and internal evaluation |
 | Stable | `pip install openmed` | Full golden-suite pass and canary-ready pins | patch daily-to-weekly, minor monthly | default users |
-| LTS | `pip install "openmed==4.3.*"` | Security and recall-backstop fixes only | as needed for 12 months | regulated deployments |
+| 4.3 LTS | `pip install "openmed==4.3.*"` | Security and recall-backstop fixes only | as needed through February 2028 | regulated deployments |
+| 6.2 LTS (planned) | `pip install "openmed==6.2.*"` after the first stable 6.2 release | Security and recall-backstop fixes only | as needed through June 2028 | regulated deployments |
 
-The planned LTS lines are 4.3 and 6.2, each supported for 12 months with
-security and recall-backstop fixes only. See the
+The LTS lines are 4.3 and the planned 6.2 line, each supported for a
+12-month window with security and recall-backstop fixes only. The planned
+6.2 maintenance branch is `release/v6.2`, created from the first stable
+6.2 release. It is not a supported release until that release exists.
+Python 3.11 users remain on the 4.3 LTS line within its support window.
+Feature work, new public APIs, and changes to defaults belong on the
+current development line, not the LTS maintenance branches. See the
 [4.3 LTS backport policy](lts-backport-policy.md) for eligibility and the
 maintenance branch, and the
 [security policy](https://github.com/maziyarpanahi/openmed/blob/master/SECURITY.md)
