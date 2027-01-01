@@ -30,6 +30,48 @@ representation. The detector does not log input text, make a network request,
 or call a provider. Offsets refer to Python character positions in the exact
 string passed to the scan.
 
+## Redact PII and secrets in one pass
+
+`openmed.redact` runs PII de-identification and the secret detector over the
+same text and returns one redacted string with one merged span set, so callers
+do not reconcile two passes with two offset systems.
+
+```python
+import openmed
+
+result = openmed.redact(
+    "Rowan Example pasted GITHUB_TOKEN=" + "gh" + "p_" + "Z" * 36,
+    method="mask",
+)
+print(result.text)    # "[NAME] pasted GITHUB_TOKEN=[ACCESS_TOKEN]"
+print(result.report)  # labels, offsets, detectors and counts only
+```
+
+Each span carries a label, half-open offsets into the input, the detector that
+won it (`pii` or `secrets`), and the replacement length. `result.report` adds
+counts by label, by detector and by secret category, and never contains source
+or replacement text. `repr(result)` omits the redacted text as well.
+
+Overlaps between the two detectors resolve deterministically:
+
+- a secret finding wins over a PII span with a credential label such as
+  `API_KEY`, `PASSWORD`, or `PIN`, so the span is labelled from the secret
+  detector;
+- otherwise the longer span wins, then the secret detector, then the higher
+  confidence and the earlier start;
+- the merged span covers every character that either detector flagged, so a
+  losing span never leaves part of a credential in clear.
+
+PII spans use the replacement the PII pipeline produced for `method`. Secret
+spans are masked with a category placeholder such as `[ACCESS_TOKEN]`, or
+removed with `method="remove"`. Surrogate and hash methods apply to PII only:
+a fake credential is never useful and a hash of a credential lets anyone with
+a guess confirm it.
+
+Pass `pii=False` to redact secrets without loading a model; that path is local,
+deterministic, and works with networking disabled. Pass `secrets=False` for a
+PII-only run with the same result shape.
+
 ## Covered high-confidence shapes
 
 - `authorization`, `proxy-authorization`, and common API/auth headers;

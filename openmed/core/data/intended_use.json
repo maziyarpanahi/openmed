@@ -517,6 +517,7 @@
       "openmed.multimodal.render_redacted_pdf",
       "openmed.multimodal.render_redacted_raster_pages",
       "openmed.multimodal.write_redacted_pdf",
+      "openmed.redact",
       "openmed.redact_dataset",
       "openmed.redact_detail",
       "openmed.redact_maple_spans",
