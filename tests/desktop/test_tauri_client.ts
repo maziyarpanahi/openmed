@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  type EvidenceRef,
+  OPENMED_SPAN_SCHEMA_VERSION,
   OpenMedSidecarError,
   OpenMedTauriClient,
   type OpenMedSpan,
@@ -183,6 +185,55 @@ test("span offsets use the documented Unicode code-point coordinate space", asyn
   assert.deepEqual(result, expected);
 });
 
+test("span evidence is a list of value-free EvidenceRef locators", async () => {
+  const locator: EvidenceRef = {
+    digest:
+      "hmac-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    evidence_type: "text",
+    kind: "text_span",
+    location: { end: 1, start: 0 },
+    schema_version: 1,
+  };
+  const expected = {
+    deidentifiedText: "[NAME]",
+    spans: [span({ evidence: [locator] })],
+  };
+  const accepted = new OpenMedTauriClient(
+    async <T>(): Promise<T> => expected as T,
+  );
+
+  assert.equal(OPENMED_SPAN_SCHEMA_VERSION, 2);
+  const result = await accepted.deidentify("A");
+  assert.deepEqual(result, expected);
+  assert.notEqual(result.spans[0]?.evidence[0], locator);
+
+  const rejected: unknown[] = [
+    {},
+    { rule: "synthetic" },
+    [{ ...locator, text: "Rowan Hale" }],
+    [{ ...locator, kind: "digest" }],
+    [{ ...locator, location: { end: 0, start: 0 } }],
+    [{ ...locator, digest: "hmac-sha256:Rowan" }],
+    ["text_span"],
+  ];
+  for (const evidence of rejected) {
+    const client = new OpenMedTauriClient(async <T>(): Promise<T> => {
+      return {
+        deidentifiedText: "[NAME]",
+        spans: [{ ...span(), evidence }],
+      } as T;
+    });
+    await assert.rejects(client.deidentify("A"), { code: "SIDECAR_PROTOCOL" });
+  }
+  const storedV1 = new OpenMedTauriClient(async <T>(): Promise<T> => {
+    return {
+      deidentifiedText: "[NAME]",
+      spans: [{ ...span(), schema_version: 1 }],
+    } as T;
+  });
+  await assert.rejects(storedV1.deidentify("A"), { code: "SIDECAR_PROTOCOL" });
+});
+
 test("ping and shutdown responses are validated", async () => {
   const client = new OpenMedTauriClient(async <T>(command: string): Promise<T> => {
     return (command === "openmed_sidecar_ping"
@@ -196,7 +247,7 @@ test("ping and shutdown responses are validated", async () => {
 
 function span(overrides: Partial<OpenMedSpan> = {}): OpenMedSpan {
   return {
-    schema_version: 1,
+    schema_version: 2,
     doc_id: "synthetic-tauri-test",
     start: 0,
     end: 1,
@@ -208,7 +259,7 @@ function span(overrides: Partial<OpenMedSpan> = {}): OpenMedSpan {
     regulatory_tags: [],
     score: 0.9,
     detector: "synthetic-test",
-    evidence: {},
+    evidence: [],
     action: "mask",
     replacement: "[NAME]",
     reversible_id: null,

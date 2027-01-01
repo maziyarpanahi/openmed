@@ -21,6 +21,13 @@ The generators read eight core schemas, in this order:
 | `code.schema.json` | `OpenMedCode` | `Code` |
 | `provenance.schema.json` | `OpenMedProvenance` | `Provenance` |
 
+In 5.0 `span.schema.json` moved to version 2, whose `evidence` is a list of
+`EvidenceRef` locators. Until the Swift and Android kits adopt typed evidence
+(#6007, #6008), the generators read the frozen 4.x copy
+`span_v1.schema.json` for the `Span` record
+(`PINNED_SCHEMA_FILES` in `scripts/codegen/contract_schema.py`), so the
+generated span types and the shared examples still describe version 1.
+
 Each platform adds the `OpenMedContract` prefix, so the generated names never
 clash with existing public types. Nested objects get their own record named
 after the path to them, for example
@@ -100,8 +107,20 @@ named after their record and property, for example
 | property not in `required` | `T?`, omitted when `nil` |
 
 `OpenMedContractJSONValue` keeps integers, other numbers, booleans, strings,
-arrays, objects and `null` distinct, so free-form `evidence`, `metadata` and
-`parameters` objects survive a decode and encode round trip unchanged.
+arrays, objects and `null` distinct, so free-form `metadata`, `parameters` and
+relation `evidence` objects survive a decode and encode round trip unchanged.
+
+Span evidence is typed ahead of `span.schema.json`: OpenMedKit 5.0 declares
+`OpenMedContractSpan.evidence` as `[OpenMedEvidenceRef]`, the Swift form of the
+`EvidenceRef` contract (`evidence_ref.schema.json`). The generator emits it
+whether the schema still declares the 4.x free-form mapping or the 5.0 array,
+so the Swift type does not change when the span schema moves to its next
+version. A stored 4.x span whose `evidence` is a mapping still decodes: its
+evidence reads as an empty list and `evidenceDecodingNote` is
+`.legacyMapping`. The note is never encoded. Once the span schema declares
+version 2, the generated decoder also accepts version 1 records with the
+4.x mapping and upgrades them. See
+[Span evidence](../migration/4.3-to-5.0.md#span-evidence).
 
 Decoding is exact and fails closed:
 
@@ -149,6 +168,20 @@ compiler plugin, and the generated code needs none.
 | `array` | `List<T>` |
 | property not in `required` | `T? = null`, omitted when `null` |
 
+Span evidence is typed ahead of `span.schema.json`: the Android kit declares
+`OpenMedContractSpan.evidence` as `List<EvidenceRef>`, the Kotlin form of the
+`EvidenceRef` contract (`evidence_ref.schema.json`) in
+`com.openmed.openmedkit.evidence`. The generator emits it whether the schema
+still declares the 4.x free-form mapping or the 5.0 array. A stored 4.x span
+whose `evidence` is a mapping still decodes: its evidence reads as an empty
+list and the trailing `evidenceDecodingNote` constructor property is
+`EvidenceDecodingNote.LEGACY_MAPPING`. The note is never encoded. Once the
+span schema declares version 2, the generated decoder also accepts version 1
+records with the 4.x mapping and upgrades them. An invalid reference fails the
+record with its reason code, for example
+`OpenMedContractSpan.evidence: digest: digest_invalid`. See
+[Span evidence](../migration/4.3-to-5.0.md#span-evidence).
+
 Decoding fails closed with `OpenMedContractException`, an
 `IllegalArgumentException` whose message holds the record, the schema key and
 a reason code, never a value:
@@ -174,9 +207,12 @@ val json: JsonObject = span.toJson()
 ```
 
 `ContractTypesTest` decodes and re-encodes every record in
-`tests/fixtures/contracts/core_contract_examples.json` and every span of the
-Swift-Kotlin parity fixture `fixtures/parity/expected_spans.json` (turned into
-an `OpenMedContractSpan` record) and requires equivalent JSON back.
+`tests/fixtures/contracts/core_contract_examples.json` (the 4.x span examples
+come back with an empty evidence list) and every span of the Swift-Kotlin
+parity fixture `fixtures/parity/expected_spans.json` (turned into an
+`OpenMedContractSpan` record with a text locator) and requires equivalent JSON
+back. `EvidenceRefParityTest` replays the shared
+`tests/fixtures/parity/evidence_ref_v1.json` vectors.
 
 ## Regenerating and drift checks
 
@@ -211,9 +247,12 @@ The generated Swift file is already in `swift format` style, so
 records for every core schema. The Python tests validate them against the
 schemas, the TypeScript spec type-checks them against the generated
 interfaces, and `ContractTypesTests` decodes and re-encodes every one of them
-with the generated Swift types. The Swift test also turns each span of the
-Swift-Kotlin parity fixture `fixtures/parity/expected_spans.json` into an
-`OpenMedContractSpan` record and requires the same lossless round trip.
+with the generated Swift types; the 4.x span examples round-trip with an
+empty evidence list. The Swift test also turns each span of the Swift-Kotlin
+parity fixture `fixtures/parity/expected_spans.json` into an
+`OpenMedContractSpan` record with a text locator and requires a lossless round
+trip. `EvidenceRefTests` replays the shared
+`tests/fixtures/parity/evidence_ref_v1.json` vectors.
 
 New generated Kotlin API also needs `./gradlew :openmedkit:apiDump` so
 `android/openmedkit/api/openmedkit.api` records it.

@@ -7,6 +7,776 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.0] - 2027-01-01
+
+OpenMed 5.0 adds policy receipts to de-identification, decisions and proxy
+responses. It unifies audit events and removes the aliases deprecated in 4.3.
+Before upgrading, read the [4.x to 5.0 migration guide](docs/migration/4.3-to-5.0.md).
+Run `openmed migrate code PATH` to preview Python changes and
+`openmed migrate records PATH --dry-run` to check stored records.
+The [4.3 LTS line](docs/release/lts-backport-policy.md) remains available
+for deployments that need more time to validate the upgrade.
+
+### Added
+
+- Derive the DICOM date-shift key from PatientID and a caller-supplied secret
+  with `derive_patient_key`, and accept an integer `seed`, in
+  `DicomHeaderDeidPolicy` (#6004).
+- `openmed migrate code PATH... [--write]` rewrites the three Python aliases
+  removed in 5.0 in your own source: `shift_dates=True` becomes
+  `method="shift_dates"`, imports of the FHIR Bulk compatibility module point
+  at `openmed.interop.fhir.bulk`, and `create_mcp_server`'s `auth_config`
+  keyword becomes `authorization_config`. It uses only `ast` and `tokenize`,
+  keeps comments and formatting outside the rewritten tokens, prints a unified
+  diff unless `--write` replaces files atomically, and reports sites it cannot
+  rewrite without guessing, such as `shift_dates` passed from a variable,
+  with their file, line, column and a finding code (#5181).
+- `scripts/release/check_scheduled_removals.py` fails a 5.x release candidate
+  while an API scheduled for removal still ships: a removals-ledger entry not
+  yet marked `removed`, a `removed` entry whose symbol or deprecation marker is
+  still in the tree, or a Python, Kotlin, Swift, TypeScript or Go deprecation
+  marker whose removal release has arrived. Its value-free JSON report lists
+  codes, symbols and `file:line` locations only. The SDK release-candidate and
+  release-gates workflows run it, and `openmed.eval.release_readiness` requires
+  a clean report from 5.0.0 on, so 4.3 patch candidates are unaffected (#5117).
+- The gRPC `Deidentify` and `StreamDeidentify` RPCs return a value-free
+  `PolicyReceipt` message, a new `openmed.proto` message that mirrors the
+  receipt JSON envelope: `DeidentifyResponse.receipt` on every response and
+  `DeidentifyStreamResponse.receipt` on the final stream message only. It
+  matches the REST receipt for the same input and is signed with the same
+  receipt key settings; `create_grpc_server` and `OpenMedGrpcServicer` accept
+  `receipt_signing_keyring`, and `policy_receipt_to_dict` converts the message
+  back for `verify_policy_receipt`. A configured key that cannot be read fails
+  both RPCs with `INTERNAL` before any model work (#5165).
+- `openmed migrate` converts stored 4.x spans with the lossless `span 1 -> 2`
+  rule (`openmed.core.schemas.span.migrate_span_v1`): evidence keys move to
+  `metadata["detection"]`, `evidence` becomes an `EvidenceRef` list led by the
+  span's own text locator, and unknown evidence keys are reported by name and
+  count only. `openmed migrate check` and `openmed migrate records` gain
+  `--write`, which replaces fully losslessly migratable files atomically;
+  both commands stay dry runs by default, and `records` no longer requires
+  `--dry-run` (#5161).
+- Keep privacy-proxy placeholders stable across the turns of a chat: with
+  `[conversation_vault]` enabled, requests that send
+  `x-openmed-conversation-id` get one placeholder per identifier for the life
+  of the conversation, and placeholders from earlier turns are restored while
+  other conversations' stay rejected. Values stay sealed with the
+  `EncryptedMappingVault` scheme, conversations expire after an idle TTL or on
+  `DELETE /v1/openmed/conversations/{id}`, and the optional file store needs
+  an operator key and holds no plaintext (#5125).
+- Run the privacy proxy from a container: `Dockerfile.proxy` builds a
+  Torch-free image on a digest-pinned slim Python base with ONNX Runtime,
+  runs as the non-root UID 65532 with `openmed proxy serve` as its entrypoint
+  and a `/health` healthcheck. The docs show a one-command `docker run` that
+  binds the host port to `127.0.0.1` with a read-only root filesystem, and
+  the multi-arch container workflow builds and smoke-tests the image without
+  pushing it (#5173).
+- Run the privacy proxy without writing code: `openmed proxy check --config`
+  validates the file, builds the app without a socket and prints the
+  value-free effective configuration (exit 1 with findings when refused), and
+  `openmed proxy serve --config` serves it with Uvicorn on `127.0.0.1:8787`
+  by default. A non-loopback listener is refused before binding unless
+  authentication is enabled (#5129).
+- `docs/service/privacy-proxy.md` now opens with a quick start around
+  `openmed proxy serve` for both OpenAI-shaped and Messages-shaped clients:
+  base-URL settings, synthetic requests for each shape, the request
+  lifecycle, a feature guide covering streaming, tool calls, refused content,
+  placeholder scope, evidence, limits and errors, and a plain statement that
+  the proxy is a privacy boundary, not a compliance certification (#5132).
+- `openmed.service.privacy_proxy` forwards signed Messages `thinking` and
+  `redacted_thinking` blocks on assistant turns byte-identical, refuses a
+  client-supplied thinking text that trips the outbound tripwire with
+  `thinking_block_contains_identifier`, and passes streamed `thinking_delta`
+  and `signature_delta` events through unchanged. The chat route gains a
+  `reasoning_fields` option (`restore` by default, or `drop`) for unsigned
+  `reasoning_content` and `reasoning` fields, and forwards `reasoning_effort`
+  unredacted (#5169).
+- `openmed.service.privacy_proxy` streams `POST /v1/messages` responses with
+  `"stream": true` as named Messages server-sent events. Placeholders split
+  across `text_delta` events are held back per content block, `tool_use`
+  input fragments are restored after reassembly, plain-text transports get a
+  synthesized message, and failures end the stream with one value-free
+  `error` event (#5119).
+- `server.json` manifests for both MCP servers in `openmed/mcp/manifests/`,
+  written by `scripts/generate_mcp_manifests.py` from the package version, the
+  tool registries and the settings schema. `openmed-mcp` declares stdio only;
+  `openmed-med-codes` declares stdio and Streamable HTTP. `--check` fails on a
+  stale manifest, and `README.md` carries the `mcp-name:` markers registries
+  use for PyPI ownership checks (#5151).
+- `openmed-med-codes` refuses patient-like input before any lookup: codes
+  must match their system's format (`invalid_code_format`), terms are capped
+  at 120 characters and 12 words (`input_too_long`), and multi-line terms,
+  long numbers and anything the deterministic safety sweep flags as an SSN,
+  email, phone number, date, record number, card number, IP address or URL
+  are refused with `phi_input_refused`. Refusals and log lines carry codes and
+  argument names only (#5149).
+- `openmed-med-codes`, a PHI-free MCP server in `openmed.mcp.med_codes`, looks
+  up, validates and navigates codes with `lookup_code`, `validate_code`,
+  `code_ancestors`, `code_children`, `crosswalk_code`, `search_terms` and
+  `list_vocabularies`. Every tool is `phi_free`, read-only and closed-world.
+  It loads code systems only from operator-supplied release files (ICD-10-CM,
+  HPO, LOINC, RxNorm, MeSH, CVX) plus the bundled CC0 crosswalks, refuses
+  SNOMED CT, CPT and UMLS, and serves stdio or Streamable HTTP (#5148).
+- Add `openmed-mcp --list-tools`, which prints each registered tool's name,
+  version, title and behavior hints without starting a server, and `--json`
+  for machine-readable output; it works without the `mcp` package (#5186).
+- `openmed[pii]` is the smallest de-identification install: ONNX Runtime,
+  `tokenizers` and NumPy, without Torch or Transformers. With only that extra
+  installed, `openmed.deidentify()` and `openmed redact` pick the ONNX backend
+  automatically, the ONNX availability probe no longer requires
+  `huggingface_hub`, and missing-runtime errors name `openmed[pii]` (#5157).
+- `packaging/pii-model-en/` builds the `openmed-pii-model-en` companion wheel
+  reproducibly with the standard library. Model files are read from a local
+  snapshot, or fetched with `--fetch` from the Hugging Face revision pinned in
+  `manifest.json`. Every file must match its committed size and sha256 before
+  the wheel is written. The installed package exposes `model_dir()`,
+  `manifest()` and `verify()` and ships LICENSE and NOTICE. The pinned
+  ClinicalE5 INT8 model is marked `not_qualified`, and the wheel is not
+  published or added to `openmed[pii]` (#5158).
+- When the `openmed-pii-model-en` companion wheel is installed, the ONNX
+  backend resolves the default English PII model to the bundled files. It
+  verifies their sizes and sha256 digests and makes no network call, so a first
+  `openmed.deidentify()` or `openmed redact` succeeds offline. Results record
+  value-free `metadata["model_source"]` (`bundled`, `hub` or `local`).
+  Tampered files raise `BundledModelIntegrityError`. Explicit model ids are
+  unchanged, and without the companion the default fails fast with an install
+  hint (#5159).
+- `scripts/install/smoke_check.py --artifacts DIR --profile pii` installs the
+  built wheel with `[pii]` and a synthetic companion model into a fresh venv.
+  It then redacts a synthetic note through the installed `openmed redact` while a
+  `sitecustomize` socket guard refuses and records every connection. The profile
+  fails on any connection attempt, on any synthetic identifier left in the output,
+  if Torch or Transformers resolves, or if the default model does not come from
+  the bundled companion. The `sdk-compatibility` CI job runs it on Linux and
+  macOS for pushes and for pull requests that touch packaging or the PII path
+  (#5160).
+- `docs/offline-redaction-quickstart.md` walks through the slim
+  `openmed[pii]` install: secret redaction with no model, a one-time pinned
+  model download, PII and secret redaction of a file, piped text through
+  `/dev/stdin`, and a report-based exit status for scripts. It is linked from
+  the persona quickstarts and the README quick start, and a test runs every
+  documented command against synthetic samples with sockets and Torch
+  blocked (#5180).
+- Add the model router operator guide (`docs/service/model-router.md`): egress
+  classes, the data-class matrix and the tripwire rule per surface, the
+  deny-by-default rule, how the proxy, REST gateway and MCP surfaces find
+  their route, transport and circuit breakers, fallback, four example tables
+  (local only, local plus one redacted public provider, one table for every
+  surface, and a shadow challenger with a route budget) that pass
+  `openmed router check` in a test, route budgets, staging, promoting and
+  rolling back tables with `openmed router stage`, `promote` and `rollback`,
+  the offline-mode override and every denial reason code (#5177).
+- `scripts/release/openapi_release_diff.py` compares `docs/api/openapi.json`
+  with the newest `v4.3.*` tag and fails on removed paths, operations,
+  parameters and response fields, newly required request fields, and narrowed
+  request types or enumerations that lack an entry in
+  `scripts/release/openapi_break_allowlist.json`, and on entries that match no
+  break. Reports list each break's code, operation and JSON pointer without
+  document values, and the SDK release-candidate workflow runs the diff,
+  skipping with a notice until a 4.3 tag exists (#6002).
+- Add `detectSecretTokens()` to the web package. It finds the provider tokens
+  and private-key blocks that the Python secret detector recognizes and returns
+  only their categories and UTF-16 offsets (#6099).
+- Add a secret-token detector to OpenMedKit Swift:
+  `OpenMedSecretTokenDetector.detect(in:)` ports the provider token shapes and
+  the private-key block rule of `openmed.core.secrets`, and returns
+  `OpenMedSecretTokenFinding` values that hold a category and Unicode scalar
+  offsets, never the matched text (#6100).
+- Document every local privacy-proxy reason code with its HTTP status,
+  meaning and next step in `docs/service/privacy-proxy.md`, with an AST-based
+  test that fails when a new code is left undocumented (#5183).
+- Document every built-in MCP tool with its version and read-only,
+  destructive, idempotent and open-world hints in `docs/mcp-tools.md`,
+  generated from the tool registry and guarded by a drift test (#5187).
+- Add opt-in Prometheus metrics to the local privacy proxy. With
+  `OPENMED_PRIVACY_PROXY_METRICS_ENABLED=true`, `GET /metrics` exports
+  `openmed_proxy_requests_total{api_shape,outcome,reason}` and
+  `openmed_proxy_placeholders_total{direction}`. Every label value comes from
+  a closed list, unknown reason codes are exported as `other`, and no label
+  carries request ids, model names, hashes or text (#5130).
+- Serve the privacy-proxy model list at `GET /v1/models`, returning the declared ids in the OpenAI list shape and the Anthropic Messages list shape when the request carries an `anthropic-version` header, with `OPENMED_PRIVACY_PROXY_MODELS` and no transport or model call (#5174).
+- Detect passwords embedded in connection-string URLs as a `url_credential`
+  category in the local secret detector, reporting only the password segment
+  and skipping placeholders and runtime references (#5189).
+- `openmed.service.privacy_proxy` answers non-streaming `POST /v1/messages`
+  requests with a Messages `message` object. It restores the request's own
+  placeholders in `text` blocks and `tool_use` inputs, wraps plain-text
+  transport replies with a deterministic `msg_` id, and rejects unknown,
+  duplicated or mangled placeholders with HTTP 502 (#5118).
+- Describe the privacy proxy in a TOML configuration file validated by the
+  registered `privacy_proxy_config.schema.json`:
+  `openmed.service.privacy_proxy.settings.load_privacy_proxy_config` binds
+  `127.0.0.1` by default, lets file values override the
+  `OPENMED_PRIVACY_PROXY_*` settings through the same validators, accepts
+  secrets only as file references, and reports every problem as a JSON
+  pointer with a fixed code that never echoes the value (#5128).
+- `scripts/release/qualify_bundled_pii_model.py` qualifies a small English PII
+  model for the slim `openmed[pii]` install: it measures FP32 and INT8 ONNX
+  bundle sizes against PyPI's per-file limit, checks licenses and training-data
+  provenance against the committed candidate list, and scores direct-identifier
+  recall, critical leakage and the per-label INT8 recall delta on synthetic
+  fixtures with sockets blocked. `docs/release/pii-bundled-model.md` records the
+  evidence: no candidate qualifies yet, and the ClinicalE5-Small-33M INT8
+  artifact is the only one that fits a companion wheel. A tiny synthetic ONNX
+  PII classifier in `tests/fixtures/onnx/tiny_pii` backs offline runtime
+  tests (#5156).
+- Add `openmed.redact`, which redacts PII and secrets in one call and returns
+  one merged, value-free span set with label, offsets and source detector.
+  A secret finding wins over an overlapping credential-labelled PII span,
+  otherwise the longer span wins, and `pii=False` loads no model (#5154).
+- Save the resolved Android SDK configuration as portable JSON and compare
+  configurations by their six public values (#6114).
+- Use `-` for standard input or output in `openmed redact-files`. Choose
+  an explicit input format and use `--report` for a separate summary (#5191).
+- `openmed.service.privacy_proxy` redacts tool traffic in Messages API
+  requests: every string leaf of a `tool_use` input and the string or text
+  block content of a `tool_result` are replaced before the transport is
+  called, while `id`, `name`, `tool_use_id` and `is_error` are kept byte for
+  byte. An image or other non-text block inside a tool result is refused with
+  `content_block_unsupported` (#5122).
+- `openmed.service.privacy_proxy.messages_upstream.MessagesUpstream` sends
+  redacted Messages requests to a Messages API endpoint. Every call needs an
+  egress-policy decision before the API key is read or the body is
+  serialized; the key comes from a mounted secret file, the
+  `anthropic-version` header is pinned in configuration, redirects are
+  refused, and streamed responses are passed on event by event. Errors carry
+  reason codes only (#5127).
+- Detect GitLab, SendGrid and DigitalOcean tokens and Slack incoming-webhook
+  URLs in the local secret detector (#6096).
+- Use `--no-offsets` for counts-only redaction reports (#6115).
+- Add `openmed.service.model_router` provider declarations: each `ProviderSpec` names an API shape, endpoint, credential-file reference and a required egress class (`local_only`, `loopback`, `private_network`, `public_internet`) that is checked against the endpoint without DNS, `ProviderRegistry` denies undeclared providers with `provider_not_declared`, and each provider projects onto a value-free capability entry and the egress-policy request (#5134).
+- Add `openmed.service.model_router.routes`: a `RouteTable` maps a surface,
+  task and model alias to an ordered provider list with a data-class
+  requirement, and `RouteTable.resolve` returns a deterministic `RouteDecision`
+  (allow or deny, reason code, route id, provider id, egress class, table
+  digest). Resolution denies by default with `no_route`, `invalid_context` or
+  `data_class_not_allowed`, never raises, and `RouteDecision.to_safe_dict()`
+  carries no request text (#5135).
+- Add the model-router data-class matrix in
+  `openmed.service.model_router.policy`: raw text reaches only in-process
+  `local_only` providers, or `loopback` providers on routes that set
+  `allow_raw_text`; `private_network` and `public_internet` providers receive
+  redacted text only with a passing tripwire (`RouteContext.tripwire_passed`).
+  Route decisions deny with `raw_text_not_permitted` or `tripwire_not_passed`,
+  and a table that would send raw text to a remote provider fails to load with
+  `raw_text_to_remote_provider` (#5137).
+- Define the model route-table file format as the registered JSON Schema
+  `model_route_table.schema.json`, listed in `SCHEMA_NAMES`, the schema
+  contract registry and both fingerprint snapshots. `RouteTable.from_file`,
+  `RouteTable.from_toml` and `RouteTable.from_mapping` validate TOML or JSON
+  tables against it, and every refusal names the offending field by JSON
+  pointer (for example `missing_field` at `/providers/1/egress_class`) without
+  its value (#5142).
+- Add `openmed router check <file>`, which validates a route table offline
+  and prints its providers (with endpoint digests, never URLs) and routes, or
+  exits 1 with the reason code and JSON pointer, and `openmed router explain`,
+  which prints the decision the router returns for one synthetic call. Both
+  support `--json` (#5175).
+- Enforce task allow-lists on model routes: tasks come from a closed
+  vocabulary (`chat`, `summarize`, `extract`, `classify`, `deidentify`,
+  `code_lookup`) in the route-table schema, every route must declare them,
+  `request_task` reads the `x-openmed-task` header or the surface default,
+  and an unknown or unlisted task is denied with `task_not_allowed` without
+  being echoed (#5136).
+- Never fail over to a provider with a broader egress class: when a route's
+  primary provider has an open circuit in the service circuit breaker, the
+  router picks the next available provider whose egress class is no broader
+  and that passes the data-class matrix (`fallback_selected`, with the
+  fallback reason and source on the decision), or denies with
+  `no_eligible_fallback` (#5138).
+- Deny every non-local model route in offline and local-only mode: when
+  `OPENMED_OFFLINE` or `config.local_only` is on, only `local_only` and
+  `loopback` providers are eligible, everything else is denied with
+  `offline_mode` ahead of any allow rule, and `openmed router explain` shows
+  the mode and gains `--offline` to preview it (#5145).
+- Route privacy-proxy requests through the model router:
+  `openmed.service.privacy_proxy.create_app` takes a `route_table` and
+  per-provider `upstreams`, resolves each request's `model` to a
+  `RouteDecision` on the `proxy` surface before any transport call, and
+  refuses a denied request with `503 privacy_proxy_not_configured` and the
+  router's reason code (for example `no_route`, `task_not_allowed`,
+  `offline_mode`, `api_shape_unsupported` or `provider_transport_missing`).
+  The task comes from the `x-openmed-task` header, the decision is resolved
+  after the outbound tripwire passed, and `create_app(resilience=...)` runs
+  upstream calls through a circuit breaker per provider so an open primary
+  fails over without widening the egress class. An injected `transport` keeps
+  working as the `local_only` provider `injected-transport`.
+  `openmed.service.model_router.bindings` adds `RouteBinding`,
+  `RoutedTransport.run` and the value-free `ModelRouteDenied` error that the
+  other surfaces reuse (#5143).
+- Route `POST /privacy-gateway/complete` through the model router: the
+  endpoint resolves a `RouteDecision` on the `gateway` surface, with the task
+  from the `x-openmed-task` header, before any transport call, taking the
+  transport from `app.state.model_route_table` (with
+  `app.state.model_route_transports`, sharing the runtime's circuit
+  breakers), then an injected `app.state.privacy_gateway_transport` (the
+  `local_only` provider `injected-transport`), then
+  `OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT`, which becomes the single
+  `public_internet` provider `legacy-privacy-gateway` whose route accepts
+  only redacted text. A denied route, including `offline_mode`, returns
+  `503 privacy_gateway_not_configured` with the router's reason code and
+  makes no network call (#5144).
+- Route the MCP clinical pipeline's external `ground` stage through the model
+  router: `openmed_clinical_pipeline`, `build_mcp_tool_handlers` and
+  `create_mcp_server` take `model_route_table` and `model_route_transports`,
+  and the stage resolves a `RouteDecision` on the `mcp` surface with the
+  `code_lookup` task before the privacy gateway calls anything; route-table
+  providers share the service runtime's circuit breakers. Without a
+  table, an injected privacy-gateway provider and then the legacy
+  `OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT` translation apply. A denied stage
+  fails the pipeline with `model_route_denied` (reason code, provider id and
+  egress class only), keeps the artifacts of the stages that ran and makes no
+  network call (#5176).
+- Add shadow challengers to `openmed.service.model_router`: a route may name a
+  `challenger` provider with a `sample_fraction` (default 0) in the route-table
+  schema, the table refuses
+  a challenger whose egress class is broader than the route's first provider,
+  and `ShadowRunner` calls the challenger after the champion answers on sampled
+  `redacted_text` or `value_free` calls (deterministic by request-id digest),
+  discards its output and appends a value-free comparison of placeholder
+  integrity, schema validity, refusal and reported usage to the audit sink
+  (#5139).
+- Add route-table versions to `openmed.service.model_router`:
+  `RouteTableStore` stores each validated table as canonical JSON under its
+  SHA-256 digest and routes through an atomically replaced pointer that keeps
+  the `previous` and `last_known_good` digests; `openmed router stage`,
+  `promote <digest>`, `rollback` and `status` drive it, an invalid or altered
+  version is never activated, and each transition is appended to the audit
+  sink (`--audit-chain` on the command line) before the pointer moves (#5140).
+- Add per-route budgets to `openmed.service.model_router`: a route may carry a
+  `budget` (part of the route-table schema) capping requests, redacted input
+  characters and upstream-reported tokens per window, and `RouteBudgetLedger`
+  keeps in-process counters on an injected clock, denies with `budget_exceeded`
+  before the provider is called and emits value-free budget events (route id,
+  dimension and counts) (#5141).
+- Register decision-server backends as model-router providers: a route table
+  declares a decision server with `"kind": "decision_server"` (the
+  `system_one` or `openai_decisions` API shape, `loopback` or
+  `private_network` only, `public_internet` refused),
+  `load_decision_provider` derives its egress class from the backend's scope
+  and refuses a mismatch, and `route_decision_backend` resolves a route
+  decision before every call, so an unrouted call, or a redacted request that
+  trips the safety sweep, returns `decision_route_denied` before any socket
+  opens. The service and MCP decision surfaces route when a table is
+  configured (#5178).
+- `docs/migration/4.3-to-5.0.md` opens the 4.x to 5.0 migration guide with one
+  section per planned break, and `scripts/release/check_migration_guide_coverage.py`
+  fails when an `announced_breaks` entry, a REST break-allowlist entry or a
+  removed ledger entry does not link to a section of it. The removals ledger
+  accepts a `removed` status for entries that 5.0 deleted (#5099).
+- The `decision_result` record migrator moves stored 4.x decision results to
+  the receipted 2.0.0 result document with a
+  `{"status": "not_recorded", "receipt_type": "decision"}` marker in place of
+  the receipt and reports the step as lossy; `openmed migrate check` shows it.
+  `openmed.core.schemas.policy_receipt.verify_policy_receipt` reports the
+  marker as `receipt_not_recorded`, never as valid, and
+  `not_recorded_receipt` and `is_not_recorded_receipt` build and recognize it
+  (#5164).
+- `openmed migrate audit-chain LEGACY --output NEW` re-anchors a verified 4.x
+  compliance chain payload or version 1 Part 11 export on the unified audit
+  chain: it refuses a broken legacy chain with the failing sequence number,
+  writes a new chain whose first `audit_chain.anchor` event records the legacy
+  format, entry count, head hash and file digest, and never modifies the
+  legacy file. `openmed audit verify-chain NEW --legacy LEGACY` checks the
+  anchor, and `verify-chain` verifies version 1 Part 11 exports read-only
+  (#5163).
+- Privacy-proxy and privacy-gateway receipts carry a signed route section
+  (`route.provider_id`, `route.egress_class`, `route.reason_code`,
+  `route.route_id`, `route.fallback_reason`, `route.fallback_from`,
+  `route.table`, `route.decision_event` and `route.shadow`), and every
+  model-router decision, including a denial, appends a value-free
+  `model_route.decision` event to the unified audit chain: the proxy with
+  `create_app(audit_sink=...)`, the REST gateway on its audit trail, and
+  routed decision backends with `audit_sink=`. An allowed decision that
+  cannot be recorded is refused with `route_audit_unavailable` before any
+  egress. `model_route.decision`, the shadow comparison and the route-table
+  transition events are registered audit-event allowlists (#5146).
+- The local privacy proxy redacts embeddings requests at `POST /v1/embeddings`
+  (and `/embeddings`). Each string input is redacted on its own and only the
+  redacted text reaches the transport; token-array inputs are refused with
+  `token_input_unsupported` and no upstream call. The transport's vectors are
+  returned unchanged with a value-free `openmed_receipt` policy receipt, and
+  `OpenAICompatibleUpstream` posts these requests to `/embeddings`. (#6013)
+- The local privacy proxy accepts OpenAI Responses API requests at
+  `POST /v1/responses` (and `/responses`). Text in `input`, `instructions`,
+  function-call arguments and function-call outputs is redacted with the same
+  placeholder map as the chat route. `tools`, `tool_choice` and `text` are
+  forwarded unredacted and fail closed on identifiers. Restored responses
+  carry a value-free `openmed_receipt` policy receipt built by the shared
+  `openmed.service.privacy_proxy.receipts` helper. Image, audio and file
+  parts, streaming, `previous_response_id`, `conversation`, `background` and
+  stored prompts are refused with typed reason codes before any extractor or
+  transport call. (#6006)
+- `openmed.service.privacy_proxy.upstreams.OpenAICompatibleUpstream` sends
+  privacy-proxy requests to a remote OpenAI-compatible provider. Each call
+  needs an egress-policy decision before the credential is read or the
+  redacted body is serialized (a denial returns HTTP 503 and opens no socket),
+  reads the provider key from a mounted secret file instead of inbound
+  headers, refuses redirects, applies connect and read timeouts, and reports
+  failures with value-free reason codes and an endpoint digest only. The
+  shared `EgressCheckedUpstream` base carries the same guarantees for other
+  provider shapes. (#5126)
+- The privacy proxy serves OpenAI-compatible Decisions calls at
+  `POST /v1/decisions` and `/decisions`. The input, instructions, choice
+  values and descriptions and level labels are redacted and tripwire-checked
+  before anything is sent, questions and choices travel as `q{i}` and
+  `option_{j}` ordinals, and only a route-table provider with the
+  `openai_decisions` API shape (task `classify`) may serve the request,
+  usually through the new `DecisionsUpstream`. Answers are validated against
+  the screened request (an answer holding a placeholder is refused with
+  `unexpected_placeholder`), each choice is recomputed from the returned
+  probabilities, and the caller's names come back with a decision advisory
+  and a signed receipt marked `remote_unqualified`, `review_required` and not
+  an `autonomous_action`. The System One screening rules moved to the shared
+  `openmed.service.decision_screening` helper, and the chat, Responses,
+  embeddings and Decisions receipts now come from one
+  `openmed.service.privacy_proxy.receipts` module. (#5193)
+- The privacy-proxy no-egress proof covers Decisions traffic: the sentinel
+  suite plants the synthetic corpus in the Decisions context document,
+  question instructions, every choice value and description, every level
+  label, the question names and inbound headers, and checks the bytes handed
+  to an injected upstream and to `DecisionsUpstream` behind
+  `httpx.MockTransport`. A test double that skips option-label redaction makes
+  the suite fail at exactly those labels, and the release-gate row for the
+  proof lists the chat-completions, Messages and Decisions shapes. (#6011)
+
+### Changed
+
+- **Breaking:** Refuse to retain modified DICOM dates without a patient key,
+  fixed offset or seed. Each file previously got its own random shift, which
+  silently scrambled the intervals between files of one patient. See the
+  [migration guide](docs/migration/4.3-to-5.0.md#dicom-date-retention-needs-a-stable-shift) (#6004).
+- The Go REST client parity test renders the client from
+  `docs/api/openapi.json` in memory and diffs it against the committed
+  `clients/go/client_gen.go` instead of matching hand-maintained regular
+  expressions, and a new `go-rest-client` CI job checks the generated file,
+  `gofmt`, `go vet ./...` and `go test ./...` with Go 1.22 on every pull
+  request, so a hand edit or an unregenerated OpenAPI change fails with the file
+  name (#5167).
+- The Go REST client is generated from `docs/api/openapi.json` into
+  `clients/go/client_gen.go` by the same script (`go generate ./...`), with one
+  method per OpenAPI operation and one type per schema, and the hand-written
+  `client.go` is removed. The module path is now
+  `github.com/maziyarpanahi/openmed/clients/go/v5`, tagged in lockstep as
+  `clients/go/vX.Y.Z`; `transport.go` keeps the base-URL policy, bounded reads,
+  `*APIError` and a generic NDJSON `EventStream`, and renamed or removed 4.x
+  calls are mapped by HTTP method and path in the 5.0 migration guide (#5113).
+- The TypeScript REST client parity test renders the client from
+  `docs/api/openapi.json` in memory and diffs it against the committed
+  `src/rest.generated.ts` instead of matching hand-maintained regular
+  expressions, and the `typescript-rest-client` CI job runs
+  `npm run generate:check` before it builds, so a hand edit or an unregenerated
+  OpenAPI change fails with the file name (#5166).
+- `@openmed/rest-client` is generated from `docs/api/openapi.json` by the new
+  stdlib-only `scripts/generate_rest_clients.py` (`npm run generate`, with
+  `--check` for drift). `OpenMedClient` now has exactly one method per OpenAPI
+  operation with request and response types taken from the document, the
+  hand-written runtime keeps transport, error envelopes, NDJSON streams (now
+  an async iterable `EventStream`) and workflow polling, and renamed or removed
+  4.x calls are mapped by HTTP method and path in the 5.0 migration guide (#5112).
+- The MCP tools `openmed_deidentify` and `openmed_extract_pii` move to version
+  `2.0.0` and return a required, value-free `receipt` member: the
+  de-identification result receipt, and a new `pii_extraction` receipt from
+  `build_pii_extraction_receipt` with the model, language and span counts by
+  canonical label. `openmed/interop/tools.json` carries the new contracts; the
+  receipts are unsigned because the MCP server holds no receipt key (#5111).
+- `POST /pii/deidentify` returns a `receipt` member on every success: the
+  library result receipt re-keyed with the service receipt key, so its
+  `source_schema` is now `openmed.deidentification_result.v1`.
+  `POST /pii/deidentify/stream` ends with one `receipt` line after the `final`
+  line or after an in-band error line, counting completed documents only. An
+  unreadable receipt signing key now fails every de-identification request
+  before inference (#5108).
+- `openmed.core.pii.DeidentificationResult` carries a value-free policy receipt
+  in `receipt`, and `to_dict()` returns it under `receipt`, for every
+  de-identification method, `Pipeline.run` and batch runs. The receipt records
+  the policy id, version and digest, the method, language, model and detectors,
+  and span counts by canonical label; `deidentify()` and `Pipeline` accept
+  `receipt_key` and `receipt_key_id` to sign it and add keyed content digests,
+  and it stays attached with a null signature otherwise (#5107).
+- REST, MCP and the web kit carry span evidence as `EvidenceRef` locators. The
+  OpenAPI document gains `OpenMedSpan` and `EvidenceRef` components and
+  documents the `/pii/deidentify/stream` NDJSON events. MCP `detect` spans
+  carry their own text locator; the span-bearing tools move to version `2.0.0`
+  with `.v2` output `schema_version` tokens, and the clinical workflow and its
+  span artifact schema ids follow. The `openmed` npm package types
+  `OpenMedSpan.evidence` as `EvidenceRef[]` at span schema version 2, emits a
+  locator per span, moves `token_count` to `metadata.detection` and exports
+  `spanTextLocator()` (#5104).
+- gRPC and GraphQL carry span evidence as typed `EvidenceRef` locators: the
+  protobuf `OpenMedSpan` gains `repeated EvidenceRef evidence = 18` and
+  reserves the old `Struct` field 12, and the GraphQL span field becomes
+  `evidence: [EvidenceRef!]!`. The API compatibility baselines accept both
+  breaks (#5103).
+- Interop adapter spans (search pipeline components and LangGraph nodes) carry
+  their own EvidenceRef text locator and keep detector `sources` and
+  `threshold` under `metadata["detection"]` (#5102).
+- Builtin detector-plugin spans carry their own EvidenceRef text locator, the
+  pipeline re-keys plugin locators, and mapping evidence raises
+  `SpanEvidenceError`. The plugin conformance kit reports bad span evidence
+  with the stable reason `invalid_span_evidence`; the plugin SDK guide and
+  example plugin use the new shape (#5101).
+- Core pipeline, streaming and custom-recognizer spans carry one EvidenceRef
+  text locator for their own range, keyed by the span `text_hash`, and keep
+  safety-sweep rule and patterns version under `metadata["detection"]`.
+  `relocate_span`, `span_text_locator` and `is_span_text_locator` keep the
+  locator in step when offsets move (#5100).
+- `OpenMedSpan.evidence` is a list of `EvidenceRef` locators and
+  `span.schema.json` is at `schema_version` 2. Mapping evidence raises
+  `TypeError` naming the `openmed migrate` rule `span 1 -> 2`, version 1
+  records are refused by `OpenMedSpan.from_dict`, and detector details such as
+  `rule`, `validator` and `threshold` move to `metadata["detection"]`.
+  `read_span_v1` reads stored 4.x spans, the Tauri client accepts locator
+  lists, and `FREE_FORM_EVIDENCE_WARNING_CODE` is removed (#5092).
+- `openmed-mcp` refuses non-local transports. Streamable HTTP and SSE start
+  only on `localhost`, `127.0.0.0/8` or `::1`; any other host exits with a
+  usage error before binding (or raises `ConfigurationError` from
+  `create_mcp_server(...).run()`), with no override flag. An invalid
+  `OPENMED_MCP_PORT` now stops startup instead of falling back to 8081.
+  `Dockerfile.mcp` and the Compose `mcp` services run stdio only. See the
+  [migration guide](docs/migration/4.3-to-5.0.md#mcp-local-only) (#5098).
+- The terminology system URIs, aliases and restricted-system list moved to
+  the dependency-free `openmed.core.code_systems`;
+  `openmed.clinical.grounding.systems` re-exports the same objects. `openmed-med-codes` uses that table, so it
+  refuses exactly the systems grounding restricts, and an isolation test keeps
+  the server from loading `openmed.mcp.server`, `openmed.core.pii`,
+  `openmed.clinical`, `torch` or `transformers` (#5150).
+- The MCP client guide now starts with a table for choosing between the
+  PHI-free `openmed-med-codes` server (hosted agents, any transport) and the
+  local `openmed-mcp` server (stdio or loopback only), with client snippets
+  for each. The MCP threat model names the med-codes boundary and the tests
+  that hold it, the authorization matrix states that its cases cover
+  `openmed-mcp`, and `tests/unit/mcp/test_mcp_docs.py` fails on any snippet
+  that binds `openmed-mcp` beyond loopback or uses non-synthetic values
+  (#5153).
+- `openmed redact` and `redact-files` now redact secrets as well as PII by
+  default through `openmed.redact`, add `--secrets/--no-secrets` and
+  `--only {pii,secrets}`, and report `secret_counts` by category, `detectors`
+  and a per-offset `source`. `--only secrets` loads no model, and `--only pii`
+  keeps the 4.x output (#5155).
+- Tracing, metrics, access logs, request limits, async jobs, bulk data and the
+  CORS and trusted-host allowlists are built from the validated settings, and
+  `tracing.py`, `metrics.py`, `logging.py`, `limits.py`, `request_limits.py`,
+  `jobs.py`, `bulk_data.py` and `security_headers.py` no longer read the
+  environment. New `*_from_settings` builders sit beside the existing
+  `*_from_env` wrappers, which now load every service setting. The loader
+  rejects OTLP header entries that are not `key=value` and a bulk running
+  ceiling above the retained cap, matches enumerated values
+  case-insensitively, and the environment-variable reference lists every
+  `ServiceSettings` section (#5168).
+- Service authentication, mutual TLS, live API docs and the remote MCP gateway
+  are built from the validated settings: `parse_service_auth_config`,
+  `parse_service_mtls_config` and `parse_api_docs_config` take an optional
+  `settings` argument, `MCPAuthorizationConfig.from_settings(settings)` is new,
+  and `auth.py`, `mtls.py` and `security.py` no longer read the environment.
+  The loader owns the six `OPENMED_MCP_*` gateway settings and fails at load
+  when authentication is enabled without an API-key, JWKS or mTLS source, when
+  mTLS is enabled without a CA bundle, or when a forwarded client-certificate
+  header has no trusted proxies. `OPENMED_SERVICE_AUTH_FAILURE_RATE_LIMIT_KEY`
+  no longer accepts the 4.x aliases (#5115).
+- The service runtime is built from the validated settings:
+  `ServiceRuntime.from_settings(settings)` is new, `ServiceRuntime.from_env()`
+  wraps it over `ServiceSettings.load()`, and `create_app` passes its settings
+  to the runtime instead of reading the environment again at startup. The
+  `parse_service_*_config()` builders take an optional `settings` argument, and
+  the runtime value parsers use the loader's parser, so their errors are the
+  loader's value-free `ServiceSettingsError`. Policy generation documents no
+  longer accept the 4.x `throttle_key` aliases (#5114).
+- `openmed.service.app.create_app` loads and validates every service setting
+  once through the new `openmed.service.settings.ServiceSettings` loader, which
+  reads the environment, an optional `OPENMED_SERVICE_SETTINGS_FILE` JSON file
+  and mounted secret files. An unknown `OPENMED_SERVICE_*` name, an invalid
+  value or conflicting settings now stop startup with a value-free
+  `ServiceSettingsError` that names each setting, its reason code and the
+  closest declared name, instead of the 4.3 startup warning.
+  `openmed config service-check` runs the same checks offline and also reports
+  conflicts and suggestions (#5095).
+- `openmed.multimodal.deidentify_dicom_headers` no longer remaps UIDs with a
+  salt published in the source. `DicomHeaderDeidPolicy.uid_salt` defaults to
+  `None` and falls back to the new `OPENMED_DICOM_UID_SALT` project secret,
+  then to a random per-run salt whose replacement UIDs are consistent within
+  that run only. Salts shorter than 16 bytes raise `DicomDeidentificationError`
+  (`uid_salt_too_short`), and results and audit reports carry
+  `uid_consistency` and a keyed `uid_salt_fingerprint`, never the salt. Code
+  that de-identifies a study file by file must now supply one project secret
+  to keep UIDs linked; see the 5.0 migration guide (#6005).
+- OpenMedKit Swift attaches a value-free `OpenMedPolicyReceipt` to every
+  `DeidentificationResult` and `PolicyDeidentificationResult` (`receipt`, also
+  written to the result JSON): policy name, version and digest, span counts by
+  canonical label and action, optional model and bundle digests, and, with a
+  caller-supplied key set through `OpenMedReceiptOptions`, keyed input and
+  output digests and an HMAC-SHA256 signature that
+  `OpenMedReceiptVerifier.verifyPolicyReceipt` and Python's
+  `verify_policy_receipt` accept. Shared vectors in
+  `tests/fixtures/parity/deidentification_receipt_v1.json` (#6009).
+- OpenMedKit Swift types span evidence as `EvidenceRef` locators:
+  `OpenMedContractSpan.evidence` is `[OpenMedEvidenceRef]` instead of a
+  free-form mapping, de-identification records, policy actions and PII pack
+  spans carry one keyed `text_span` locator each, and a stored 4.x span still
+  decodes with an empty list and a `legacyMapping` decoding note. Shared
+  vectors in `tests/fixtures/parity/evidence_ref_v1.json` (#6007).
+- Every Android de-identification result carries a value-free policy receipt:
+  `PolicyDeidentificationResult` and `deid.DeidentifyResult` gain a `receipt`
+  (`com.openmed.openmedkit.receipt.PolicyReceipt`) with the policy name,
+  version and digest or the method, span counts by canonical label and action,
+  optional model and bundle digests, and, with a caller-supplied key set
+  through `DeidentifyEngine.withReceiptOptions`, keyed input and output digests
+  and an HMAC-SHA256 signature that `ReceiptVerifier.verifyPolicyReceipt` and
+  Python's `verify_policy_receipt` accept. Shared vectors in
+  `tests/fixtures/parity/deidentification_receipt_v1.json` (#6010).
+- The Android kit types span evidence as `EvidenceRef` locators:
+  `OpenMedContractSpan.evidence` is `List<EvidenceRef>` instead of a
+  `JsonObject`, `OpenMedSpan`, `deid.OpenMedSpan` and `DeidentifiedSpanAction`
+  gain an `evidence` list, the de-identification paths attach one keyed
+  `text_span` locator per span, and a stored 4.x span still decodes with an
+  empty list and a `LEGACY_MAPPING` decoding note. Shared vectors in
+  `tests/fixtures/parity/evidence_ref_v1.json` (#6008).
+- Return `x-privacy-proxy: local`, and `x-request-id` when a stable id can be
+  derived, on error responses from the privacy-proxy completion routes (#6097).
+- Declare the PHI class of each MCP tool in the registry. Only local,
+  read-only catalog tools are PHI-free. Cache-only grounding is closed-world
+  and network-capable routes keep their open-world hints (#5147, #5152).
+- `openmed.service.privacy_proxy` answers errors in the shape each client
+  SDK parses: the OpenAI error shape (`type`, `param`, `code`) on the
+  chat-completions routes and the Messages shape
+  (`{"type": "error", "error": {...}}`) on `/v1/messages`, including host,
+  authentication and body-size rejections and errors inside streams. Both
+  carry the OpenMed reason under `openmed_reason` and keep their status
+  codes; the chat shape keeps the 4.x `code`, `message` and `details` fields
+  (#5131).
+- `openmed.structured.decision.decide` attaches a value-free `decision` policy
+  receipt to every result, binding it to the backend identity, calibration
+  profile, model license digest and access policy. `DecisionResult.to_dict`
+  and `decision_result_schema()` move to result document schema 2.0.0 with a
+  required `receipt`; `to_unreceipted_dict()` and
+  `unreceipted_decision_result_schema()` keep the 1.x result for the native
+  kits. `POST /v1/decisions` returns a receipt in both request shapes without
+  an opt-in, signed with the receipt signing key when one is configured, and
+  the MCP `openmed_decide` tool moves to version 2.0.0 (#5109).
+- `POST /privacy-gateway/complete` returns a value-free
+  `privacy_gateway.completion` policy receipt, signed with the receipt signing
+  key, in place of the in-process `audit` hash. `PrivacyGatewayResult` adds
+  `receipt` and retains both Python audit attributes. The new
+  `openmed.service.receipts.complete_receipt` completes and signs service
+  receipts (#5110).
+- Privacy-proxy chat completions carry a value-free
+  `privacy_proxy.chat_completion` policy receipt: a top-level
+  `openmed_receipt` on JSON responses and one final chunk with empty
+  `choices` before a single `data: [DONE]` on streams, with an
+  `x-openmed-receipt-id` header. Receipts are signed with the service receipt
+  key settings or `create_app(receipt_signing_keyring=...)` (#5094).
+- `openmed.core.audit_chain.AuditChain` records value-free audit events next to
+  de-identification reports, so one `verify_chain()` call or
+  `openmed audit verify-chain` checks both. `AuditChain.append_event` and
+  `openmed.compliance.CoreAuditSink` check each payload against a per-event
+  allowlist and refuse free text before hashing. A chain holding events is
+  written as version 3 without rehashing existing entries; verification
+  results and the CLI name the failing sequence number, and `verify-chain`
+  verifies a 4.x compliance chain payload read-only (#5093).
+- Part 11 audit trails and GDPR DSAR exports record value-free events on the
+  core audit chain, so they verify with de-identification reports in one
+  `openmed audit verify-chain` call. `Part11AuditEmitter` takes an `AuditChain`
+  or `CoreAuditSink`, writes export version 2, requires whitespace-free actor,
+  action and reason labels, and refuses a 4.x version 1 export with a message
+  naming the `openmed migrate audit-chain` rule. `DsarPackage.audit_record`
+  and `ErasurePlan.audit_record` are core `AuditEventEntry` values (#5105).
+- The privacy gateway and the authorized re-identifier record value-free
+  `privacy_gateway.*` and `reidentification.*` events on the core audit chain
+  instead of their own hash chains. `PrivacyGatewayAuditTrail` and
+  `ReidentificationAuditTrail` take an optional `AuditChain`, `records` returns
+  `AuditEventEntry` values, and the gateway receipt's `digests.audit_record`
+  is the `sha256:` entry hash checked by `openmed audit verify-chain` (#5106).
+
+### Removed
+
+- The `auth_config=` alias of `openmed.mcp.create_mcp_server`, deprecated in
+  4.3, is removed; passing it raises `TypeError`. Pass
+  `authorization_config=`. See
+  [MCP authorization alias](docs/migration/4.3-to-5.0.md#mcp-auth-config-alias)
+  (#5172).
+- The `openmed.interop.fhir_bulk` compatibility module, deprecated in 4.3, is
+  removed; importing it raises `ModuleNotFoundError`. Import the same names
+  from `openmed.interop.fhir.bulk`. See
+  [FHIR Bulk import path](docs/migration/4.3-to-5.0.md#fhir-bulk-import-path)
+  (#5171).
+- The `shift_dates` boolean alias, deprecated in 4.3, is gone from
+  `openmed.deidentify`, `openmed.adeidentify`, `DocumentStreamDeidentifier`,
+  `StreamingDeidentifier`, `Pipeline.run`, `PrivacyGatewayConfig`, the interop
+  tool arguments, the MCP `openmed_deidentify` tool (contract version 2.0.0),
+  the REST `/pii/deidentify`, `/pii/deidentify/stream` and `/jobs` bodies, the
+  GraphQL `DeidentifyInput`, the gRPC `DeidentifyRequest` (field 6 reserved)
+  and the TypeScript and Go REST clients. Select date shifting with
+  `method="shift_dates"`; a REST body that still sends `shift_dates` returns
+  `422 validation_error`. The `OpenMed-Deprecation` header, the MCP
+  `deprecation_notice` and `SHIFT_DATES_NOTICE` went with it. See
+  [Date shift boolean alias](docs/migration/4.3-to-5.0.md#date-shift-boolean-alias)
+  (#5170).
+- The receipt-free `POST /pii/deidentify` body and its `Deprecation`, `Link`
+  and `Vary: Prefer` headers. `Prefer: return=receipt` and
+  `include_receipt=true` are accepted as no-ops (removals ledger
+  `P5-deidentify`, #5108).
+- The service environment helpers deprecated in 4.3:
+  `request_limits_from_env`, `request_body_read_limits_from_env` and
+  `server_connection_limits_from_env` in `openmed.service.request_limits`,
+  `service_log_config_from_env` in `openmed.service.logging`, and
+  `service_trace_config_from_env` and `service_tracing_from_env` in
+  `openmed.service.tracing`, plus the 4.2 import paths
+  `openmed.service.app.request_limits_from_env`,
+  `request_body_read_limits_from_env`, `service_log_config_from_env` and
+  `service_tracing_from_env`. Use the matching `*_from_settings` builders
+  (#5168).
+- The Android `OpenMedModelStore` drops the MLX-named helpers that 4.x
+  deprecated (`downloadMLXModel`, `cachedMLXModelDirectory`,
+  `isMLXModelCached`, `mlxModelCacheState`) and the `OpenMedMLXModelCacheState`
+  enum. Use `acquireArtifact`, `cachedArtifact` and `artifactCacheState` with
+  an `ArtifactRef`; MLX and Core ML references resolve as unsupported with
+  `format_not_android_runnable`. The Swift MLX APIs are unchanged (#5116).
+- `openmed.compliance.HashChainAuditLog`, deprecated in 4.3, is removed. Use
+  `CoreAuditSink(AuditChain())`. Its `append` now returns the core
+  `AuditEventEntry` and its genesis hash follows the core chain (#5093).
+
+### Fixed
+
+- `scripts/release/deprecation_gate.py` accepts a major-release removal of a
+  parameter, class attribute alias or module that a released tag deprecated
+  through `deprecated_parameter`, `deprecated_attribute` or `deprecated_module`
+  with a due `remove_in`, when that tag's removals ledger also listed the
+  surface as `deprecated`. A ledger entry without a released runtime warning
+  still fails the gate, and `check_removals_ledger.py` now also finds
+  `deprecated_attribute` markers (#5978). A `deprecated_parameter` marker on
+  a class or its `__init__` also covers the attribute that stores that
+  constructor field.
+- Restore privacy placeholders split across streamed OpenAI tool-call argument
+  fragments in the local privacy proxy, flushing each tool call's buffer before
+  its choice finishes, instead of forwarding partial tokens (#5120).
+- Keep empty DICOM UID values empty during header de-identification instead
+  of refusing the file with `profile_uid_invalid`. DICOM allows zero-length
+  Type 2 and Type 3 UIDs such as `StorageMediaFileSetUID` and
+  `ReferencedFrameOfReferenceUID`. An empty `SOPInstanceUID`,
+  `StudyInstanceUID` or `SeriesInstanceUID` is still refused (#6003).
+- Reject an invalid transport, port or HTTP path when `openmed-mcp` starts,
+  from a flag or an environment variable, instead of accepting it silently
+  (#6102).
+- Detect secret query parameter values in URLs without including adjacent
+  parameters or fragments in their offsets and fingerprints (#6095).
+- Preserve OpenAI tool-call names and IDs while redacting JSON-encoded
+  `function.arguments` string leaves and restoring non-streaming response
+  arguments without breaking JSON. Invalid arguments fail closed with
+  `tool_arguments_invalid` (#5121).
+- Detect secrets assigned to quoted JSON, Python and YAML keys, and end header
+  values at the closing quote of a quoted shell argument, so offsets and
+  fingerprints match the same value elsewhere (#6101).
+- Reject unknown file-redaction encoding names before reading input (#6098).
+
+### Security
+
+- Require PyArrow 26.0.1 or later for CVE-2026-111497 and Apache Beam 2.79
+  or later for compatibility with the patched Arrow release.
+- **Breaking:** reject unsupported media in chat and Messages requests
+  before redaction or transport, including media nested in tool results.
+  HTTP 400 reports `unsupported_content_part` with a safe type and message
+  index. Send text in place of attachments (#5097).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

@@ -1,20 +1,18 @@
 # Apache Beam Redaction Transform
 
 OpenMed supports bounded Beam redaction pipelines and a Beam-free synthetic
-harness. For v3.1, use Python 3.11+ and the tested versions below. Plain pip
-cannot resolve Beam's Pillow cap. Its cryptography and httplib2 caps also need
-these security overrides; never downgrade or disable dependency installation.
+harness. The Beam extra supports Python 3.11 through 3.14. After publication,
+use a clean environment with the following versions to reproduce the local
+DirectRunner checks.
 
 ```bash
-uv venv --python 3.11 .venv
-printf '%s\n' 'Pillow==13.0.0' 'cryptography==50.0.0' 'httplib2==0.32.0' \
-  > beam-security-overrides.txt
-uv pip install --no-config --override beam-security-overrides.txt \
-  "openmed[beam]==4.3.0" "apache-beam==2.75.0"
+uv venv --python 3.12 .venv
+uv pip install "openmed[beam]==5.0.0" "apache-beam==2.79.0" "pyarrow==26.0.1"
+uv pip check
 ```
 
-DirectRunner tests pass with these versions. `pip check` still reports Beam's
-three upstream bounds; investigate any other conflict. See the
+Beam 2.79 supports patched PyArrow, Pillow, cryptography and httplib2 releases
+without the earlier installation overrides. See the
 [dependency policy](../security/dependency-policy.md#image-dependencies-and-python-compatibility).
 
 ## Contract

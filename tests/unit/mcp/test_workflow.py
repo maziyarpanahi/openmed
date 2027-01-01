@@ -31,7 +31,7 @@ from openmed.mcp.workflow import (
 
 PHI_NOTE = "Patient Jane Doe called 555-1212 about diabetes."
 SYNTHETIC_CLINICAL_SPAN = {
-    "schema_version": 1,
+    "schema_version": 2,
     "doc_id": "synthetic-note-1302",
     "start": 0,
     "end": 9,
@@ -42,7 +42,7 @@ SYNTHETIC_CLINICAL_SPAN = {
     "regulatory_tags": [],
     "score": 0.95,
     "detector": "synthetic-offline-detector",
-    "evidence": {"synthetic": True},
+    "evidence": [],
     "action": "keep",
     "replacement": None,
     "reversible_id": None,
@@ -579,7 +579,7 @@ def test_clinical_pipeline_matches_chained_standalone_stage_outputs(
         assert max_candidates == 2
         assert allow_external_llm is False
         return {
-            "schema_version": "openmed.ground.v1",
+            "schema_version": "openmed.ground.v2",
             "status": "completed",
             "spans": spans,
             "grounded_concepts": [{"system": "ICD10CM", "code": "SYNTHETIC-001"}],
@@ -598,7 +598,7 @@ def test_clinical_pipeline_matches_chained_standalone_stage_outputs(
         assert bundle_type == "collection"
         bundle = {"resourceType": "Bundle", "type": bundle_type, "entry": []}
         return {
-            "schema_version": "openmed.export_fhir.v1",
+            "schema_version": "openmed.export_fhir.v2",
             "status": "completed",
             "spans": spans,
             "bundle": bundle,
@@ -615,7 +615,7 @@ def test_clinical_pipeline_matches_chained_standalone_stage_outputs(
         del deidentified_text, records, quasi_identifiers
         calls.append("risk")
         return {
-            "schema_version": "openmed.risk_score.v1",
+            "schema_version": "openmed.risk_score.v2",
             "status": "completed",
             "spans": spans,
             "risk_report": {"risk": 0.0},
@@ -659,7 +659,7 @@ def test_external_grounding_is_reachable_only_through_privacy_gateway(
     requests: list[dict[str, Any]] = []
     span = dict(SYNTHETIC_CLINICAL_SPAN)
     external_output = {
-        "schema_version": "openmed.ground.v1",
+        "schema_version": "openmed.ground.v2",
         "status": "completed",
         "spans": [span],
         "grounded_concepts": [{"system": "ICD10CM", "code": "SYNTHETIC-GATEWAY"}],

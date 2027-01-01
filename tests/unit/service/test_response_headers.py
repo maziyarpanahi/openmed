@@ -318,7 +318,7 @@ def test_ndjson_stream_carries_headers(client: TestClient) -> None:
         _assert_phi_headers(response, "deidentify_stream")
         events = [json.loads(line) for line in response.iter_lines() if line]
 
-    assert events[-1]["type"] == "final"
+    assert [event["type"] for event in events][-2:] == ["final", "receipt"]
 
 
 def test_probe_responses_are_unchanged(client: TestClient) -> None:

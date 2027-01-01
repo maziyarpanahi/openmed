@@ -13,12 +13,28 @@ from openmed.core.audit import AuditReport, AuditSpan, DetectorInfo, hash_text
 from openmed.core.audit_chain import (
     CHAIN_VERIFICATION_CODES,
     CHAIN_VERSION,
+    EVENT_CHAIN_VERSION,
     GENESIS_HASH,
     PRUNED_CHAIN_VERSION,
     AuditChain,
+    AuditChainEntry,
+    AuditEventEntry,
+    append_event_to_chain_file,
     append_to_chain_file,
     verify_chain,
 )
+from openmed.core.audit_events import (
+    AuditEventError,
+    AuditEventField,
+    AuditEventFieldKind,
+    audit_event_schema,
+    register_audit_event,
+    registered_audit_event_types,
+    validate_audit_event,
+)
+
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "audit_chain"
+CANARY = "Synthetic Canary Person"
 
 
 def _report(name: str, phone: str) -> AuditReport:
@@ -388,3 +404,297 @@ def test_verification_results_carry_stable_value_free_codes() -> None:
         == "head_mismatch"
     )
     assert all(code.replace("_", "").isalpha() for code in CHAIN_VERIFICATION_CODES)
+
+
+# Unified chain: de-identification reports and value-free audit events ------
+
+
+def _required_audit_event(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "receipt_id": "rcpt_" + "0" * 32,
+        "operation": "synthetic.operation",
+        "outcome": "completed",
+        "evidence": "complete",
+        "reason": "committed",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _mixed_chain() -> AuditChain:
+    chain = AuditChain()
+    chain.append(_report("Alice Rivera", "555-0101"))
+    chain.append_event(
+        "openmed.service.required_audit.outcome", _required_audit_event()
+    )
+    chain.append(_report("Benoit Martin", "555-0102"))
+    chain.append_event(
+        "dsar.erasure_preview",
+        {
+            "subject_ref": hash_text("synthetic-subject"),
+            "erasable_count": 0,
+            "text_hashes": [],
+            "destructive": False,
+        },
+    )
+    return chain
+
+
+def test_reports_and_events_verify_together_in_one_call(tmp_path: Path) -> None:
+    chain = _mixed_chain()
+
+    assert [type(entry) for entry in chain.entries] == [
+        AuditChainEntry,
+        AuditEventEntry,
+        AuditChainEntry,
+        AuditEventEntry,
+    ]
+    assert len(chain.report_entries) == 2 and len(chain.event_entries) == 2
+    assert chain.entries[1].previous_hash == chain.entries[0].entry_hash
+    payload = chain.to_dict()
+    assert payload["version"] == EVENT_CHAIN_VERSION
+    assert payload["entries"][1]["kind"] == "event"
+    assert "kind" not in payload["entries"][0]
+    assert verify_chain(payload).valid
+    assert chain.contains_report(_report("Benoit Martin", "555-0102"))
+
+    path = tmp_path / "unified.json"
+    chain.write(path)
+    restored = AuditChain.load(path)
+    assert restored.to_dict() == payload
+    assert restored.verify().valid
+    assert CANARY not in path.read_text()
+
+
+def test_first_event_promotes_an_existing_chain_without_rehashing(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "chain.json"
+    append_to_chain_file(path, _report("Alice Rivera", "555-0101"))
+    before = AuditChain.load(path)
+    assert before.version == CHAIN_VERSION
+
+    entry = append_event_to_chain_file(
+        path, "openmed.service.required_audit.outcome", _required_audit_event()
+    )
+
+    after = AuditChain.load(path)
+    assert after.version == EVENT_CHAIN_VERSION
+    assert after.entries[0].to_dict() == before.entries[0].to_dict()
+    assert entry.previous_hash == before.head_hash
+    assert after.verify().valid
+
+
+@pytest.mark.parametrize(
+    ("mutate", "code", "sequence"),
+    [
+        (
+            lambda p: p["entries"][1]["payload"].update(outcome="denied"),
+            "entry_hash_mismatch",
+            1,
+        ),
+        (
+            lambda p: p["entries"][3].update(event_type="dsar.retyped"),
+            "entry_hash_mismatch",
+            3,
+        ),
+        (
+            lambda p: p["entries"][2]["spans"][0].update(label="PHONE"),
+            "entry_hash_mismatch",
+            2,
+        ),
+        (
+            lambda p: p["entries"].insert(1, p["entries"].pop(2)),
+            "sequence_reordered",
+            1,
+        ),
+        (lambda p: p["entries"].pop(1), "entry_count_deficit", 1),
+        (lambda p: p["entries"].pop(), "entry_count_deficit", 3),
+    ],
+    ids=[
+        "edited-event",
+        "retyped-event",
+        "edited-report",
+        "reordered",
+        "deleted-event",
+        "deleted-tail",
+    ],
+)
+def test_tampering_fails_at_the_affected_sequence(mutate, code, sequence) -> None:
+    payload = json.loads(_mixed_chain().to_json())
+    mutate(payload)
+
+    result = AuditChain.from_dict(payload).verify()
+
+    assert not result.valid
+    assert (result.code, result.sequence) == (code, sequence)
+
+
+def test_deleting_an_entry_and_fixing_the_envelope_still_fails_at_it() -> None:
+    payload = json.loads(_mixed_chain().to_json())
+    payload["entries"].pop(1)
+    payload["entry_count"] = 3
+
+    result = AuditChain.from_dict(payload).verify()
+
+    assert (result.code, result.sequence) == ("sequence_gap", 1)
+
+
+def test_unlisted_or_free_text_event_values_raise_before_hashing() -> None:
+    chain = _mixed_chain()
+    head = chain.head_hash
+    event = "openmed.service.required_audit.outcome"
+
+    cases = [
+        _required_audit_event(note="value"),
+        _required_audit_event(operation=CANARY),
+        _required_audit_event(receipt_id=f"rcpt {CANARY}"),
+        _required_audit_event(outcome=["completed"]),
+        _required_audit_event(outcome={"nested": "object"}),
+        {
+            key: value
+            for key, value in _required_audit_event().items()
+            if key != "reason"
+        },
+    ]
+    reasons = []
+    for payload in cases:
+        with pytest.raises(AuditEventError) as error:
+            chain.append_event(event, payload)
+        assert CANARY not in str(error.value)
+        reasons.append(error.value.reason)
+
+    assert reasons == [
+        "field_unlisted",
+        "field_invalid",
+        "field_invalid",
+        "field_invalid",
+        "field_invalid",
+        "field_missing",
+    ]
+    for bad_type in ("unregistered.event", "NotDotted", f"x.{CANARY}"):
+        with pytest.raises(AuditEventError):
+            chain.append_event(bad_type, _required_audit_event())
+    assert chain.head_hash == head and len(chain.entries) == 4
+
+
+def test_event_payload_kinds_are_value_free() -> None:
+    register_audit_event(
+        "synthetic.kinds",
+        {
+            "digest": AuditEventFieldKind.DIGEST,
+            "count": "count",
+            "flag": AuditEventField(AuditEventFieldKind.FLAG),
+            "score": AuditEventField(AuditEventFieldKind.SCORE),
+            "when": AuditEventField(AuditEventFieldKind.TIMESTAMP),
+            "status": AuditEventField(
+                AuditEventFieldKind.CODE, choices=frozenset({"ok", "held"})
+            ),
+            "counts": AuditEventField(AuditEventFieldKind.COUNT_MAP),
+            "reason": AuditEventField(
+                AuditEventFieldKind.CODE, required=False, nullable=True
+            ),
+        },
+    )
+    payload = {
+        "digest": hash_text("synthetic"),
+        "count": 3,
+        "flag": True,
+        "score": 1,
+        "when": "2026-12-23T10:00:00Z",
+        "status": "held",
+        "counts": {"PHONE": 1, "PERSON": 2},
+        "reason": None,
+    }
+    normalized = validate_audit_event("synthetic.kinds", payload)
+    assert normalized["score"] == 1.0 and list(normalized["counts"]) == [
+        "PERSON",
+        "PHONE",
+    ]
+    assert "synthetic.kinds" in registered_audit_event_types()
+    assert audit_event_schema("synthetic.kinds")["count"].kind is (
+        AuditEventFieldKind.COUNT
+    )
+
+    for field, value in (
+        ("count", True),
+        ("score", 1.5),
+        ("when", "2026-12-23 10:00"),
+        ("when", "2026-13-45T10:00:00Z"),
+        ("status", "lifted"),
+        ("counts", {"PERSON": -1}),
+        ("counts", {"has space": 1}),
+        ("digest", "sha256:short"),
+    ):
+        with pytest.raises(AuditEventError, match=field):
+            validate_audit_event("synthetic.kinds", {**payload, field: value})
+
+    register_audit_event("synthetic.kinds", audit_event_schema("synthetic.kinds"))
+    with pytest.raises(ValueError, match="registered differently"):
+        register_audit_event("synthetic.kinds", {"count": "count"})
+
+
+def test_loading_checks_event_payloads_without_echoing_values() -> None:
+    payload = json.loads(_mixed_chain().to_json())
+    payload["entries"][1]["payload"]["operation"] = CANARY
+    with pytest.raises(AuditEventError) as error:
+        AuditChain.from_dict(payload)
+    assert CANARY not in str(error.value)
+
+    payload = json.loads(_mixed_chain().to_json())
+    payload["entries"][1]["note"] = CANARY
+    with pytest.raises(ValueError) as error:
+        AuditChain.from_dict(payload)
+    assert CANARY not in str(error.value)
+
+    payload = json.loads(_mixed_chain().to_json())
+    payload["version"] = CHAIN_VERSION
+    with pytest.raises(ValueError, match="version 3"):
+        AuditChain.from_dict(payload)
+
+
+def test_unregistered_event_types_load_with_value_free_kinds_only() -> None:
+    chain = _mixed_chain()
+    payload = json.loads(chain.to_json())
+    foreign = {
+        "sequence": 4,
+        "previous_hash": payload["head_hash"],
+        "kind": "event",
+        "event_type": "thirdparty.app.event",
+        "payload": {"ref": "ticket-7", "count": 2},
+    }
+    from openmed.core.audit import stable_hash
+
+    foreign["entry_hash"] = stable_hash(foreign)
+    payload["entries"].append(foreign)
+    payload["entry_count"] = 5
+    payload["head_hash"] = foreign["entry_hash"]
+
+    assert AuditChain.from_dict(payload).verify().valid
+    foreign["payload"]["ref"] = CANARY
+    with pytest.raises(AuditEventError):
+        AuditChain.from_dict(payload)
+
+
+def test_pruned_event_chain_keeps_version_three_and_its_base() -> None:
+    chain = _mixed_chain()
+    chain.prune_through(1)
+
+    payload = chain.to_dict()
+    assert payload["version"] == EVENT_CHAIN_VERSION
+    assert payload["base_sequence"] == 2
+    restored = AuditChain.from_dict(payload)
+    assert restored.verify().valid
+    assert restored.append(_report("Chandra Patel", "555-0103")).sequence == 4
+
+
+def test_committed_version_one_fixture_still_verifies_read_only() -> None:
+    path = FIXTURES / "v1_report_chain.json"
+    original = path.read_bytes()
+
+    chain = AuditChain.load(path)
+
+    assert chain.version == CHAIN_VERSION
+    assert chain.verify().valid and len(chain.entries) == 2
+    assert chain.to_json() + "\n" != "" and path.read_bytes() == original
+    assert json.loads(chain.to_json()) == json.loads(original)

@@ -144,13 +144,26 @@ gates.
 
 ## SDK readiness evidence
 
-For an SDK candidate that retains model targets, use the explicit SDK stream:
+For a library or SDK release, run **SDK Release Candidate** on the
+candidate commit. Leave the three inputs blank to read the package version,
+find the highest lower stable tag in its history and select the guide for that
+version boundary. A patch uses the guide that opened its series. The
+`sdk-release-readiness` artifact records the resolved inputs, the API diff,
+golden test results and the decision. An ordinary PR with no version change
+produces a scope record only.
+
+For example, the 5.0.0 SDK candidate uses the 4.3.0 baseline when that is
+the most recent earlier stable version in its history. To check the same
+inputs locally after generating the API and golden reports, run
 
 ```bash
-python -m openmed.eval.release_readiness --sdk-baseline v4.2.0 \
-  --migration-guide docs/migration/4.2-to-4.3.md \
+python scripts/release/check_scheduled_removals.py --version 5.0.0 \
+  --json scheduled-removals.json
+python -m openmed.eval.release_readiness --sdk-baseline v4.3.0 \
+  --scheduled-removals-report scheduled-removals.json \
+  --migration-guide docs/migration/4.3-to-5.0.md \
   --api-compat-report api-surface-diff.json \
-  --e2e-report e2e-golden-report.json --version 4.3.0 \
+  --e2e-report e2e-golden-report.json --version 5.0.0 \
   --output release-readiness-report.json --json
 ```
 
@@ -280,3 +293,21 @@ For an X.0.0 SDK candidate, run `python scripts/release/deprecation_gate.py
 The gate compares the Python API with the latest stable X-1 tag and searches
 all stable X-1 releases for a deprecation whose removal date has arrived.
 It prints each breaking symbol missing that evidence and fails the candidate.
+A `@deprecated(remove_in=...)` decorator announces a removed symbol. A removed
+parameter, class attribute alias or module is announced when the release warned
+through `deprecated_parameter`, `deprecated_attribute` or `deprecated_module`
+with a due `remove_in` and the same release's removals ledger
+(`docs/migration/X.0-removals.json`) listed that surface as `deprecated`. A
+ledger entry without the released runtime warning does not count.
+
+A `deprecated_parameter` marker on a class, or on its `__init__`, also
+announces the removal of the attribute that stores that constructor field,
+such as a dataclass field. The same ledger rule applies.
+
+`python scripts/release/check_scheduled_removals.py --version X.Y.Z` checks the
+other direction: from 5.0.0 on it fails while an API that the removals ledger
+scheduled still ships, while a ledger entry is not yet `removed`, or while a
+deprecation marker names a removal release at or below the candidate version.
+The SDK release-candidate and release-gates workflows run it, and release
+readiness requires its clean report from 5.0.0 on. Below 5.0.0 it writes a
+not-enforced report and passes.

@@ -924,6 +924,9 @@ export interface DeidentifyOptions extends ExtractPiiOptions {
 export function detectOrtWebCapabilities(options?: CapabilityDetectionOptions): OrtWebCapabilityProfile;
 
 // @public
+export function detectSecretTokens(text: string): SecretTokenFinding[];
+
+// @public
 export const DEVICE_CAPABILITIES_SCHEMA = "openmed.device_capabilities";
 
 // @public (undocumented)
@@ -1029,6 +1032,30 @@ export interface EncoderDecisionRuntimeOptions {
 
 // @public (undocumented)
 export function evaluateWebGpuRecallGate(reference: readonly WebGpuTokenSpan[], candidate: readonly WebGpuTokenSpan[], options?: WebGpuRecallGateOptions): WebGpuRecallGate;
+
+// @public
+export interface EvidenceLocation {
+    // (undocumented)
+    end: number;
+    // (undocumented)
+    start: number;
+}
+
+// @public
+export interface EvidenceRef {
+    // (undocumented)
+    digest: `sha256:${string}` | `hmac-sha256:${string}`;
+    // (undocumented)
+    evidence_schema?: string;
+    evidence_type: string;
+    kind: "digest" | "text_span";
+    location?: EvidenceLocation;
+    locator?: string;
+    // (undocumented)
+    media_type?: string;
+    // (undocumented)
+    schema_version: typeof OPENMED_EVIDENCE_REF_SCHEMA_VERSION;
+}
 
 // @public (undocumented)
 export const EXECUTION_CONSTRAINTS_SCHEMA = "openmed.execution_constraints";
@@ -1771,7 +1798,10 @@ export const OPENMED_ERROR_CODES: Readonly<{
 }>;
 
 // @public (undocumented)
-export const OPENMED_SPAN_SCHEMA_VERSION: 1;
+export const OPENMED_EVIDENCE_REF_SCHEMA_VERSION: 1;
+
+// @public (undocumented)
+export const OPENMED_SPAN_SCHEMA_VERSION: 2;
 
 // @public
 export interface OpenMedContractAction {
@@ -2090,8 +2120,7 @@ export interface OpenMedSpan {
     end: number;
     // (undocumented)
     entity_type: string;
-    // @deprecated (undocumented)
-    evidence: Record<string, unknown>;
+    evidence: EvidenceRef[];
     // (undocumented)
     metadata: Record<string, unknown>;
     // (undocumented)
@@ -2884,6 +2913,17 @@ export type SdkConfigOnnxVariant = (typeof SDK_CONFIG_ONNX_VARIANTS)[number];
 // @public (undocumented)
 export type SdkConfigPolicyProfile = (typeof SDK_CONFIG_POLICY_PROFILES)[number];
 
+// @public
+export type SecretTokenCategory = "access_key" | "access_token" | "api_key" | "private_key";
+
+// @public
+export interface SecretTokenFinding {
+    // (undocumented)
+    category: SecretTokenCategory;
+    end: number;
+    start: number;
+}
+
 // @public (undocumented)
 export function selectOrtWebBackend(profile: OrtWebCapabilityProfile): OrtWebBackendChoice;
 
@@ -2926,6 +2966,9 @@ export type SpanAction = (typeof SPAN_ACTIONS)[number];
 
 // @public
 export function spansToRedactedText(text: string, spans: OpenMedSpan[]): string;
+
+// @public
+export function spanTextLocator(start: number, end: number, textHash: `hmac-sha256:${string}`): EvidenceRef[];
 
 // @public
 export function stableDateShiftOffset(options: StableDateShiftOffsetOptions): Promise<number>;

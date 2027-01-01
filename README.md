@@ -116,6 +116,10 @@ typed [tool registry](openmed/mcp/tool_registry.py), or the
 [command-line interface](docs/agent-usage.md#command-line-interface). Ready-made
 cross-tool procedures live in the [repository skills catalog](skills/README.md).
 
+<!-- MCP registry ownership markers; keep both. -->
+<!-- mcp-name: io.github.maziyarpanahi/openmed-mcp -->
+<!-- mcp-name: io.github.maziyarpanahi/openmed-med-codes -->
+
 ---
 
 ## Why OpenMed?
@@ -142,7 +146,7 @@ On supported Apple hardware, OpenMed can use **MLX** and **[OpenMedKit](swift/Op
 ```swift
 // Add OpenMedKit to your app
 dependencies: [
-    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.3.0"),
+    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "5.0.0"),
 ]
 ```
 
@@ -186,11 +190,11 @@ dependencyResolutionManagement {
 }
 ```
 
-Then use the immutable OpenMed `v4.3.0` release:
+Then use the immutable OpenMed `v5.0.0` release:
 
 ```kotlin
 dependencies {
-    implementation("com.github.maziyarpanahi:openmed:v4.3.0")
+    implementation("com.github.maziyarpanahi:openmed:v5.0.0")
 }
 ```
 
@@ -295,6 +299,11 @@ Expected result:
 ```text
 Successfully installed openmed-...
 ```
+
+Only need to redact PII and secrets from text? `openmed[pii]` installs ONNX
+Runtime without Torch, and the
+[offline redaction quickstart](docs/offline-redaction-quickstart.md) redacts a
+file or a pipe with no network after a one-time model download.
 
 <table>
 <tr>
@@ -674,7 +683,7 @@ MkDocs build.
 | [FAQ](docs/faq.md) | [Anonymization](docs/anonymization.md) | [Batch Processing](https://openmed.life/docs/batch-processing) |
 | [Configuration Profiles](https://openmed.life/docs/profiles) | [REST Service](docs/rest-service.md) | [MLX Backend](docs/mlx-backend.md) |
 | [Transformers.js Export](docs/export-transformersjs.md) | [FHIR Interop](docs/fhir-interop.md) | [HL7 v2 De-identification](docs/hl7v2-deidentification.md) |
-| [OpenMed 4.3.0 Migration Guide](docs/migration/4.2-to-4.3.md) | [OpenMed 4.3.0 Release Notes](CHANGELOG.md#430---2026-12-29) | [Examples](docs/examples.md) |
+| [OpenMed 5.0.0 Migration Guide](docs/migration/4.3-to-5.0.md) | [OpenMed 5.0.0 Release Notes](CHANGELOG.md#500---2027-01-01) | [Examples](docs/examples.md) |
 | [Release Streams](docs/release/semver-and-channels.md) | [Generative Model Policy](docs/generative-model-policy.md) | [Contributing](docs/contributing.md) |
 | [Security Policy](SECURITY.md) | [Compliance Posture](docs/compliance.md) | [Extension Plugin SDK](docs/plugin-sdk.md) |
 | [v1 to v2 Migration](docs/migration.md) | [MCP Client Connections](docs/mcp-clients.md) | [African Developer Onboarding](docs/africa-onboarding.md) |

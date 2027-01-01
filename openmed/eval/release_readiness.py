@@ -3,8 +3,10 @@
 The gate combines signed model-gate evidence, required release documentation,
 an API-surface compatibility report, the public clinical disclaimer, and a
 workflow-produced golden-suite result into one signed ``READY`` or
-``NOT_READY`` decision. Evidence contains only paths, hashes, counts, and
-booleans.
+``NOT_READY`` decision. From 5.0.0 on it also requires a clean
+scheduled-removals report, so a release cannot ship an API that the removals
+ledger scheduled for removal. Evidence contains only paths, hashes, counts,
+and booleans.
 """
 
 from __future__ import annotations
@@ -38,6 +40,9 @@ _REQUIRED_DOCS: tuple[str, ...] = ("README.md", "CHANGELOG.md")
 _DEFAULT_MIGRATION_GUIDE = Path("docs/migration/2.5-to-3.0.md")
 _DEFAULT_API_COMPAT_REPORT = Path("gates/api_compat_report.json")
 _DEFAULT_E2E_REPORT = Path("gates/e2e_golden_pass.json")
+_DEFAULT_SCHEDULED_REMOVALS_REPORT = Path("gates/scheduled_removals.json")
+# First release that must ship without the APIs the removals ledger scheduled.
+_SCHEDULED_REMOVALS_RELEASE = (5, 0, 0)
 _DISCLAIMER_MODULE = Path("openmed/clinical/__init__.py")
 _DISCLAIMER_CONSTANT = "OPENMED_CLINICAL_DISCLAIMER"
 _DEFAULT_GATE_SIGNING_KEY = "openmed-release-gate-local-key"
@@ -438,6 +443,52 @@ def _check_lts_patch(repo_root: Path, version: str, baseline: str | None) -> Gat
     return GateCheck(gate, True, details={"baseline": expected})
 
 
+def _scheduled_removals_due(version: str) -> bool:
+    match = re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)", version)
+    return (
+        match is not None
+        and tuple(int(part) for part in match.groups()) >= _SCHEDULED_REMOVALS_RELEASE
+    )
+
+
+def _check_scheduled_removals(
+    repo_root: Path, report_path: Path, *, version: str
+) -> GateCheck:
+    gate = "scheduled_removals"
+    path = _resolve_path(repo_root, report_path)
+    if not path.is_file():
+        return GateCheck(
+            gate,
+            False,
+            reason=(
+                "Scheduled-removals report not found at "
+                f"{_display_path(path, repo_root)}"
+            ),
+        )
+    try:
+        data = _read_json_object(path)
+        findings = data.get("findings")
+        if data.get("schema_version") != 1 or not isinstance(findings, list):
+            raise ValueError("unsupported or missing scheduled-removals report schema")
+        if data.get("release") != version:
+            raise ValueError("report release differs from the candidate version")
+        if data.get("enforced") is not True:
+            raise ValueError("report did not enforce scheduled removals")
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return GateCheck(
+            gate, False, reason=f"Scheduled-removals report is invalid: {exc}"
+        )
+    details = {"report_hash": _file_hash(path), "findings": len(findings)}
+    if findings:
+        return GateCheck(
+            gate,
+            False,
+            reason=f"{len(findings)} API(s) scheduled for removal still ship",
+            details=details,
+        )
+    return GateCheck(gate, True, details=details)
+
+
 def _check_disclaimer(repo_root: Path) -> GateCheck:
     path = repo_root / _DISCLAIMER_MODULE
     if not path.is_file():
@@ -799,6 +850,7 @@ def evaluate_readiness(
     key_id: str | None = None,
     sdk_baseline: str | None = None,
     lts: bool = False,
+    scheduled_removals_report: Path | str = _DEFAULT_SCHEDULED_REMOVALS_REPORT,
 ) -> ReadinessReport:
     """Evaluate all release requirements and return a signed report.
 
@@ -815,6 +867,9 @@ def evaluate_readiness(
         sdk_baseline: Stable tag for an SDK-only release with unchanged model artifacts,
             pointer targets, and retained evidence. Omit for model release gates.
         lts: Enforce patch-only release rules for the 4.3 SDK line.
+        scheduled_removals_report: Report written by
+            ``scripts/release/check_scheduled_removals.py``. Required, and must
+            list no finding, from version 5.0.0 on; ignored below it.
 
     Returns:
         A signed, PHI-free readiness report.
@@ -851,6 +906,12 @@ def evaluate_readiness(
     if lts:
         baseline = sdk_baseline if gate_report is None else None
         checks += (_check_lts_patch(root, version, baseline),)
+    if _scheduled_removals_due(version):
+        checks += (
+            _check_scheduled_removals(
+                root, Path(scheduled_removals_report), version=version
+            ),
+        )
     report = ReadinessReport(
         version=version,
         decision=READY if all(check.passed for check in checks) else NOT_READY,
@@ -888,6 +949,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=_DEFAULT_API_COMPAT_REPORT,
     )
     parser.add_argument("--e2e-report", type=Path, default=_DEFAULT_E2E_REPORT)
+    parser.add_argument(
+        "--scheduled-removals-report",
+        type=Path,
+        default=_DEFAULT_SCHEDULED_REMOVALS_REPORT,
+        help="check_scheduled_removals.py report; required from 5.0.0 on.",
+    )
     parser.add_argument("--version", default="3.0.0")
     parser.add_argument("--signing-key")
     parser.add_argument("--key-id", default="release-readiness")
@@ -925,6 +992,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         key_id=args.key_id,
         sdk_baseline=args.sdk_baseline,
         lts=args.lts,
+        scheduled_removals_report=args.scheduled_removals_report,
     )
     rendered = json.dumps(report.to_dict(), indent=2, sort_keys=True) + "\n"
     if args.output is not None:

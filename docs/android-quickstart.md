@@ -46,16 +46,16 @@ dependencyResolutionManagement {
 }
 ```
 
-After v4.3.0 is published, add this release coordinate in the module
+After v5.0.0 is published, add this release coordinate in the module
 `build.gradle.kts`. The candidate's coordinate is not yet a published artifact:
 
 ```kotlin
 dependencies {
-    implementation("com.github.maziyarpanahi:openmed:v4.3.0")
+    implementation("com.github.maziyarpanahi:openmed:v5.0.0")
 }
 ```
 
-After tag publication, JitPack resolves the immutable `v4.3.0` tag and builds the `openmedkit`
+After tag publication, JitPack resolves the immutable `v5.0.0` tag and builds the `openmedkit`
 Android release component as an AAR. Public consumers do not need GitHub
 credentials.
 
@@ -161,7 +161,9 @@ suspend fun redactSyntheticNote(context: Context): String {
 By default `deidentify` applies the bundled `hipaa_safe_harbor` policy profile;
 pass `policy = "..."` to select another bundled profile. The returned
 `PolicyDeidentificationResult` exposes `redactedText`, the applied `policyName`,
-and the per-span `actions`.
+the per-span `actions`, and a value-free policy `receipt`; see
+[Policy receipts on de-identification results](android-integration.md#policy-receipts-on-de-identification-results)
+to sign it with your own key.
 
 ## Public API
 

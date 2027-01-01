@@ -41,6 +41,31 @@ def fixture_diff():
     )
 
 
+def test_equal_defaults_do_not_imply_renames_across_unrelated_owners():
+    extract = api_surface_diff.extract_surface_from_sources
+    before = extract(
+        {
+            PurePosixPath(
+                "example/gateway.py"
+            ): "LIMIT = 1\nclass Config:\n    shift_dates: bool | None = None\n"
+        },
+        "example",
+    )
+    after = extract(
+        {
+            PurePosixPath(
+                "example/codes.py"
+            ): "VERSION = 1\nclass Entry:\n    billable: bool | None = None\n"
+        },
+        "example",
+    )
+    diff = api_surface_diff.diff_surfaces(before, after)
+    removed = {item.symbol for item in diff.breaking if item.change == "removed"}
+    added = {item.symbol for item in diff.added}
+    assert {"example.gateway.LIMIT", "example.gateway.Config.shift_dates"} <= removed
+    assert {"example.codes.VERSION", "example.codes.Entry.billable"} <= added
+
+
 def test_breaking_classification_matches_hand_audited_fixture_exactly():
     diff = fixture_diff()
 

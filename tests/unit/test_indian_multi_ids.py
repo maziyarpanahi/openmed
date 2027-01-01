@@ -335,7 +335,11 @@ def test_pipeline_detector_masks_ids_and_keeps_only_safe_evidence():
     assert "[VEHICLE_REGISTRATION]" in result.redacted_text
     assert all(span.text_hash.startswith("hmac-sha256:") for span in result.spans)
     assert all("text" not in span.metadata for span in result.spans)
-    assert all("surface" not in span.evidence for span in result.spans)
+    for span in result.spans:
+        (locator,) = span.evidence
+        assert locator.kind == "text_span"
+        assert locator.location == {"start": span.start, "end": span.end}
+        assert locator.digest == span.text_hash
 
 
 def test_anonymizer_and_surrogate_vault_preserve_each_identifier_structure():

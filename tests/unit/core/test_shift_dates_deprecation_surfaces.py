@@ -1,8 +1,4 @@
-"""Every public surface that accepts the shift_dates alias warns before 5.0.
-
-Each surface warns once, at the caller's line, and stays quiet for method-only
-calls, including the internal layers that forward a caller's arguments.
-"""
+"""Verify removal of the boolean alias and keep the canonical method working."""
 
 from __future__ import annotations
 
@@ -27,7 +23,6 @@ from openmed.service.graphql_schema import DeidentifyInput
 
 ROOT = Path(__file__).resolve().parents[3]
 TEXT = "DOB 01/15/2020"
-NOTICE = 'Use method="shift_dates" instead.'
 
 
 def _prediction(text: str, *_: object, **__: object) -> PredictionResult:
@@ -68,39 +63,37 @@ def stub_model(monkeypatch):
     monkeypatch.setattr("openmed.core.pii.extract_pii", _prediction)
 
 
-def test_deidentify_warns_once_through_the_pipeline(stub_model):
-    _, notices = _record(
-        lambda: openmed.deidentify(TEXT, shift_dates=True, date_shift_days=30)
+def test_deidentify_rejects_alias_and_accepts_method(stub_model):
+    with pytest.raises(TypeError, match="shift_dates"):
+        openmed.deidentify(TEXT, shift_dates=True)
+    result, notices = _record(
+        lambda: openmed.deidentify(TEXT, method="shift_dates", date_shift_days=30)
     )
-    assert len(notices) == 1
-    assert notices[0].filename == __file__
-    assert NOTICE in str(notices[0].message)
-
-
-def test_async_deidentify_warns_once_at_the_caller(stub_model):
-    async def caller():
-        return await openmed.adeidentify(TEXT, shift_dates=True, date_shift_days=30)
-
-    # The worker thread inherits the context, so deidentify stays quiet there.
-    result, notices = _record(lambda: asyncio.run(caller()))
+    assert notices == []
     assert result.deidentified_text == "DOB 02/14/2020"
-    assert len(notices) == 1
-    assert "adeidentify" in str(notices[0].message)
-    assert notices[0].filename == __file__
 
 
-def test_pipeline_run_warns_and_method_calls_stay_quiet():
-    pipeline = _pipeline()
-    shifted, notices = _record(
-        lambda: pipeline.run(TEXT, shift_dates=True, date_shift_days=30)
+def test_async_requires_method(stub_model):
+    with pytest.raises(TypeError, match="shift_dates"):
+        asyncio.run(openmed.adeidentify(TEXT, shift_dates=True))
+    result, notices = _record(
+        lambda: asyncio.run(
+            openmed.adeidentify(TEXT, method="shift_dates", date_shift_days=30)
+        )
     )
-    assert len(notices) == 1 and "Pipeline.run" in str(notices[0].message)
-    assert notices[0].filename == __file__
+    assert result.deidentified_text == "DOB 02/14/2020"
+    assert notices == []
+
+
+def test_pipeline_requires_method():
+    pipeline = _pipeline()
+    with pytest.raises(TypeError, match="shift_dates"):
+        pipeline.run(TEXT, shift_dates=True)
     canonical, quiet = _record(
         lambda: pipeline.run(TEXT, method="shift_dates", date_shift_days=30)
     )
     assert quiet == []
-    assert shifted.redacted_text == canonical.redacted_text
+    assert canonical.redacted_text == "DOB 02/14/2020"
 
 
 @pytest.mark.parametrize(
@@ -111,7 +104,7 @@ def test_pipeline_run_warns_and_method_calls_stay_quiet():
     ],
     ids=["streaming", "document-stream"],
 )
-def test_streaming_constructors_warn_once_for_the_whole_stream(factory):
+def test_streaming_constructors_require_method(factory):
     def stream(**kw):
         streamer = factory(**kw)
         if isinstance(streamer, StreamingDeidentifier):
@@ -119,12 +112,11 @@ def test_streaming_constructors_warn_once_for_the_whole_stream(factory):
             return "".join(event.redacted_text for event in events)
         return streamer.run([TEXT]).redacted_text
 
-    shifted, notices = _record(lambda: stream(shift_dates=True, date_shift_days=30))
-    assert len(notices) == 1 and notices[0].filename == __file__
-    assert "__init__" in str(notices[0].message)
+    with pytest.raises(TypeError, match="shift_dates"):
+        stream(shift_dates=True, date_shift_days=30)
     canonical, quiet = _record(lambda: stream(method="shift_dates", date_shift_days=30))
     assert quiet == []
-    assert shifted == canonical
+    assert canonical.strip() == "DOB 02/14/2020"
 
 
 def test_stream_helper_without_the_alias_stays_quiet():
@@ -152,20 +144,16 @@ def test_stream_helper_without_the_alias_stays_quiet():
     ],
     ids=["gateway-config", "client-request", "graphql-input"],
 )
-def test_data_class_fields_warn_only_for_a_set_value(build, copy):
-    value, notices = _record(lambda: build(shift_dates=True))
-    assert len(notices) == 1 and notices[0].filename == __file__
-    for quiet_call in (
-        lambda: build(),
-        lambda: build(shift_dates=None),
-        lambda: copy(build()),
-    ):
+def test_data_classes_reject_removed_field(build, copy):
+    for value in (True, False, None):
+        with pytest.raises(TypeError, match="shift_dates"):
+            build(shift_dates=value)
+    for quiet_call in (lambda: build(), lambda: copy(build())):
         _, quiet = _record(quiet_call)
         assert quiet == []
-    assert value.shift_dates is True
 
 
-def test_rest_client_method_warns_once_and_still_sends_the_alias():
+def test_rest_client_rejects_alias_before_sending():
     bodies = []
 
     def handler(request):
@@ -173,16 +161,17 @@ def test_rest_client_method_warns_once_and_still_sends_the_alias():
         return httpx.Response(200, json={"deidentified_text": "DOB [DATE]"})
 
     with OpenMedClient(transport=httpx.MockTransport(handler)) as client:
-        _, notices = _record(lambda: client.deidentify(TEXT, shift_dates=True))
+        with pytest.raises(TypeError, match="shift_dates"):
+            client.deidentify(TEXT, shift_dates=True)
+        assert bodies == []
         _, quiet = _record(lambda: client.deidentify(TEXT, method="shift_dates"))
-    assert len(notices) == 1 and notices[0].filename == __file__
-    assert "OpenMedClient.deidentify" in str(notices[0].message)
     assert quiet == []
-    assert bodies[0]["shift_dates"] is True
-    assert "shift_dates" not in bodies[1] or bodies[1]["shift_dates"] is None
+    assert len(bodies) == 1
+    assert bodies[0]["method"] == "shift_dates"
+    assert "shift_dates" not in bodies[0]
 
 
-def test_mcp_tool_warns_only_for_a_value_the_client_set(monkeypatch):
+def test_mcp_tool_rejects_alias_even_when_null(monkeypatch):
     from types import SimpleNamespace
 
     from openmed.mcp.server import openmed_deidentify
@@ -206,22 +195,20 @@ def test_mcp_tool_warns_only_for_a_value_the_client_set(monkeypatch):
             "audit_report": None,
         },
     )
-    _, notices = _record(
-        lambda: openmed_deidentify(
-            "sample", shift_dates=True, runtime_provider=lambda: runtime
-        )
-    )
-    assert len(notices) == 1
-    # MCP fills in every argument, so an explicit default must stay quiet.
+    for value in (True, False, None):
+        with pytest.raises(TypeError, match="shift_dates"):
+            openmed_deidentify(
+                "sample", shift_dates=value, runtime_provider=lambda: runtime
+            )
     _, quiet = _record(
         lambda: openmed_deidentify(
-            "sample", shift_dates=None, runtime_provider=lambda: runtime
+            "sample", method="shift_dates", runtime_provider=lambda: runtime
         )
     )
     assert quiet == []
 
 
-def test_rest_contract_marks_every_shift_dates_field_deprecated():
+def test_rest_contract_omits_every_removed_alias():
     document = json.loads((ROOT / "docs/api/openapi.json").read_text())
     schemas = document["components"]["schemas"]
     for name in (
@@ -229,13 +216,13 @@ def test_rest_contract_marks_every_shift_dates_field_deprecated():
         "PIIDeidentifyStreamRequest",
         "DeidentifyJobRequest",
     ):
-        assert schemas[name]["properties"]["shift_dates"]["deprecated"] is True
+        assert "shift_dates" not in schemas[name]["properties"]
 
 
-def test_removals_ledger_lists_every_warning_surface():
+def test_removals_ledger_lists_every_removed_surface():
     rows = json.loads((ROOT / "docs/migration/5.0-removals.json").read_text())
     row = next(row for row in rows if row["id"] == "shift-dates-alias")
-    assert row["status"] == "deprecated"
+    assert row["status"] == "removed"
     assert row["symbols"] == {
         "openmed/aio.py": ["adeidentify.shift_dates"],
         "openmed/core/document_stream.py": [

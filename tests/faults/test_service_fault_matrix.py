@@ -157,6 +157,11 @@ def test_matrix_is_reproducible_offline_and_across_seeds(
 @pytest.mark.parametrize(
     "case_id",
     [
+        "jobs-store.fsync-before-publish",
+        "jobs-store.kill-before-replace-residue",
+        "journey.cancel-ingest-commit",
+    ]
+    + [
         pytest.param(
             case.case_id,
             id=case.case_id,
@@ -176,6 +181,8 @@ def test_matrix_is_reproducible_offline_and_across_seeds(
         if case.known_gap is not None
     ],
 )
-def test_known_gap_reaches_documented_outcome(case_id: str, tmp_path: Path) -> None:
+def test_interrupted_write_reaches_documented_outcome(
+    case_id: str, tmp_path: Path
+) -> None:
     row = run_case(PLAN.resolve(PLAN.case(case_id)), tmp_path)
     assert row["status"] == "passed", row

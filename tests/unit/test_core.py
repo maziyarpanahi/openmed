@@ -60,8 +60,9 @@ class TestModelLoader:
         assert loader.config == sample_config
 
     @patch("openmed.core.models.HF_AVAILABLE", False)
-    def test_init_without_transformers(self):
-        """Test ModelLoader initialization without transformers."""
+    @patch("openmed.core.backends.OnnxBackend.is_available", return_value=False)
+    def test_init_without_transformers(self, _onnx_available):
+        """Test ModelLoader initialization without any inference runtime."""
         with pytest.raises(ImportError, match="HuggingFace transformers is required"):
             ModelLoader()
 

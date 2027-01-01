@@ -6,8 +6,10 @@ import XCTest
 /// fixture with the generated `OpenMedContract*` types from
 /// `scripts/codegen/emit_swift_types.py`.
 ///
-/// Every record must decode and encode back to the same JSON. Failure messages
-/// carry schema names, indices and keys only, never payload values.
+/// Every record must decode and encode back to the same JSON, except that span
+/// evidence is typed: a 4.x free-form evidence mapping decodes as an empty
+/// `EvidenceRef` list with a decoding note. Failure messages carry schema
+/// names, indices and keys only, never payload values.
 final class ContractTypesTests: XCTestCase {
     private typealias RoundTrip = (Data) throws -> Data
 
@@ -33,9 +35,15 @@ final class ContractTypesTests: XCTestCase {
             XCTAssertFalse(records.isEmpty, schema)
             for (index, record) in records.enumerated() {
                 let original = try JSONSerialization.data(withJSONObject: record)
+                var expected = record
+                if schema == "span", record["evidence"] is [String: Any] {
+                    // The shared examples are 4.x spans; their mapping reads as [].
+                    expected["evidence"] = [Any]()
+                    expected["schema_version"] = 2
+                }
                 XCTAssertEqual(
                     try Self.canonicalJSON(try roundTrip(original)),
-                    try Self.canonicalJSON(original),
+                    try Self.canonicalJSON(try JSONSerialization.data(withJSONObject: expected)),
                     "\(schema)[\(index)] changed in a decode and encode round trip"
                 )
             }
@@ -78,7 +86,7 @@ final class ContractTypesTests: XCTestCase {
                     }
                 }
                 let record: [String: Any] = [
-                    "schema_version": 1,
+                    "schema_version": 2,
                     "doc_id": caseID,
                     "start": start,
                     "end": end,
@@ -90,16 +98,25 @@ final class ContractTypesTests: XCTestCase {
                     "score": NSNull(),
                     "detector": "native_span_parity_fixture",
                     "evidence": [
-                        "utf8_start": try XCTUnwrap(span["utf8_start"] as? Int, context),
-                        "utf8_end": try XCTUnwrap(span["utf8_end"] as? Int, context),
-                        "utf16_start": try XCTUnwrap(span["utf16_start"] as? Int, context),
-                        "utf16_end": try XCTUnwrap(span["utf16_end"] as? Int, context),
+                        [
+                            "digest": "hmac-sha256:" + String(repeating: "0", count: 64),
+                            "evidence_type": "text",
+                            "kind": "text_span",
+                            "location": ["start": start, "end": end],
+                            "schema_version": 1,
+                        ]
                     ],
                     "action": action?["action"] as? String ?? "keep",
                     "replacement": replacement,
                     "reversible_id": NSNull(),
                     "section": NSNull(),
-                    "metadata": ["policy": fixtureCase["policy"] ?? NSNull()],
+                    "metadata": [
+                        "policy": fixtureCase["policy"] ?? NSNull(),
+                        "utf8_start": try XCTUnwrap(span["utf8_start"] as? Int, context),
+                        "utf8_end": try XCTUnwrap(span["utf8_end"] as? Int, context),
+                        "utf16_start": try XCTUnwrap(span["utf16_start"] as? Int, context),
+                        "utf16_end": try XCTUnwrap(span["utf16_end"] as? Int, context),
+                    ],
                 ]
                 let data = try JSONSerialization.data(withJSONObject: record)
                 let contract = try JSONDecoder().decode(OpenMedContractSpan.self, from: data)
@@ -110,7 +127,9 @@ final class ContractTypesTests: XCTestCase {
                 XCTAssertEqual(contract.entityType, label, context)
                 XCTAssertEqual(contract.canonicalLabel.rawValue, canonical, context)
                 XCTAssertEqual(contract.policyLabel.rawValue, policy, context)
-                XCTAssertEqual(contract.evidence["utf16_end"], .integer(span["utf16_end"] as? Int ?? -1), context)
+                XCTAssertEqual(contract.metadata["utf16_end"], .integer(span["utf16_end"] as? Int ?? -1), context)
+                XCTAssertEqual(contract.evidence.first?.location, .init(start: start, end: end), context)
+                XCTAssertNil(contract.evidenceDecodingNote, context)
                 XCTAssertNil(contract.score, context)
                 XCTAssertEqual(
                     try Self.canonicalJSON(try JSONEncoder().encode(contract)),
@@ -155,7 +174,7 @@ final class ContractTypesTests: XCTestCase {
         var unknownLabel = try Self.firstExample("span")
         unknownLabel["canonical_label"] = "SYNTHETIC_UNKNOWN_LABEL"
         var wrongVersion = try Self.firstExample("span")
-        wrongVersion["schema_version"] = 2
+        wrongVersion["schema_version"] = 3
         var wrongType = try Self.firstExample("span")
         wrongType["start"] = "SYNTHETIC-NOT-AN-OFFSET"
 
@@ -182,7 +201,9 @@ final class ContractTypesTests: XCTestCase {
             regulatoryTags: [],
             score: nil,
             detector: nil,
-            evidence: ["nested": .object(["flag": .bool(true), "count": .integer(2)])],
+            evidence: [
+                try .textSpan(digest: "hmac-sha256:" + String(repeating: "a", count: 64), start: 0, end: 4)
+            ],
             action: .formatPreserve,
             replacement: nil,
             reversibleId: nil,
@@ -193,8 +214,8 @@ final class ContractTypesTests: XCTestCase {
             JSONSerialization.jsonObject(with: try JSONEncoder().encode(span)) as? [String: Any]
         )
 
-        XCTAssertEqual(span.schemaVersion, 1)
-        XCTAssertEqual(object["schema_version"] as? Int, 1)
+        XCTAssertEqual(span.schemaVersion, 2)
+        XCTAssertEqual(object["schema_version"] as? Int, 2)
         XCTAssertEqual(object["action"] as? String, "format_preserve")
         for key in ["score", "detector", "replacement", "reversible_id", "section"] {
             XCTAssertTrue(object[key] is NSNull, key)
@@ -229,7 +250,9 @@ final class ContractTypesTests: XCTestCase {
         { data in
             let decoded = try JSONDecoder().decode(T.self, from: data)
             let encoded = try JSONEncoder().encode(decoded)
-            XCTAssertEqual(try JSONDecoder().decode(T.self, from: encoded), decoded)
+            // Encoding is stable; values may differ only by a decoding note.
+            let again = try JSONEncoder().encode(try JSONDecoder().decode(T.self, from: encoded))
+            XCTAssertEqual(try canonicalJSON(again), try canonicalJSON(encoded))
             return encoded
         }
     }

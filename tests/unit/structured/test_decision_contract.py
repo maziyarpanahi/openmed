@@ -5,6 +5,11 @@ The current documents are pinned by fingerprint, and every earlier supported
 version is frozen in a compatibility fixture whose documents are pinned too.
 Changing a document therefore fails here until ``DECISION_SCHEMA_VERSION`` is
 bumped, the previous documents are frozen, and the new fingerprints are added.
+
+The result document has its own version since 5.0: ``decision_result`` renders
+the receipted result document ``DECISION_RESULT_SCHEMA_VERSION`` and is pinned
+in ``RESULT_DOCUMENT_FINGERPRINTS``, while the 1.x result document of the
+current contract version lives on as ``unreceipted_decision_result_schema``.
 """
 
 from __future__ import annotations
@@ -19,11 +24,13 @@ from openmed.core.schemas import schema_fingerprint
 from openmed.mcp.tool_registry import TOOL_REGISTRY
 from openmed.structured.decision import (
     DECISION_BASE_SCHEMA_VERSION,
+    DECISION_RESULT_SCHEMA_VERSION,
     DECISION_SCHEMA_VERSION,
     SUPPORTED_DECISION_SCHEMA_VERSIONS,
     decision_request_schema,
     decision_result_schema,
     load_decision_schema,
+    unreceipted_decision_result_schema,
 )
 from openmed.structured.decision_interop import (
     openai_decisions_request_schema,
@@ -67,6 +74,12 @@ PINNED_FINGERPRINTS = {
         ),
     },
 }
+# Append-only once published: one entry per receipted result document version.
+RESULT_DOCUMENT_FINGERPRINTS = {
+    "2.0.0": (
+        "sha256:0baacfe398493f0d2e08fab24e7f7adf36c9ace01142d84e53a2ed67a138ff64"
+    ),
+}
 GENERATORS = {
     "decision_request": decision_request_schema,
     "decision_result": decision_result_schema,
@@ -97,14 +110,51 @@ def test_every_supported_version_is_pinned() -> None:
     )
 
 
+def _current_version(name: str) -> str:
+    if name == "decision_result":
+        return DECISION_RESULT_SCHEMA_VERSION
+    return DECISION_SCHEMA_VERSION
+
+
 @pytest.mark.parametrize("name", sorted(GENERATORS))
 def test_current_documents_match_their_version_pin(name: str) -> None:
-    pinned = PINNED_FINGERPRINTS[DECISION_SCHEMA_VERSION][name]
+    if name == "decision_result":
+        pinned = RESULT_DOCUMENT_FINGERPRINTS[DECISION_RESULT_SCHEMA_VERSION]
+    else:
+        pinned = PINNED_FINGERPRINTS[DECISION_SCHEMA_VERSION][name]
 
     assert schema_fingerprint(GENERATORS[name]()) == pinned, (
         f"{name} changed without a decision schema version bump: bump "
         "DECISION_SCHEMA_VERSION, freeze the previous documents in a "
         "compatibility fixture and pin the new fingerprints"
+    )
+
+
+def test_unreceipted_result_document_keeps_the_current_contract_pin() -> None:
+    document = unreceipted_decision_result_schema()
+
+    assert (
+        schema_fingerprint(document)
+        == (PINNED_FINGERPRINTS[DECISION_SCHEMA_VERSION]["decision_result"])
+    )
+    assert document["$id"].endswith(f"/{DECISION_SCHEMA_VERSION}")
+    assert "receipt" not in document["properties"]
+
+
+def test_receipted_result_document_is_a_new_major() -> None:
+    document = decision_result_schema()
+
+    assert tuple(RESULT_DOCUMENT_FINGERPRINTS)[-1] == DECISION_RESULT_SCHEMA_VERSION
+    assert (
+        DECISION_RESULT_SCHEMA_VERSION.split(".")[0]
+        != (DECISION_SCHEMA_VERSION.split(".")[0])
+    )
+    assert document["properties"]["schema_version"]["enum"] == [
+        DECISION_RESULT_SCHEMA_VERSION
+    ]
+    assert "receipt" in document["required"]
+    assert set(unreceipted_decision_result_schema()["properties"]) | {"receipt"} == (
+        set(document["properties"])
     )
 
 
@@ -124,7 +174,7 @@ def test_documents_name_the_current_version(name: str) -> None:
     document = GENERATORS[name]()
 
     assert document["$id"] == (
-        f"https://openmed.dev/schemas/{ID_SLUGS[name]}/{DECISION_SCHEMA_VERSION}"
+        f"https://openmed.dev/schemas/{ID_SLUGS[name]}/{_current_version(name)}"
     )
     assert document["$schema"] == "https://json-schema.org/draft/2020-12/schema"
 
@@ -167,5 +217,6 @@ def test_generator_writes_every_document_byte_for_byte() -> None:
 def test_mcp_decision_tool_carries_the_current_contract_version() -> None:
     spec = TOOL_REGISTRY.get("openmed_decide")
 
-    assert spec.version == DECISION_SCHEMA_VERSION
-    assert spec.output_schema == decision_result_schema()
+    assert spec.version == DECISION_RESULT_SCHEMA_VERSION
+    # The tool issues receipts, so its output never holds the migration marker.
+    assert spec.output_schema == decision_result_schema(allow_not_recorded=False)

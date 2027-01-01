@@ -846,7 +846,7 @@ def test_committed_kotlin_baseline_covers_the_parity_checklist():
         "com.openmed.openmedkit.OpenMed.extractPII",
         "com.openmed.openmedkit.OpenMed.extractPIIChunked",
         "com.openmed.openmedkit.EntityPrediction.getLabel",
-        "com.openmed.openmedkit.OpenMedModelStore.isMLXModelCached",
+        "com.openmed.openmedkit.OpenMedModelStore.artifactCacheState",
     ):
         assert symbol in table
 

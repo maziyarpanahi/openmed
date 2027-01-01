@@ -620,7 +620,7 @@ def test_environment_bridge_uses_existing_service_parsers(monkeypatch) -> None:
         "OPENMED_SERVICE_RATE_LIMIT_RPS": "3",
         "OPENMED_SERVICE_RATE_LIMIT_BURST": "6",
         "OPENMED_SERVICE_RATE_LIMIT_MAX_CONCURRENCY": "2",
-        "OPENMED_SERVICE_THROTTLE_KEY": "xff",
+        "OPENMED_SERVICE_THROTTLE_KEY": "x-forwarded-for",
         "OPENMED_SERVICE_AUTH_ENABLED": "true",
         "OPENMED_SERVICE_AUTH_ROUTE_SCOPES": json.dumps(
             {"POST /analyze": "analyze:write extra:scope"}

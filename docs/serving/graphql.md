@@ -152,6 +152,21 @@ The canonical fields of the `OpenMedSpan` type are generated from
 which also generates the Python field declarations on the Strawberry class. String, integer, number and
 boolean properties map to nullable `String`, `Int`, `Float` and `Boolean`;
 objects map to `JSON!` and arrays to non-null lists such as `[String!]!`.
+`evidence` items reference `evidence_ref`, so the field is
+`[EvidenceRef!]!`: typed, value-free locators with `kind`, `evidenceType`,
+`digest` and, for a `text_span` locator, `location { start end }`. Select the
+subfields you need:
+
+```graphql
+spans {
+  textHash
+  evidence { kind digest location { start end } }
+}
+```
+
+When a result has no canonical spans, the span views are built from its
+entities and carry no locators; the entity's own `evidence` is an audit record,
+not a locator list.
 
 `label` and `text` are not part of the canonical span. They stay on the type
 for compatibility, marked `@deprecated` in the SDL. Use `canonicalLabel`

@@ -92,7 +92,7 @@ no supported replica mode.
 | `rest_http` | supported | `optional_tls` | `optional` | `loopback` | `authentication_disabled_by_default`, `non_loopback_requires_authentication`, `non_loopback_requires_tls`, `non_loopback_requires_trusted_hosts`, `cluster_ip_service_in_helm` |
 | `graphql_http` | supported | `optional_tls` | `optional` | `loopback` | `shares_rest_listener`, `authentication_disabled_by_default` |
 | `mcp_stdio` | supported | `not_applicable` | `not_applicable` | `local_process` | `client_spawned_process` |
-| `mcp_streamable_http` | restricted | `none` | `optional` | `internal_network` | `internal_network_only`, `no_published_port`, `authorization_disabled_by_default`, `insecure_loopback_mode_enabled` |
+| `mcp_streamable_http` | restricted | `none` | `optional` | `loopback` | `loopback_bind_only`, `non_loopback_bind_refused`, `authorization_disabled_by_default`, `no_manifest_wiring` |
 | `journey_worker_health_http` | restricted | `none` | `none` | `internal_network` | `value_free_health_only`, `internal_network_only` |
 | `postgresql_wire` | restricted | `none` | `required` | `internal_network` | `tls_not_enforced_by_manifests`, `internal_network_only`, `credentials_from_operator_secret` |
 | `job_webhook_outbound` | restricted | `optional_tls` | `required` | `outbound_only` | `hmac_signed_payloads`, `https_not_enforced`, `no_egress_on_reference_network` |
@@ -105,9 +105,10 @@ no supported replica mode.
   cluster requires authentication, TLS, and an explicit trusted-host policy.
   See [REST authentication](../serving/authentication.md) and
   [mutual TLS](../serving/mtls.md).
-- MCP over standard input and output opens no listener. The Compose `mcp`
-  profile serves stateless streamable HTTP in plaintext on the internal
-  network only, with no published port.
+- MCP over standard input and output opens no listener; the Compose `mcp`
+  profile runs it that way. The PHI-capable server refuses a streamable HTTP
+  bind on any host other than loopback, and no manifest starts that
+  listener.
 - The Journey worker health listener and the PostgreSQL connection are
   plaintext inside the internal network. The shipped manifests do not require
   verified database TLS.
@@ -158,7 +159,7 @@ reason code. The schema rejects a component that omits either objective.
 | `grpc_network_service` | `no_deployment_wiring` | Serving gRPC as a network service. Nothing in the images, Compose bundle or chart starts it, and its default listener is plaintext and unauthenticated. |
 | `multi_replica_async_jobs` | `single_process_job_store` | Running async jobs, FHIR Bulk Data or SMART ingestion behind more than one REST replica. Job state is process-local, so status polls can miss the owning replica. |
 | `unauthenticated_non_loopback_rest` | `authentication_and_tls_required_off_loopback` | Publishing the REST or GraphQL listener beyond loopback without authentication, TLS and an explicit trusted-host policy. |
-| `public_mcp_streamable_http` | `insecure_loopback_mode` | Publishing the Compose MCP streamable HTTP listener. The profile enables the insecure-loopback authorization mode and has no TLS. |
+| `public_mcp_streamable_http` | `non_loopback_bind_refused` | Serving the PHI-capable MCP streamable HTTP listener beyond loopback. The server refuses a non-loopback bind at startup; use stdio or an authenticated reverse proxy on the same host. |
 | `openmed_managed_database_replication` | `replication_not_managed_by_openmed` | Relying on OpenMed for PostgreSQL replication, failover or multi-primary writes. High availability of the database is an operator responsibility. |
 | `development_compose_in_production` | `all_interface_publish_without_authentication` | Using the repository-root development Compose file for production. It publishes the REST port on every interface without authentication. |
 

@@ -27,7 +27,6 @@ input DeidentifyInput {
   modelName: String! = "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1"
   confidenceThreshold: Float! = 0.7
   keepYear: Boolean! = false
-  shiftDates: Boolean = null
   dateShiftDays: Int = null
   keepMapping: Boolean! = false
   policy: String = null
@@ -64,6 +63,22 @@ type Entity {
 type EntityType {
   label: String!
   policyLabel: String!
+}
+
+type EvidenceLocation {
+  start: Int!
+  end: Int!
+}
+
+type EvidenceRef {
+  schemaVersion: Int!
+  kind: String!
+  evidenceType: String!
+  digest: String!
+  mediaType: String
+  evidenceSchema: String
+  locator: String
+  location: EvidenceLocation
 }
 
 """
@@ -149,7 +164,7 @@ type OpenMedSpan {
   regulatoryTags: [String!]!
   score: Float
   detector: String
-  evidence: JSON!
+  evidence: [EvidenceRef!]!
   action: String
   replacement: String
   reversibleId: String

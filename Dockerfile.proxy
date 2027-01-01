@@ -1,0 +1,56 @@
+# syntax=docker/dockerfile:1.7
+
+# Local privacy proxy: `openmed proxy serve` with CPU ONNX Runtime inference.
+# The image installs no Torch and bakes in no model weights or configuration;
+# mount the proxy TOML at /etc/openmed/proxy.toml. See
+# docs/service/privacy-proxy.md#container-image.
+FROM --platform=$TARGETPLATFORM python:3.11-slim@sha256:be1575ed968de893bd54f4c56315ff7c4736ce522c1bca08fd521731aafc0d76
+
+ARG TARGETPLATFORM
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    OPENMED_PROFILE=prod \
+    OPENMED_SERVICE_LIMIT_CONCURRENCY=128 \
+    OPENMED_SERVICE_TIMEOUT_KEEP_ALIVE=5 \
+    OPENMED_SERVICE_TIMEOUT_GRACEFUL_SHUTDOWN=30
+
+WORKDIR /app
+
+COPY LICENSE NOTICE README.md pyproject.toml uv.lock models.jsonl /app/
+COPY openmed /app/openmed
+COPY gates/baseline.json gates/registry_state.json /app/gates/
+COPY eval/redteam/corpus/adversarial_phi.jsonl /app/eval/redteam/corpus/
+
+# ONNX Runtime serves the redaction model on CPU. The build fails if any
+# dependency pulls in Torch.
+RUN python -m pip install --no-cache-dir --upgrade \
+        "pip==26.2.0" \
+        "setuptools==84.1.0" \
+        "wheel==0.47.0" \
+        "jaraco.context==6.1.2" \
+    && pip install --no-cache-dir ".[onnx-runtime,service]" \
+    && python -m pip check \
+    && python -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('torch') is not None)" \
+    && python -m pip uninstall --yes pip
+
+# Run as the fixed non-root UID/GID 65532 shared with the service images. The
+# cache directory is where `docker run` mounts the model cache volume, so the
+# root filesystem can stay read-only.
+RUN groupadd --gid 65532 nonroot \
+    && useradd --uid 65532 --gid 65532 --no-log-init --create-home \
+        --home-dir /home/nonroot --shell /usr/sbin/nologin nonroot \
+    && install -d -o 65532 -g 65532 -m 0755 /home/nonroot/.cache \
+    && install -d -m 0755 /etc/openmed
+
+ENV HOME=/home/nonroot
+
+USER 65532:65532
+
+EXPOSE 8787
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["python", "-c", "import sys,urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=3); sys.exit(0)"]
+
+ENTRYPOINT ["openmed", "proxy", "serve"]
+CMD ["--config", "/etc/openmed/proxy.toml"]

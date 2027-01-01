@@ -37,7 +37,6 @@ from typing import TYPE_CHECKING, Any, Dict, Literal, NoReturn, Optional, Sequen
 
 from ..processing.outputs import EntityPrediction, PredictionResult
 from ..processing.text import validate_pii_input
-from ..utils import deprecation as _deprecation
 from .budget import BudgetClock, RequestBudget, coerce_budget
 from .capabilities import MissingOptionalDependencyError
 from .capabilities import install_hint as _optional_dependency_install_instruction
@@ -74,6 +73,7 @@ if TYPE_CHECKING:
     from .audit import AuditReport
     from .lang_id_codemix import TokenLIDHook
     from .models import ModelLoader
+    from .schemas.policy_receipt import PolicyReceipt
     from .surrogate_vault import SurrogateVault
 
 from .result_cache import (
@@ -187,6 +187,13 @@ class DeidentificationResult:
         mapping: Optional mapping for re-identification. Colliding replacement
             surfaces use private occurrence keys so separate source spellings
             remain reversible without changing the de-identified text.
+        metadata: Optional detector and pipeline metadata.
+        audit_report: Optional per-span audit report.
+        receipt: Value-free policy receipt stating which policy, model
+            revision and detectors produced the output, with span counts by
+            canonical label. It is always populated: a result built without
+            one gets an unsigned receipt derived from its own fields. See
+            :mod:`openmed.core.deidentification_receipt`.
     """
 
     original_text: str
@@ -197,12 +204,28 @@ class DeidentificationResult:
     mapping: Optional[dict[str, str]] = None
     metadata: Optional[dict[str, Any]] = None
     audit_report: Optional["AuditReport"] = None
+    receipt: Optional["PolicyReceipt"] = field(default=None, compare=False, repr=False)
+
+    def __post_init__(self) -> None:
+        """Attach an unsigned receipt when the caller did not supply one."""
+        if self.receipt is None:
+            from .deidentification_receipt import build_deidentification_receipt
+
+            self.receipt = build_deidentification_receipt(
+                original_text=self.original_text,
+                deidentified_text=self.deidentified_text,
+                entities=self.pii_entities,
+                method=self.method,
+                mapping_returned=bool(self.mapping),
+            )
 
     def to_dict(self) -> dict:
         """Convert result to dictionary format.
 
         Returns:
-            Dictionary with all result fields and metadata
+            Dictionary with all result fields and metadata. ``receipt`` holds
+            the value-free policy receipt; ``audit_report`` keeps the
+            per-span detail.
         """
         return {
             "original_text": self.original_text,
@@ -238,6 +261,7 @@ class DeidentificationResult:
             "audit_report": (
                 self.audit_report.to_dict() if self.audit_report is not None else None
             ),
+            "receipt": self.receipt.to_dict() if self.receipt is not None else None,
         }
 
     def _repr_html_(self) -> str:
@@ -1539,23 +1563,14 @@ def extract_pii(
 
 def _resolve_deidentification_method(
     method: DeidentificationMethod,
-    shift_dates: Optional[bool],
     date_shift_days: Optional[int],
     *,
     patient_key: Optional[str | bytes] = None,
     date_shift_max_days: Optional[int] = None,
     date_shift_secret: Optional[str | bytes] = None,
 ) -> DeidentificationMethod:
-    """Resolve method aliases and validate date-shift-only parameters."""
+    """Validate the parameters that only ``method="shift_dates"`` accepts."""
     effective_method = method
-    if shift_dates is True and method != "shift_dates":
-        effective_method = "shift_dates"
-    elif shift_dates is False and method == "shift_dates":
-        raise InputError(
-            "shift_dates=false conflicts with method='shift_dates'. Remove the "
-            "shift_dates argument or choose a non-date method."
-        )
-
     if date_shift_days is not None and effective_method != "shift_dates":
         raise InputError(
             "date_shift_days requires method='shift_dates'. Select shift_dates "
@@ -2144,8 +2159,16 @@ def _build_deidentification_result(
     policy: str = "hipaa_safe_harbor",
     audit: bool = False,
     config: Any = None,
+    policy_profile: Any = None,
+    receipt_key: Optional[str | bytes] = None,
+    receipt_key_id: str = "default",
 ) -> DeidentificationResult:
-    """Build a de-identification result from an existing PII result."""
+    """Build a de-identification result from an existing PII result.
+
+    ``policy_profile`` is the policy profile (or name) the receipt records;
+    ``None`` records that no policy profile was applied. ``receipt_key`` signs
+    the receipt and adds keyed content digests.
+    """
     from .labels import normalize_label
     from .quality_gates import resolve_overlapping_entities
 
@@ -2360,6 +2383,35 @@ def _build_deidentification_result(
             config=config,
         )
 
+    from .deidentification_receipt import build_deidentification_receipt
+
+    detectors = _detector_infos(
+        pii_result,
+        model_name=model_name,
+        lang=lang,
+        use_safety_sweep=use_safety_sweep,
+    )
+    if detectors and str(detectors[0].model_id).startswith("policy:"):
+        # Policy-filtered results name the policy as their model; the receipt
+        # records the model that actually ran.
+        detectors[0] = replace(
+            detectors[0],
+            model_id=model_name,
+            model_format=_model_format(model_name),
+        )
+    receipt = build_deidentification_receipt(
+        original_text=text,
+        deidentified_text=deidentified,
+        entities=pii_entities,
+        method=effective_method,
+        policy=policy_profile,
+        detectors=detectors,
+        language=lang,
+        mapping_returned=bool(mapping),
+        key=receipt_key,
+        key_id=receipt_key_id,
+    )
+
     return DeidentificationResult(
         original_text=text,
         deidentified_text=deidentified,
@@ -2369,6 +2421,7 @@ def _build_deidentification_result(
         mapping=mapping,
         metadata=_copy_metadata(getattr(pii_result, "metadata", None)),
         audit_report=audit_report,
+        receipt=receipt,
     )
 
 
@@ -2439,7 +2492,6 @@ def _deidentify_batch(
     model_name: str = _DEFAULT_EN_MODEL,
     confidence_threshold: float = 0.7,
     keep_year: bool = False,
-    shift_dates: Optional[bool] = None,
     date_shift_days: Optional[int] = None,
     patient_key: Optional[str | bytes] = None,
     date_shift_max_days: Optional[int] = None,
@@ -2479,7 +2531,6 @@ def _deidentify_batch(
 
     effective_method = _resolve_deidentification_method(
         method,
-        shift_dates,
         date_shift_days,
         patient_key=patient_key,
         date_shift_max_days=date_shift_max_days,
@@ -2594,6 +2645,7 @@ def _deidentify_batch(
                 locale=locale,
                 surrogate_vault=surrogate_vault,
                 policy=policy or "hipaa_safe_harbor",
+                policy_profile=policy,
             )
         )
         if budget_clock is not None:
@@ -2601,16 +2653,12 @@ def _deidentify_batch(
     return results
 
 
-@_deprecation.deprecated_parameter(
-    "shift_dates", since="4.3", remove_in="5.0", replacement='method="shift_dates"'
-)
 def deidentify(
     text: str | bytes | bytearray | memoryview,
     method: DeidentificationMethod = "mask",
     model_name: str = _DEFAULT_EN_MODEL,
     confidence_threshold: float = 0.7,  # Higher threshold for safety
     keep_year: bool = False,
-    shift_dates: Optional[bool] = None,
     date_shift_days: Optional[int] = None,
     patient_key: Optional[str | bytes] = None,
     date_shift_max_days: Optional[int] = None,
@@ -2640,6 +2688,8 @@ def deidentify(
     max_cache_entries: int = 128,
     budget: Optional[RequestBudget] = None,
     subject_scope_fingerprint: Optional[str] = None,
+    receipt_key: Optional[str | bytes] = None,
+    receipt_key_id: str = "default",
 ) -> DeidentificationResult | "AuditReport":
     """De-identify text by detecting and redacting PII with intelligent merging.
 
@@ -2671,7 +2721,6 @@ def deidentify(
         model_name: PII detection model
         confidence_threshold: Minimum confidence for redaction (default 0.7 for safety)
         keep_year: For dates, keep the year unchanged
-        shift_dates: Deprecated alias for ``method="shift_dates"``.
         date_shift_days: Specific number of days to shift when ``patient_key``
             is omitted. When ``patient_key`` is supplied, this is treated as a
             legacy maximum absolute offset bound unless ``date_shift_max_days``
@@ -2749,10 +2798,17 @@ def deidentify(
         budget: Optional per-request wall-time and input-character budget.
             ``None`` means unlimited. Deadline checks are cooperative, and an
             over-length input is rejected before model inference.
+        receipt_key: Optional HMAC key that signs the result's policy
+            receipt and adds keyed ``input_text`` and ``output_text``
+            digests. Without it the receipt is attached unsigned
+            (``signature`` is ``None``) and carries no content digests.
+        receipt_key_id: Non-secret identifier recorded next to the receipt
+            signature.
 
     Returns:
-        DeidentificationResult with original and de-identified text, or
-        AuditReport when ``audit=True``.
+        DeidentificationResult with original and de-identified text and a
+        value-free policy receipt in ``receipt``, or AuditReport when
+        ``audit=True``.
 
     Raises:
         InputError: If text or de-identification options are malformed.
@@ -2760,6 +2816,8 @@ def deidentify(
             requested operation.
         CapabilityError: If the selected model or optional runtime is unavailable.
         BudgetExceededError: If the request exceeds its configured budget.
+        ConfigurationError: If ``receipt_key`` or ``receipt_key_id`` is
+            malformed.
         InternalError: If inference or redaction violates an internal invariant.
 
     Example:
@@ -2858,14 +2916,13 @@ def deidentify(
         token_language_tags=token_language_tags,
         lid_model=lid_model,
         transliterated_name_config=transliterated_name_config,
+        receipt_key=receipt_key,
+        receipt_key_id=receipt_key_id,
     )
     result = pipeline.run(
         text,
         method=method,
         keep_year=keep_year,
-        # Forward the deprecated alias only when set, so method-only calls
-        # stay free of Pipeline.run's deprecation warning.
-        **({} if shift_dates is None else {"shift_dates": shift_dates}),
         date_shift_days=date_shift_days,
         patient_key=patient_key,
         date_shift_max_days=date_shift_max_days,

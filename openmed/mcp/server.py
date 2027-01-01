@@ -7,6 +7,7 @@ import ipaddress
 import json
 import logging
 import os
+import time
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import asdict, replace
@@ -103,6 +104,8 @@ from openmed.service.journey_workflows import (
     execute_journey_workflow,
     journey_workflow_client_contract,
 )
+from openmed.service.model_router.routes import RouteTable
+from openmed.service.receipts import receipt_issued_at, sign_decision_receipt
 from openmed.service.runtime import ServiceRuntime
 from openmed.service.security import (
     MCPAuthorizationConfig,
@@ -119,6 +122,7 @@ from openmed.service.security import (
 from openmed.service.security import (
     validate_untrusted_tool_content as _validate_untrusted_tool_content,
 )
+from openmed.service.signing_keys import SigningKeyResolver
 from openmed.structured.decision import (
     DETERMINISTIC_DECISION_BACKEND,
     DecisionAccessPolicy,
@@ -127,8 +131,7 @@ from openmed.structured.decision import (
     DecisionRequest,
     decide,
 )
-from openmed.utils import deprecation as _deprecation
-from openmed.utils.deprecation import deprecated
+from openmed.utils.deprecation import deprecated as deprecated
 from openmed.utils.gateway import normalize_text, validate_language
 from openmed.utils.validation import validate_model_name
 
@@ -147,15 +150,31 @@ PrivacyGatewayProvider = Callable[[], Any]
 JourneyCatalogProvider = Callable[[], JourneyResourceCatalog]
 
 
-def _safe_int_env(name: str, default: int) -> int:
-    """Read an environment variable as an int, falling back to *default* on error."""
-    raw = os.getenv(name)
+_PORT_ENV_VAR = "OPENMED_MCP_PORT"
+_DEFAULT_PORT = 8081
+
+
+def _port_from_env() -> int:
+    """Return ``OPENMED_MCP_PORT``, or the default port when it is unset.
+
+    Raises:
+        ConfigurationError: If the variable is not an integer from 1 to 65535.
+            The message names the variable and never echoes its value.
+    """
+    raw = os.getenv(_PORT_ENV_VAR)
     if raw is None:
-        return default
+        return _DEFAULT_PORT
     try:
-        return int(raw)
-    except (TypeError, ValueError):
-        return default
+        port = int(raw.strip())
+    except ValueError:
+        port = 0
+    if not 1 <= port <= 65535:
+        raise ConfigurationError(
+            f"{_PORT_ENV_VAR} must be an integer from 1 to 65535. Correct or "
+            "unset it before starting the MCP server.",
+            details={"setting": _PORT_ENV_VAR},
+        )
+    return port
 
 
 MCP_INSTRUCTIONS = (
@@ -526,7 +545,7 @@ def _current_mcp_access_token() -> Any:
     return get_access_token()
 
 
-_BIND_MIGRATION = "a loopback bind behind an authenticated reverse proxy, or stdio"
+_LOCAL_BIND_HOSTS = "localhost, 127.0.0.0/8 or ::1"
 
 
 def _is_loopback_bind(host: str) -> bool:
@@ -541,13 +560,26 @@ def _is_loopback_bind(host: str) -> bool:
     return address.is_loopback
 
 
-@deprecated(since="4.3", remove_in="5.0", replacement=_BIND_MIGRATION)
-def _allow_non_loopback_bind() -> None:
-    """Announce the legacy bind behavior once per HTTP server startup."""
-    logging.getLogger(__name__).warning(
-        "mcp_bind_class=non_loopback OpenMed 5.0 will refuse this bind. Use %s.",
-        _BIND_MIGRATION,
+def _non_loopback_bind_error() -> ConfigurationError:
+    """Return the value-free error for a refused network listener."""
+    return ConfigurationError(
+        "The PHI-capable OpenMed MCP server only listens on loopback "
+        f"({_LOCAL_BIND_HOSTS}). Use stdio, or bind to loopback behind an "
+        "authenticated reverse proxy. Code lookups for hosted agents belong on "
+        "the PHI-free med-codes server.",
+        details={"setting": "host", "bind_class": "non_loopback"},
     )
+
+
+def _require_loopback_bind(host: object) -> None:
+    """Refuse a network listener on any host other than loopback.
+
+    Raises:
+        ConfigurationError: If ``host`` is not ``localhost``, an address in
+            ``127.0.0.0/8`` (IPv4-mapped forms included) or ``::1``.
+    """
+    if not isinstance(host, str) or not _is_loopback_bind(host):
+        raise _non_loopback_bind_error()
 
 
 def _structured_fastmcp(
@@ -568,13 +600,11 @@ def _structured_fastmcp(
 
     class _OpenMedFastMCP(base_class):
         async def run_streamable_http_async(self) -> None:
-            if not _is_loopback_bind(self.settings.host):
-                _allow_non_loopback_bind()
+            _require_loopback_bind(self.settings.host)
             await super().run_streamable_http_async()
 
         async def run_sse_async(self, mount_path: str | None = None) -> None:
-            if not _is_loopback_bind(self.settings.host):
-                _allow_non_loopback_bind()
+            _require_loopback_bind(self.settings.host)
             await super().run_sse_async(mount_path)
 
         async def call_tool(
@@ -706,7 +736,13 @@ def openmed_extract_pii(
     *,
     runtime_provider: Optional[RuntimeProvider] = None,
 ) -> Dict[str, Any]:
-    """Extract PII/PHI entities and return a JSON-ready result."""
+    """Extract PII/PHI entities and return a JSON-ready result.
+
+    The result carries a value-free ``receipt`` (receipt type
+    ``pii_extraction``) with the model, language and span counts by canonical
+    label. It is unsigned: the MCP server holds no receipt key.
+    """
+    from openmed.core.deidentification_receipt import build_pii_extraction_receipt
     from openmed.service.schemas import PIIExtractRequest
 
     # Shared gateway: normalize text and guard the language before dispatch so
@@ -736,7 +772,18 @@ def openmed_extract_pii(
             normalize_accents=payload.normalize_accents,
             loader=runtime.get_loader(),
         )
-        return _result_to_dict(result)
+        response = _result_to_dict(result)
+        metadata = response.get("metadata")
+        revision = (
+            metadata.get("model_commit") if isinstance(metadata, Mapping) else None
+        )
+        response["receipt"] = build_pii_extraction_receipt(
+            entities=response.get("entities") or (),
+            model_name=str(response.get("model_name") or payload.model_name),
+            model_revision=revision if isinstance(revision, str) else None,
+            language=payload.lang,
+        ).to_dict()
+        return response
 
     response = _run_model_request(
         runtime,
@@ -748,20 +795,12 @@ def openmed_extract_pii(
 
 
 # MCP fills in every tool argument, so only a non-default value warns.
-@_deprecation.deprecated_parameter(
-    "shift_dates",
-    since="4.3",
-    remove_in="5.0",
-    replacement='method="shift_dates"',
-    ignore_default=True,
-)
 def openmed_deidentify(
     text: str,
     method: str = "mask",
     model_name: str = DEFAULT_PII_MODELS["en"],
     confidence_threshold: float = 0.7,
     keep_year: bool = False,
-    shift_dates: Optional[bool] = None,
     date_shift_days: Optional[int] = None,
     keep_mapping: bool = False,
     use_smart_merging: bool = True,
@@ -771,7 +810,12 @@ def openmed_deidentify(
     *,
     runtime_provider: Optional[RuntimeProvider] = None,
 ) -> Dict[str, Any]:
-    """De-identify text by masking, removing, replacing, hashing, or shifting PII."""
+    """De-identify text by masking, removing, replacing, hashing, or shifting PII.
+
+    The result carries the de-identification result's value-free ``receipt``
+    (policy, method, model, detectors and span counts by canonical label). It
+    is unsigned: the MCP server holds no receipt key.
+    """
     from openmed.service.schemas import PIIDeidentifyRequest
 
     # Shared gateway: normalize text and guard the language before dispatch so
@@ -785,7 +829,6 @@ def openmed_deidentify(
         model_name=model_name,
         confidence_threshold=confidence_threshold,
         keep_year=keep_year,
-        shift_dates=shift_dates,
         date_shift_days=date_shift_days,
         keep_mapping=keep_mapping,
         use_smart_merging=use_smart_merging,
@@ -802,11 +845,6 @@ def openmed_deidentify(
             model_name=payload.model_name,
             confidence_threshold=payload.confidence_threshold,
             keep_year=payload.keep_year,
-            **(
-                {"shift_dates": payload.shift_dates}
-                if payload.shift_dates is not None
-                else {}
-            ),
             date_shift_days=payload.date_shift_days,
             keep_mapping=payload.keep_mapping,
             config=runtime.config,
@@ -818,6 +856,10 @@ def openmed_deidentify(
         response = _result_to_dict(result)
         if payload.keep_mapping and getattr(result, "mapping", None):
             response["mapping"] = result.mapping
+        if not isinstance(response.get("receipt"), Mapping):
+            # A result without its own receipt (for example from a custom
+            # runtime) gets one derived from the returned fields.
+            response["receipt"] = _derived_deidentification_receipt(response, payload)
         return response
 
     response = _run_model_request(
@@ -826,12 +868,24 @@ def openmed_deidentify(
         payload.keep_alive,
         operation,
     )
-    if shift_dates is not None:
-        response["metadata"] = {
-            **response.get("metadata", {}),
-            "deprecation_notice": _deprecation.SHIFT_DATES_NOTICE,
-        }
     return validate_registered_tool_output("openmed_deidentify", response)
+
+
+def _derived_deidentification_receipt(
+    response: Mapping[str, Any], payload: Any
+) -> Dict[str, Any]:
+    from openmed.core.deidentification_receipt import build_deidentification_receipt
+
+    method = response.get("method")
+    entities = response.get("pii_entities")
+    return build_deidentification_receipt(
+        original_text=payload.text,
+        deidentified_text=None,
+        entities=entities if isinstance(entities, list) else (),
+        method=method if isinstance(method, str) else str(payload.method),
+        language=payload.lang,
+        mapping_returned="mapping" in response,
+    ).to_dict()
 
 
 def openmed_list_models(
@@ -915,11 +969,16 @@ def openmed_decide(
     backend: Optional[DecisionBackend] = None,
     access_policy: Optional[DecisionAccessPolicy] = None,
     calibration_profiles: Optional[Mapping[str, DecisionCalibrationProfile]] = None,
+    receipt_signing_keyring: Optional[SigningKeyResolver] = None,
 ) -> Dict[str, Any]:
     """Evaluate one bounded, local, explicitly review-only decision.
 
     Unset 1.1.0 fields are treated as absent, so a call without them resolves
-    to schema 1.0.0 exactly like the REST endpoint.
+    to contract 1.0.0 exactly like the REST endpoint. The result is the
+    receipted result document 2.0.0. With ``receipt_signing_keyring`` its
+    policy receipt is dated, gains a keyed input digest and is signed, as on
+    ``POST /v1/decisions``; without one it is the unsigned receipt
+    :func:`~openmed.structured.decision.decide` built.
     """
 
     request = DecisionRequest.from_dict(
@@ -945,12 +1004,22 @@ def openmed_decide(
             "media": media,
         }
     )
-    return decide(
+    result = decide(
         request,
         backend=backend or DETERMINISTIC_DECISION_BACKEND,
         policy=access_policy,
         calibration_profiles=calibration_profiles,
-    ).to_dict()
+    )
+    if receipt_signing_keyring is not None:
+        result = result.with_receipt(
+            sign_decision_receipt(
+                result.receipt,
+                issued_at=receipt_issued_at(time.time()),
+                signing_key=receipt_signing_keyring.current().signing_key(),
+                input_text=request.input_text,
+            )
+        )
+    return result.to_dict()
 
 
 def openmed_loaded_models(
@@ -1219,7 +1288,7 @@ def openmed_ground(
             metadata["grounding"] = deepcopy(concept)
             safe_spans[span_index]["metadata"] = metadata
         response = {
-            "schema_version": "openmed.ground.v1",
+            "schema_version": "openmed.ground.v2",
             "status": "completed",
             "spans": safe_spans,
             "grounded_concepts": concepts,
@@ -1227,7 +1296,7 @@ def openmed_ground(
         }
     except Exception as error:
         response = {
-            "schema_version": "openmed.ground.v1",
+            "schema_version": "openmed.ground.v2",
             "status": "failed",
             "spans": safe_spans,
             "grounded_concepts": [],
@@ -1308,7 +1377,7 @@ def openmed_export_fhir(
             bundle_type=bundle_type,
         )
         response = {
-            "schema_version": "openmed.export_fhir.v1",
+            "schema_version": "openmed.export_fhir.v2",
             "status": "completed",
             "spans": safe_spans,
             "bundle": bundle,
@@ -1317,7 +1386,7 @@ def openmed_export_fhir(
         }
     except Exception as error:
         response = {
-            "schema_version": "openmed.export_fhir.v1",
+            "schema_version": "openmed.export_fhir.v2",
             "status": "failed",
             "spans": safe_spans,
             "bundle": {},
@@ -1358,7 +1427,7 @@ def openmed_risk_score(
         )
         detailed["record_count"] = record_count
         response = {
-            "schema_version": "openmed.risk_score.v1",
+            "schema_version": "openmed.risk_score.v2",
             "status": "completed",
             "spans": safe_spans,
             "risk_report": safe_risk_summary(detailed),
@@ -1366,7 +1435,7 @@ def openmed_risk_score(
         }
     except Exception as error:
         response = {
-            "schema_version": "openmed.risk_score.v1",
+            "schema_version": "openmed.risk_score.v2",
             "status": "failed",
             "spans": safe_spans,
             "risk_report": {},
@@ -1391,8 +1460,19 @@ def openmed_clinical_pipeline(
     *,
     runtime_provider: Optional[RuntimeProvider] = None,
     privacy_gateway_provider: Optional[PrivacyGatewayProvider] = None,
+    model_route_table: Optional[RouteTable] = None,
+    model_route_transports: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Execute a validated clinical pipeline with text-free artifact egress."""
+    """Execute a validated clinical pipeline with text-free artifact egress.
+
+    An external stage is resolved through the model router on the ``mcp``
+    surface before any call: ``model_route_table`` (with
+    ``model_route_transports``) takes precedence over an injected
+    ``privacy_gateway_provider``, which takes precedence over
+    ``OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT``. A denied stage fails the
+    pipeline with ``model_route_denied`` and its reason code, keeps the
+    artifacts of the stages that ran, and makes no network call.
+    """
 
     if text is None and spans is None:
         response = plan_clinical_pipeline(stages)
@@ -1402,7 +1482,12 @@ def openmed_clinical_pipeline(
             response = preflight
         else:
             normalized_text = normalize_text(text) if text is not None else None
-            gateway = _clinical_external_stage_gateway(privacy_gateway_provider)
+            gateway = _clinical_external_stage_gateway(
+                privacy_gateway_provider,
+                route_table=model_route_table,
+                route_transports=model_route_transports,
+                runtime_provider=runtime_provider,
+            )
             response = execute_clinical_pipeline(
                 stages,
                 text=normalized_text,
@@ -1461,7 +1546,7 @@ def _clinical_detect_stage(
 
     from openmed.core.labels import normalize_label, policy_label_for
     from openmed.core.schemas import OpenMedSpan, hmac_text_hash
-    from openmed.core.schemas.span import _resolve_hmac_secret
+    from openmed.core.schemas.span import _resolve_hmac_secret, span_text_locator
 
     options = dict(stage_options)
     doc_id = str(options.pop("doc_id", "clinical-pipeline"))
@@ -1488,20 +1573,23 @@ def _clinical_detect_stage(
             continue
         label = str(entity.get("label") or "OTHER")
         canonical_label = normalize_label(label, language)
-        surface = artifact.text[start:end]
+        text_hash = hmac_text_hash(artifact.text[start:end], hash_secret)
         canonical_spans.append(
             OpenMedSpan(
                 doc_id=doc_id,
                 start=start,
                 end=end,
-                text_hash=hmac_text_hash(surface, hash_secret),
+                text_hash=text_hash,
                 entity_type=label,
                 canonical_label=canonical_label,
                 policy_label=policy_label_for(canonical_label, language),
                 score=float(entity.get("confidence") or 0.0),
                 detector=str(response.get("model_name") or "openmed"),
-                evidence={"pipeline_stage": "detect"},
-                metadata={"pipeline_stage": "detect"},
+                evidence=span_text_locator(start, end, text_hash),
+                metadata={
+                    "pipeline_stage": "detect",
+                    "detection": {"pipeline_stage": "detect"},
+                },
             ).to_dict()
         )
     return {
@@ -1680,21 +1768,63 @@ def _clinical_risk_stage(
     )
 
 
+# Model-router task each external-LLM-capable clinical stage resolves with.
+_EXTERNAL_STAGE_TASKS: Mapping[str, str] = {"ground": "code_lookup"}
+
+
 def _clinical_external_stage_gateway(
     gateway_provider: Optional[PrivacyGatewayProvider],
+    *,
+    route_table: Optional[RouteTable] = None,
+    route_transports: Optional[Mapping[str, Any]] = None,
+    runtime_provider: Optional[RuntimeProvider] = None,
 ) -> Callable[[str, Mapping[str, Any]], Mapping[str, Any]]:
-    """Build a fail-closed external stage route over the privacy gateway."""
+    """Build a fail-closed external stage route over the privacy gateway.
+
+    Each call resolves a model-router decision on the ``mcp`` surface for the
+    stage's task before the gateway is built, and raises
+    :class:`~openmed.service.model_router.bindings.ModelRouteDenied` when no
+    route allows the stage. The privacy gateway calls the routed transport
+    only after its outbound tripwire cleared the redacted request, so the
+    decision is resolved with ``tripwire_passed=True``. Route-table providers
+    share the service runtime's circuit breakers and offline setting.
+    """
 
     def route(stage: str, request: Mapping[str, Any]) -> Mapping[str, Any]:
-        from openmed.service.privacy_gateway import (
-            HttpExternalLLMTransport,
-            PrivacyGateway,
+        from openmed.service.model_router.bindings import ModelRouteDenied
+        from openmed.service.model_router.routes import RouteSurface
+        from openmed.service.privacy_gateway import PrivacyGateway
+        from openmed.service.privacy_gateway_routing import (
+            gateway_route_binding,
+            gateway_route_context,
         )
 
+        task = _EXTERNAL_STAGE_TASKS.get(stage)
+        if task is None:
+            raise ConfigurationError(
+                "The requested external clinical stage is unsupported. Route "
+                "only the documented ground stage through the privacy gateway.",
+                details={"supported_stages": ["ground"]},
+            )
+        injected = route_table is None and gateway_provider is not None
+        runtime = _runtime(runtime_provider) if route_table is not None else None
+        binding = gateway_route_binding(
+            surface=RouteSurface.MCP,
+            route_table=route_table,
+            transports=route_transports,
+            injected_transport=gateway_provider if injected else None,
+            resilience=runtime.get_resilience() if runtime is not None else None,
+        )
+        if binding is None:
+            raise ModelRouteDenied("no_route")
+        routed = binding.select(
+            gateway_route_context(RouteSurface.MCP, task, tripwire_passed=True),
+            config=runtime.config if runtime is not None else None,
+        )
         gateway = (
-            gateway_provider()
-            if gateway_provider is not None
-            else PrivacyGateway(transport=HttpExternalLLMTransport.from_env())
+            routed.transport()
+            if injected
+            else PrivacyGateway(transport=routed.guarded_transport())
         )
         result = gateway.complete(json.dumps(dict(request), sort_keys=True))
         response_text = getattr(result, "reidentified_text", None)
@@ -1714,12 +1844,6 @@ def _clinical_external_stage_gateway(
             raise InferenceError(
                 "The privacy gateway stage response was not an object. Retry "
                 "the request or inspect the configured gateway backend."
-            )
-        if stage != "ground":
-            raise ConfigurationError(
-                "The requested external clinical stage is unsupported. Route "
-                "only the documented ground stage through the privacy gateway.",
-                details={"supported_stages": ["ground"]},
             )
         return dict(response)
 
@@ -1788,7 +1912,8 @@ def _prepare_clinical_spans(
                 },
             ) from exc
         safe = span.to_dict()
-        safe["evidence"] = _remove_input_text(safe["evidence"])
+        # Evidence is a list of validated EvidenceRef locators (offsets and
+        # digests only), so only the free-form metadata needs sanitizing.
         safe["metadata"] = _remove_input_text(safe["metadata"])
         validated.append(span)
         safe_spans.append(safe)
@@ -2000,12 +2125,35 @@ def build_mcp_tool_handlers(
     governance_consent_policy: Optional[ConsentReceiptPolicy] = None,
     governance_consent_receipt_provider: Optional[GovernedConsentProvider] = None,
     governance_clock: Optional[Callable[[], datetime]] = None,
+    model_route_table: Optional[RouteTable] = None,
+    model_route_transports: Optional[Mapping[str, Any]] = None,
+    route_table: Optional[RouteTable] = None,
+    decision_provider_id: Optional[str] = None,
+    receipt_signing_keyring: Optional[SigningKeyResolver] = None,
 ) -> dict[str, Callable[..., Dict[str, Any]]]:
     """Return the MCP tool-name -> handler mapping bound to a runtime provider.
 
     Exposed at module level so the tool-schema drift guard can assert this set
     of registered tool names matches the canonical registry specs.
+    ``model_route_table`` and ``model_route_transports`` route the clinical
+    pipeline's external stage through the model router. With a
+    ``route_table``, ``openmed_decide`` resolves a route decision before every
+    backend call (see
+    :mod:`openmed.service.model_router.decision_providers`); the table must
+    declare the decision backend as ``decision_provider_id`` (the backend's
+    ``identity.backend_id`` by default).
     """
+
+    if route_table is not None:
+        from openmed.service.model_router.decision_providers import (
+            routed_service_backend,
+        )
+
+        decision_backend = routed_service_backend(
+            decision_backend or DETERMINISTIC_DECISION_BACKEND,
+            route_table,
+            provider_id=decision_provider_id,
+        )
 
     handlers: dict[str, Callable[..., Dict[str, Any]]] = {
         "openmed_analyze_text": lambda **kwargs: openmed_analyze_text(
@@ -2029,6 +2177,7 @@ def build_mcp_tool_handlers(
             backend=decision_backend,
             access_policy=decision_access_policy,
             calibration_profiles=decision_calibration_profiles,
+            receipt_signing_keyring=receipt_signing_keyring,
         ),
         "openmed_loaded_models": lambda **kwargs: openmed_loaded_models(
             **kwargs,
@@ -2053,6 +2202,8 @@ def build_mcp_tool_handlers(
             lambda **kwargs: openmed_clinical_pipeline(
                 **kwargs,
                 runtime_provider=runtime_provider,
+                model_route_table=model_route_table,
+                model_route_transports=model_route_transports,
             )
         ),
         "openmed_fhir_bundle": lambda **kwargs: openmed_fhir_bundle(**kwargs),
@@ -2136,6 +2287,11 @@ def _register_tools(
     governance_consent_policy: Optional[ConsentReceiptPolicy] = None,
     governance_consent_receipt_provider: Optional[GovernedConsentProvider] = None,
     governance_clock: Optional[Callable[[], datetime]] = None,
+    model_route_table: Optional[RouteTable] = None,
+    model_route_transports: Optional[Mapping[str, Any]] = None,
+    route_table: Optional[RouteTable] = None,
+    decision_provider_id: Optional[str] = None,
+    receipt_signing_keyring: Optional[SigningKeyResolver] = None,
 ) -> None:
     governed_policy = (
         governance_consent_policy
@@ -2154,6 +2310,11 @@ def _register_tools(
         governance_consent_policy=governed_policy,
         governance_consent_receipt_provider=governance_consent_receipt_provider,
         governance_clock=governance_clock,
+        model_route_table=model_route_table,
+        model_route_transports=model_route_transports,
+        route_table=route_table,
+        decision_provider_id=decision_provider_id,
+        receipt_signing_keyring=receipt_signing_keyring,
     )
     for spec in TOOL_REGISTRY.latest_specs():
         registered_spec = (
@@ -2305,9 +2466,6 @@ def _register_prompts(server: Any) -> None:
         )
 
 
-@_deprecation.deprecated_parameter(
-    "auth_config", since="4.3", remove_in="5.0", replacement="authorization_config"
-)
 def create_mcp_server(
     *,
     runtime_provider: Optional[RuntimeProvider] = None,
@@ -2315,7 +2473,6 @@ def create_mcp_server(
     port: Optional[int] = None,
     streamable_http_path: str = "/mcp",
     authorization_config: Optional[MCPAuthorizationConfig] = None,
-    auth_config: Optional[MCPAuthorizationConfig] = None,
     token_verifier: Any = None,
     auth_server_provider: Any = None,
     injection_guard_mode: Optional[str] = None,
@@ -2339,8 +2496,34 @@ def create_mcp_server(
     governance_consent_policy: Optional[ConsentReceiptPolicy] = None,
     governance_consent_receipt_provider: Optional[GovernedConsentProvider] = None,
     governance_clock: Optional[Callable[[], datetime]] = None,
+    model_route_table: Optional[RouteTable] = None,
+    model_route_transports: Optional[Mapping[str, Any]] = None,
+    route_table: Optional[RouteTable] = None,
+    decision_provider_id: Optional[str] = None,
+    receipt_signing_keyring: Optional[SigningKeyResolver] = None,
 ) -> Any:
-    """Create a FastMCP server exposing OpenMed tools, resources, and prompts."""
+    """Create a FastMCP server exposing OpenMed tools, resources, and prompts.
+
+    ``model_route_table`` and ``model_route_transports`` route the clinical
+    pipeline's external stage through the model router on the ``mcp``
+    surface; without them the legacy privacy-gateway endpoint variable, if
+    set, is the only route.
+
+    A ``route_table`` routes every ``openmed_decide`` backend call first; the
+    table declares the decision backend as ``decision_provider_id``. Without
+    one, decisions behave as before.
+
+    ``receipt_signing_keyring`` (see :mod:`openmed.service.signing_keys`)
+    signs the policy receipt of every ``openmed_decide`` result; without it
+    the receipts are unsigned.
+
+    The server handles PHI, so its network transports are local only:
+    ``run(transport="streamable-http")`` and ``run(transport="sse")`` raise
+    :class:`~openmed.core.errors.ConfigurationError` before binding unless
+    ``host`` is ``localhost``, an address in ``127.0.0.0/8`` or ``::1``. Stdio
+    opens no listener and ignores ``host``. When ``port`` is not given,
+    ``OPENMED_MCP_PORT`` must be unset or an integer from 1 to 65535.
+    """
     if consent_policy is not None and consent_verifier is not None:
         raise ConfigurationError(
             "Provide consent_policy or consent_verifier, not both. Remove one "
@@ -2361,12 +2544,7 @@ def create_mcp_server(
             policy_version=consent_policy_version,
             require_receipt=consent_require_receipt,
         )
-    if authorization_config is not None and auth_config is not None:
-        raise ConfigurationError(
-            "Specify one MCP authorization configuration. Remove either "
-            "authorization_config or the legacy auth_config alias."
-        )
-    gateway_config = authorization_config or auth_config
+    gateway_config = authorization_config
     if gateway_config is None:
         gateway_config = MCPAuthorizationConfig.from_env()
     if not isinstance(gateway_config, MCPAuthorizationConfig):
@@ -2416,7 +2594,7 @@ def create_mcp_server(
         "instructions": MCP_INSTRUCTIONS,
         "website_url": "https://openmed.life/docs/",
         "host": host or os.getenv("OPENMED_MCP_HOST", "127.0.0.1"),
-        "port": port or _safe_int_env("OPENMED_MCP_PORT", 8081),
+        "port": port or _port_from_env(),
         "streamable_http_path": streamable_http_path,
         "stateless_http": True,
         "json_response": True,
@@ -2459,6 +2637,11 @@ def create_mcp_server(
         governance_consent_policy=governance_consent_policy,
         governance_consent_receipt_provider=governance_consent_receipt_provider,
         governance_clock=governance_clock,
+        model_route_table=model_route_table,
+        model_route_transports=model_route_transports,
+        route_table=route_table,
+        decision_provider_id=decision_provider_id,
+        receipt_signing_keyring=receipt_signing_keyring,
     )
     _register_resources(server, runtime_provider)
     _register_prompts(server)
@@ -2469,20 +2652,22 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run the OpenMed MCP server.")
     parser.add_argument(
         "--transport",
-        choices=("stdio", "streamable-http", "http"),
+        metavar="{stdio,streamable-http,http}",
         default=os.getenv("OPENMED_MCP_TRANSPORT", "stdio"),
         help="MCP transport. Defaults to stdio.",
     )
     parser.add_argument(
         "--host",
         default=os.getenv("OPENMED_MCP_HOST", "127.0.0.1"),
-        help="Host for streamable HTTP transport.",
+        help=(
+            "Loopback host for streamable HTTP transport "
+            f"({_LOCAL_BIND_HOSTS}). Any other host is refused."
+        ),
     )
     parser.add_argument(
         "--port",
-        type=int,
-        default=_safe_int_env("OPENMED_MCP_PORT", 8081),
-        help="Port for streamable HTTP transport.",
+        default=None,
+        help=f"Port for streamable HTTP transport. Defaults to {_DEFAULT_PORT}.",
     )
     parser.add_argument(
         "--streamable-http-path",
@@ -2493,6 +2678,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--version",
         action="store_true",
         help="Print the OpenMed package version and exit.",
+    )
+    parser.add_argument(
+        "--list-tools",
+        action="store_true",
+        help="Print the registered tools and exit without starting a server.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="With --list-tools, print the tools as JSON.",
     )
     return parser
 
@@ -2505,13 +2700,49 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(openmed.__version__)
         return 0
 
+    if args.list_tools:
+        specs = TOOL_REGISTRY.latest_specs()
+        if args.json:
+            tools = [
+                {"name": spec.name, "version": spec.version, **spec.annotations()}
+                for spec in specs
+            ]
+            print(json.dumps(tools, indent=2))
+        else:
+            for spec in specs:
+                print(spec.name, spec.version, spec.title, spec.annotations())
+        return 0
+
+    if args.transport not in ("stdio", "streamable-http", "http"):
+        parser.error("invalid --transport / OPENMED_MCP_TRANSPORT")
+
+    try:
+        port = int(args.port) if args.port is not None else _port_from_env()
+    except ConfigurationError as error:
+        parser.error(str(error))
+    except ValueError:
+        port = 0
+    if not 1 <= port <= 65535:
+        parser.error("invalid --port / OPENMED_MCP_PORT: use 1 to 65535")
+    if not args.streamable_http_path.startswith("/"):
+        parser.error(
+            "invalid --streamable-http-path / OPENMED_MCP_PATH: must start with '/'"
+        )
+
     transport = args.transport
     if transport == "http":
         transport = "streamable-http"
 
+    try:
+        # Refuse a non-local listener before any server or socket exists.
+        if transport != "stdio":
+            _require_loopback_bind(args.host)
+    except ConfigurationError as error:
+        parser.error(str(error))
+
     server = create_mcp_server(
         host=args.host,
-        port=args.port,
+        port=port,
         streamable_http_path=args.streamable_http_path,
     )
     server.run(transport=transport)

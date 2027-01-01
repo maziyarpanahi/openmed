@@ -9,7 +9,7 @@ description = "Local-first example recognizer and exporter for the OpenMed plugi
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
-dependencies = ["openmed>=2.0.0"]
+dependencies = ["openmed>=4.3.0"]
 
 [project.optional-dependencies]
 test = ["pytest>=7"]

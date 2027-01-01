@@ -66,7 +66,6 @@ from openmed.structured.decision_interop import (
     openai_decisions_response_schema,
     to_openai_decisions_response,
 )
-from openmed.utils import deprecation as _deprecation
 from openmed.utils.validation import validate_model_name
 
 from .admission import AUTH_SCOPE_KEY, AdmissionRejected, AdmissionTicket, HttpAdmission
@@ -95,8 +94,11 @@ from .bulk_data import (
     BulkStoragePolicy,
     FHIRBulkJobConfig,
     FHIRBulkJobManager,
-    bulk_job_bounds_from_env,
+    bulk_job_bounds_from_settings,
 )
+
+# Preserve 4.3 import paths while the service reads validated settings.
+from .bulk_data import bulk_job_bounds_from_env as bulk_job_bounds_from_env
 from .coalesce import RequestCoalescer, coalescing_key
 from .compatibility import (
     CURRENT_CONTRACT,
@@ -143,8 +145,9 @@ from .jobs import (
     JobDigestPolicy,
     JobStoreSchemaError,
     job_response_payload,
-    parse_jobs_store_path,
+    jobs_store_path_from_settings,
 )
+from .jobs import parse_jobs_store_path as parse_jobs_store_path
 from .journey_access import (
     JourneyAccessContextProvider,
     JourneyAccessGate,
@@ -160,10 +163,9 @@ from .journey_resources import (
 from .limits import get_max_text_length
 from .logging import (
     CorrelationIdMiddleware,
-    _service_log_config_from_env,
     current_request_id,
     request_scope_path,
-    service_log_config_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
+    service_log_config_from_settings,
     set_access_log_brief,
     set_access_log_grounding,
     set_access_log_model_name,
@@ -171,8 +173,12 @@ from .logging import (
 from .metrics import (
     PROMETHEUS_CONTENT_TYPE,
     PrometheusMetricsRegistry,
-    metrics_enabled_from_env,
+    metrics_enabled_from_settings,
 )
+from .metrics import metrics_enabled_from_env as metrics_enabled_from_env
+from .model_router.bindings import RoutedTransport
+from .model_router.evidence import with_route_section
+from .model_router.routes import RouteSurface, request_task
 from .mtls import ServiceMTLS, parse_service_mtls_config
 from .openhim_mediator import (
     OPENHIM_HEARTBEAT_PATH,
@@ -187,7 +193,7 @@ from .openhim_mediator import (
 )
 from .operational import OperationalCategory, OperationalEvent, OperationalState
 from .privacy_gateway import (
-    HttpExternalLLMTransport,
+    HttpExternalLLMTransport,  # noqa: F401 - 4.x import path, kept public
     InMemoryReidentificationStore,
     PrivacyGateway,
     PrivacyGatewayAuditTrail,
@@ -195,16 +201,24 @@ from .privacy_gateway import (
     PrivacyGatewayError,
     PrivacyGatewayPolicy,
     PrivacyTransportError,
+    coerce_request_id,
 )
+from .privacy_gateway_routing import GATEWAY_TASK, resolve_privacy_gateway_route
 from .receipts import (
+    RECEIPT_EVENT_TYPE,
     RECEIPT_MEMBER,
     RECEIPT_PREFERENCE,
     RECEIPT_QUERY_PARAMETER,
-    decision_receipt,
+    complete_receipt,
     deidentification_receipt,
     prefers_receipt,
     receipt_issued_at,
     receipt_signing_keyring_from_env,
+    sign_decision_receipt,
+)
+from .receipts import (
+    # Keep the 4.3 import path available for existing service clients.
+    decision_receipt as decision_receipt,
 )
 from .replica_state import (
     ASYNC_JOBS,
@@ -223,11 +237,9 @@ from .request_limits import (
     REQUEST_BODY_TIMEOUT,
     REQUEST_SIZE_INVALID,
     BoundedRequestBodyMiddleware,
-    _request_body_read_limits_from_env,
-    _request_limits_from_env,
     connection_rejection_count,
-    request_body_read_limits_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
-    request_limits_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
+    request_body_read_limits_from_settings,
+    request_limits_from_settings,
 )
 from .request_signing import install_request_signing
 from .resilience import CircuitBreakerOpenError, circuit_breaker_details
@@ -273,6 +285,7 @@ from .security_profile import (
     evaluate_service_security_profile,
     log_security_profile_report,
 )
+from .settings import ServiceSettings
 from .signing_keys import SigningKey, SigningKeyError, SigningKeyResolver
 from .smart_backend import (
     SMARTBackendConfig,
@@ -280,6 +293,7 @@ from .smart_backend import (
     authorize_smart_backend_config,
 )
 from .streaming import (
+    NDJSON_MEDIA_TYPE,
     STREAM_ROUTE_PATHS,
     NDJSONStreamControls,
     PIIDeidentifyStreamRequest,
@@ -296,10 +310,9 @@ from .throttle import (
 )
 from .tracing import (
     OpenTelemetryMiddleware,
-    _service_tracing_from_env,
     operational_trace_attributes,
     result_summary_attributes,
-    service_tracing_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
+    service_tracing_from_settings,
     set_current_span_attributes,
     trace_service_stage,
 )
@@ -380,81 +393,65 @@ _IDEMPOTENT_JOB_RESPONSES: Dict[int | str, Dict[str, Any]] = {
     },
 }
 _DECISION_PATH = "/v1/decisions"
-# Timestamp of the public P5 migration announcement in issue 5263.
-_RECEIPT_DEPRECATION = "@1794069192"
-_RECEIPT_MIGRATION_LINK = (
-    '<https://openmed.life/docs/migration/#policy-receipts>; rel="deprecation"'
-)
-_RECEIPT_NOTICE_HEADERS = {
-    "Deprecation": {
-        "description": (
-            "Announcement date for the legacy receipt-free representation. "
-            "Sent only when the request did not opt in to a receipt."
-        ),
-        "schema": {"type": "string"},
-        "example": _RECEIPT_DEPRECATION,
-    },
-    "Link": {
-        "description": (
-            "Migration guide for the receipt-free representation. Sent only "
-            "when the request did not opt in to a receipt."
-        ),
-        "schema": {"type": "string"},
-        "example": _RECEIPT_MIGRATION_LINK,
-    },
+_DECISION_RECEIPT_HEADERS = {
     "Preference-Applied": {
         "description": (
-            "`return=receipt` when the request sent `Prefer: return=receipt` "
-            "and the response carries a `receipt` member."
+            "`return=receipt` when the request sent `Prefer: return=receipt`. "
+            "Every decision response carries a `receipt` member, so the "
+            "preference is always honoured."
         ),
         "schema": {"type": "string"},
         "example": RECEIPT_PREFERENCE,
     },
-    "Vary": {
-        "description": "Always includes `Prefer`: the body depends on it.",
+}
+_DEIDENTIFY_RECEIPT_HEADERS = {
+    "Preference-Applied": {
+        "description": (
+            "`return=receipt` when the request sent `Prefer: return=receipt`. "
+            "Every response carries a `receipt` member; the preference is "
+            "accepted for 4.3 clients and changes nothing."
+        ),
         "schema": {"type": "string"},
-        "example": "Prefer",
+        "example": RECEIPT_PREFERENCE,
     },
 }
-_RECEIPT_REQUEST_DESCRIPTION = (
-    "Opt in to the OpenMed 5.0 response shape: add a `receipt` member holding a "
-    "policy receipt. Equivalent to the request header `Prefer: return=receipt`."
+_DEIDENTIFY_RECEIPT_QUERY_DESCRIPTION = (
+    "Accepted for 4.3 clients and ignored: every de-identification response "
+    "carries a `receipt` member."
 )
 
 
-def _response_receipt_requested(
+def _deidentify_receipt_preference(
     request: Request,
     response: Response,
     include_receipt: bool = Query(
         False,
         alias=RECEIPT_QUERY_PARAMETER,
-        description=_RECEIPT_REQUEST_DESCRIPTION,
+        description=_DEIDENTIFY_RECEIPT_QUERY_DESCRIPTION,
+        deprecated=True,
     ),
-) -> bool:
-    """Resolve the receipt opt-in and set the matching response headers.
+) -> None:
+    """Accept the 4.3 receipt opt-in on the de-identification routes.
 
-    A request opts in with ``Prefer: return=receipt`` or
-    ``include_receipt=true``. Other successful responses keep the 4.x body and
-    announce the receipt-free representation with ``Deprecation`` and
-    ``Link``. Every response varies on ``Prefer``.
+    Every de-identification response carries a receipt, so
+    ``Prefer: return=receipt`` and ``include_receipt=true`` change nothing. An
+    explicit preference is still acknowledged with ``Preference-Applied``.
     """
-    preferred = prefers_receipt(request.headers.getlist("prefer"))
-    response.headers.append("Vary", "Prefer")
-    if preferred:
+    del include_receipt
+    if prefers_receipt(request.headers.getlist("prefer")):
         response.headers["Preference-Applied"] = RECEIPT_PREFERENCE
-    if preferred or include_receipt:
-        return True
-    response.headers["Deprecation"] = _RECEIPT_DEPRECATION
-    response.headers.append("Link", _RECEIPT_MIGRATION_LINK)
-    return False
 
 
 def _with_deidentification_receipt(
-    app_state: Any,
+    signing_key: Optional[SigningKey],
     payload: Any,
     body: Mapping[str, Any],
 ) -> Dict[str, Any]:
-    """Return a copy of a de-identification body with its policy receipt."""
+    """Return a copy of a de-identification body with its policy receipt.
+
+    The library result receipt in the body is re-keyed with the service
+    receipt key and the response time.
+    """
     from openmed.core.policy import canonical_policy_name
 
     method = body.get("method")
@@ -464,43 +461,141 @@ def _with_deidentification_receipt(
         method=method if isinstance(method, str) else str(payload.method),
         policy=canonical_policy_name(payload.policy) if payload.policy else None,
         issued_at=receipt_issued_at(time.time()),
-        signing_key=_receipt_signing_key(app_state),
+        signing_key=signing_key,
     )
     # The body may be shared with coalesced requests and the shadow
     # comparison, so it is copied rather than changed in place.
     return {**body, RECEIPT_MEMBER: receipt.to_dict()}
 
 
-def _with_decision_receipt(
+def _signed_decision(
     app_state: Any,
-    body: Mapping[str, Any],
-) -> Dict[str, Any]:
-    """Return a copy of a decision body with its policy receipt."""
-    receipt = decision_receipt(
-        body,
-        issued_at=receipt_issued_at(time.time()),
-        signing_key=_receipt_signing_key(app_state),
+    decision_request: CoreDecisionRequest,
+    result: DecisionResult,
+) -> DecisionResult:
+    """Return ``result`` with its receipt dated and, with a key, signed.
+
+    A signed receipt also gains a keyed digest of the request input.
+    """
+
+    return result.with_receipt(
+        sign_decision_receipt(
+            result.receipt,
+            issued_at=receipt_issued_at(time.time()),
+            signing_key=_receipt_signing_key(app_state),
+            input_text=decision_request.input_text,
+        )
     )
-    return {**body, RECEIPT_MEMBER: receipt.to_dict()}
+
+
+def _set_decision_receipt_headers(request: Request, response: Response) -> None:
+    """Acknowledge a 4.3 ``Prefer: return=receipt`` opt-in."""
+
+    if prefers_receipt(request.headers.getlist("prefer")):
+        response.headers["Preference-Applied"] = RECEIPT_PREFERENCE
 
 
 def _deidentify_response_schema() -> Dict[str, Any]:
-    """OpenAPI schema of the de-identification body and its optional receipt."""
+    """OpenAPI schema of the de-identification body and its receipt."""
     return {
         "type": "object",
         "description": (
-            "De-identification result. The `receipt` member is present only "
-            "when the request opted in with `Prefer: return=receipt` or "
-            "`include_receipt=true`; it becomes part of every response in 5.0."
+            "De-identification result with its value-free policy receipt in `receipt`."
         ),
         "properties": {
-            RECEIPT_MEMBER: _policy_receipt_schema_ref(),
+            RECEIPT_MEMBER: _policy_receipt_schema_ref(
+                description=(
+                    "Policy receipt (platform contract item P1) for this "
+                    "de-identification: policy, method, model, detectors and "
+                    "span counts by canonical label, never text. Signed with "
+                    "HMAC-SHA256 when the service has a receipt signing key; "
+                    "otherwise `signature` is null."
+                )
+            ),
+        },
+        "required": [RECEIPT_MEMBER],
+        "additionalProperties": True,
+    }
+
+
+#: OpenAPI component names of the canonical span and its evidence locators.
+SPAN_SCHEMA_COMPONENT = "OpenMedSpan"
+EVIDENCE_REF_SCHEMA_COMPONENT = "EvidenceRef"
+
+
+def _span_schema_components() -> Dict[str, Dict[str, Any]]:
+    """OpenAPI components for the canonical span and its ``EvidenceRef`` items.
+
+    Both come from the bundled JSON Schemas. The span's ``evidence`` items
+    reference the ``EvidenceRef`` component instead of the schema's local
+    ``$defs`` copy, so REST clients see one locator type.
+    """
+    from openmed.core.schemas.span import load_schema
+
+    evidence_ref = load_schema("evidence_ref")
+    span = load_schema("span")
+    span.pop("$defs", None)
+    for schema in (evidence_ref, span):
+        for keyword in ("$id", "$schema", "schema_version"):
+            schema.pop(keyword, None)
+    span["properties"]["evidence"]["items"] = {
+        "$ref": f"#/components/schemas/{EVIDENCE_REF_SCHEMA_COMPONENT}"
+    }
+    return {
+        SPAN_SCHEMA_COMPONENT: span,
+        EVIDENCE_REF_SCHEMA_COMPONENT: evidence_ref,
+    }
+
+
+def _deidentify_stream_event_schema() -> Dict[str, Any]:
+    """OpenAPI schema of one NDJSON event of the streaming de-identifier."""
+    return {
+        "type": "object",
+        "description": (
+            "One NDJSON line. `chunk` events carry redacted text; the `final` "
+            "event carries the audit record and the canonical spans, whose "
+            "`evidence` is a list of `EvidenceRef` locators (offsets and "
+            "digests, never text). A `receipt` event follows the `final` event "
+            "or an in-band `error`. Cancelled streams have no receipt."
+        ),
+        "required": ["type"],
+        "properties": {
+            "type": {
+                "type": "string",
+                "enum": ["chunk", "final", "error", RECEIPT_EVENT_TYPE],
+            },
+            RECEIPT_MEMBER: _policy_receipt_schema_ref(
+                "Policy receipt on the terminal receipt event."
+            ),
+            "index": {"type": "integer", "minimum": 0},
+            "redacted_text": {"type": "string"},
+            "audit": {"type": "object"},
+            "spans": {
+                "type": "array",
+                "items": {"$ref": f"#/components/schemas/{SPAN_SCHEMA_COMPONENT}"},
+            },
+            "mapping": {"type": "object"},
+            "error": {"type": "object"},
         },
         "additionalProperties": True,
     }
 
 
-def _policy_receipt_schema_ref() -> Dict[str, Any]:
+def _install_span_schema_components(app: FastAPI) -> None:
+    """Add the span and ``EvidenceRef`` components to the OpenAPI document."""
+    previous_openapi = app.openapi
+
+    def openapi() -> Dict[str, Any]:
+        spec = previous_openapi()
+        spec.setdefault("components", {}).setdefault("schemas", {}).update(
+            _span_schema_components()
+        )
+        return spec
+
+    app.openapi = openapi  # type: ignore[method-assign]
+
+
+def _policy_receipt_schema_ref(description: Optional[str] = None) -> Dict[str, Any]:
     """Inline the bundled policy receipt schema for the OpenAPI document."""
     from openmed.core.schemas.span import load_schema
 
@@ -520,7 +615,7 @@ def _policy_receipt_schema_ref() -> Dict[str, Any]:
         return node
 
     schema = inline(schema)
-    schema["description"] = (
+    schema["description"] = description or (
         "Policy receipt (platform contract item P1), present only when the "
         "request opted in. Signed with HMAC-SHA256 when the service has a "
         "receipt signing key; otherwise `signature` is null."
@@ -528,10 +623,24 @@ def _policy_receipt_schema_ref() -> Dict[str, Any]:
     return schema
 
 
-def _with_optional_receipt(schema: Mapping[str, Any]) -> Dict[str, Any]:
-    """Return ``schema`` with the optional opt-in ``receipt`` member."""
+def _with_required_receipt(
+    schema: Mapping[str, Any],
+    *,
+    description: str = (
+        "Policy receipt (platform contract item P1) of the decision. Signed "
+        "with HMAC-SHA256 when the service has a receipt signing key; "
+        "otherwise `signature` is null."
+    ),
+) -> Dict[str, Any]:
+    """Return ``schema`` with a required ``receipt`` member."""
     document = copy.deepcopy(dict(schema))
-    document.setdefault("properties", {})[RECEIPT_MEMBER] = _policy_receipt_schema_ref()
+    receipt = _policy_receipt_schema_ref()
+    receipt["description"] = description
+    document.setdefault("properties", {})[RECEIPT_MEMBER] = receipt
+    required = list(document.get("required", []))
+    if RECEIPT_MEMBER not in required:
+        required.append(RECEIPT_MEMBER)
+    document["required"] = required
     return document
 
 
@@ -551,7 +660,6 @@ def _receipt_signing_key(app_state: Any) -> Optional[SigningKey]:
 
 
 _MULTIMODAL_PREFLIGHT_PATH = "/experimental/multimodal/preflight"
-_MULTIMODAL_PREFLIGHT_ENV = "OPENMED_SERVICE_EXPERIMENTAL_MULTIMODAL_PREFLIGHT"
 _MANIFEST_HEADER = "X-OpenMed-Manifest"
 _MAX_MANIFEST_HEADER_BYTES = 8192
 _SYSTEM_ONE_PATH = "/v1/systemone"
@@ -635,6 +743,30 @@ async def _negotiate_decision_body(request: Request) -> None:
         raise _DecisionShapeRefused(exc.reason_code) from None
 
 
+def _service_decision_backend(state: Any) -> Any:
+    """Return the configured decision backend, routed when a table is set.
+
+    Without ``state.route_table`` the backend is used as configured. With one,
+    every call resolves a route decision first (surface ``decisions``, task
+    ``classify``) and a denial becomes a typed ``failure`` with the code
+    ``decision_route_denied`` before the backend is contacted.
+    """
+
+    backend = getattr(state, "decision_backend", DETERMINISTIC_DECISION_BACKEND)
+    table = getattr(state, "route_table", None)
+    if table is None:
+        return backend
+    from openmed.service.model_router.decision_providers import (
+        routed_service_backend,
+    )
+
+    return routed_service_backend(
+        backend,
+        table,
+        provider_id=getattr(state, "decision_provider_id", None),
+    )
+
+
 def _decide_with_service_state(
     state: Any,
     decision_request: CoreDecisionRequest,
@@ -643,7 +775,7 @@ def _decide_with_service_state(
 
     return decide(
         decision_request,
-        backend=getattr(state, "decision_backend", DETERMINISTIC_DECISION_BACKEND),
+        backend=_service_decision_backend(state),
         policy=getattr(state, "decision_access_policy", DecisionAccessPolicy()),
         calibration_profiles=getattr(state, "decision_calibration_profiles", None),
     )
@@ -683,11 +815,15 @@ async def _openai_compatible_decision(
         request.app.state,
         decision_request,
     )
-    return to_openai_decisions_response(
-        decision_request,
-        result,
-        include_openmed=True,
-    )
+    signed = _signed_decision(request.app.state, decision_request, result)
+    return {
+        **to_openai_decisions_response(
+            decision_request,
+            signed,
+            include_openmed=True,
+        ),
+        RECEIPT_MEMBER: signed.receipt.to_dict(),
+    }
 
 
 def _result_to_dict(result: Any) -> Dict[str, Any]:
@@ -988,8 +1124,9 @@ def _attach_runtime(app: FastAPI, runtime: ServiceRuntime) -> None:
         if existing_job_queue is not None:
             existing_job_queue.shutdown()
         try:
-            app.state.job_queue = DeidentifyJobQueue.from_env(
+            app.state.job_queue = DeidentifyJobQueue.from_settings(
                 runtime,
+                _app_settings(app),
                 key_provider=getattr(app.state, "job_payload_key_provider", None),
                 digests=getattr(app.state, "job_digests", None),
             )
@@ -1041,11 +1178,21 @@ def _get_service_runtime(request: Request) -> ServiceRuntime:
     """Return the initialized service runtime."""
     runtime = getattr(request.app.state, "runtime", None)
     if runtime is None:
-        runtime = ServiceRuntime.from_env(
-            metrics=getattr(request.app.state, "metrics", None)
+        runtime = ServiceRuntime.from_settings(
+            _app_settings(request.app),
+            metrics=getattr(request.app.state, "metrics", None),
         )
         _attach_runtime(request.app, runtime)
     return runtime
+
+
+def _app_settings(app: FastAPI) -> ServiceSettings:
+    """Return the settings the app was created with."""
+    settings = getattr(app.state, "settings", None)
+    if settings is None:
+        settings = ServiceSettings.load()
+        app.state.settings = settings
+    return settings
 
 
 def _replica_state_policy(app: FastAPI) -> ReplicaStatePolicy:
@@ -1074,10 +1221,14 @@ def replica_state_report(app: FastAPI) -> ReplicaStateReport:
     """
     runtime = getattr(app.state, "runtime", None)
     throttle = (
-        runtime.throttle if runtime is not None else parse_service_throttle_config()
+        runtime.throttle
+        if runtime is not None
+        else parse_service_throttle_config(_app_settings(app))
     )
     coalescing = (
-        runtime.coalescing if runtime is not None else parse_service_coalescing_config()
+        runtime.coalescing
+        if runtime is not None
+        else parse_service_coalescing_config(_app_settings(app))
     )
     auth = getattr(app.state, "auth", None)
     auth_config = getattr(auth, "config", None)
@@ -1244,8 +1395,9 @@ def _get_job_queue(request: Request) -> DeidentifyJobQueue:
     queue = getattr(request.app.state, "job_queue", None)
     if queue is None:
         runtime = _get_service_runtime(request)
-        queue = DeidentifyJobQueue.from_env(
+        queue = DeidentifyJobQueue.from_settings(
             runtime,
+            _app_settings(request.app),
             key_provider=getattr(request.app.state, "job_payload_key_provider", None),
             digests=getattr(request.app.state, "job_digests", None),
         )
@@ -1360,9 +1512,7 @@ def _create_compatibility_gate(
             # Async jobs are off on this replica, so no job store is shared.
             return SchemaObservation.absent()
         # No queue yet, for example because the store was refused on open.
-        return job_store_observation(
-            parse_jobs_store_path(os.getenv(SERVICE_JOBS_STORE_ENV_VAR))
-        )
+        return job_store_observation(jobs_store_path_from_settings(_app_settings(app)))
 
     return CompatibilityGate(
         local_descriptor(runtime),
@@ -1636,6 +1786,7 @@ def _security_profile_invalid_response(
 
 def create_app(
     *,
+    settings: Optional[ServiceSettings] = None,
     max_request_body_bytes: Optional[int] = None,
     experimental_multimodal_preflight: Optional[bool] = None,
     workflow_service: Optional[WorkflowGovernanceService] = None,
@@ -1648,6 +1799,9 @@ def create_app(
     """Create the REST app, optionally enabling single-asset preflight.
 
     Args:
+        settings: Validated service settings. When omitted, load them once
+            with :meth:`ServiceSettings.load`, which reads the environment,
+            the optional settings file and mounted secret files.
         max_request_body_bytes: Override the route-specific body ceiling.
         experimental_multimodal_preflight: Explicit experimental opt-in. When
             omitted, read OPENMED_SERVICE_EXPERIMENTAL_MULTIMODAL_PREFLIGHT;
@@ -1670,30 +1824,30 @@ def create_app(
 
     Returns:
         Configured application, without starting its lifespan or an effect executor.
+
+    Raises:
+        ServiceSettingsError: If a service setting is unknown, invalid or in
+            conflict with another one. The error names settings and reason
+            codes only.
     """
 
+    if settings is None:
+        settings = ServiceSettings.load()
+
     if experimental_multimodal_preflight is None:
-        flag = os.getenv(_MULTIMODAL_PREFLIGHT_ENV, "0").strip().lower()
-        if flag not in {"", "0", "false", "1", "true"}:
-            raise ValueError("Experimental multimodal preflight flag is invalid")
-        experimental_multimodal_preflight = flag in {"1", "true"}
+        experimental_multimodal_preflight = (
+            settings.app.experimental_multimodal_preflight
+        )
 
     openhim_settings = OpenHIMMediatorSettings.from_env()
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI):
-        import logging
-
-        from openmed.core.settings_registry import service_setting_findings
-
-        for finding in service_setting_findings(os.environ):
-            logging.getLogger(__name__).warning(
-                "Service setting %s: %s", finding["name"], finding["code"]
-            )
         validate_route_policies(fastapi_app)
         validate_egress_configuration()
-        runtime = ServiceRuntime.from_env(
-            metrics=getattr(fastapi_app.state, "metrics", None)
+        runtime = ServiceRuntime.from_settings(
+            fastapi_app.state.settings,
+            metrics=getattr(fastapi_app.state, "metrics", None),
         )
         _attach_runtime(fastapi_app, runtime)
         fastapi_app.state.compatibility = _create_compatibility_gate(
@@ -1749,7 +1903,7 @@ def create_app(
                 mtls.stop_reload_watcher()
             fastapi_app.state.drain_report = await coordinator.drain()
 
-    api_docs = parse_api_docs_config()
+    api_docs = parse_api_docs_config(settings)
     app = FastAPI(
         title="OpenMed REST API",
         version=openmed.__version__,
@@ -1759,12 +1913,13 @@ def create_app(
         docs_url=api_docs.docs_url,
         redoc_url=api_docs.redoc_url,
     )
-    security_config = parse_service_security_config()
+    app.state.settings = settings
+    security_config = parse_service_security_config(settings)
     app.state.security = security_config
     app.state.job_payload_key_provider = job_payload_key_provider
-    app.state.bulk_storage = BulkStoragePolicy.from_env()
-    app.state.bulk_job_bounds = bulk_job_bounds_from_env()
-    auth_config = parse_service_auth_config()
+    app.state.bulk_storage = BulkStoragePolicy.from_settings(settings)
+    app.state.bulk_job_bounds = bulk_job_bounds_from_settings(settings)
+    auth_config = parse_service_auth_config(settings)
     if api_docs.public:
         auth_config = replace(
             auth_config,
@@ -1772,18 +1927,20 @@ def create_app(
         )
     app.state.auth = ServiceAuth(auth_config, error_response=_error_response)
     app.state.mtls = ServiceMTLS(
-        parse_service_mtls_config(),
+        parse_service_mtls_config(settings),
         error_response=_error_response,
     )
     app.state.job_ownership = JobOwnershipPolicy.from_env(
         authentication_enabled=app.state.auth.enabled or app.state.mtls.enabled
     )
     # One deployment key serves owner, span, document and webhook URL digests.
-    app.state.job_digests = JobDigestPolicy.from_env(key=app.state.job_ownership.key)
-    app.state.metrics = (
-        PrometheusMetricsRegistry() if metrics_enabled_from_env() else None
+    app.state.job_digests = JobDigestPolicy.from_settings(
+        settings, key=app.state.job_ownership.key
     )
-    app.state.tracing = _service_tracing_from_env()
+    app.state.metrics = (
+        PrometheusMetricsRegistry() if metrics_enabled_from_settings(settings) else None
+    )
+    app.state.tracing = service_tracing_from_settings(settings)
     install_response_headers(app)
     app.state.openhim_settings = openhim_settings
     app.state.openhim_deidentifier = None
@@ -1792,12 +1949,12 @@ def create_app(
     app.state.journey_access = JourneyAccessGate.from_env(
         provider=journey_access_context_provider
     )
-    app.state.operational_limits = _request_limits_from_env()
-    app.state.request_body_read_limits = _request_body_read_limits_from_env()
+    app.state.operational_limits = request_limits_from_settings(settings)
+    app.state.request_body_read_limits = request_body_read_limits_from_settings(
+        settings
+    )
     app.state.replica_state = ReplicaStatePolicy.from_env()
-    app.state.system_one_enabled = os.getenv(
-        "OPENMED_SERVICE_SYSTEM_ONE", ""
-    ).strip().lower() in {"true", "1", "yes"}
+    app.state.system_one_enabled = settings.app.system_one
     app.state.system_one_audit_key = os.urandom(32)
     app.state.receipt_signing = (
         receipt_signing_keyring
@@ -1805,6 +1962,9 @@ def create_app(
         else receipt_signing_keyring_from_env()
     )
     app.state.decision_backend = DETERMINISTIC_DECISION_BACKEND
+    # Optional model route table; when set, decision calls are routed first.
+    app.state.route_table = None
+    app.state.decision_provider_id = None
     app.state.decision_access_policy = DecisionAccessPolicy()
     app.state.decision_calibration_profiles = None
 
@@ -1890,6 +2050,15 @@ def create_app(
             request.scope["openmed.preflight_reason_codes"] = reasons
             return Response(content=report.to_json(), media_type="application/json")
 
+    async def _dispatch_safely(request: Request, call_next) -> Response:
+        # Starlette re-raises unhandled exceptions after sending its 500.
+        # Contain failures before response start so ASGI servers never receive
+        # a traceback with request data. Cancellation remains a BaseException.
+        try:
+            return await call_next(request)
+        except Exception as exc:
+            return await _unhandled_exception_handler(request, exc)
+
     @app.middleware("http")
     async def _readiness_middleware(request: Request, call_next):
         if _security_profile_blocks(request):
@@ -1905,7 +2074,7 @@ def create_app(
                 return _shutting_down_response(_drain_retry_after(state))
             state.inflight = getattr(state, "inflight", 0) + 1
             try:
-                return await call_next(request)
+                return await _dispatch_safely(request, call_next)
             finally:
 
                 def release_inflight() -> None:
@@ -1916,7 +2085,7 @@ def create_app(
                     release_inflight()
                 else:
                     work.on_finished(release_inflight)
-        return await call_next(request)
+        return await _dispatch_safely(request, call_next)
 
     if app.state.metrics is not None:
 
@@ -2428,16 +2597,17 @@ def create_app(
             200: {
                 "description": (
                     "A calibrated decision in the shape of the request: an "
-                    "OpenMed result for an OpenMed request, or an "
-                    "OpenAI-compatible Decisions response for that body."
+                    "OpenMed result document (schema 2.0.0) for an OpenMed "
+                    "request, or an OpenAI-compatible Decisions response for "
+                    "that body. Both carry a policy receipt."
                 ),
-                "headers": _RECEIPT_NOTICE_HEADERS,
+                "headers": _DECISION_RECEIPT_HEADERS,
                 "content": {
                     "application/json": {
                         "schema": {
                             "oneOf": [
-                                _with_optional_receipt(decision_result_schema()),
-                                _with_optional_receipt(
+                                decision_result_schema(allow_not_recorded=False),
+                                _with_required_receipt(
                                     openai_decisions_response_schema()
                                 ),
                             ]
@@ -2450,19 +2620,18 @@ def create_app(
     async def fixed_option_decision(
         payload: DecisionsRequestBody,
         request: Request,
-        receipt_requested: bool = Depends(_response_receipt_requested),
+        response: Response,
     ) -> Any:
         """Evaluate a bounded local decision and return a typed review result.
 
         The body is either an OpenMed decision request or an OpenAI-compatible
-        Decisions body; the response uses the same shape as the request.
+        Decisions body; the response uses the same shape as the request and
+        carries a policy receipt.
         """
 
+        _set_decision_receipt_headers(request, response)
         if isinstance(payload, OpenAIDecisionsRequest):
-            answered = await _openai_compatible_decision(payload, request)
-            if receipt_requested and isinstance(answered, Mapping):
-                return _with_decision_receipt(request.app.state, answered)
-            return answered
+            return await _openai_compatible_decision(payload, request)
         # Only caller-set fields reach the core contract, so a request without
         # extension fields still resolves to schema 1.0.0.
         body = (
@@ -2486,9 +2655,7 @@ def create_app(
             request.app.state,
             decision_request,
         )
-        if receipt_requested:
-            return _with_decision_receipt(request.app.state, result.to_dict())
-        return result.to_dict()
+        return _signed_decision(request.app.state, decision_request, result).to_dict()
 
     @app.post(
         _SYSTEM_ONE_PATH,
@@ -2567,7 +2734,7 @@ def create_app(
                 protect_and_decide,
                 {"state": payload.state, "questions": payload.questions},
                 cleaner=clean,
-                backend=app_state.decision_backend,
+                backend=_service_decision_backend(app_state),
                 policy=app_state.decision_access_policy,
                 profiles=app_state.decision_calibration_profiles,
                 audit_key=app_state.system_one_audit_key,
@@ -2818,7 +2985,7 @@ def create_app(
 
     @app.post(
         "/pii/deidentify",
-        responses={200: {"headers": _RECEIPT_NOTICE_HEADERS}},
+        responses={200: {"headers": _DEIDENTIFY_RECEIPT_HEADERS}},
         openapi_extra={
             "responses": {
                 "200": {
@@ -2836,13 +3003,14 @@ def create_app(
         request: Request,
         background_tasks: BackgroundTasks,
         response: Response,
-        receipt_requested: bool = Depends(_response_receipt_requested),
+        _receipt_preference: None = Depends(_deidentify_receipt_preference),
     ) -> Dict[str, Any]:
-        if payload.shift_dates is not None:
-            response.headers["OpenMed-Deprecation"] = _deprecation.SHIFT_DATES_NOTICE
         set_access_log_model_name(request, payload.model_name)
         runtime = _get_service_runtime(request)
         priority = _request_priority(request)
+        # Resolve the receipt key before inference so an unavailable keyring
+        # fails the request without running the model.
+        receipt_key = _receipt_signing_key(request.app.state)
 
         async def _operation() -> Dict[str, Any]:
             def _model_operation() -> Dict[str, Any]:
@@ -2890,32 +3058,64 @@ def create_app(
                 payload,
                 active,
             )
-        if receipt_requested:
-            return _with_deidentification_receipt(request.app.state, payload, active)
-        return active
+        return _with_deidentification_receipt(receipt_key, payload, active)
 
-    @app.post("/pii/deidentify/stream")
+    @app.post(
+        "/pii/deidentify/stream",
+        openapi_extra={
+            "responses": {
+                "200": {
+                    "content": {
+                        NDJSON_MEDIA_TYPE: {
+                            "schema": _deidentify_stream_event_schema(),
+                        }
+                    }
+                }
+            }
+        },
+    )
     async def pii_deidentify_stream(
         payload: PIIDeidentifyStreamRequest,
         request: Request,
     ) -> StreamingResponse:
         set_access_log_model_name(request, payload.model_name)
         runtime = _get_service_runtime(request)
-        events = deidentify_ndjson_stream(payload, runtime)
+        events = deidentify_ndjson_stream(
+            payload,
+            runtime,
+            receipt_signing_key=_receipt_signing_key(request.app.state),
+        )
         controls = NDJSONStreamControls.for_request(request.scope, runtime)
         response = controls.response(
             _drain_aware_stream(request, events, retain=controls.retain)
         )
-        if payload.shift_dates is not None:
-            response.headers["OpenMed-Deprecation"] = _deprecation.SHIFT_DATES_NOTICE
         return response
 
-    @app.post(_PRIVACY_GATEWAY_PATH)
+    @app.post(
+        _PRIVACY_GATEWAY_PATH,
+        response_model=None,
+        responses={
+            200: {
+                "description": (
+                    "The re-identified model response and a policy receipt of "
+                    "the forwarded request. A blocked request answers with an "
+                    "error and no receipt."
+                ),
+                "content": {
+                    "application/json": {"schema": _privacy_gateway_response_schema()}
+                },
+            }
+        },
+    )
     async def privacy_gateway_complete(
         payload: PrivacyGatewayRequest,
         request: Request,
-    ) -> Dict[str, Any]:
+    ) -> Any:
         runtime = _get_service_runtime(request)
+        task = request_task(RouteSurface.GATEWAY, request.headers)
+        # One request id for every retried attempt, so each attempt's route
+        # decision event carries the same request digest.
+        request_id = coerce_request_id(None)
 
         async def _operation() -> Dict[str, Any]:
             def _model_operation() -> Dict[str, Any]:
@@ -2926,6 +3126,8 @@ def create_app(
                         payload,
                         runtime,
                         request.app,
+                        task,
+                        request_id=request_id,
                     ),
                 )
 
@@ -3353,8 +3555,6 @@ def create_app(
                 request.headers.getlist(IDEMPOTENCY_KEY_HEADER)
             ),
         )
-        if payload.shift_dates is not None:
-            response.headers["OpenMed-Deprecation"] = _deprecation.SHIFT_DATES_NOTICE
         record = submission.record
         if not submission.created:
             response.headers[IDEMPOTENCY_REPLAYED_HEADER] = "true"
@@ -3386,6 +3586,7 @@ def create_app(
     mount_workflow_routes(
         app, service=workflow_service, policy=workflow_policy, clock=workflow_clock
     )
+    _install_span_schema_components(app)
 
     if app.state.tracing.enabled:
         app.add_middleware(
@@ -3402,7 +3603,7 @@ def create_app(
         int(max_request_body_bytes)
         if max_request_body_bytes is not None
         else (
-            get_max_text_length() * _REQUEST_BODY_ENCODING_MULTIPLIER
+            get_max_text_length(settings) * _REQUEST_BODY_ENCODING_MULTIPLIER
             + _REQUEST_BODY_OVERHEAD_BYTES
         )
     )
@@ -3428,7 +3629,7 @@ def create_app(
     )
     app.add_middleware(
         CorrelationIdMiddleware,
-        log_config=_service_log_config_from_env(),
+        log_config=service_log_config_from_settings(settings),
         minimal_log_paths=(_MULTIMODAL_PREFLIGHT_PATH,),
     )
     app.add_middleware(
@@ -3987,11 +4188,6 @@ def _pii_deidentify_payload(
             model_name=payload.model_name,
             confidence_threshold=payload.confidence_threshold,
             keep_year=payload.keep_year,
-            **(
-                {"shift_dates": payload.shift_dates}
-                if payload.shift_dates is not None
-                else {}
-            ),
             date_shift_days=payload.date_shift_days,
             keep_mapping=payload.keep_mapping,
             config=runtime.config,
@@ -4003,6 +4199,8 @@ def _pii_deidentify_payload(
             policy=policy_name,
         )
 
+        # The library receipt stays in the body; the route re-keys it with the
+        # service receipt key before responding.
         response = _result_to_dict(result)
         set_current_span_attributes(result_summary_attributes(response))
         should_emit_mapping = payload.keep_mapping or bool(
@@ -4013,13 +4211,66 @@ def _pii_deidentify_payload(
         return response
 
 
+def _privacy_gateway_response_schema() -> Dict[str, Any]:
+    """OpenAPI schema of a forwarded privacy-gateway response."""
+    return _with_required_receipt(
+        {
+            "type": "object",
+            "description": (
+                "Privacy-gateway round trip. Only `redacted_prompt` left the "
+                "process; `reidentified_text` restores the request's values in "
+                "the model response."
+            ),
+            "required": [
+                "request_id",
+                "redacted_prompt",
+                "external_response",
+                "reidentified_text",
+                "entity_counts",
+                "placeholder_hashes",
+            ],
+            "properties": {
+                "request_id": {"type": "string"},
+                "redacted_prompt": {"type": "string"},
+                "external_response": {"type": "string"},
+                "reidentified_text": {"type": "string"},
+                "entity_counts": {
+                    "type": "object",
+                    "additionalProperties": {"type": "integer", "minimum": 0},
+                },
+                "placeholder_hashes": {
+                    "type": "array",
+                    "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                },
+            },
+        },
+        description=(
+            "Policy receipt (platform contract item P1) of the forwarded request. "
+            "Signed with HMAC-SHA256 when the service has a receipt signing key; "
+            "otherwise `signature` is null."
+        ),
+    )
+
+
 def _privacy_gateway_payload(
     payload: PrivacyGatewayRequest,
     runtime: ServiceRuntime,
     fastapi_app: FastAPI,
+    task: Optional[str] = None,
+    *,
+    request_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    transport = _get_privacy_gateway_transport(fastapi_app)
+    # Resolve the receipt key before any egress, so an unusable keyring fails
+    # the request closed instead of after the prompt has left the process.
+    signing_key = _receipt_signing_key(fastapi_app.state)
     audit_trail = _get_privacy_gateway_audit_trail(fastapi_app)
+    request_id = coerce_request_id(request_id)
+    # The decision, allowed or denied, is recorded on the gateway's audit
+    # chain before any transport is called.
+    routed = _get_privacy_gateway_route(
+        fastapi_app, runtime, task, audit_trail=audit_trail, request_id=request_id
+    )
+    transport = routed.guarded_transport()
     store = _get_privacy_gateway_store(fastapi_app)
 
     def _extractor(text: str, **kwargs: Any) -> Any:
@@ -4049,17 +4300,55 @@ def _privacy_gateway_payload(
         use_smart_merging=payload.use_smart_merging,
         lang=payload.lang,
         normalize_accents=payload.normalize_accents,
+        request_id=request_id,
     )
-    return result.to_dict()
+    receipt = complete_receipt(
+        with_route_section(result.receipt, routed.evidence),
+        issued_at=receipt_issued_at(time.time()),
+        signing_key=signing_key,
+        content={
+            "redacted_prompt": result.redacted_prompt,
+            "external_response": result.external_response,
+        },
+    )
+    return result.with_receipt(receipt).to_dict()
 
 
-def _get_privacy_gateway_transport(fastapi_app: FastAPI) -> Any:
-    transport = getattr(fastapi_app.state, "privacy_gateway_transport", None)
-    if transport is not None:
-        return transport
-    transport = HttpExternalLLMTransport.from_env()
-    fastapi_app.state.privacy_gateway_transport = transport
-    return transport
+def _get_privacy_gateway_route(
+    fastapi_app: FastAPI,
+    runtime: Optional[ServiceRuntime] = None,
+    task: Optional[str] = None,
+    *,
+    audit_trail: Optional[PrivacyGatewayAuditTrail] = None,
+    request_id: Optional[str] = None,
+) -> RoutedTransport:
+    """Return the model-router decision and transport for the gateway.
+
+    ``app.state.model_route_table`` (with ``app.state.model_route_transports``)
+    takes precedence over an injected ``app.state.privacy_gateway_transport``,
+    which takes precedence over ``OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT``.
+    Route-table providers share the runtime's circuit breakers. Every
+    decision, including a denial, is appended to ``audit_trail``'s chain as a
+    ``model_route.decision`` event. A denial raises
+    :class:`PrivacyGatewayConfigurationError` with the router's reason code
+    before any network call.
+    """
+    state = fastapi_app.state
+    route_table = getattr(state, "model_route_table", None)
+    return resolve_privacy_gateway_route(
+        route_table=route_table,
+        transports=getattr(state, "model_route_transports", None),
+        injected_transport=getattr(state, "privacy_gateway_transport", None),
+        task=task if task is not None else GATEWAY_TASK,
+        resilience=(
+            runtime.get_resilience()
+            if runtime is not None and route_table is not None
+            else None
+        ),
+        config=runtime.config if runtime is not None else None,
+        audit_sink=audit_trail,
+        request_id=request_id,
+    )
 
 
 def _get_privacy_gateway_audit_trail(

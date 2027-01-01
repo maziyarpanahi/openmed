@@ -34,6 +34,8 @@ from scripts.codegen.span_proto import (
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts" / "codegen" / "span_proto.py"
 # The shipped wire contract: name -> (number, proto type, explicit presence).
+# 5.0 moved evidence from Struct field 12 to repeated EvidenceRef field 18 and
+# reserved 12 (#5103).
 SHIPPED_FIELDS = {
     "schema_version": (1, "int32", False),
     "doc_id": (2, "string", False),
@@ -46,7 +48,7 @@ SHIPPED_FIELDS = {
     "regulatory_tags": (9, "repeated string", False),
     "score": (10, "double", True),
     "detector": (11, "string", True),
-    "evidence": (12, "google.protobuf.Struct", False),
+    "evidence": (18, "repeated openmed.service.v1.EvidenceRef", False),
     "action": (13, "string", False),
     "replacement": (14, "string", True),
     "reversible_id": (15, "string", True),
@@ -120,11 +122,24 @@ def test_check_mode_passes_on_the_committed_files() -> None:
     assert result.returncode == 0, result.stderr
 
 
-def test_field_numbers_and_types_one_to_seventeen_are_unchanged() -> None:
+def test_shipped_field_numbers_and_types_are_unchanged() -> None:
     assert _descriptor_fields() == SHIPPED_FIELDS
     assert dict(load_field_map().fields) == {
         name: number for name, (number, _, _) in SHIPPED_FIELDS.items()
     }
+
+
+def test_retyped_evidence_keeps_its_old_number_reserved_without_a_name() -> None:
+    field_map = load_field_map()
+    block = extract_message(DEFAULT_PROTO_PATH.read_text(encoding="utf-8"))
+
+    assert field_map.reserved == (ReservedField(number=12),)
+    assert json.loads(render_field_map(field_map))["reserved"] == [{"number": 12}]
+    assert block.startswith(
+        span_proto.HEADER + "message OpenMedSpan {\n  reserved 12;\n"
+    )
+    assert '  reserved "' not in block
+    assert "  repeated EvidenceRef evidence = 18;\n" in block
 
 
 def test_every_schema_property_appears_on_the_message() -> None:
@@ -146,9 +161,9 @@ def test_added_property_takes_the_next_free_number(tmp_path: Path) -> None:
     assert generate(**paths) is True
     assert check(**paths) == []
     field_map = load_field_map(paths["field_map_path"])
-    assert field_map.fields["synthetic_note_ref"] == 18
+    assert field_map.fields["synthetic_note_ref"] == 19
     block = extract_message(paths["proto_path"].read_text(encoding="utf-8"))
-    assert "  optional string synthetic_note_ref = 18;\n" in block
+    assert "  optional string synthetic_note_ref = 19;\n" in block
     for name, (number, _, _) in SHIPPED_FIELDS.items():
         assert f" {name} = {number};\n" in block
 
@@ -166,9 +181,12 @@ def test_removed_property_becomes_reserved_and_is_never_reused(
     assert generate(**paths) is True
     field_map = load_field_map(paths["field_map_path"])
     assert "section" not in field_map.fields
-    assert field_map.reserved == (ReservedField(number=16, name="section"),)
+    assert field_map.reserved == (
+        ReservedField(number=12),
+        ReservedField(number=16, name="section"),
+    )
     block = extract_message(paths["proto_path"].read_text(encoding="utf-8"))
-    assert '  reserved 16;\n  reserved "section";\n' in block
+    assert '  reserved 12, 16;\n  reserved "section";\n' in block
     assert " section = 16;" not in block
 
     _edit_schema(
@@ -178,7 +196,7 @@ def test_removed_property_becomes_reserved_and_is_never_reused(
         ),
     )
     generate(**paths)
-    assert load_field_map(paths["field_map_path"]).fields["synthetic_added"] == 18
+    assert load_field_map(paths["field_map_path"]).fields["synthetic_added"] == 19
 
     _edit_schema(
         paths["schema_path"],
@@ -262,6 +280,11 @@ def test_check_reports_unnumbered_properties(tmp_path: Path) -> None:
             True,
             ("repeated ", "google.protobuf.Struct"),
         ),
+        (
+            {"type": "array", "items": {"$ref": "#/$defs/evidence_ref"}},
+            True,
+            ("repeated ", "EvidenceRef"),
+        ),
     ],
 )
 def test_scalar_and_presence_mapping(
@@ -278,6 +301,8 @@ def test_scalar_and_presence_mapping(
         {},
         {"type": "array"},
         {"type": "array", "items": {"type": ["string", "null"]}},
+        {"type": "array", "items": {"$ref": "#/$defs/synthetic_other"}},
+        {"type": "array", "items": {"$ref": "#/$defs/evidence_ref", "type": "object"}},
     ],
 )
 def test_unsupported_property_types_are_rejected(prop: dict[str, Any]) -> None:
@@ -309,6 +334,7 @@ def test_explicit_presence_keeps_shipped_optional_fields() -> None:
         {"fields": {"a": 1}, "reserved": (ReservedField(number=2, name="a"),)},
         {"fields": {"a": 1}, "explicit_presence": frozenset({"b"})},
         {"fields": {"Bad-Name": 1}},
+        {"fields": {"a": 1}, "reserved": (ReservedField(number=1),)},
     ],
 )
 def test_invalid_field_maps_are_rejected(kwargs: dict[str, Any]) -> None:

@@ -119,6 +119,10 @@ miingiliano ya ndani inayoweza kuitwa, tumia [seva ya MCP](docs/mcp-clients.md),
 Taratibu tayari za zana mbalimbali zipo kwenye
 [orodha ya ujuzi ya hazina](skills/README.md).
 
+<!-- MCP registry ownership markers; keep both. -->
+<!-- mcp-name: io.github.maziyarpanahi/openmed-mcp -->
+<!-- mcp-name: io.github.maziyarpanahi/openmed-med-codes -->
+
 ---
 
 ## Kwa nini OpenMed?
@@ -145,7 +149,7 @@ Kwenye maunzi ya Apple yanayoungwa mkono, OpenMed inaweza kutumia **MLX** na **[
 ```swift
 // Add OpenMedKit to your app
 dependencies: [
-    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.3.0"),
+    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "5.0.0"),
 ]
 ```
 
@@ -193,11 +197,11 @@ dependencyResolutionManagement {
 }
 ```
 
-Kisha tumia toleo lisilobadilika la OpenMed `v4.3.0`:
+Kisha tumia toleo lisilobadilika la OpenMed `v5.0.0`:
 
 ```kotlin
 dependencies {
-    implementation("com.github.maziyarpanahi:openmed:v4.3.0")
+    implementation("com.github.maziyarpanahi:openmed:v5.0.0")
 }
 ```
 
@@ -302,6 +306,12 @@ Matokeo yanayotarajiwa:
 ```text
 Successfully installed openmed-...
 ```
+
+Unahitaji tu kuficha PII na siri kwenye maandishi? `openmed[pii]` husakinisha
+ONNX Runtime bila Torch, na
+[mwongozo wa haraka wa kuficha bila mtandao](docs/offline-redaction-quickstart.md)
+huficha PII na siri kwenye faili au bomba (pipe) bila mtandao baada ya kupakua
+modeli mara moja.
 
 **Python API**
 
@@ -528,7 +538,7 @@ kutoka kwenye nyaraka za sasa wakati wa kila build kali ya MkDocs.
 | [Maswali](docs/faq.md) | [Anonymization](docs/anonymization.md) | [Batch Processing](https://openmed.life/docs/batch-processing) |
 | [Wasifu wa Usanidi](https://openmed.life/docs/profiles) | [Huduma ya REST](docs/rest-service.md) | [MLX Backend](docs/mlx-backend.md) |
 | [Transformers.js Export](docs/export-transformersjs.md) | [FHIR Interop](docs/fhir-interop.md) | [HL7 v2 De-identification](docs/hl7v2-deidentification.md) |
-| [Mwongozo wa Uhamiaji wa OpenMed 4.3.0](docs/migration/4.2-to-4.3.md) | [Maelezo ya Toleo la OpenMed 4.3.0](CHANGELOG.md#430---2026-12-29) | [Mifano](docs/examples.md) |
+| [Mwongozo wa Uhamiaji wa OpenMed 5.0.0](docs/migration/4.3-to-5.0.md) | [Maelezo ya Toleo la OpenMed 5.0.0](CHANGELOG.md#500---2027-01-01) | [Mifano](docs/examples.md) |
 | [Mikondo ya Matoleo](docs/release/semver-and-channels.md) | [Sera ya Modeli Zalishi](docs/generative-model-policy.md) | [Kuchangia](docs/contributing.md) |
 | [Sera ya Usalama](SECURITY.md) | [Msimamo wa Uzingatiaji](docs/compliance.md) | [SDK ya Plugin za Upanuzi](docs/plugin-sdk.md) |
 | [Uhamishaji kutoka v1 hadi v2](docs/migration.md) | [Miunganisho ya MCP Client](docs/mcp-clients.md) | [Mwongozo wa Waendelezaji Afrika](docs/africa-onboarding.md) |

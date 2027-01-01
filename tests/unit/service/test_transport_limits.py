@@ -35,9 +35,10 @@ from openmed.service.request_limits import (
     RequestBodyReadLimits,
     ServerConnectionLimits,
     connection_rejection_count,
-    request_body_read_limits_from_env,
-    server_connection_limits_from_env,
+    request_body_read_limits_from_settings,
+    server_connection_limits_from_settings,
 )
+from openmed.service.settings import ServiceSettings, ServiceSettingsError
 
 ROOT = Path(__file__).resolve().parents[3]
 DOCKERFILES = (
@@ -50,6 +51,14 @@ SERVER_ENV_VARS = (
     TIMEOUT_KEEP_ALIVE_ENV_VAR,
     TIMEOUT_GRACEFUL_SHUTDOWN_ENV_VAR,
 )
+
+
+def _server_limits(environ: dict[str, str]) -> ServerConnectionLimits:
+    return server_connection_limits_from_settings(ServiceSettings.load(environ))
+
+
+def _read_limits(environ: dict[str, str]) -> RequestBodyReadLimits:
+    return request_body_read_limits_from_settings(ServiceSettings.load(environ))
 
 
 def _clear_server_env(monkeypatch) -> None:
@@ -65,7 +74,7 @@ def _capture_uvicorn_run(monkeypatch) -> list[dict]:
 
 
 def test_server_limits_default_to_bounded_values() -> None:
-    limits = server_connection_limits_from_env({})
+    limits = _server_limits({})
 
     assert limits == ServerConnectionLimits()
     assert limits.uvicorn_options() == {
@@ -75,8 +84,8 @@ def test_server_limits_default_to_bounded_values() -> None:
     }
 
 
-def test_server_limits_load_from_environment_without_echoing_values() -> None:
-    limits = server_connection_limits_from_env(
+def test_server_limits_load_from_settings_without_echoing_values() -> None:
+    limits = _server_limits(
         {
             LIMIT_CONCURRENCY_ENV_VAR: "64",
             TIMEOUT_KEEP_ALIVE_ENV_VAR: "15",
@@ -87,9 +96,11 @@ def test_server_limits_load_from_environment_without_echoing_values() -> None:
 
     for name in SERVER_ENV_VARS:
         for raw in ("synthetic-canary", "0", "-3", "2.5", "999999999"):
-            with pytest.raises(ValueError) as caught:
-                server_connection_limits_from_env({name: raw})
-            assert str(caught.value).startswith(f"{name} must be an integer")
+            with pytest.raises(ServiceSettingsError) as caught:
+                _server_limits({name: raw})
+            assert [issue.to_dict() for issue in caught.value.issues] == [
+                {"name": name, "code": "invalid_value"}
+            ]
             assert "synthetic" not in str(caught.value)
 
 
@@ -252,7 +263,7 @@ def test_concurrency_limit_returns_503_and_is_counted() -> None:
         )
         await send({"type": "http.response.body", "body": b"ok"})
 
-    limits = server_connection_limits_from_env({LIMIT_CONCURRENCY_ENV_VAR: "2"})
+    limits = _server_limits({LIMIT_CONCURRENCY_ENV_VAR: "2"})
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", 0))
     port = listener.getsockname()[1]
@@ -356,8 +367,8 @@ def test_compose_renders_overridable_transport_limits(compose_file, service) -> 
     resolved = _resolve_compose_defaults(environment)
 
     assert resolved == TRANSPORT_DEFAULTS
-    assert server_connection_limits_from_env(resolved) == ServerConnectionLimits()
-    assert request_body_read_limits_from_env(resolved) == RequestBodyReadLimits()
+    assert _server_limits(resolved) == ServerConnectionLimits()
+    assert _read_limits(resolved) == RequestBodyReadLimits()
 
 
 def _render_helm_configmap(*args: str) -> dict[str, str]:
@@ -392,8 +403,8 @@ def test_helm_renders_default_transport_limits() -> None:
     data = _render_helm_configmap()
 
     assert {name: data[name] for name in TRANSPORT_DEFAULTS} == TRANSPORT_DEFAULTS
-    assert server_connection_limits_from_env(data) == ServerConnectionLimits()
-    assert request_body_read_limits_from_env(data) == RequestBodyReadLimits()
+    assert _server_limits(data) == ServerConnectionLimits()
+    assert _read_limits(data) == RequestBodyReadLimits()
 
 
 def test_helm_renders_large_transport_overrides_as_plain_numbers(tmp_path) -> None:
@@ -412,12 +423,12 @@ def test_helm_renders_large_transport_overrides_as_plain_numbers(tmp_path) -> No
 
     data = _render_helm_configmap("--values", str(values))
 
-    assert server_connection_limits_from_env(data) == ServerConnectionLimits(
+    assert _server_limits(data) == ServerConnectionLimits(
         limit_concurrency=100_000,
         timeout_keep_alive=75,
         timeout_graceful_shutdown=20,
     )
-    assert request_body_read_limits_from_env(data) == RequestBodyReadLimits(
+    assert _read_limits(data) == RequestBodyReadLimits(
         timeout_seconds=300,
         grace_seconds=2.5,
         min_bytes_per_second=1024 * 1024 * 1024,

@@ -22,6 +22,8 @@ from openmed.interop.retrieval import (
     MappingVaultIntegrityError,
     RedactedIndex,
     RedactedRetriever,
+    ReidentificationAuditRecord,
+    ReidentificationAuditTrail,
     UnauthorizedPrincipalError,
 )
 from openmed.service.privacy_gateway import reidentify_placeholders
@@ -193,7 +195,7 @@ def test_authorization_audits_once_and_round_trip_uses_only_vault(
         )
 
     assert len(reidentifier.audit_trail.records) == 1
-    assert reidentifier.audit_trail.records[0].status == "denied"
+    assert reidentifier.audit_trail.records[0].event_type == "reidentification.denied"
     assert gateway.reidentification_calls == 0
 
     restored = reidentifier.reidentify(
@@ -204,7 +206,9 @@ def test_authorization_audits_once_and_round_trip_uses_only_vault(
 
     assert restored.encode("utf-8") == note.encode("utf-8")
     assert len(reidentifier.audit_trail.records) == 2
-    assert reidentifier.audit_trail.records[1].status == "succeeded"
+    assert (
+        reidentifier.audit_trail.records[1].event_type == "reidentification.succeeded"
+    )
     assert reidentifier.audit_trail.verify() is True
     assert gateway.reidentification_calls == 1
 
@@ -342,9 +346,69 @@ def test_invalid_document_reference_cannot_enter_audit_records():
         )
 
     assert len(reidentifier.audit_trail.records) == 1
-    assert reidentifier.audit_trail.records[0].status == "rejected"
+    assert reidentifier.audit_trail.records[0].event_type == "reidentification.rejected"
     assert raw_value not in reidentifier.audit_trail.to_json()
     assert gateway.reidentification_calls == 0
+
+
+def test_denied_and_successful_attempts_verify_on_the_unified_chain(tmp_path):
+    from openmed.core.audit_chain import AuditChain, AuditEventEntry, verify_chain
+
+    note = "Avery Patient (MRN-000042) takes metformin twice daily."
+    protected = {
+        "Avery Patient": "PERSON",
+        "MRN-000042": "MEDICAL_RECORD_NUMBER",
+    }
+    vault = EncryptedMappingVault.in_memory("synthetic-retrieval-secret")
+    indexed = RedactedIndex().index_document(
+        "synthetic-note", note, vault=vault, deidentifier=_detector(protected)
+    )
+    chain = AuditChain()
+    reidentifier = AuthorizedReidentifier(
+        vault=vault,
+        gateway_proxy=_MockGateway(),
+        allowed_principals=("clinician-1",),
+        audit_trail=ReidentificationAuditTrail(chain),
+    )
+
+    with pytest.raises(UnauthorizedPrincipalError):
+        reidentifier.reidentify(
+            indexed.redacted_text,
+            document_keys=(indexed.document_key,),
+            principal="researcher-1",
+        )
+    reidentifier.reidentify(
+        indexed.redacted_text,
+        document_keys=(indexed.document_key,),
+        principal="clinician-1",
+    )
+
+    entries = chain.event_entries
+    assert all(isinstance(entry, AuditEventEntry) for entry in entries)
+    assert [entry.event_type for entry in entries] == [
+        "reidentification.denied",
+        "reidentification.succeeded",
+    ]
+    assert entries[0].payload["reason_code"] == "principal_not_allowed"
+    assert entries[1].payload["document_keys"] == (indexed.document_key,)
+    assert entries[1].payload["principal_hash"] == vault.hash_principal("clinician-1")
+
+    path = chain.write(tmp_path / "chain.json")
+    reloaded = AuditChain.load(path)
+    assert reloaded.verify() and reloaded.head_hash == chain.head_hash
+    serialized = path.read_text(encoding="utf-8")
+    for value in (*protected, note, "clinician-1", "researcher-1"):
+        assert value not in serialized
+
+    document = json.loads(serialized)
+    document["entries"][0]["payload"]["placeholder_count"] = 0
+    result = verify_chain(document)
+    assert not result.valid and result.sequence == 0
+
+
+def test_reidentification_trail_rejects_foreign_chains():
+    with pytest.raises(TypeError):
+        ReidentificationAuditTrail(object())  # type: ignore[arg-type]
 
 
 def test_chain_refuses_a_direct_external_model_boundary():
@@ -366,3 +430,19 @@ def test_chain_refuses_a_direct_external_model_boundary():
             reidentifier=reidentifier,
             deidentifier=_detector({}),
         )
+
+
+def test_legacy_reidentification_record_remains_readable():
+    record = ReidentificationAuditRecord(
+        request_id="synthetic",
+        timestamp="2026-01-01T00:00:00Z",
+        principal_hash="a" * 64,
+        document_keys=("b" * 64,),
+        status="denied",
+        reason_code="unauthorized",
+        placeholder_count=0,
+        previous_hash="0" * 64,
+        record_hash="c" * 64,
+    )
+    assert record.to_dict()["document_keys"] == ["b" * 64]
+    assert record.to_dict()["status"] == "denied"

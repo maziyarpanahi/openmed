@@ -84,7 +84,7 @@ def test_removed_field_without_version_bump_fails_the_check(
     assert code == fingerprints.EXIT_DRIFT
     lines = out.splitlines()
     assert lines[0].startswith(f"breaking {DECISION_RESULT} ")
-    assert "schema_version=1.2.0 snapshot_version=1.2.0" in lines[0]
+    assert "schema_version=2.0.0 snapshot_version=2.0.0" in lines[0]
     assert lines[0].endswith(
         f"removed_required={SYNTHETIC_FIELD} removed_properties={SYNTHETIC_FIELD}"
     )
@@ -152,9 +152,9 @@ def test_json_report_has_controlled_keys(
             "removed_properties": [SYNTHETIC_FIELD],
             "removed_required": [SYNTHETIC_FIELD],
             "schema": DECISION_RESULT,
-            "schema_version": "1.2.0",
+            "schema_version": "2.0.0",
             "snapshot_fingerprint": "sha256:" + "0" * 64,
-            "snapshot_version": "1.2.0",
+            "snapshot_version": "2.0.0",
             "status": "breaking",
         }
     ]

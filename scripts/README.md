@@ -36,6 +36,9 @@ python3 scripts/release/release.py major
 ```
 
 The bump script updates only `openmed/__about__.py`.
+After a bump, run `python scripts/generate_mcp_manifests.py` so the MCP
+`server.json` manifests in `openmed/mcp/manifests/` carry the new version;
+`tests/unit/mcp/test_mcp_manifests.py` fails until they do.
 
 ## Tag-driven CI publish (recommended)
 

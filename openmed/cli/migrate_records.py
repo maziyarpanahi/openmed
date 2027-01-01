@@ -1,10 +1,14 @@
-"""Directory dry run behind ``openmed migrate records``.
+"""Directory run behind ``openmed migrate records``.
 
 The walk reads ``.json`` and ``.jsonl`` files under one directory, runs each
 record's migration chain in memory through the record migration registry and
-aggregates the outcomes per schema id, version and outcome. Nothing is written
-and nothing about a record leaves the process except counts, schema ids,
-versions and controlled reason codes: no file names, paths, digests or values.
+aggregates the outcomes per schema id, version and outcome. By default nothing
+is written. With ``--write``, a file is replaced atomically when at least one
+of its records migrates and every record in it is current or migrates
+losslessly; any other file is left untouched and counted under a controlled
+``write_skipped`` reason. Nothing about a record leaves the process except
+counts, schema ids, versions, controlled reason codes and unknown span
+evidence key names: no file names, paths, digests or values.
 
 The walk is bounded. Files larger than the file limit, JSON Lines rows longer
 than the line limit, symlinks that resolve outside the directory, broken
@@ -26,6 +30,16 @@ from pathlib import Path
 from typing import IO, Any, Final
 
 from ._output import EXIT_USAGE, CliError, emit
+
+WRITE_SKIP_REASONS: Final = (
+    "file_changed",
+    "hard_linked_file",
+    "lossy_records",
+    "symlinked_file",
+    "unmigratable_records",
+    "write_failed",
+)
+"""Controlled reasons a ``--write`` run leaves a record file untouched."""
 
 OUTCOMES: Final = ("current", "migratable", "lossy", "no_path", "invalid")
 """Outcome categories in report order."""
@@ -77,23 +91,33 @@ class WalkLimits:
 
 @dataclass
 class DirectoryDryRun:
-    """Aggregated, value-free outcome of one directory dry run.
+    """Aggregated, value-free outcome of one directory run.
 
     Attributes:
         limits: Bounds that applied to the walk.
+        write: Whether the run replaces migratable files (``--write``).
         files_scanned: Record files that were read.
         files_invalid: Record files counted invalid without being read.
         files_ignored: Entries skipped because they are not record files.
+        files_written: Record files a ``--write`` run replaced.
         groups: Record counts keyed by schema id, version and outcome.
         reasons: Counts of controlled reason codes for non-migratable records.
+        write_skipped: Files a ``--write`` run left untouched, per reason from
+            :data:`WRITE_SKIP_REASONS`.
+        unknown_evidence_keys: Unknown 4.x span evidence key names and how
+            many migrated span records carried each.
     """
 
     limits: WalkLimits
+    write: bool = False
     files_scanned: int = 0
     files_invalid: int = 0
     files_ignored: int = 0
+    files_written: int = 0
     groups: Counter[tuple[str | None, str | None, str]] = field(default_factory=Counter)
     reasons: Counter[str] = field(default_factory=Counter)
+    write_skipped: Counter[str] = field(default_factory=Counter)
+    unknown_evidence_keys: Counter[str] = field(default_factory=Counter)
 
     @property
     def records(self) -> int:
@@ -137,7 +161,8 @@ class DirectoryDryRun:
 
         Returns:
             File counts, record counts per outcome, per-group counts, reason
-            counts, the limits and the dry-run markers.
+            counts, write-skip counts, unknown span evidence key counts, the
+            limits and the dry-run markers.
         """
 
         outcomes = dict.fromkeys(OUTCOMES, 0)
@@ -160,17 +185,22 @@ class DirectoryDryRun:
             )
         ]
         return {
-            "dry_run": True,
-            "written": False,
+            "dry_run": not self.write,
+            "written": self.files_written > 0,
             "files": {
                 "ignored": self.files_ignored,
                 "invalid": self.files_invalid,
                 "scanned": self.files_scanned,
+                "written": self.files_written,
             },
             "records": self.records,
             "outcomes": outcomes,
             "groups": groups,
             "reasons": dict(sorted(self.reasons.items())),
+            "write_skipped": dict(sorted(self.write_skipped.items())),
+            "unknown_span_evidence_keys": dict(
+                sorted(self.unknown_evidence_keys.items())
+            ),
             "limits": self.limits.to_dict(),
         }
 
@@ -185,11 +215,19 @@ def add_records_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "directory", type=Path, help="Directory of .json and .jsonl records."
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--dry-run",
         action="store_true",
-        required=True,
-        help="Required: migrate in memory only and write nothing.",
+        help="Migrate in memory only and write nothing (the default).",
+    )
+    mode.add_argument(
+        "--write",
+        action="store_true",
+        help=(
+            "Atomically replace each file whose records all migrate "
+            "losslessly; leave every other file untouched."
+        ),
     )
     parser.add_argument(
         "--schema",
@@ -227,10 +265,20 @@ def handle_records(args: argparse.Namespace) -> int:
         max_line_bytes=args.max_line_bytes,
     )
     run = dry_run_directory(
-        args.directory, registry=_registry(), schema_id=args.schema, limits=limits
+        args.directory,
+        registry=_registry(),
+        schema_id=args.schema,
+        limits=limits,
+        write=bool(getattr(args, "write", False)),
     )
     payload = run.to_dict()
-    return emit(args, payload, human=_format(payload))
+    failed = run.write_skipped.get("write_failed", 0) > 0
+    return emit(
+        args,
+        payload,
+        human=_format(payload),
+        outcome="check_failed" if failed else None,
+    )
 
 
 def dry_run_directory(
@@ -239,24 +287,29 @@ def dry_run_directory(
     registry: Any,
     schema_id: str | None = None,
     limits: WalkLimits | None = None,
+    write: bool = False,
 ) -> DirectoryDryRun:
-    """Migrate every record under ``directory`` in memory and count outcomes.
+    """Migrate every record under ``directory`` and count outcomes.
 
     Args:
-        directory: Directory to walk. It is never written.
+        directory: Directory to walk. It is written only when ``write`` is
+            true.
         registry: Record migration registry used for every record.
         schema_id: Schema id applied to every record instead of identifying it.
         limits: Walk bounds; the defaults when omitted.
+        write: Replace each file whose records are all current or migrate
+            losslessly, when at least one of them migrates. Symlinked and
+            hard-linked files are never replaced.
 
     Returns:
-        The aggregated dry-run counts.
+        The aggregated counts.
 
     Raises:
         CliError: With a usage exit code when the directory cannot be read or
             the file, record or depth limit is exceeded.
     """
 
-    run = DirectoryDryRun(limits=limits or WalkLimits())
+    run = DirectoryDryRun(limits=limits or WalkLimits(), write=write)
     try:
         root = Path(os.path.realpath(directory))
         if not root.is_dir():
@@ -279,6 +332,11 @@ def dry_run_directory(
                 exit_code=EXIT_USAGE,
             )
         if target is None:
+            continue
+        if run.write and entry_path != target:
+            # A write never goes through a link; the target is migrated under
+            # its own name when the walk reaches it.
+            run.write_skipped["symlinked_file"] += 1
             continue
         _scan_file(entry_path, target, run, registry, schema_id, seen)
     return run
@@ -403,6 +461,10 @@ def _scan_file(
             run.add("invalid", reason="file_too_large")
             return
         run.files_scanned += 1
+        if run.write:
+            data = handle.read(run.limits.max_file_bytes + 1)
+            _migrate_file(entry_path, target, info, data, run, registry, schema_id)
+            return
         if entry_path.suffix.lower() == ".jsonl":
             for line in _jsonl_rows(handle, run.limits.max_line_bytes):
                 if line is None:
@@ -420,6 +482,107 @@ def _scan_file(
             _count(item, run, registry, schema_id)
         return
     _count(document, run, registry, schema_id)
+
+
+@dataclass
+class _FilePlan:
+    """What one ``--write`` scan of a file found."""
+
+    migrated: int = 0
+    blocked: str | None = None
+
+    def note(self, outcome: str) -> None:
+        if outcome == "migratable":
+            self.migrated += 1
+        elif outcome == "lossy":
+            self.blocked = self.blocked or "lossy_records"
+        elif outcome in {"no_path", "invalid"}:
+            self.blocked = self.blocked or "unmigratable_records"
+
+
+def _migrate_file(
+    entry_path: Path,
+    target: Path,
+    info: os.stat_result,
+    data: bytes,
+    run: DirectoryDryRun,
+    registry: Any,
+    schema_id: str | None,
+) -> None:
+    """Count one file's records and replace it when every record allows it."""
+
+    from .migrate import FileChangedError, replace_file_atomically
+
+    if len(data) > run.limits.max_file_bytes:
+        run.add("invalid", reason="file_too_large")
+        return
+    plan = _FilePlan()
+    if entry_path.suffix.lower() == ".jsonl":
+        lines: list[bytes] = []
+        for raw in _raw_lines(data):
+            body = raw.rstrip(b"\r\n")
+            if not body.strip():
+                lines.append(raw)
+                continue
+            if len(body) > run.limits.max_line_bytes:
+                run.add("invalid", reason="line_too_long")
+                plan.note("invalid")
+                lines.append(raw)
+                continue
+            outcome, migrated = _count(_parse(body.strip()), run, registry, schema_id)
+            plan.note(outcome)
+            if migrated is None:
+                lines.append(raw)
+            else:
+                lines.append(_compact(migrated) + raw[len(body) :])
+        content = b"".join(lines)
+    else:
+        document = _parse(data)
+        if isinstance(document, list):
+            items = []
+            for item in document:
+                outcome, migrated = _count(item, run, registry, schema_id)
+                plan.note(outcome)
+                items.append(item if migrated is None else migrated)
+            content = _pretty(items)
+        else:
+            outcome, migrated = _count(document, run, registry, schema_id)
+            plan.note(outcome)
+            content = b"" if migrated is None else _pretty(migrated)
+    if not plan.migrated:
+        return
+    if plan.blocked is not None:
+        run.write_skipped[plan.blocked] += 1
+        return
+    if info.st_nlink > 1:
+        run.write_skipped["hard_linked_file"] += 1
+        return
+    try:
+        replace_file_atomically(target, content, expected=info)
+    except FileChangedError:
+        run.write_skipped["file_changed"] += 1
+        return
+    except OSError:
+        run.write_skipped["write_failed"] += 1
+        return
+    run.files_written += 1
+
+
+def _raw_lines(data: bytes) -> Iterator[bytes]:
+    start = 0
+    while start < len(data):
+        end = data.find(b"\n", start)
+        end = len(data) if end < 0 else end + 1
+        yield data[start:end]
+        start = end
+
+
+def _compact(record: Any) -> bytes:
+    return json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def _pretty(document: Any) -> bytes:
+    return (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
 _UNPARSABLE = object()
@@ -449,14 +612,18 @@ def _jsonl_rows(handle: IO[bytes], max_line_bytes: int) -> Iterator[bytes | None
 
 def _count(
     record: Any, run: DirectoryDryRun, registry: Any, schema_id: str | None
-) -> None:
+) -> tuple[str, dict[str, Any] | None]:
+    """Count one record and return its outcome and lossless migrated form."""
+
     from openmed.core.record_migrations import RecordMigrationRefused
+
+    from .migrate import unknown_evidence_key_counts
 
     if record is _UNPARSABLE or not isinstance(record, dict):
         run.add("invalid", reason="record_invalid")
-        return
+        return "invalid", None
     try:
-        report = registry.migrate_record(record, schema_id=schema_id).report
+        result = registry.migrate_record(record, schema_id=schema_id)
     except RecordMigrationRefused as exc:
         refusal = exc.refusal
         outcome = "no_path" if refusal.reason in _NO_PATH_REASONS else "invalid"
@@ -466,7 +633,8 @@ def _count(
             version=refusal.from_version,
             reason=refusal.reason,
         )
-        return
+        return outcome, None
+    report = result.report
     if not report.steps:
         outcome = "current"
     elif report.lossy:
@@ -474,6 +642,11 @@ def _count(
     else:
         outcome = "migratable"
     run.add(outcome, schema_id=report.schema_id, version=report.source_version)
+    if report.steps:
+        run.unknown_evidence_keys.update(
+            unknown_evidence_key_counts(report.schema_id, record)
+        )
+    return outcome, result.record if outcome == "migratable" else None
 
 
 def _is_record_name(path: Path) -> bool:
@@ -492,9 +665,18 @@ def _positive_int(value: str) -> int:
 
 def _format(payload: dict[str, Any]) -> str:
     files = payload["files"]
+    if payload["dry_run"]:
+        header = (
+            f"migrate records: dry run over {payload['records']} records in "
+            f"{files['scanned']} files (no file was written)"
+        )
+    else:
+        header = (
+            f"migrate records: wrote {files['written']} of {files['scanned']} "
+            f"files ({payload['records']} records)"
+        )
     lines = [
-        f"migrate records: dry run over {payload['records']} records in "
-        f"{files['scanned']} files (no file was written)",
+        header,
         "  "
         + ", ".join(f"{name}: {count}" for name, count in payload["outcomes"].items()),
     ]
@@ -504,11 +686,14 @@ def _format(payload: dict[str, Any]) -> str:
         schema = group["schema_id"] or "unidentified"
         version = group["version"] or "-"
         lines.append(f"  {schema} {version}: {group['outcome']} {group['count']}")
-    if payload["reasons"]:
-        reasons = ", ".join(
-            f"{reason} {count}" for reason, count in payload["reasons"].items()
-        )
-        lines.append(f"  reasons: {reasons}")
+    for label, key in (
+        ("reasons", "reasons"),
+        ("not written", "write_skipped"),
+        ("unknown span evidence keys", "unknown_span_evidence_keys"),
+    ):
+        if payload[key]:
+            items = ", ".join(f"{name} {count}" for name, count in payload[key].items())
+            lines.append(f"  {label}: {items}")
     return "\n".join(lines)
 
 
@@ -520,6 +705,7 @@ __all__ = [
     "MAX_DEPTH",
     "OUTCOMES",
     "RECORD_SUFFIXES",
+    "WRITE_SKIP_REASONS",
     "DirectoryDryRun",
     "WalkLimits",
     "add_records_arguments",

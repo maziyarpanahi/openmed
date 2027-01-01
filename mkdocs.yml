@@ -12,6 +12,7 @@ nav:
   - Overview:
       - Welcome: index.md
       - Feature Map: feature-map.md
+      - OpenMed 5.0.0 Release Notes: release/v5.0.0.md
       - OpenMed 4.2.0 Release Notes (Draft): release/v4.2.0.md
       - OpenMed 3.3.0 Release Notes: release/v3.3.0.md
       - Migrate from 3.2 to 3.3: migration/3.2-to-3.3.md
@@ -19,6 +20,8 @@ nav:
       - Migrate from 4.0 to 4.1: migration/4.0-to-4.1.md
       - Migrate from 4.1 to 4.2: migration/4.1-to-4.2.md
       - Migrate from 4.2 to 4.3: migration/4.2-to-4.3.md
+      - Migrate from 4.x to 5.0: migration/4.3-to-5.0.md
+      - Planned 5.0 Removals: migration/5.0-removals.md
       - OpenMed 2.5.0 Release Notes: release/v2.5.0.md
       - OpenMed 2.2.0 Release Notes: release/v2.2.0.md
       - OpenMed 2.2 Tested Standards Matrix: release/v2.2-standards-matrix.md
@@ -136,7 +139,9 @@ nav:
       - Self-hosted Redaction Service: service/self-hosted-redaction.md
       - Inbound Placeholder Restoration: service/inbound-restoration.md
       - Local Privacy Proxy: service/privacy-proxy.md
+      - Model Router: service/model-router.md
       - MCP Client Connections: mcp-clients.md
+      - MCP Tool Reference: mcp-tools.md
       - MCP Clinical Gateway Threat Model: security/mcp-threat-model.md
       - REST API Recipes: rest-recipes.md
       - REST Tracing: serving/tracing.md
@@ -1016,6 +1021,7 @@ plugins:
         Agents and tool surfaces:
           - agent-usage.md: Consumer API map, privacy invariants, and repository skills
           - mcp-clients.md: MCP client setup and transport guidance
+          - mcp-tools.md: MCP tools with versions and behavior hints
           - rest-service.md: REST service endpoints and deployment
           - rest-recipes.md: Copy-ready REST API recipes
           - plugin-sdk.md: Detector plugin interfaces

@@ -164,7 +164,7 @@
     },
     "service": {
       "title": "Service",
-      "description": "REST, gRPC and GraphQL service settings read under openmed/service/.",
+      "description": "REST, gRPC and GraphQL service settings, loaded and validated together by openmed.service.settings.ServiceSettings.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -279,7 +279,7 @@
           "x-module": "openmed.service.auth"
         },
         "OPENMED_SERVICE_AUTH_FAILURE_RATE_LIMIT_KEY": {
-          "description": "Client identity that keys failed-authentication buckets (aliases process, xff, client and remote are accepted).",
+          "description": "Client identity that keys failed-authentication buckets.",
           "type": "string",
           "enum": ["global", "x-forwarded-for", "peer"],
           "default": "x-forwarded-for",
@@ -1275,6 +1275,15 @@
           "x-secret": false,
           "x-module": "openmed.service.runtime"
         },
+        "OPENMED_SERVICE_SETTINGS_FILE": {
+          "description": "JSON file mapping service setting names to values; environment variables override it and it must not hold secrets.",
+          "type": ["string", "null"],
+          "default": null,
+          "x-env-format": "path",
+          "x-default-note": "unset reads settings from the environment and secret files only.",
+          "x-secret": false,
+          "x-module": "openmed.service.settings"
+        },
         "OPENMED_SERVICE_SHADOW_MODEL": {
           "description": "Served candidate model that sampled de-identification requests also run against in memory for local shadow evaluation.",
           "type": ["string", "null"],
@@ -1333,7 +1342,7 @@
           "x-module": "openmed.service.app"
         },
         "OPENMED_SERVICE_THROTTLE_KEY": {
-          "description": "Client identity that keys throttle buckets (aliases process, xff, client and remote are accepted).",
+          "description": "Client identity that keys throttle buckets.",
           "type": "string",
           "enum": ["global", "x-forwarded-for", "peer"],
           "default": "global",
@@ -1431,7 +1440,7 @@
           "x-module": "openmed.service.security"
         },
         "OPENMED_MCP_HOST": {
-          "description": "Bind host for the streamable HTTP transport.",
+          "description": "Bind host for the streamable HTTP transport; loopback only (localhost, 127.0.0.0/8 or ::1).",
           "type": "string",
           "default": "127.0.0.1",
           "x-secret": false,
@@ -1446,14 +1455,14 @@
           "x-module": "openmed.mcp.server"
         },
         "OPENMED_MCP_PATH": {
-          "description": "Path for the streamable HTTP transport.",
+          "description": "Path for the streamable HTTP transport; must start with a `/`.",
           "type": "string",
           "default": "/mcp",
           "x-secret": false,
           "x-module": "openmed.mcp.server"
         },
         "OPENMED_MCP_PORT": {
-          "description": "Port for the streamable HTTP transport; a non-integer value falls back to the default.",
+          "description": "Port for the streamable HTTP transport; from 1 to 65535.",
           "type": "integer",
           "default": 8081,
           "x-secret": false,
@@ -1995,6 +2004,22 @@
           "x-secret": false,
           "x-module": "openmed.service.privacy_proxy.settings"
         },
+        "OPENMED_PRIVACY_PROXY_METRICS_ENABLED": {
+          "description": "Expose the privacy proxy's value-free Prometheus /metrics endpoint.",
+          "type": "boolean",
+          "default": false,
+          "x-secret": false,
+          "x-module": "openmed.service.privacy_proxy.settings"
+        },
+        "OPENMED_PRIVACY_PROXY_MODELS": {
+          "description": "Comma-separated model identifiers the privacy proxy advertises at GET /v1/models.",
+          "type": "array",
+          "items": {"type": "string"},
+          "default": ["openmed-local"],
+          "x-env-format": "csv",
+          "x-secret": false,
+          "x-module": "openmed.service.privacy_proxy.models"
+        },
         "OPENMED_PRIVACY_PROXY_TRUSTED_HOSTS": {
           "description": "Comma-separated allowed Host header values for the privacy proxy; the global '*' is rejected.",
           "type": "array",
@@ -2082,6 +2107,12 @@
           "x-default-note": "unset uses ~/.cache/openmed.",
           "x-secret": false,
           "x-module": "openmed.clinical.grounding.vocab"
+        },
+        "OPENMED_DICOM_UID_SALT": {
+          "description": "Project secret of at least 16 bytes that keys DICOM replacement UIDs when the policy sets no uid_salt, so every run that shares it maps a UID the same way; unset draws a random salt per run.",
+          "type": "string",
+          "x-secret": true,
+          "x-module": "openmed.multimodal.dicom"
         },
         "OPENMED_EVAL_CACHE_DIR": {
           "description": "Evaluation report cache directory.",

@@ -1098,7 +1098,15 @@ def _rename_pairs(
         before = old_by_fingerprint[fingerprint]
         after = new_by_fingerprint[fingerprint]
         if len(before) == 1 and len(after) == 1:
-            pairs.append((before[0], after[0]))
+            old, new = before[0], after[0]
+            # Constants and fields in unrelated scopes often share a type
+            # and default. Keep the removal visible without suggesting an
+            # unrelated replacement to callers.
+            if old.kind in {"attribute", "data"} and (
+                old.name.rpartition(".")[0] != new.name.rpartition(".")[0]
+            ):
+                continue
+            pairs.append((old, new))
     return pairs
 
 

@@ -587,6 +587,31 @@
     },
     {
       "classification": "operational",
+      "function": "EgressCheckedUpstream.__call__",
+      "module": "openmed.service.privacy_proxy.upstreams"
+    },
+    {
+      "classification": "operational",
+      "function": "EgressCheckedUpstream._send",
+      "module": "openmed.service.privacy_proxy.upstreams"
+    },
+    {
+      "classification": "operational",
+      "function": "_SdkErrorShapeMiddleware.__call__.send_shaped",
+      "module": "openmed.service.privacy_proxy.app"
+    },
+    {
+      "classification": "operational",
+      "function": "MessagesUpstream.__call__",
+      "module": "openmed.service.privacy_proxy.messages_upstream"
+    },
+    {
+      "classification": "operational",
+      "function": "MessagesUpstream._send",
+      "module": "openmed.service.privacy_proxy.messages_upstream"
+    },
+    {
+      "classification": "operational",
       "function": "ResponseHeadersMiddleware.__call__.send_with_headers",
       "module": "openmed.service.response_headers"
     },
@@ -988,6 +1013,11 @@
     {
       "module": "openmed.training.federated.identity",
       "function": "FederatedIdentityAuthority.rotate",
+      "classification": "operational"
+    },
+    {
+      "module": "openmed.service.privacy_proxy.app",
+      "function": "create_app.delete_conversation",
       "classification": "operational"
     }
   ],

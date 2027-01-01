@@ -3,6 +3,7 @@ from __future__ import annotations
 import inspect
 import json
 from copy import deepcopy
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -23,6 +24,7 @@ from openmed.interop import adapter_tool_definitions, langchain, presidio
 from openmed.mcp import server as mcp_server
 from openmed.mcp.tool_registry import (
     CLINICAL_STAGE_ORDER,
+    SPAN_EVIDENCE_TOOL_VERSION,
     TOOL_REGISTRY,
     PluginTool,
     ToolCompatibilityError,
@@ -42,7 +44,7 @@ CLINICAL_TOOL_NAMES = {
     "openmed_risk_score",
 }
 SYNTHETIC_CLINICAL_SPAN = {
-    "schema_version": 1,
+    "schema_version": 2,
     "doc_id": "synthetic-note-001",
     "start": 0,
     "end": 7,
@@ -53,7 +55,7 @@ SYNTHETIC_CLINICAL_SPAN = {
     "regulatory_tags": [],
     "score": 0.9,
     "detector": "synthetic-test-detector",
-    "evidence": {"synthetic": True},
+    "evidence": [],
     "action": "keep",
     "replacement": None,
     "reversible_id": None,
@@ -264,7 +266,8 @@ def test_clinical_tool_contracts_are_versioned(subtests) -> None:
         with subtests.test(tool_name=tool_name):
             spec = TOOL_REGISTRY.get(tool_name)
 
-            assert spec.version == "1.0.0"
+            # 5.0 span evidence changed every embedded span schema (#5104).
+            assert spec.version == SPAN_EVIDENCE_TOOL_VERSION == "2.0.0"
             assert spec.document()["input_schema"] == spec.input_schema
             assert spec.document()["output_schema"] == spec.output_schema
             assert spec.input_schema["required"]
@@ -557,3 +560,57 @@ def _schema_projection(definitions: tuple[dict[str, Any], ...]) -> list[dict[str
         }
         for definition in definitions
     ]
+
+
+def test_builtin_phi_classes_and_behavioral_hints() -> None:
+    specs = TOOL_REGISTRY.latest_specs()
+    local_catalog = {
+        "openmed_list_models",
+        "openmed_search_models",
+        "openmed_list_pii_languages",
+        "openmed_loaded_models",
+    }
+    stateful = {
+        "openmed_unload_model",
+        "openmed_run_workflow",
+        "openmed_workflow_request_review",
+    }
+    remote = {"openmed_ground_concepts", "openmed_clinical_pipeline"}
+    for spec in specs:
+        expected = "phi_free" if spec.name in local_catalog else "phi_capable"
+        assert spec.phi_class == spec.document()["phi_class"] == expected, spec.name
+        fields = spec.input_schema.get("properties", {})
+        if {
+            "text",
+            "input_text",
+            "document",
+            "documents",
+            "span",
+            "spans",
+        } & fields.keys():
+            assert spec.phi_class == "phi_capable", spec.name
+        assert spec.open_world_hint == (spec.name in remote), spec.name
+        assert spec.read_only_hint == (spec.name not in stateful), spec.name
+        if spec.phi_class == "phi_free":
+            assert spec.read_only_hint
+            assert not spec.destructive_hint
+            assert not spec.open_world_hint
+
+
+def test_unclassified_tool_defaults_to_sensitive_and_hints_fail_closed() -> None:
+    spec = ToolSpec(
+        name="example", description="Synthetic", input_schema={}, output_schema={}
+    )
+    assert spec.phi_class == "phi_capable"
+    with pytest.raises(ValueError, match="PHI class"):
+        replace(spec, phi_class="unknown")
+    catalog = TOOL_REGISTRY.get("openmed_list_models")
+    for invalid in (
+        {"open_world_hint": True},
+        {"destructive_hint": True},
+        {"read_only_hint": False},
+    ):
+        with pytest.raises(ValueError, match="phi_free"):
+            replace(catalog, **invalid)
+    with pytest.raises(ValueError, match="phi_capable"):
+        replace(TOOL_REGISTRY.get("openmed_deidentify"), phi_class="phi_free")

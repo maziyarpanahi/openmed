@@ -49,6 +49,21 @@ const MAX_RESPONSE_SPANS: usize = 65_536;
 const MAX_DOC_ID_CHARS: usize = 256;
 const MAX_POLICY_CHARS: usize = 128;
 const MAX_SHORT_FIELD_CHARS: usize = 128;
+/// `schema_version` of the `OpenMedSpan` records the sidecar returns. 5.0
+/// moved spans to version 2, whose `evidence` is a list of EvidenceRef
+/// locators.
+const SPAN_SCHEMA_VERSION: u32 = 2;
+const MAX_SPAN_EVIDENCE: usize = 64;
+const EVIDENCE_REF_KEYS: [&str; 8] = [
+    "digest",
+    "evidence_schema",
+    "evidence_type",
+    "kind",
+    "locator",
+    "location",
+    "media_type",
+    "schema_version",
+];
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 const EXIT_WAIT: Duration = Duration::from_secs(5);
@@ -970,7 +985,7 @@ fn validate_deidentify_result(
 }
 
 fn validate_span(span: &OpenMedSpan, source_chars: usize) -> bool {
-    span.schema_version == PROTOCOL_VERSION
+    span.schema_version == SPAN_SCHEMA_VERSION
         && !span.doc_id.is_empty()
         && span.doc_id.chars().count() <= MAX_DOC_ID_CHARS
         && span.start < span.end
@@ -993,7 +1008,7 @@ fn validate_span(span: &OpenMedSpan, source_chars: usize) -> bool {
             .score
             .is_none_or(|score| score.is_finite() && (0.0..=1.0).contains(&score))
         && valid_optional_string(&span.detector, MAX_SHORT_FIELD_CHARS)
-        && span.evidence.is_object()
+        && valid_span_evidence(&span.evidence)
         && matches!(
             span.action.as_str(),
             "keep" | "redact" | "replace" | "mask" | "hash" | "format_preserve"
@@ -1014,6 +1029,106 @@ fn valid_optional_string_or_empty(value: &Option<String>, maximum: usize) -> boo
     value
         .as_deref()
         .is_none_or(|value| value.chars().count() <= maximum)
+}
+
+/// Span evidence is a list of value-free EvidenceRef locators: offsets and
+/// digests, never text.
+fn valid_span_evidence(value: &Value) -> bool {
+    value
+        .as_array()
+        .is_some_and(|refs| refs.len() <= MAX_SPAN_EVIDENCE && refs.iter().all(valid_evidence_ref))
+}
+
+fn valid_evidence_ref(value: &Value) -> bool {
+    let Some(fields) = value.as_object() else {
+        return false;
+    };
+    if !fields
+        .keys()
+        .all(|key| EVIDENCE_REF_KEYS.contains(&key.as_str()))
+    {
+        return false;
+    }
+    let kind = fields.get("kind").and_then(Value::as_str);
+    let location = fields.get("location");
+    let location_valid = match kind {
+        Some("digest") => location.is_none(),
+        Some("text_span") => location.is_some_and(valid_text_location),
+        _ => false,
+    };
+    location_valid
+        && fields.get("schema_version").and_then(Value::as_u64) == Some(1)
+        && fields
+            .get("digest")
+            .and_then(Value::as_str)
+            .is_some_and(valid_digest)
+        && fields
+            .get("evidence_type")
+            .and_then(Value::as_str)
+            .is_some_and(|token| valid_lower_token(token, 64))
+        && optional_str(fields.get("evidence_schema"), |token| {
+            valid_lower_token(token, 128)
+        })
+        && optional_str(fields.get("locator"), valid_evidence_locator)
+        && optional_str(fields.get("media_type"), valid_media_type)
+}
+
+fn optional_str(value: Option<&Value>, valid: impl Fn(&str) -> bool) -> bool {
+    value.is_none_or(|value| value.as_str().is_some_and(valid))
+}
+
+fn valid_text_location(value: &Value) -> bool {
+    let Some(location) = value.as_object() else {
+        return false;
+    };
+    let start = location.get("start").and_then(Value::as_u64);
+    let end = location.get("end").and_then(Value::as_u64);
+    location.len() == 2 && matches!((start, end), (Some(start), Some(end)) if start < end)
+}
+
+fn valid_digest(value: &str) -> bool {
+    value
+        .strip_prefix("sha256:")
+        .or_else(|| value.strip_prefix("hmac-sha256:"))
+        .is_some_and(|digest| {
+            digest.len() == 64
+                && digest
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+}
+
+fn valid_lower_token(value: &str, maximum: usize) -> bool {
+    let mut bytes = value.bytes();
+    bytes.next().is_some_and(|byte| byte.is_ascii_lowercase())
+        && value.len() <= maximum
+        && bytes.all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'.' | b'-')
+        })
+}
+
+fn valid_evidence_locator(value: &str) -> bool {
+    value.split_once('_').is_some_and(|(prefix, opaque)| {
+        valid_lower_token(prefix, 32)
+            && (16..=128).contains(&opaque.len())
+            && opaque
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    })
+}
+
+fn valid_media_type(value: &str) -> bool {
+    (3..=127).contains(&value.len())
+        && value.split_once('/').is_some_and(|(kind, subtype)| {
+            [kind, subtype].iter().all(|part| {
+                !part.is_empty()
+                    && part.bytes().all(|byte| {
+                        byte.is_ascii_lowercase()
+                            || byte.is_ascii_digit()
+                            || b"!#$&^_.+-".contains(&byte)
+                    })
+            })
+        })
 }
 
 fn valid_text_hash(value: &str) -> bool {
@@ -1180,6 +1295,58 @@ mod tests {
     }
 
     #[test]
+    fn span_evidence_is_a_list_of_value_free_locators() {
+        let digest = format!("hmac-sha256:{}", "a".repeat(64));
+        let locator = json!({
+            "digest": digest,
+            "evidence_type": "text",
+            "kind": "text_span",
+            "location": {"end": 2, "start": 1},
+            "schema_version": 1,
+        });
+        let mut span = valid_span(1, 2);
+        span.evidence = json!([locator.clone(), {
+            "digest": format!("sha256:{}", "b".repeat(64)),
+            "evidence_type": "document",
+            "kind": "digest",
+            "locator": format!("doc_{}", "c".repeat(16)),
+            "schema_version": 1,
+        }]);
+        assert!(validate_span(&span, 2));
+
+        let mut with_text = locator.clone();
+        with_text["text"] = json!("Rowan Hale");
+        let mut digest_with_location = locator.clone();
+        digest_with_location["kind"] = json!("digest");
+        let mut text_span_without_location = locator.clone();
+        text_span_without_location
+            .as_object_mut()
+            .expect("object")
+            .remove("location");
+        let mut empty_location = locator.clone();
+        empty_location["location"] = json!({"end": 1, "start": 1});
+        let mut bad_digest = locator;
+        bad_digest["digest"] = json!("hmac-sha256:Rowan");
+        for evidence in [
+            json!({}),
+            json!({"rule": "synthetic"}),
+            json!([with_text]),
+            json!([digest_with_location]),
+            json!([text_span_without_location]),
+            json!([empty_location]),
+            json!([bad_digest]),
+            json!(["text_span"]),
+        ] {
+            span.evidence = evidence;
+            assert!(!validate_span(&span, 2));
+        }
+
+        let mut stored_v1 = valid_span(1, 2);
+        stored_v1.schema_version = 1;
+        assert!(!validate_span(&stored_v1, 2));
+    }
+
+    #[test]
     fn transport_failures_require_process_restart() {
         assert!(should_restart_after(&SidecarCommandError::timeout()));
         assert!(should_restart_after(&SidecarCommandError::not_running()));
@@ -1191,7 +1358,7 @@ mod tests {
 
     fn valid_span(start: usize, end: usize) -> OpenMedSpan {
         OpenMedSpan {
-            schema_version: PROTOCOL_VERSION,
+            schema_version: SPAN_SCHEMA_VERSION,
             doc_id: "synthetic-rust-test".to_owned(),
             start,
             end,
@@ -1202,7 +1369,7 @@ mod tests {
             regulatory_tags: vec![],
             score: Some(0.9),
             detector: Some("synthetic-test".to_owned()),
-            evidence: json!({}),
+            evidence: json!([]),
             action: "mask".to_owned(),
             replacement: Some("[NAME]".to_owned()),
             reversible_id: None,

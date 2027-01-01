@@ -1,0 +1,13 @@
+{
+  "data": [
+    {
+      "type": "model",
+      "id": "openmed-local",
+      "display_name": "openmed-local",
+      "created_at": "1970-01-01T00:00:00Z"
+    }
+  ],
+  "has_more": false,
+  "first_id": "openmed-local",
+  "last_id": "openmed-local"
+}

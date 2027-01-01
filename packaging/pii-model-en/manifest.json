@@ -1,0 +1,79 @@
+{
+  "schema_version": "openmed.pii_model_companion.v1",
+  "distribution": "openmed-pii-model-en",
+  "import_name": "openmed_pii_model_en",
+  "version": "0.1.0",
+  "summary": "Bundled English PII ONNX model for the openmed[pii] install",
+  "requires_python": ">=3.11.5",
+  "license": "Apache-2.0",
+  "language": "en",
+  "variant": "int8",
+  "model": {
+    "repo_id": "OpenMed/OpenMed-PII-ClinicalE5-Small-33M-v1-onnx-android",
+    "revision": "79f7db205869b1be4be23ac4f42aa95bdedc5aee",
+    "license": "apache-2.0",
+    "source_model": {
+      "repo_id": "OpenMed/OpenMed-PII-ClinicalE5-Small-33M-v1",
+      "revision": "2ea947130eb28d610ceb96472af0b694fce9c344",
+      "license": "apache-2.0"
+    },
+    "base_model": {
+      "repo_id": "intfloat/e5-small-v2",
+      "revision": "ffb93f3bd4047442299a41ebb6fa998a38507c52",
+      "license": "mit"
+    },
+    "training_data": [
+      {
+        "id": "nvidia/Nemotron-PII",
+        "revision": "b70ffaf5ff39e079776134c5bf4381f00a9fd1ed",
+        "license": "cc-by-4.0"
+      }
+    ]
+  },
+  "qualification": {
+    "status": "not_qualified",
+    "report": "docs/release/pii-bundled-model.md",
+    "reason_codes": [
+      "critical_leak",
+      "direct_identifier_recall_below_floor",
+      "int8_recall_delta_exceeded"
+    ]
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "fb318075f8ddae0c5ae392d2105a3f6ad41e943a21702f0377623a7c2572f08f",
+      "size": 5719
+    },
+    {
+      "path": "config.json",
+      "sha256": "e1e0544eb278fc1801059f1712cc0fd68e65ad177ca0f2bc765dcaa06ad37034",
+      "size": 6440
+    },
+    {
+      "path": "id2label.json",
+      "sha256": "40f57c6fa3d84775c7d3cd58d6ef3c4736250261f08572cbbaef1290b577c898",
+      "size": 2598
+    },
+    {
+      "path": "model_int8.onnx",
+      "sha256": "48a0b2e9269933bef0cf8913239d07996fa2afb107cd223ced95c8decd24ae6b",
+      "size": 69638018
+    },
+    {
+      "path": "openmed-onnx.json",
+      "sha256": "2788e47353f8db947a9f9ac40eb6d23c2fdd73a798779f0ed13a25a5f8ec41fe",
+      "size": 12059
+    },
+    {
+      "path": "tokenizer.json",
+      "sha256": "cb374d6bc042c22455946f4e09a89d29882a199fdaf8fb25be00dc8b8857a448",
+      "size": 711661
+    },
+    {
+      "path": "tokenizer_config.json",
+      "sha256": "d1bfdca71108b71a09e907d7d2f021fd92eb9005db31df8f1ca41cd2f3ca1f4c",
+      "size": 499
+    }
+  ]
+}

@@ -117,6 +117,10 @@ python examples/v30_clinical_brief.py
 [कमांड-लाइन इंटरफ़ेस](docs/agent-usage.md#command-line-interface) का उपयोग करें।
 तैयार क्रॉस-टूल प्रक्रियाएँ [रिपॉज़िटरी स्किल्स सूची](skills/README.md) में हैं।
 
+<!-- MCP registry ownership markers; keep both. -->
+<!-- mcp-name: io.github.maziyarpanahi/openmed-mcp -->
+<!-- mcp-name: io.github.maziyarpanahi/openmed-med-codes -->
+
 ---
 
 ## OpenMed क्यों?
@@ -143,7 +147,7 @@ python examples/v30_clinical_brief.py
 ```swift
 // Add OpenMedKit to your app
 dependencies: [
-    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.3.0"),
+    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "5.0.0"),
 ]
 ```
 
@@ -186,11 +190,11 @@ dependencyResolutionManagement {
 }
 ```
 
-फिर immutable OpenMed `v4.3.0` release उपयोग करें:
+फिर immutable OpenMed `v5.0.0` release उपयोग करें:
 
 ```kotlin
 dependencies {
-    implementation("com.github.maziyarpanahi:openmed:v4.3.0")
+    implementation("com.github.maziyarpanahi:openmed:v5.0.0")
 }
 ```
 
@@ -291,6 +295,12 @@ pip install --upgrade "openmed[mlx]"
 ```text
 Successfully installed openmed-...
 ```
+
+केवल टेक्स्ट से PII और सीक्रेट छिपाने हैं? `openmed[pii]` Torch के बिना ONNX
+Runtime इंस्टॉल करता है, और
+[ऑफ़लाइन PII छिपाने की क्विकस्टार्ट](docs/offline-redaction-quickstart.md) एक
+बार मॉडल डाउनलोड करने के बाद बिना नेटवर्क के किसी फ़ाइल या पाइप से PII और
+सीक्रेट छिपाती है।
 
 <table>
 <tr>
@@ -681,7 +691,7 @@ strict MkDocs build के दौरान दोनों को मौजू�
 | [FAQ](docs/faq.md) | [Anonymization](docs/anonymization.md) | [बैच processing](https://openmed.life/docs/batch-processing) |
 | [Configuration profiles](https://openmed.life/docs/profiles) | [REST सेवा](docs/rest-service.md) | [MLX बैकएंड](docs/mlx-backend.md) |
 | [Transformers.js एक्सपोर्ट](docs/export-transformersjs.md) | [FHIR interop](docs/fhir-interop.md) | [HL7 v2 डी-आइडेंटिफिकेशन](docs/hl7v2-deidentification.md) |
-| [OpenMed 4.3.0 माइग्रेशन गाइड](docs/migration/4.2-to-4.3.md) | [OpenMed 4.3.0 release notes](CHANGELOG.md#430---2026-12-29) | [उदाहरण](docs/examples.md) |
+| [OpenMed 5.0.0 माइग्रेशन गाइड](docs/migration/4.3-to-5.0.md) | [OpenMed 5.0.0 release notes](CHANGELOG.md#500---2027-01-01) | [उदाहरण](docs/examples.md) |
 | [Release streams](docs/release/semver-and-channels.md) | [Generative model नीति](docs/generative-model-policy.md) | [योगदान](docs/contributing.md) |
 | [सुरक्षा नीति](SECURITY.md) | [Compliance posture](docs/compliance.md) | [एक्सटेंशन प्लगइन SDK](docs/plugin-sdk.md) |
 | [v1 से v2 migration](docs/migration.md) | [MCP client connections](docs/mcp-clients.md) | [अफ़्रीकी डेवलपर ऑनबोर्डिंग](docs/africa-onboarding.md) |

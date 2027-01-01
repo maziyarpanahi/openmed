@@ -1,4 +1,12 @@
-"""Versioned tool schema registry for OpenMed MCP and adapter surfaces."""
+"""Versioned tool schema registry for OpenMed MCP and adapter surfaces.
+
+Built-ins declare a PHI class and whether any supported configuration can
+contact a remote service. Open-world hints advertise that capability even
+when a particular call runs offline. Cache-only grounding stays closed.
+PHI-free tools are local, read-only and non-destructive. State changes always
+require a non-read-only declaration and the consent receipt path. Unclassified
+extensions default to PHI-capable.
+"""
 
 from __future__ import annotations
 
@@ -11,7 +19,7 @@ from dataclasses import dataclass, replace
 from importlib import import_module
 from inspect import Parameter, Signature
 from threading import RLock
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from openmed.core.labels import CANONICAL_LABELS
 from openmed.core.pii_i18n import (
@@ -35,7 +43,7 @@ from openmed.service.journey_workflows import (
 )
 from openmed.structured.decision import (
     DECISION_COMPATIBILITY_POLICY,
-    DECISION_SCHEMA_VERSION,
+    DECISION_RESULT_SCHEMA_VERSION,
     DEFAULT_CALIBRATION_ID,
     decision_request_schema,
     decision_result_schema,
@@ -125,10 +133,28 @@ class ToolSpec:
     open_world_hint: bool = True
     plugin_id: str = ""
     plugin_component_id: str = ""
+    phi_class: Literal["phi_free", "phi_capable"] = "phi_capable"
 
     def __post_init__(self) -> None:
         """Normalize mutable inputs and validate core metadata."""
 
+        if self.phi_class not in ("phi_free", "phi_capable"):
+            raise ValueError("invalid tool PHI class")
+        if self.phi_class == "phi_free":
+            if not self.read_only_hint or self.destructive_hint or self.open_world_hint:
+                raise ValueError(
+                    "phi_free tools must be read-only, non-destructive and closed-world"
+                )
+            properties = self.input_schema.get("properties", {})
+            if {
+                "text",
+                "input_text",
+                "document",
+                "documents",
+                "span",
+                "spans",
+            }.intersection(properties):
+                raise ValueError("clinical input requires a phi_capable tool")
         if not _SEMVER_RE.match(self.version):
             raise ValueError(f"tool spec {self.name!r} has invalid semver")
         if self.stability not in _STABILITY_VALUES:
@@ -216,6 +242,7 @@ class ToolSpec:
             "description": self.description,
             "version": self.version,
             "stability": self.stability,
+            "phi_class": self.phi_class,
             "input_schema": deepcopy(dict(self.input_schema)),
             "output_schema": deepcopy(dict(self.output_schema)),
             "annotations": self.annotations(),
@@ -1084,6 +1111,29 @@ def _array(items: Mapping[str, Any]) -> JsonSchema:
     return {"type": "array", "items": dict(items)}
 
 
+def _policy_receipt_schema(description: str) -> JsonSchema:
+    """Return the bundled policy receipt schema with local refs inlined."""
+
+    schema = load_schema("policy_receipt")
+    definitions = schema.pop("$defs", {})
+    for metadata_key in ("$id", "$schema", "schema_version", "title"):
+        schema.pop(metadata_key, None)
+
+    def inline(node: Any) -> Any:
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/$defs/"):
+                return inline(deepcopy(definitions[ref[len("#/$defs/") :]]))
+            return {key: inline(value) for key, value in node.items()}
+        if isinstance(node, list):
+            return [inline(item) for item in node]
+        return node
+
+    inlined = inline(schema)
+    inlined["description"] = description
+    return inlined
+
+
 def _openmed_span_schema() -> JsonSchema:
     """Return the canonical span schema for a nested tool contract."""
 
@@ -1091,6 +1141,13 @@ def _openmed_span_schema() -> JsonSchema:
     for metadata_key in ("$id", "$schema", "schema_version", "title"):
         schema.pop(metadata_key, None)
     schema["properties"]["canonical_label"]["enum"] = sorted(CANONICAL_LABELS)
+    # A nested schema cannot keep root-relative ``#/$defs`` pointers, so the
+    # EvidenceRef definition is inlined into the evidence item schema.
+    definitions = schema.pop("$defs", {})
+    evidence = schema["properties"]["evidence"]
+    items = evidence.get("items")
+    if isinstance(items, Mapping) and "$ref" in items:
+        evidence["items"] = definitions[items["$ref"].rsplit("/", 1)[-1]]
     return schema
 
 
@@ -1207,6 +1264,17 @@ _PREDICTION_OUTPUT = _object(
         "metadata",
     ),
 )
+_PII_EXTRACTION_OUTPUT = _object(
+    properties={
+        **_PREDICTION_OUTPUT["properties"],
+        "receipt": _policy_receipt_schema(
+            "Value-free policy receipt (receipt_type pii_extraction): model, "
+            "language and span counts by canonical label, never text or scores. "
+            "Unsigned (signature null): the MCP server holds no receipt key."
+        ),
+    },
+    required=(*_PREDICTION_OUTPUT["required"], "receipt"),
+)
 _PII_ENTITY_OUTPUT = _object(
     properties={
         **_ENTITY_OUTPUT["properties"],
@@ -1248,6 +1316,11 @@ _DEIDENTIFY_OUTPUT = _object(
         "metadata": _object(),
         "audit_report": _nullable("object"),
         "mapping": _object(additional=_schema("string")),
+        "receipt": _policy_receipt_schema(
+            "Value-free policy receipt of the de-identification result: policy, "
+            "method, model, detectors and span counts by canonical label, never "
+            "text. Unsigned (signature null): the MCP server holds no receipt key."
+        ),
     },
     required=(
         "original_text",
@@ -1258,6 +1331,7 @@ _DEIDENTIFY_OUTPUT = _object(
         "num_entities_redacted",
         "metadata",
         "audit_report",
+        "receipt",
     ),
 )
 _MODEL_INFO_OUTPUT = _object(
@@ -1352,6 +1426,10 @@ _WORKFLOW_RESULT_OUTPUT = _object(
     ),
 )
 _OPENMED_SPAN_OUTPUT = _openmed_span_schema()
+#: Major version of every tool whose input or output embeds the span schema.
+#: 5.0 span evidence is a list of EvidenceRef locators (span schema version 2),
+#: an incompatible change to those schemas.
+SPAN_EVIDENCE_TOOL_VERSION = "2.0.0"
 _CLINICAL_STAGE_SCHEMA = _schema(
     "string",
     enum=list(CLINICAL_STAGE_ORDER),
@@ -1380,7 +1458,7 @@ _CLINICAL_TRACE_OUTPUT = _object(
 )
 _GROUND_OUTPUT = _object(
     properties={
-        "schema_version": _schema("string", enum=["openmed.ground.v1"]),
+        "schema_version": _schema("string", enum=["openmed.ground.v2"]),
         "status": _schema(
             "string",
             enum=["completed", "failed", "unimplemented"],
@@ -1465,7 +1543,7 @@ _GROUNDING_FACADE_OUTPUT = _object(
 )
 _EXPORT_FHIR_OUTPUT = _object(
     properties={
-        "schema_version": _schema("string", enum=["openmed.export_fhir.v1"]),
+        "schema_version": _schema("string", enum=["openmed.export_fhir.v2"]),
         "status": _schema(
             "string",
             enum=["completed", "failed", "unimplemented"],
@@ -1487,7 +1565,7 @@ _EXPORT_FHIR_OUTPUT = _object(
 )
 _RISK_SCORE_OUTPUT = _object(
     properties={
-        "schema_version": _schema("string", enum=["openmed.risk_score.v1"]),
+        "schema_version": _schema("string", enum=["openmed.risk_score.v2"]),
         "status": _schema(
             "string",
             enum=["completed", "failed", "unimplemented"],
@@ -1503,7 +1581,7 @@ _CLINICAL_PIPELINE_OUTPUT = _object(
     properties={
         "schema_version": _schema(
             "string",
-            enum=["openmed.clinical_pipeline.v1"],
+            enum=["openmed.clinical_pipeline.v2"],
         ),
         "status": _schema(
             "string",
@@ -1758,10 +1836,12 @@ def _tool_spec(
     description: str,
     parameters: Sequence[ToolParameter],
     output_schema: Mapping[str, Any],
+    phi_class: Literal["phi_free", "phi_capable"],
     read_only_hint: bool,
     destructive_hint: bool = False,
     idempotent_hint: bool = True,
-    open_world_hint: bool = False,
+    network_egress: bool = False,
+    version: str = "1.0.0",
 ) -> ToolSpec:
     return ToolSpec(
         name=name,
@@ -1770,10 +1850,12 @@ def _tool_spec(
         input_schema=input_schema(parameters),
         output_schema=output_schema,
         parameters=parameters,
+        version=version,
         read_only_hint=read_only_hint,
         destructive_hint=destructive_hint,
         idempotent_hint=idempotent_hint,
-        open_world_hint=open_world_hint,
+        open_world_hint=network_egress,
+        phi_class=phi_class,
     )
 
 
@@ -1841,12 +1923,13 @@ def _journey_workflow_tool_spec(
     )
     return _tool_spec(
         name=definition.tool_name,
+        phi_class="phi_capable",
         title=definition.title,
         description=definition.description,
         read_only_hint=True,
         destructive_hint=False,
         idempotent_hint=True,
-        open_world_hint=False,
+        network_egress=False,
         parameters=parameters,
         output_schema=journey_workflow_output_schema(definition),
     )
@@ -1908,6 +1991,7 @@ def _decision_tool_spec() -> ToolSpec:
     )
     spec = _tool_spec(
         name="openmed_decide",
+        phi_class="phi_capable",
         title="Evaluate Fixed-Option Decision",
         description=(
             "Score bounded caller-supplied choices, or a named question set over "
@@ -1917,16 +2001,17 @@ def _decision_tool_spec() -> ToolSpec:
         read_only_hint=True,
         destructive_hint=False,
         idempotent_hint=True,
-        open_world_hint=False,
+        network_egress=False,
         parameters=parameters,
-        output_schema=decision_result_schema(),
+        output_schema=decision_result_schema(allow_not_recorded=False),
     )
     for metadata_key in ("$id", "$schema", "title"):
         request_contract.pop(metadata_key, None)
     return replace(
         spec,
         input_schema=request_contract,
-        version=DECISION_SCHEMA_VERSION,
+        # The tool version follows its output: the receipted result document.
+        version=DECISION_RESULT_SCHEMA_VERSION,
     )
 
 
@@ -1934,6 +2019,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     *(
         _tool_spec(
             name=name,
+            phi_class="phi_capable",
             title="Governed Workflow " + operation.replace("_", " ").title(),
             description=(
                 "Observe service-custodied workflow metadata without approval "
@@ -1948,7 +2034,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
             read_only_hint=operation != "request_review",
             destructive_hint=False,
             idempotent_hint=operation != "request_review",
-            open_world_hint=False,
+            network_egress=False,
             parameters=(
                 _parameter("request", GOVERNED_MCP_REQUEST_SCHEMA, dict[str, Any]),
             ),
@@ -1958,6 +2044,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_brief",
+        phi_class="phi_capable",
         title="Build Guarded Clinical Brief",
         description="Build a local clinical brief from reviewed evidence; output requires human review.",
         read_only_hint=True,
@@ -1991,6 +2078,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     _decision_tool_spec(),
     _tool_spec(
         name="openmed_analyze_text",
+        phi_class="phi_capable",
         title="Analyze Clinical Text",
         description="Run OpenMed named-entity recognition on clinical text.",
         read_only_hint=True,
@@ -2015,6 +2103,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_extract_pii",
+        phi_class="phi_capable",
         title="Extract PII and PHI",
         description="Extract PII/PHI entities from clinical text.",
         read_only_hint=True,
@@ -2027,10 +2116,13 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
             _NORMALIZE_ACCENTS_PARAMETER,
             _KEEP_ALIVE_PARAMETER,
         ),
-        output_schema=_PREDICTION_OUTPUT,
+        output_schema=_PII_EXTRACTION_OUTPUT,
+        # 2.0.0: results carry a required policy receipt (#5111).
+        version="2.0.0",
     ),
     _tool_spec(
         name="openmed_deidentify",
+        phi_class="phi_capable",
         title="De-identify Clinical Text",
         description="De-identify text by masking, removing, replacing, hashing, or shifting.",
         read_only_hint=True,
@@ -2048,7 +2140,6 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
             _PII_MODEL_NAME_PARAMETER,
             _DEID_CONFIDENCE_PARAMETER,
             _parameter("keep_year", _schema("boolean"), bool, False),
-            _parameter("shift_dates", _nullable("boolean"), Optional[bool], None),
             _parameter("date_shift_days", _nullable("integer"), Optional[int], None),
             _parameter("keep_mapping", _schema("boolean"), bool, False),
             _parameter("use_smart_merging", _schema("boolean"), bool, True),
@@ -2057,9 +2148,13 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
             _KEEP_ALIVE_PARAMETER,
         ),
         output_schema=_DEIDENTIFY_OUTPUT,
+        # 2.0.0: results carry a required policy receipt (#5111).
+        # 2.0.0 removed the shift_dates boolean alias (OpenMed 5.0).
+        version="2.0.0",
     ),
     _tool_spec(
         name="openmed_list_models",
+        phi_class="phi_free",
         title="List Available Models",
         description="List OpenMed model registry entries.",
         read_only_hint=True,
@@ -2072,6 +2167,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_list_pii_languages",
+        phi_class="phi_free",
         title="List PII Languages",
         description="List supported PII languages and default models.",
         read_only_hint=True,
@@ -2080,6 +2176,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_loaded_models",
+        phi_class="phi_free",
         title="List Loaded Models",
         description="Return currently loaded model resources.",
         read_only_hint=True,
@@ -2088,6 +2185,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_unload_model",
+        phi_class="phi_capable",
         title="Unload Model",
         description="Unload one inactive model, or all inactive models.",
         read_only_hint=False,
@@ -2099,6 +2197,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_run_workflow",
+        phi_class="phi_capable",
         title="Run Clinical Workflow",
         description=(
             "Run a stateful multi-step OpenMed workflow with server-side "
@@ -2114,12 +2213,14 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_ground",
+        phi_class="phi_capable",
+        version=SPAN_EVIDENCE_TOOL_VERSION,
         title="Ground Clinical Spans",
         description=(
             "Ground canonical OpenMedSpan artifacts to clinical coding systems."
         ),
         read_only_hint=True,
-        open_world_hint=True,
+        network_egress=False,
         parameters=(
             _CLINICAL_SPANS_PARAMETER,
             _parameter(
@@ -2148,13 +2249,14 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_ground_concepts",
+        phi_class="phi_capable",
         title="Ground Clinical Concepts",
         description=(
             "Ground clinical text or extracted entities with the public local-first "
             "terminology facade."
         ),
         read_only_hint=True,
-        open_world_hint=True,
+        network_egress=True,
         parameters=(
             _parameter(
                 "text",
@@ -2190,6 +2292,8 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_export_fhir",
+        phi_class="phi_capable",
+        version=SPAN_EVIDENCE_TOOL_VERSION,
         title="Export Clinical Spans to FHIR",
         description="Export canonical OpenMedSpan artifacts to a FHIR Bundle.",
         read_only_hint=True,
@@ -2214,6 +2318,8 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_risk_score",
+        phi_class="phi_capable",
+        version=SPAN_EVIDENCE_TOOL_VERSION,
         title="Score Clinical Re-identification Risk",
         description=(
             "Score residual re-identification risk over de-identified clinical "
@@ -2248,13 +2354,15 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_clinical_pipeline",
+        phi_class="phi_capable",
+        version=SPAN_EVIDENCE_TOOL_VERSION,
         title="Plan Clinical Pipeline",
         description=(
             "Plan and validate declarative clinical stages without silently "
             "reordering them."
         ),
         read_only_hint=True,
-        open_world_hint=True,
+        network_egress=True,
         parameters=(
             _CLINICAL_STAGES_PARAMETER,
             _parameter(
@@ -2292,11 +2400,12 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_fhir_bundle",
+        phi_class="phi_capable",
         title="Assemble FHIR Bundle",
         description="Assemble FHIR resources into a R4 bundle. ",
         read_only_hint=True,
         destructive_hint=False,
-        open_world_hint=False,
+        network_egress=False,
         parameters=(
             _parameter(
                 "resources", _array(_FHIR_RESOURCE_SCHEMA), list[dict[str, Any]]
@@ -2316,11 +2425,12 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_risk_report",
+        phi_class="phi_capable",
         title="Score Re-identification Risk",
         description="Reidentification risk for de-identified text",
         read_only_hint=True,
         destructive_hint=False,
-        open_world_hint=False,
+        network_egress=False,
         parameters=(
             _parameter(
                 "deidentified",
@@ -2344,11 +2454,12 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_signed_audit_report",
+        phi_class="phi_capable",
         title="Generate Signed Audit Report",
         description="Run deidentification with auditing set as True and return a signed audit report",
         read_only_hint=True,
         destructive_hint=False,
-        open_world_hint=False,
+        network_egress=False,
         parameters=(
             _TEXT_PARAMETER,
             _parameter(
@@ -2376,12 +2487,13 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     ),
     _tool_spec(
         name="openmed_search_models",
+        phi_class="phi_free",
         title="Search Available Models",
         description="Search OpenMed models from the canonical manifest by category, "
         "license, size and language.",
         read_only_hint=True,
         destructive_hint=False,
-        open_world_hint=False,
+        network_egress=False,
         parameters=(
             _parameter(
                 "category",
@@ -2420,6 +2532,8 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
 CLINICAL_WORKFLOW_NAME = "openmed_clinical_workflow"
 CLINICAL_WORKFLOW_SPEC = WorkflowSpec(
     name=CLINICAL_WORKFLOW_NAME,
+    # 2.0.0: span artifacts carry EvidenceRef locators (span schema version 2).
+    version=SPAN_EVIDENCE_TOOL_VERSION,
     description=(
         "Local-first de-identification, clinical extraction, grounding, FHIR "
         "export, and residual-risk workflow with PHI-safe intermediate artifacts."
@@ -2444,43 +2558,43 @@ CLINICAL_WORKFLOW_SPEC = WorkflowSpec(
         ),
         WorkflowArtifactSpec(
             name="detect",
-            schema_id="openmed.clinical_artifact.detect.v1",
+            schema_id="openmed.clinical_artifact.detect.v2",
             schema=_DETECT_ARTIFACT_OUTPUT,
             source_tool="openmed_clinical_pipeline",
         ),
         WorkflowArtifactSpec(
             name="context",
-            schema_id="openmed.clinical_artifact.context.v1",
+            schema_id="openmed.clinical_artifact.context.v2",
             schema=_CONTEXT_ARTIFACT_OUTPUT,
             source_tool="openmed_clinical_pipeline",
         ),
         WorkflowArtifactSpec(
             name="sections",
-            schema_id="openmed.clinical_artifact.sections.v1",
+            schema_id="openmed.clinical_artifact.sections.v2",
             schema=_SECTIONS_ARTIFACT_OUTPUT,
             source_tool="openmed_clinical_pipeline",
         ),
         WorkflowArtifactSpec(
             name="relations",
-            schema_id="openmed.clinical_artifact.relations.v1",
+            schema_id="openmed.clinical_artifact.relations.v2",
             schema=_RELATIONS_ARTIFACT_OUTPUT,
             source_tool="openmed_clinical_pipeline",
         ),
         WorkflowArtifactSpec(
             name="ground",
-            schema_id="openmed.ground.v1",
+            schema_id="openmed.ground.v2",
             schema=_GROUND_OUTPUT,
             source_tool="openmed_ground",
         ),
         WorkflowArtifactSpec(
             name="export",
-            schema_id="openmed.export_fhir.v1",
+            schema_id="openmed.export_fhir.v2",
             schema=_EXPORT_FHIR_OUTPUT,
             source_tool="openmed_export_fhir",
         ),
         WorkflowArtifactSpec(
             name="risk",
-            schema_id="openmed.risk_score.v1",
+            schema_id="openmed.risk_score.v2",
             schema=_RISK_SCORE_OUTPUT,
             source_tool="openmed_risk_score",
         ),
@@ -2497,6 +2611,7 @@ __all__ = [
     "CLINICAL_STAGE_ORDER",
     "CLINICAL_WORKFLOW_NAME",
     "CLINICAL_WORKFLOW_SPEC",
+    "SPAN_EVIDENCE_TOOL_VERSION",
     "TOOL_REGISTRY",
     "TOOL_SPECS",
     "PluginTool",

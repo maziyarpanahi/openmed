@@ -80,6 +80,55 @@ Keep this loopback bind for local use. Before exposing the service on a network,
 configure [authentication](serving/authentication.md), TLS at the ingress or
 reverse proxy, and an exact trusted-host allowlist.
 
+### Service settings
+
+The service loads every setting once, at startup, through
+`openmed.service.settings.ServiceSettings`. It reads the environment, an
+optional JSON settings file named by `OPENMED_SERVICE_SETTINGS_FILE` (the
+environment overrides it, and it must not hold secrets) and the mounted secret
+files named by `*_FILE` settings. Every setting is checked against the
+[environment variable reference](configuration/environment-variables.md):
+an unknown `OPENMED_SERVICE_*` name, a value outside its declared type or
+bounds, two settings that conflict, or an unusable secret file stops startup
+with `ServiceSettingsError`. The error lists setting names and reason codes,
+and suggests the closest declared name for a typo; it never repeats a value or
+a path.
+
+Run `openmed config service-check` to see the same findings without starting
+the service. It never opens configured files. In Python, load the settings
+once and pass them to the app:
+
+```python
+from openmed.service.app import create_app
+from openmed.service.settings import ServiceSettings
+
+settings = ServiceSettings.load()
+app = create_app(settings=settings)
+```
+
+Sections follow the module that owns each setting, so
+`OPENMED_SERVICE_BATCH_MAX_SIZE` is `settings.runtime.batch_max_size` and
+`OPENMED_SERVICE_AUTH_ENABLED` is `settings.auth.enabled`. The
+[environment variable reference](configuration/environment-variables.md#service-settings-sections)
+lists every section and its fields.
+`settings.to_safe_dict()` omits secrets and file paths and keeps only the
+origin of URL settings, so it is safe to log.
+
+The app builds its model runtime (batching, coalescing, throttling, admission,
+resilience, shutdown and stream bounds) from these settings when it starts, so
+changing the environment after `create_app()` has no effect on that app. Use
+`ServiceRuntime.from_settings(settings)` to build the same runtime yourself.
+Authentication, mutual TLS and the live API docs come from the same snapshot,
+and the loader refuses `OPENMED_SERVICE_AUTH_ENABLED=true` without an API-key,
+JWKS or mTLS source, and `OPENMED_SERVICE_MTLS_ENABLED=true` without a CA
+bundle. Tracing, the `/metrics` flag, access logs, request-body and connection
+bounds, async jobs, bulk data roots and the CORS and trusted-host allowlists
+come from it too, through builders such as
+`service_tracing_from_settings(settings)` and
+`request_limits_from_settings(settings)`; the reference launcher
+(`python -m openmed.service.logging`) validates every setting before it starts
+the server.
+
 ## Experimental multimodal preflight
 
 The single-asset `POST /experimental/multimodal/preflight` route is absent from
@@ -464,13 +513,54 @@ OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT=https://llm-proxy.example.com/complete 
 python -m openmed.service.logging --host 127.0.0.1 --port 8080
 ```
 
-`POST /privacy-gateway/complete` refuses to call an external LLM unless
-`OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT` is configured by the operator or the
-FastAPI app is given an explicit `app.state.privacy_gateway_transport` callable.
+`POST /privacy-gateway/complete` resolves a model-router decision before it
+calls any transport. The decision uses the `gateway` surface, the task named by
+the `x-openmed-task` header (`chat` when the header is absent), the model alias
+`privacy-gateway` and the `redacted_text` data class. The gateway calls the
+transport only after its outbound tripwire found nothing in the redacted
+prompt, so the decision is made with `tripwire_passed=True` and may pick a
+`private_network` or `public_internet` provider. The transport comes from the
+first of these that is configured:
+
+1. `app.state.model_route_table`, a `RouteTable` (see
+   [egress policy](serving/egress-policy.md#model-routes-and-route-decisions)).
+   `app.state.model_route_transports` maps provider ids to transports. An
+   `openmed_local` provider with an endpoint and no credential file gets the
+   built-in HTTP transport. These providers share the runtime's circuit
+   breakers: every call is recorded under the provider id, and when a route's
+   first provider has an open circuit the next listed provider whose egress
+   class is no broader serves the call.
+2. An explicit `app.state.privacy_gateway_transport` callable, routed as the
+   `local_only` provider `injected-transport`.
+3. `OPENMED_SERVICE_PRIVACY_GATEWAY_ENDPOINT`, translated into the single
+   `public_internet` provider `legacy-privacy-gateway`. Its route accepts only
+   redacted text, so existing deployments keep working under the most
+   restrictive egress assumption.
+
+The injected and legacy routes serve every task. With none of them configured,
+the endpoint returns `503 privacy_gateway_not_configured` with reason
+`missing_external_endpoint`. A denied route returns the same status and code
+with the router's reason, for example `no_route`, `task_not_allowed`,
+`offline_mode` (`OPENMED_OFFLINE` or `local_only` is on and the provider is not
+`local_only` or `loopback`), `no_eligible_fallback`, `data_class_not_allowed`,
+`provider_transport_missing`, `provider_not_declared`, or a provider reason
+such as `endpoint_address_not_permitted` for a legacy endpoint that cannot be
+declared. It makes no network call and runs no detector.
+
+Every decision, allowed or denied, is appended to the gateway's audit chain
+(`app.state.privacy_gateway_audit_trail`) as a value-free
+`model_route.decision` event before any transport is called; see
+[route decisions on the audit chain](service/privacy-proxy.md#route-decisions-on-the-audit-chain)
+for its fields. The service retries a failed gateway operation, so a request
+can leave one decision event per attempt; every attempt carries the same
+`request_digest`. An allowed decision that cannot be recorded is refused with
+reason `route_audit_unavailable`. The MCP privacy-gateway tool resolves the
+same decision but keeps no audit chain, so it records no decision event.
+
 The request body never accepts an arbitrary URL. The gateway redacts locally,
 forwards only the redacted prompt, keeps the placeholder map in process memory
 for that request, runs an independent outbound tripwire scan, and records only
-PHI-free audit metadata.
+PHI-free audit events on the core audit chain.
 
 Optional dynamic request batching:
 
@@ -932,7 +1022,7 @@ Server cancellation records intent and does not undo committed effects.
 
 TypeScript provides the equivalent `WorkflowSnapshot`, `WorkflowReadOptions`,
 `WorkflowMutationOptions`, `WorkflowPollOptions` and `WorkflowClientError`, using
-`AbortSignal` and millisecond bounds. `workflowSubmitReceipt` preserves exact v2 receipt metadata and rejects role or
+`AbortSignal` and millisecond bounds. `workflowReviewReceipts` preserves exact v2 receipt metadata and rejects role or
 timestamp fields; the client cannot infer authority from serialized metadata.
 
 A successful receipt response must acknowledge the submitted receipt digest.
@@ -960,6 +1050,9 @@ backend is local and deterministic; operators can inject a permissively
 licensed encoder, cross-encoder, or small specialist backend. The route also
 accepts the text-only OpenAI-compatible Decisions body and answers in that
 shape; see [one route, two request shapes](./api/fixed-option-decisions.md#one-route-two-request-shapes).
+Every response in either shape carries a value-free `receipt`, signed with the
+receipt signing key when one is configured; see
+[policy receipts](./api/fixed-option-decisions.md#policy-receipts).
 See the [fixed-option decision API](./api/fixed-option-decisions.md) for the
 canonical schemas, limits, and client examples.
 
@@ -1199,9 +1292,19 @@ Date shifting:
 }
 ```
 
-The deprecated `shift_dates: true` boolean is still accepted as an alias for `method: "shift_dates"`.
+OpenMed 5.0 removed the `shift_dates: true` boolean alias. A request that still sends `shift_dates` gets `422 validation_error`; see [the 5.0 migration guide](migration/4.3-to-5.0.md#date-shift-boolean-alias).
 
 Returns `deidentify(...).to_dict()`. When `keep_mapping=true` and mapping data exists, a `mapping` field is included.
+
+Every success body also has a `receipt` member: a value-free
+[policy receipt](api/policy-receipts.md#rest-responses) with the policy,
+method, model, detectors and span counts by canonical label, never text. It is
+signed when the service has a receipt signing key
+(`OPENMED_SERVICE_RECEIPT_SIGNING_SECRET`, its `_FILE` form or
+`OPENMED_SERVICE_RECEIPT_SIGNING_KEYRING_FILE`) and unsigned otherwise. A
+configured key that cannot be read fails the request with `internal_error`
+before the model runs. The 4.3 opt-in (`Prefer: return=receipt` or
+`include_receipt=true`) is accepted and changes nothing.
 
 ### `POST /pii/deidentify/stream`
 
@@ -1226,6 +1329,7 @@ JSON object. Redacted output records arrive in order:
 {"type":"chunk","index":0,"redacted_text":"Patient [NAME] called "}
 {"type":"chunk","index":1,"redacted_text":"[PHONE] before discharge."}
 {"type":"final","audit":{"span_count":2,"spans":[{"start":8,"end":20,"canonical_label":"PERSON","text_hash":"hmac-sha256:..."}],"stream":{"chunks":4,"max_buffer":4096,"max_observed_buffer":55}},"spans":[{"start":8,"end":20,"canonical_label":"PERSON","text_hash":"hmac-sha256:..."}]}
+{"type":"receipt","receipt":{"receipt_type":"deidentification","decision":"completed","source_schema":"openmed.deidentification_stream.v1","counts":{"chunks":2,"documents":1,"entities":2,"entities.PERSON":1,"entities.PHONE":1},"labels":{"method":"mask","language":"en"},"signature":null,"...":"..."}}
 ```
 
 Concatenate `redacted_text` from records whose `type` is `chunk` to reconstruct
@@ -1240,6 +1344,15 @@ without the same controls used for the source document. Mapping-enabled streams
 use one full-document core window so placeholder numbering remains identical to
 the single-shot result; omit `keep_mapping` when early incremental output is the
 priority.
+
+The stream ends with exactly one `receipt` record, after the `final` record
+or after an in-band `timeout`, `bad_request` or `internal_error` record. Its
+counts cover the completed document only: after an error record the receipt
+has `decision: "failed"`, the error code as its only reason code,
+`documents: 0`, no span counts and no `output_text` digest. A signed receipt's
+`output_text` digest covers the concatenated `redacted_text` of the chunk
+records. Read records until the connection closes rather than stopping at
+`final`.
 
 Python clients can consume the response without buffering the NDJSON body:
 
@@ -1263,9 +1376,10 @@ with requests.post(
 ```
 
 If the configured service timeout is reached after the response has started,
-the last line has `type: "error"` and the standard `timeout` error fields; the
-response ends with exactly that one error line and no `chunk` or `final` line
-follows it. A client disconnect stops iteration without emitting further lines.
+the stream emits one line with `type: "error"` and the standard `timeout`
+error fields, then the closing `receipt` line; no `chunk` or `final` line
+follows the error. A client disconnect stops iteration without emitting
+further lines, including the receipt.
 In both cases the timeout or cancellation is recorded as the model request
 outcome, and the model reference is released so the `keep_alive` idle-unload
 timer and warm-pool eviction apply. A core window that is still running in a
@@ -1277,8 +1391,11 @@ releases the reference. Streamed source text is never written to service logs.
 
 `/pii/extract/stream` and `/pii/deidentify/stream` share these bounds. Each
 one ends the stream with at most one `type: "error"` line carrying a
-controlled code and no request content; no event follows it, and the stream
-has no `final` line.
+controlled code and no request content, and the stream has no `final` line.
+After a request-deadline `timeout` line the de-identification stream still
+sends its closing `receipt` line; after an event-cap or write-idle line, or a
+graceful-shutdown `shutting_down` line, no event follows, not even the
+receipt. The receipt line counts toward the event cap.
 
 | Bound | Setting | Terminal `error.code` | `error.details` |
 | --- | --- | --- | --- |
@@ -1331,12 +1448,86 @@ Successful response shape:
     "PHONE": 1
   },
   "placeholder_hashes": ["..."],
-  "audit": {
-    "record_hash": "...",
-    "verified": true
+  "receipt": {
+    "receipt_type": "privacy_gateway.completion",
+    "decision": "forwarded",
+    "source_schema": "openmed.service.privacy_gateway.v1",
+    "policy": {"policy_id": "strict", "version": null, "digest": "sha256:..."},
+    "reason_codes": [],
+    "counts": {
+      "entities": 2,
+      "entities.NAME": 1,
+      "entities.PHONE": 1,
+      "placeholders": 2,
+      "response_placeholders": 2,
+      "tripwire_residual_entities": 0
+    },
+    "count_bands": {},
+    "digests": {
+      "audit_record": "sha256:...",
+      "detector": "sha256:...",
+      "external_response": "hmac-sha256:...",
+      "placeholders": "sha256:...",
+      "redacted_prompt": "hmac-sha256:...",
+      "route.decision_event": "sha256:...",
+      "route.table": "sha256:...",
+      "transport_endpoint": "sha256:..."
+    },
+    "labels": {
+      "route.egress_class": "public_internet",
+      "route.provider_id": "legacy-privacy-gateway",
+      "route.reason_code": "route_matched",
+      "route.route_id": "legacy-privacy-gateway",
+      "transport": "http"
+    },
+    "flags": {
+      "placeholders_validated": true,
+      "route.shadow": false,
+      "tripwire_clear": true
+    },
+    "evidence": [],
+    "issued_at": "2026-12-23T00:00:00Z",
+    "signature": {"algorithm": "HMAC-SHA256", "key_id": "...", "value": "..."},
+    "schema_version": 1
   }
 }
 ```
+
+`receipt` is a value-free [policy receipt](api/policy-receipts.md#policyreceipt)
+of the forwarded request. It records the policy name and a digest of its
+thresholds and disallowed categories, the redacted entity counts, the
+placeholders sent and returned, the tripwire result, and digests of the
+detector model name, the transport endpoint and the matching audit-trail
+record. With a receipt signing key (`OPENMED_SERVICE_RECEIPT_SIGNING_SECRET`
+or a keyring file) it also holds keyed digests of the redacted prompt and the
+model response and an HMAC-SHA256 signature, so it can be verified offline with
+`verify_policy_receipt(receipt, key)`. It never holds the prompt, the response,
+placeholder tokens or the values they replace. The service resolves the
+signing key before any egress, so an unusable keyring fails the request closed.
+
+The `route.*` keys are the route section: the provider id, egress class,
+reason code and route id the model router chose, the fallback reason and the
+passed-over provider when a fallback served the request, the route-table
+digest, the entry hash of the request's `model_route.decision` event and the
+shadow flag. The keys are the same as in the
+[privacy proxy receipt](service/privacy-proxy.md#policy-receipts), and
+`openmed.service.model_router.receipt_route_section(receipt)` reads them back.
+
+A request that policy or the outbound tripwire blocks answers with an error
+and no receipt, and nothing is forwarded. The block is still appended to the
+in-process audit trail.
+
+Every request outcome is appended as one value-free `privacy_gateway.forwarded`,
+`privacy_gateway.blocked`, `privacy_gateway.rejected` or
+`privacy_gateway.transport_error` event to the core
+[tamper-evident audit chain](security/tamper-evident-audit-log.md) held by
+`app.state.privacy_gateway_audit_trail`. The receipt's `digests.audit_record`
+is the entry hash of the request's event, so it can be checked with
+`openmed audit verify-chain` after the chain is written with
+`trail.chain.write(path)`. The event records
+counts, policy thresholds and categories, `sha256:` placeholder and endpoint
+digests, codes and the transport type; a request id or policy name that is not
+a whitespace-free label is recorded by digest only.
 
 ### `POST /omop/load`
 

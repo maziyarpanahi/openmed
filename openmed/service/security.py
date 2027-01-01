@@ -12,7 +12,6 @@ import hashlib
 import inspect
 import json
 import logging
-import os
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -30,6 +29,7 @@ from .egress import (
     EgressPurpose,
     egress_urlopen,
 )
+from .settings import ServiceSettings
 
 _LOCALHOST_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _URL_SCHEMES = frozenset({"http", "https"})
@@ -1078,28 +1078,45 @@ class MCPAuthorizationConfig:
             raise MCPConfigurationError()
 
     @classmethod
-    def from_env(cls) -> "MCPAuthorizationConfig":
-        """Read opt-in remote MCP authorization settings from the environment."""
+    def from_settings(cls, settings: ServiceSettings) -> "MCPAuthorizationConfig":
+        """Build opt-in remote MCP authorization from validated settings.
 
-        enabled = _parse_bool(os.getenv(MCP_AUTH_ENABLED_ENV_VAR), default=False)
-        allow_localhost = _parse_bool(
-            os.getenv(MCP_ALLOW_INSECURE_LOCALHOST_ENV_VAR),
-            default=False,
-        )
-        required = _normalized_strings(os.getenv(MCP_REQUIRED_SCOPES_ENV_VAR))
+        Args:
+            settings: Settings returned by :meth:`ServiceSettings.load`; the
+                gateway values are its ``security`` section.
+
+        Returns:
+            The gateway configuration. Scope lists accept commas and
+            whitespace as separators.
+
+        Raises:
+            MCPConfigurationError: If authorization is enabled without both
+                URLs, or a URL is not allowed for a remote gateway.
+        """
+
+        security = settings.security
         state_scopes = _normalized_strings(
-            os.getenv(MCP_STATE_CHANGE_SCOPES_ENV_VAR)
+            " ".join(security.mcp_state_change_scopes)
         ) or ("mcp:state:write",)
         return cls(
-            enabled=enabled,
-            resource_url=os.getenv(MCP_RESOURCE_URL_ENV_VAR) or None,
-            authorization_server_url=(
-                os.getenv(MCP_AUTHORIZATION_SERVER_URL_ENV_VAR) or None
-            ),
-            required_scopes=required,
+            enabled=security.mcp_auth_enabled,
+            resource_url=security.mcp_resource_url or None,
+            authorization_server_url=security.mcp_authorization_server_url or None,
+            required_scopes=_normalized_strings(" ".join(security.mcp_required_scopes)),
             state_change_scopes=state_scopes,
-            allow_insecure_localhost=allow_localhost,
+            allow_insecure_localhost=security.mcp_allow_insecure_localhost,
         )
+
+    @classmethod
+    def from_env(cls) -> "MCPAuthorizationConfig":
+        """Build the gateway configuration from :meth:`ServiceSettings.load`.
+
+        Raises:
+            ServiceSettingsError: If any service or gateway setting is invalid.
+            MCPConfigurationError: If the gateway configuration is unsafe.
+        """
+
+        return cls.from_settings(ServiceSettings.load())
 
     def required_scopes_for_tool(self, tool_name: str) -> tuple[str, ...]:
         """Return the configured scope set for one registered tool."""
@@ -1125,17 +1142,6 @@ class MCPAuthorizationConfig:
             resource_server_url=self.resource_url,
             required_scopes=list(self.required_scopes) or None,
         )
-
-
-def _parse_bool(value: Optional[str], *, default: bool) -> bool:
-    if value is None or not value.strip():
-        return default
-    normalized = value.strip().lower()
-    if normalized in {"1", "true", "yes", "on", "enabled"}:
-        return True
-    if normalized in {"0", "false", "no", "off", "disabled"}:
-        return False
-    raise MCPConfigurationError()
 
 
 class SecureOAuthAuthorizationServerProvider:

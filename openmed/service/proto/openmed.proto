@@ -32,6 +32,8 @@ message PIIEntity {
   optional string redacted_text = 7;
   optional string canonical_label = 8;
   repeated string sources = 9;
+  // Audit evidence of the entity (raw label, language, model id). Span
+  // locators travel as OpenMedSpan.evidence.
   google.protobuf.Struct evidence = 10;
   optional double threshold = 11;
   optional string action = 12;
@@ -40,9 +42,34 @@ message PIIEntity {
   google.protobuf.Struct metadata = 15;
 }
 
+// One value-free span evidence locator (platform contract item E1), mirroring
+// openmed/core/schemas/json/evidence_ref.schema.json. It carries offsets and
+// digests, never text.
+message EvidenceRef {
+  int32 schema_version = 1;
+  // "digest" references a whole artifact; "text_span" a [start, end) range.
+  string kind = 2;
+  string evidence_type = 3;
+  // sha256 or keyed hmac-sha256 digest of the referenced content.
+  string digest = 4;
+  optional string media_type = 5;
+  optional string evidence_schema = 6;
+  // Opaque id of the artifact in a local store; never a path or URL.
+  optional string locator = 7;
+  // Set only for kind "text_span".
+  EvidenceLocation location = 8;
+}
+
+// Unicode scalar offsets of a text_span EvidenceRef; end is greater than start.
+message EvidenceLocation {
+  int64 start = 1;
+  int64 end = 2;
+}
+
 // Generated from openmed/core/schemas/json/span.schema.json by
 // scripts/codegen/span_proto.py; edit the schema, not this block.
 message OpenMedSpan {
+  reserved 12;
   int32 schema_version = 1;
   string doc_id = 2;
   int64 start = 3;
@@ -54,12 +81,12 @@ message OpenMedSpan {
   repeated string regulatory_tags = 9;
   optional double score = 10;
   optional string detector = 11;
-  google.protobuf.Struct evidence = 12;
   string action = 13;
   optional string replacement = 14;
   optional string reversible_id = 15;
   optional string section = 16;
   google.protobuf.Struct metadata = 17;
+  repeated EvidenceRef evidence = 18;
 }
 
 message AnalyzeRequest {
@@ -105,13 +132,64 @@ message ExtractResponse {
   repeated OpenMedSpan spans = 7;
 }
 
+// Value-free policy receipt (platform contract item P1). Every field mirrors
+// a member of the canonical PolicyReceipt JSON envelope described in
+// docs/api/policy-receipts.md; an unset optional or message field is the JSON
+// null. Receipts hold codes, counts, labels, flags and digests, never text.
+message ReceiptPolicy {
+  string policy_id = 1;
+  optional string version = 2;
+  optional string digest = 3;
+}
+
+message ReceiptSignature {
+  string algorithm = 1;
+  string key_id = 2;
+  string value = 3;
+}
+
+message ReceiptEvidenceLocation {
+  int64 start = 1;
+  int64 end = 2;
+}
+
+message ReceiptEvidenceRef {
+  int32 schema_version = 1;
+  string kind = 2;
+  string evidence_type = 3;
+  string digest = 4;
+  optional string media_type = 5;
+  optional string evidence_schema = 6;
+  optional string locator = 7;
+  ReceiptEvidenceLocation location = 8;
+}
+
+message PolicyReceipt {
+  int32 schema_version = 1;
+  string receipt_type = 2;
+  string decision = 3;
+  optional string source_schema = 4;
+  ReceiptPolicy policy = 5;
+  repeated string reason_codes = 6;
+  map<string, int64> counts = 7;
+  map<string, string> count_bands = 8;
+  map<string, string> digests = 9;
+  map<string, string> labels = 10;
+  map<string, bool> flags = 11;
+  repeated ReceiptEvidenceRef evidence = 12;
+  optional string issued_at = 13;
+  ReceiptSignature signature = 14;
+}
+
 message DeidentifyRequest {
   string text = 1;
   optional string method = 2;
   optional string model_name = 3;
   optional double confidence_threshold = 4;
   optional bool keep_year = 5;
-  optional bool shift_dates = 6;
+  // OpenMed 5.0 removed the shift_dates boolean; use method "shift_dates".
+  reserved 6;
+  reserved "shift_dates";
   optional int32 date_shift_days = 7;
   optional bool keep_mapping = 8;
   optional string policy = 9;
@@ -132,6 +210,8 @@ message DeidentifyResponse {
   google.protobuf.Struct metadata = 7;
   repeated OpenMedSpan spans = 8;
   google.protobuf.Struct mapping = 9;
+  // Policy receipt of this de-identification; set on every response.
+  PolicyReceipt receipt = 10;
 }
 
 message DeidentifyStreamRequest {
@@ -146,6 +226,8 @@ message DeidentifyStreamResponse {
   bool final = 2;
   repeated OpenMedSpan spans = 3;
   google.protobuf.Struct audit_record = 4;
+  // Policy receipt of the stream; set once, on the final message only.
+  PolicyReceipt receipt = 5;
 }
 
 message GetCapabilitiesRequest {}

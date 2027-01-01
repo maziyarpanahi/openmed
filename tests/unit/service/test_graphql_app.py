@@ -379,8 +379,12 @@ query Spans($analyze: AnalyzeInput!, $deidentify: DeidentifyInput!) {
 }
 fragment SpanFields on OpenMedSpan {
   label start end text schemaVersion docId textHash entityType canonicalLabel
-  policyLabel regulatoryTags score detector evidence action replacement
+  policyLabel regulatoryTags score detector action replacement
   reversibleId section metadata
+  evidence {
+    schemaVersion kind evidenceType digest mediaType evidenceSchema locator
+    location { start end }
+  }
 }
 """
 
@@ -528,6 +532,19 @@ def test_span_codegen_rejects_unsupported_types_and_legacy_collisions() -> None:
     assert graphql_type(
         "synthetic", {"type": "array", "items": {"type": "object"}}
     ) == ("[JSON!]!")
+    assert (
+        graphql_type(
+            "synthetic",
+            {"type": "array", "items": {"$ref": "#/$defs/evidence_ref"}},
+        )
+        == "[EvidenceRef!]!"
+    )
+    for items in (
+        {"$ref": "#/$defs/synthetic_other"},
+        {"$ref": "#/$defs/evidence_ref", "type": "object"},
+    ):
+        with pytest.raises(SpanGraphQLCodegenError):
+            graphql_type("synthetic", {"type": "array", "items": items})
 
 
 def test_full_span_selection_keeps_the_committed_response_shape(

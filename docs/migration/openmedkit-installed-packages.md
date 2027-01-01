@@ -131,8 +131,8 @@ through its declared runtime dependencies.
 | Before | After |
 | --- | --- |
 | `OpenMed(backend)`, the Swift-shaped parity class | `OpenMedKit.fromDirectory(modelDirectory, variant = "int8")` or `OpenMedKit(OpenMedBackend(...))`. `OpenMed` ignores its backend and runs a deterministic pattern recognizer, not the model |
-| `OpenMedModelStore.downloadMLXModel(...)` | `ModelCatalog.load(context)`, then `ModelDownloader(context).download(entry)`. The downloader verifies the manifest hash, file sizes and SHA-256 before marking the artifact ready |
-| `OpenMedModelStore.isMLXModelCached(...)` | `ModelCache(context).isAvailable(entry)`. A cache hit makes no network call |
+| `OpenMedModelStore.downloadMLXModel(...)`, removed in 5.0 | `ModelCatalog.load(context)`, then `ModelDownloader(context).download(entry)`. The downloader verifies the manifest hash, file sizes and SHA-256 before marking the artifact ready |
+| `OpenMedModelStore.isMLXModelCached(...)`, removed in 5.0 | `ModelCache(context).isAvailable(entry)`, or `OpenMedModelStore.artifactCacheState(ref, cacheDirectory)` for an `ArtifactRef`. A cache hit makes no network call |
 | Calling `suspend` APIs with only the AAR on the classpath | Add `org.jetbrains.kotlinx:kotlinx-coroutines-core` yourself. The AAR declares it as a runtime dependency only |
 
 OpenMedKit builds with AGP 8, whose D8 dexes the logging and annotation jars
@@ -158,9 +158,11 @@ Typed incompatibilities:
 
 - `ModelIntegrityException`: the manifest hash, a file size or a file SHA-256
   differs from the catalog entry. Nothing is cached.
-- `UnsupportedOperationException`: `OpenMedModelStore.downloadMLXModel` is
-  called for a model that is not already marked ready. Android never downloads
-  MLX snapshots, and `mlxModelCacheState` only inspects a marker file.
+- `ArtifactAcquisitionResult.Unsupported` with reason
+  `format_not_android_runnable`: `OpenMedModelStore.acquireArtifact` received
+  an MLX or Core ML `ArtifactRef`. Android refuses Apple-only formats before
+  it reads the cache or the network. Through 4.x the MLX-named store threw
+  `UnsupportedOperationException` instead; 5.0 removed it.
 - `PolicyProfileException`, an `IllegalArgumentException`, with `code`
   `profile_unknown`: `PolicyProfiles.load` received a profile name that is not
   bundled. Android and Swift bundle the same portable profiles. A Python-only

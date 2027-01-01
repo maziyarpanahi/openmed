@@ -559,18 +559,6 @@
             ],
             "title": "Policy"
           },
-          "shift_dates": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "deprecated": true,
-            "title": "Shift Dates"
-          },
           "subject_ref_digest": {
             "anyOf": [
               {
@@ -608,6 +596,116 @@
           "documents"
         ],
         "title": "DeidentifyJobRequest",
+        "type": "object"
+      },
+      "EvidenceRef": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "digest"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "location"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "text_span"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "required": [
+                "location"
+              ]
+            }
+          }
+        ],
+        "description": "Value-free reference to evidence by digest (platform contract item E1). It never carries the evidence, a path, a URL or a raw value.",
+        "properties": {
+          "digest": {
+            "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+            "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "evidence_schema": {
+            "description": "Controlled schema identifier of the referenced document.",
+            "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+            "type": "string"
+          },
+          "evidence_type": {
+            "description": "Controlled token naming what the evidence is.",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "kind": {
+            "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+            "enum": [
+              "digest",
+              "text_span"
+            ]
+          },
+          "location": {
+            "additionalProperties": false,
+            "description": "Journey text_span coordinates; end must be greater than start.",
+            "properties": {
+              "end": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "start": {
+                "maximum": 9007199254740990,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "end",
+              "start"
+            ],
+            "type": "object"
+          },
+          "locator": {
+            "description": "Opaque id of the artifact in a local store; never a path or URL.",
+            "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+            "type": "string"
+          },
+          "media_type": {
+            "maxLength": 127,
+            "minLength": 3,
+            "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "digest",
+          "evidence_type",
+          "kind",
+          "schema_version"
+        ],
+        "title": "OpenMedEvidenceRef",
         "type": "object"
       },
       "FixedOptionDecisionRequest": {
@@ -2752,6 +2850,180 @@
         "title": "OpenAI-compatible Decisions Request",
         "type": "object"
       },
+      "OpenMedSpan": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "keep",
+              "redact",
+              "replace",
+              "mask",
+              "hash",
+              "format_preserve"
+            ],
+            "type": "string"
+          },
+          "canonical_label": {
+            "enum": [
+              "ACCOUNT_NUMBER",
+              "AGE",
+              "AMOUNT",
+              "API_KEY",
+              "BIC",
+              "BITCOIN_ADDRESS",
+              "BUILDING_NUMBER",
+              "CREDIT_CARD",
+              "CREDIT_CARD_ISSUER",
+              "CURRENCY",
+              "CVV",
+              "DATE",
+              "DATE_OF_BIRTH",
+              "EMAIL",
+              "ETHEREUM_ADDRESS",
+              "EYE_COLOR",
+              "FIRST_NAME",
+              "GENDER",
+              "GPS_COORDINATES",
+              "HEIGHT",
+              "IBAN",
+              "ID_NUM",
+              "IMEI",
+              "IP_ADDRESS",
+              "JOB_DEPARTMENT",
+              "JOB_TITLE",
+              "LAST_NAME",
+              "LITECOIN_ADDRESS",
+              "LOCATION",
+              "MAC_ADDRESS",
+              "MASKED_NUMBER",
+              "MIDDLE_NAME",
+              "OCCUPATION",
+              "ORDINAL_DIRECTION",
+              "ORGANIZATION",
+              "OTHER",
+              "PASSWORD",
+              "PERSON",
+              "PHONE",
+              "PIN",
+              "PREFIX",
+              "SSN",
+              "STREET_ADDRESS",
+              "TIME",
+              "URL",
+              "USER_AGENT",
+              "USERNAME",
+              "VEHICLE_REGISTRATION",
+              "VIN",
+              "ZIPCODE"
+            ],
+            "type": "string"
+          },
+          "detector": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "doc_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "end": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "entity_type": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "evidence": {
+            "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceRef"
+            },
+            "type": "array"
+          },
+          "metadata": {
+            "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
+            "type": "object"
+          },
+          "policy_label": {
+            "enum": [
+              "DIRECT_IDENTIFIER",
+              "QUASI_IDENTIFIER",
+              "SENSITIVE_ATTRIBUTE",
+              "CLINICAL_CONCEPT"
+            ],
+            "type": "string"
+          },
+          "regulatory_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "replacement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reversible_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "schema_version": {
+            "const": 2,
+            "type": "integer"
+          },
+          "score": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "section": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "text_hash": {
+            "pattern": "^hmac-sha256:[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "doc_id",
+          "start",
+          "end",
+          "text_hash",
+          "entity_type",
+          "canonical_label",
+          "policy_label",
+          "regulatory_tags",
+          "score",
+          "detector",
+          "evidence",
+          "action",
+          "replacement",
+          "reversible_id",
+          "section",
+          "metadata"
+        ],
+        "title": "OpenMedSpan",
+        "type": "object"
+      },
       "PIIDeidentifyRequest": {
         "additionalProperties": false,
         "description": "Request schema for /pii/deidentify.",
@@ -2890,18 +3162,6 @@
               }
             ],
             "title": "Policy"
-          },
-          "shift_dates": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "deprecated": true,
-            "title": "Shift Dates"
           },
           "text": {
             "title": "Text",
@@ -3069,18 +3329,6 @@
               }
             ],
             "title": "Policy"
-          },
-          "shift_dates": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "deprecated": true,
-            "title": "Shift Dates"
           },
           "text": {
             "title": "Text",
@@ -3831,7 +4079,7 @@
   "info": {
     "description": "Hardened REST API for OpenMed text analysis and PII workflows.",
     "title": "OpenMed REST API",
-    "version": "4.3.0"
+    "version": "5.0.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -4407,13 +4655,15 @@
         "operationId": "pii_deidentify_pii_deidentify_post",
         "parameters": [
           {
-            "description": "Opt in to the OpenMed 5.0 response shape: add a `receipt` member holding a policy receipt. Equivalent to the request header `Prefer: return=receipt`.",
+            "deprecated": true,
+            "description": "Accepted for 4.3 clients and ignored: every de-identification response carries a `receipt` member.",
             "in": "query",
             "name": "include_receipt",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Opt in to the OpenMed 5.0 response shape: add a `receipt` member holding a policy receipt. Equivalent to the request header `Prefer: return=receipt`.",
+              "deprecated": true,
+              "description": "Accepted for 4.3 clients and ignored: every de-identification response carries a `receipt` member.",
               "title": "Include Receipt",
               "type": "boolean"
             }
@@ -4435,11 +4685,11 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "description": "De-identification result. The `receipt` member is present only when the request opted in with `Prefer: return=receipt` or `include_receipt=true`; it becomes part of every response in 5.0.",
+                  "description": "De-identification result with its value-free policy receipt in `receipt`.",
                   "properties": {
                     "receipt": {
                       "additionalProperties": false,
-                      "description": "Policy receipt (platform contract item P1), present only when the request opted in. Signed with HMAC-SHA256 when the service has a receipt signing key; otherwise `signature` is null.",
+                      "description": "Policy receipt (platform contract item P1) for this de-identification: policy, method, model, detectors and span counts by canonical label, never text. Signed with HMAC-SHA256 when the service has a receipt signing key; otherwise `signature` is null.",
                       "properties": {
                         "count_bands": {
                           "additionalProperties": {
@@ -4748,6 +4998,9 @@
                       "type": "object"
                     }
                   },
+                  "required": [
+                    "receipt"
+                  ],
                   "title": "Response Pii Deidentify Pii Deidentify Post",
                   "type": "object"
                 }
@@ -4755,30 +5008,9 @@
             },
             "description": "Successful Response",
             "headers": {
-              "Deprecation": {
-                "description": "Announcement date for the legacy receipt-free representation. Sent only when the request did not opt in to a receipt.",
-                "example": "@1794069192",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Link": {
-                "description": "Migration guide for the receipt-free representation. Sent only when the request did not opt in to a receipt.",
-                "example": "<https://openmed.life/docs/migration/#policy-receipts>; rel=\"deprecation\"",
-                "schema": {
-                  "type": "string"
-                }
-              },
               "Preference-Applied": {
-                "description": "`return=receipt` when the request sent `Prefer: return=receipt` and the response carries a `receipt` member.",
+                "description": "`return=receipt` when the request sent `Prefer: return=receipt`. Every response carries a `receipt` member; the preference is accepted for 4.3 clients and changes nothing.",
                 "example": "return=receipt",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Vary": {
-                "description": "Always includes `Prefer`: the body depends on it.",
-                "example": "Prefer",
                 "schema": {
                   "type": "string"
                 }
@@ -4817,6 +5049,359 @@
             "content": {
               "application/json": {
                 "schema": {}
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "One NDJSON line. `chunk` events carry redacted text; the `final` event carries the audit record and the canonical spans, whose `evidence` is a list of `EvidenceRef` locators (offsets and digests, never text). A `receipt` event follows the `final` event or an in-band `error`. Cancelled streams have no receipt.",
+                  "properties": {
+                    "audit": {
+                      "type": "object"
+                    },
+                    "error": {
+                      "type": "object"
+                    },
+                    "index": {
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    "mapping": {
+                      "type": "object"
+                    },
+                    "receipt": {
+                      "additionalProperties": false,
+                      "description": "Policy receipt on the terminal receipt event.",
+                      "properties": {
+                        "count_bands": {
+                          "additionalProperties": {
+                            "pattern": "^[a-z0-9][a-z0-9_.+-]{0,63}$",
+                            "type": "string"
+                          },
+                          "maxProperties": 256,
+                          "propertyNames": {
+                            "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                          },
+                          "type": "object"
+                        },
+                        "counts": {
+                          "additionalProperties": {
+                            "maximum": 9007199254740991.0,
+                            "minimum": 0.0,
+                            "type": "integer"
+                          },
+                          "maxProperties": 256,
+                          "propertyNames": {
+                            "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                          },
+                          "type": "object"
+                        },
+                        "decision": {
+                          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                          "type": "string"
+                        },
+                        "digests": {
+                          "additionalProperties": {
+                            "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                            "type": "string"
+                          },
+                          "maxProperties": 256,
+                          "propertyNames": {
+                            "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                          },
+                          "type": "object"
+                        },
+                        "evidence": {
+                          "description": "Evidence references in canonical order.",
+                          "items": {
+                            "additionalProperties": false,
+                            "allOf": [
+                              {
+                                "if": {
+                                  "properties": {
+                                    "kind": {
+                                      "const": "digest"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ]
+                                },
+                                "then": {
+                                  "not": {
+                                    "required": [
+                                      "location"
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "if": {
+                                  "properties": {
+                                    "kind": {
+                                      "const": "text_span"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ]
+                                },
+                                "then": {
+                                  "required": [
+                                    "location"
+                                  ]
+                                }
+                              }
+                            ],
+                            "properties": {
+                              "digest": {
+                                "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                                "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                                "type": "string"
+                              },
+                              "evidence_schema": {
+                                "description": "Controlled schema identifier of the referenced document.",
+                                "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                                "type": "string"
+                              },
+                              "evidence_type": {
+                                "description": "Controlled token naming what the evidence is.",
+                                "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                                "type": "string"
+                              },
+                              "kind": {
+                                "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                                "enum": [
+                                  "digest",
+                                  "text_span"
+                                ]
+                              },
+                              "location": {
+                                "additionalProperties": false,
+                                "description": "Journey text_span coordinates; end must be greater than start.",
+                                "properties": {
+                                  "end": {
+                                    "maximum": 9007199254740991.0,
+                                    "minimum": 1.0,
+                                    "type": "integer"
+                                  },
+                                  "start": {
+                                    "maximum": 9007199254740990.0,
+                                    "minimum": 0.0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "end",
+                                  "start"
+                                ],
+                                "type": "object"
+                              },
+                              "locator": {
+                                "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                                "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                                "type": "string"
+                              },
+                              "media_type": {
+                                "maxLength": 127,
+                                "minLength": 3,
+                                "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                                "type": "string"
+                              },
+                              "schema_version": {
+                                "const": 1,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "digest",
+                              "evidence_type",
+                              "kind",
+                              "schema_version"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 256,
+                          "type": "array"
+                        },
+                        "flags": {
+                          "additionalProperties": {
+                            "type": "boolean"
+                          },
+                          "maxProperties": 256,
+                          "propertyNames": {
+                            "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                          },
+                          "type": "object"
+                        },
+                        "issued_at": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "labels": {
+                          "additionalProperties": {
+                            "pattern": "^[a-z0-9][a-z0-9_.:+-]{0,127}$",
+                            "type": "string"
+                          },
+                          "maxProperties": 256,
+                          "propertyNames": {
+                            "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                          },
+                          "type": "object"
+                        },
+                        "policy": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "digest": {
+                                  "anyOf": [
+                                    {
+                                      "type": "null"
+                                    },
+                                    {
+                                      "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "policy_id": {
+                                  "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                                  "type": "string"
+                                },
+                                "version": {
+                                  "anyOf": [
+                                    {
+                                      "type": "null"
+                                    },
+                                    {
+                                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$",
+                                      "type": "string"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "digest",
+                                "policy_id",
+                                "version"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "reason_codes": {
+                          "description": "Sorted, unique controlled reason codes.",
+                          "items": {
+                            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                            "type": "string"
+                          },
+                          "maxItems": 64,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "receipt_type": {
+                          "description": "Dotted controlled name of what the receipt attests.",
+                          "maxLength": 128,
+                          "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*$",
+                          "type": "string"
+                        },
+                        "schema_version": {
+                          "const": 1,
+                          "type": "integer"
+                        },
+                        "signature": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "algorithm": {
+                                  "const": "HMAC-SHA256"
+                                },
+                                "key_id": {
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                                  "type": "string"
+                                },
+                                "value": {
+                                  "pattern": "^[0-9a-f]{64}$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "algorithm",
+                                "key_id",
+                                "value"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "source_schema": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "count_bands",
+                        "counts",
+                        "decision",
+                        "digests",
+                        "evidence",
+                        "flags",
+                        "issued_at",
+                        "labels",
+                        "policy",
+                        "reason_codes",
+                        "receipt_type",
+                        "schema_version",
+                        "signature",
+                        "source_schema"
+                      ],
+                      "type": "object"
+                    },
+                    "redacted_text": {
+                      "type": "string"
+                    },
+                    "spans": {
+                      "items": {
+                        "$ref": "#/components/schemas/OpenMedSpan"
+                      },
+                      "type": "array"
+                    },
+                    "type": {
+                      "enum": [
+                        "chunk",
+                        "final",
+                        "error",
+                        "receipt"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "type": "object"
+                }
               }
             },
             "description": "Successful Response"
@@ -4929,13 +5514,359 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Privacy Gateway Complete Privacy Gateway Complete Post",
+                  "description": "Privacy-gateway round trip. Only `redacted_prompt` left the process; `reidentified_text` restores the request's values in the model response.",
+                  "properties": {
+                    "entity_counts": {
+                      "additionalProperties": {
+                        "minimum": 0.0,
+                        "type": "integer"
+                      },
+                      "type": "object"
+                    },
+                    "external_response": {
+                      "type": "string"
+                    },
+                    "placeholder_hashes": {
+                      "items": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "receipt": {
+                      "additionalProperties": false,
+                      "description": "Policy receipt (platform contract item P1) of the forwarded request. Signed with HMAC-SHA256 when the service has a receipt signing key; otherwise `signature` is null.",
+                      "properties": {
+                        "count_bands": {
+                          "additionalProperties": {
+                            "pattern": "^[a-z0-9][a-z0-9_.+-]{0,63}$",
+                            "type": "string"
+                          },
+                          "maxProperties": 256,
+                          "propertyNames": {
+                            "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                          },
+                          "type": "object"
+                        },
+                        "counts": {
+                          "additionalProperties": {
+                            "maximum": 9007199254740991.0,
+                            "minimum": 0.0,
+                            "type": "integer"
+                          },
+                          "maxProperties": 256,
+                          "propertyNames": {
+                            "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                          },
+                          "type": "object"
+                        },
+                        "decision": {
+                          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                          "type": "string"
+                        },
+                        "digests": {
+                          "additionalProperties": {
+                            "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                            "type": "string"
+                          },
+                          "maxProperties": 256,
+                          "propertyNames": {
+                            "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                          },
+                          "type": "object"
+                        },
+                        "evidence": {
+                          "description": "Evidence references in canonical order.",
+                          "items": {
+                            "additionalProperties": false,
+                            "allOf": [
+                              {
+                                "if": {
+                                  "properties": {
+                                    "kind": {
+                                      "const": "digest"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ]
+                                },
+                                "then": {
+                                  "not": {
+                                    "required": [
+                                      "location"
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "if": {
+                                  "properties": {
+                                    "kind": {
+                                      "const": "text_span"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ]
+                                },
+                                "then": {
+                                  "required": [
+                                    "location"
+                                  ]
+                                }
+                              }
+                            ],
+                            "properties": {
+                              "digest": {
+                                "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                                "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                                "type": "string"
+                              },
+                              "evidence_schema": {
+                                "description": "Controlled schema identifier of the referenced document.",
+                                "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                                "type": "string"
+                              },
+                              "evidence_type": {
+                                "description": "Controlled token naming what the evidence is.",
+                                "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                                "type": "string"
+                              },
+                              "kind": {
+                                "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                                "enum": [
+                                  "digest",
+                                  "text_span"
+                                ]
+                              },
+                              "location": {
+                                "additionalProperties": false,
+                                "description": "Journey text_span coordinates; end must be greater than start.",
+                                "properties": {
+                                  "end": {
+                                    "maximum": 9007199254740991.0,
+                                    "minimum": 1.0,
+                                    "type": "integer"
+                                  },
+                                  "start": {
+                                    "maximum": 9007199254740990.0,
+                                    "minimum": 0.0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "end",
+                                  "start"
+                                ],
+                                "type": "object"
+                              },
+                              "locator": {
+                                "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                                "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                                "type": "string"
+                              },
+                              "media_type": {
+                                "maxLength": 127,
+                                "minLength": 3,
+                                "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                                "type": "string"
+                              },
+                              "schema_version": {
+                                "const": 1,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "digest",
+                              "evidence_type",
+                              "kind",
+                              "schema_version"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 256,
+                          "type": "array"
+                        },
+                        "flags": {
+                          "additionalProperties": {
+                            "type": "boolean"
+                          },
+                          "maxProperties": 256,
+                          "propertyNames": {
+                            "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                          },
+                          "type": "object"
+                        },
+                        "issued_at": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "labels": {
+                          "additionalProperties": {
+                            "pattern": "^[a-z0-9][a-z0-9_.:+-]{0,127}$",
+                            "type": "string"
+                          },
+                          "maxProperties": 256,
+                          "propertyNames": {
+                            "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                          },
+                          "type": "object"
+                        },
+                        "policy": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "digest": {
+                                  "anyOf": [
+                                    {
+                                      "type": "null"
+                                    },
+                                    {
+                                      "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "policy_id": {
+                                  "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                                  "type": "string"
+                                },
+                                "version": {
+                                  "anyOf": [
+                                    {
+                                      "type": "null"
+                                    },
+                                    {
+                                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$",
+                                      "type": "string"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "digest",
+                                "policy_id",
+                                "version"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "reason_codes": {
+                          "description": "Sorted, unique controlled reason codes.",
+                          "items": {
+                            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                            "type": "string"
+                          },
+                          "maxItems": 64,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "receipt_type": {
+                          "description": "Dotted controlled name of what the receipt attests.",
+                          "maxLength": 128,
+                          "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*$",
+                          "type": "string"
+                        },
+                        "schema_version": {
+                          "const": 1,
+                          "type": "integer"
+                        },
+                        "signature": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "algorithm": {
+                                  "const": "HMAC-SHA256"
+                                },
+                                "key_id": {
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                                  "type": "string"
+                                },
+                                "value": {
+                                  "pattern": "^[0-9a-f]{64}$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "algorithm",
+                                "key_id",
+                                "value"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "source_schema": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "count_bands",
+                        "counts",
+                        "decision",
+                        "digests",
+                        "evidence",
+                        "flags",
+                        "issued_at",
+                        "labels",
+                        "policy",
+                        "reason_codes",
+                        "receipt_type",
+                        "schema_version",
+                        "signature",
+                        "source_schema"
+                      ],
+                      "type": "object"
+                    },
+                    "redacted_prompt": {
+                      "type": "string"
+                    },
+                    "reidentified_text": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "request_id",
+                    "redacted_prompt",
+                    "external_response",
+                    "reidentified_text",
+                    "entity_counts",
+                    "placeholder_hashes",
+                    "receipt"
+                  ],
                   "type": "object"
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "The re-identified model response and a policy receipt of the forwarded request. A blocked request answers with an error and no receipt."
           },
           "422": {
             "content": {
@@ -5241,22 +6172,8 @@
     },
     "/v1/decisions": {
       "post": {
-        "description": "Evaluate a bounded local decision and return a typed review result.\n\nThe body is either an OpenMed decision request or an OpenAI-compatible\nDecisions body; the response uses the same shape as the request.",
+        "description": "Evaluate a bounded local decision and return a typed review result.\n\nThe body is either an OpenMed decision request or an OpenAI-compatible\nDecisions body; the response uses the same shape as the request and\ncarries a policy receipt.",
         "operationId": "fixed_option_decision_v1_decisions_post",
-        "parameters": [
-          {
-            "description": "Opt in to the OpenMed 5.0 response shape: add a `receipt` member holding a policy receipt. Equivalent to the request header `Prefer: return=receipt`.",
-            "in": "query",
-            "name": "include_receipt",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Opt in to the OpenMed 5.0 response shape: add a `receipt` member holding a policy receipt. Equivalent to the request header `Prefer: return=receipt`.",
-              "title": "Include Receipt",
-              "type": "boolean"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -5282,54 +6199,10 @@
                 "schema": {
                   "oneOf": [
                     {
-                      "$id": "https://openmed.dev/schemas/decision-result/1.2.0",
+                      "$id": "https://openmed.dev/schemas/decision-result/2.0.0",
                       "$schema": "https://json-schema.org/draft/2020-12/schema",
                       "additionalProperties": false,
                       "allOf": [
-                        {
-                          "else": {
-                            "required": [
-                              "questions",
-                              "level_scores",
-                              "expected_level"
-                            ]
-                          },
-                          "if": {
-                            "properties": {
-                              "schema_version": {
-                                "const": "1.0.0"
-                              }
-                            }
-                          },
-                          "then": {
-                            "not": {
-                              "anyOf": [
-                                {
-                                  "required": [
-                                    "questions"
-                                  ]
-                                },
-                                {
-                                  "required": [
-                                    "level_scores"
-                                  ]
-                                },
-                                {
-                                  "required": [
-                                    "expected_level"
-                                  ]
-                                }
-                              ]
-                            },
-                            "properties": {
-                              "mode": {
-                                "not": {
-                                  "const": "question_set"
-                                }
-                              }
-                            }
-                          }
-                        },
                         {
                           "else": {
                             "properties": {
@@ -5495,18 +6368,18 @@
                               "type": "string"
                             },
                             "minimum_confidence": {
-                              "maximum": 1,
-                              "minimum": 0,
+                              "maximum": 1.0,
+                              "minimum": 0.0,
                               "type": "number"
                             },
                             "minimum_margin": {
-                              "maximum": 1,
-                              "minimum": 0,
+                              "maximum": 1.0,
+                              "minimum": 0.0,
                               "type": "number"
                             },
                             "multi_label_threshold": {
-                              "maximum": 1,
-                              "minimum": 0,
+                              "maximum": 1.0,
+                              "minimum": 0.0,
                               "type": "number"
                             },
                             "out_of_domain_digest": {
@@ -5561,16 +6434,16 @@
                           "type": "string"
                         },
                         "confidence": {
-                          "maximum": 1,
-                          "minimum": 0,
+                          "maximum": 1.0,
+                          "minimum": 0.0,
                           "type": [
                             "number",
                             "null"
                           ]
                         },
                         "expected_level": {
-                          "maximum": 63,
-                          "minimum": 0,
+                          "maximum": 63.0,
+                          "minimum": 0.0,
                           "type": [
                             "number",
                             "null"
@@ -5584,7 +6457,7 @@
                             "additionalProperties": false,
                             "properties": {
                               "index": {
-                                "minimum": 0,
+                                "minimum": 0.0,
                                 "type": "integer"
                               },
                               "level": {
@@ -5592,8 +6465,8 @@
                                 "type": "string"
                               },
                               "score": {
-                                "maximum": 1,
-                                "minimum": 0,
+                                "maximum": 1.0,
+                                "minimum": 0.0,
                                 "type": "number"
                               }
                             },
@@ -5608,8 +6481,8 @@
                           "type": "array"
                         },
                         "margin": {
-                          "maximum": 1,
-                          "minimum": 0,
+                          "maximum": 1.0,
+                          "minimum": 0.0,
                           "type": [
                             "number",
                             "null"
@@ -5631,7 +6504,7 @@
                             "additionalProperties": false,
                             "properties": {
                               "index": {
-                                "minimum": 0,
+                                "minimum": 0.0,
                                 "type": "integer"
                               },
                               "option": {
@@ -5639,8 +6512,8 @@
                                 "type": "string"
                               },
                               "score": {
-                                "maximum": 1,
-                                "minimum": 0,
+                                "maximum": 1.0,
+                                "minimum": 0.0,
                                 "type": "number"
                               }
                             },
@@ -5706,16 +6579,16 @@
                                 ]
                               },
                               "confidence": {
-                                "maximum": 1,
-                                "minimum": 0,
+                                "maximum": 1.0,
+                                "minimum": 0.0,
                                 "type": [
                                   "number",
                                   "null"
                                 ]
                               },
                               "expected_level": {
-                                "maximum": 63,
-                                "minimum": 0,
+                                "maximum": 63.0,
+                                "minimum": 0.0,
                                 "type": [
                                   "number",
                                   "null"
@@ -5726,7 +6599,7 @@
                                   "additionalProperties": false,
                                   "properties": {
                                     "index": {
-                                      "minimum": 0,
+                                      "minimum": 0.0,
                                       "type": "integer"
                                     },
                                     "level": {
@@ -5734,8 +6607,8 @@
                                       "type": "string"
                                     },
                                     "score": {
-                                      "maximum": 1,
-                                      "minimum": 0,
+                                      "maximum": 1.0,
+                                      "minimum": 0.0,
                                       "type": "number"
                                     }
                                   },
@@ -5750,8 +6623,8 @@
                                 "type": "array"
                               },
                               "margin": {
-                                "maximum": 1,
-                                "minimum": 0,
+                                "maximum": 1.0,
+                                "minimum": 0.0,
                                 "type": [
                                   "number",
                                   "null"
@@ -5772,7 +6645,7 @@
                                   "additionalProperties": false,
                                   "properties": {
                                     "index": {
-                                      "minimum": 0,
+                                      "minimum": 0.0,
                                       "type": "integer"
                                     },
                                     "option": {
@@ -5780,8 +6653,8 @@
                                       "type": "string"
                                     },
                                     "score": {
-                                      "maximum": 1,
-                                      "minimum": 0,
+                                      "maximum": 1.0,
+                                      "minimum": 0.0,
                                       "type": "number"
                                     }
                                   },
@@ -5832,8 +6705,8 @@
                                 "type": "object"
                               },
                               "scalar_score": {
-                                "maximum": 1,
-                                "minimum": 0,
+                                "maximum": 1.0,
+                                "minimum": 0.0,
                                 "type": [
                                   "number",
                                   "null"
@@ -5894,7 +6767,7 @@
                         },
                         "receipt": {
                           "additionalProperties": false,
-                          "description": "Policy receipt (platform contract item P1), present only when the request opted in. Signed with HMAC-SHA256 when the service has a receipt signing key; otherwise `signature` is null.",
+                          "description": "Value-free policy receipt of the decision (platform contract item P1). Signed with HMAC-SHA256 when the issuing service has a receipt signing key; otherwise `signature` is null.",
                           "properties": {
                             "count_bands": {
                               "additionalProperties": {
@@ -5909,8 +6782,8 @@
                             },
                             "counts": {
                               "additionalProperties": {
-                                "maximum": 9007199254740991,
-                                "minimum": 0,
+                                "maximum": 9007199254740991.0,
+                                "minimum": 0.0,
                                 "type": "integer"
                               },
                               "maxProperties": 256,
@@ -6004,13 +6877,13 @@
                                     "description": "Journey text_span coordinates; end must be greater than start.",
                                     "properties": {
                                       "end": {
-                                        "maximum": 9007199254740991,
-                                        "minimum": 1,
+                                        "maximum": 9007199254740991.0,
+                                        "minimum": 1.0,
                                         "type": "integer"
                                       },
                                       "start": {
-                                        "maximum": 9007199254740990,
-                                        "minimum": 0,
+                                        "maximum": 9007199254740990.0,
+                                        "minimum": 0.0,
                                         "type": "integer"
                                       }
                                     },
@@ -6227,8 +7100,8 @@
                           "type": "object"
                         },
                         "scalar_score": {
-                          "maximum": 1,
-                          "minimum": 0,
+                          "maximum": 1.0,
+                          "minimum": 0.0,
                           "type": [
                             "number",
                             "null"
@@ -6236,9 +7109,7 @@
                         },
                         "schema_version": {
                           "enum": [
-                            "1.0.0",
-                            "1.1.0",
-                            "1.2.0"
+                            "2.0.0"
                           ],
                           "type": "string"
                         },
@@ -6276,6 +7147,9 @@
                         "scalar_score",
                         "confidence",
                         "margin",
+                        "questions",
+                        "level_scores",
+                        "expected_level",
                         "calibration",
                         "backend",
                         "access",
@@ -6285,7 +7159,8 @@
                         "autonomous_action",
                         "schema_version",
                         "compatibility_policy",
-                        "extensions"
+                        "extensions",
+                        "receipt"
                       ],
                       "title": "OpenMed Fixed-Option Decision Result",
                       "type": "object"
@@ -6316,8 +7191,8 @@
                                     "type": "string"
                                   },
                                   "probability": {
-                                    "maximum": 1,
-                                    "minimum": 0,
+                                    "maximum": 1.0,
+                                    "minimum": 0.0,
                                     "type": [
                                       "number",
                                       "null"
@@ -6366,8 +7241,8 @@
                                     ]
                                   },
                                   "confidence": {
-                                    "maximum": 1,
-                                    "minimum": 0,
+                                    "maximum": 1.0,
+                                    "minimum": 0.0,
                                     "type": [
                                       "number",
                                       "null"
@@ -6381,8 +7256,8 @@
                                       "additionalProperties": false,
                                       "properties": {
                                         "probability": {
-                                          "maximum": 1,
-                                          "minimum": 0,
+                                          "maximum": 1.0,
+                                          "minimum": 0.0,
                                           "type": "number"
                                         },
                                         "value": {
@@ -6436,8 +7311,8 @@
                                     ]
                                   },
                                   "confidence": {
-                                    "maximum": 1,
-                                    "minimum": 0,
+                                    "maximum": 1.0,
+                                    "minimum": 0.0,
                                     "type": [
                                       "number",
                                       "null"
@@ -6454,12 +7329,12 @@
                                           "type": "string"
                                         },
                                         "probability": {
-                                          "maximum": 1,
-                                          "minimum": 0,
+                                          "maximum": 1.0,
+                                          "minimum": 0.0,
                                           "type": "number"
                                         },
                                         "value": {
-                                          "minimum": 0,
+                                          "minimum": 0.0,
                                           "type": "integer"
                                         }
                                       },
@@ -6474,7 +7349,7 @@
                                     "type": "array"
                                   },
                                   "score": {
-                                    "minimum": 0,
+                                    "minimum": 0.0,
                                     "type": [
                                       "number",
                                       "null"
@@ -6638,18 +7513,18 @@
                                   "type": "string"
                                 },
                                 "minimum_confidence": {
-                                  "maximum": 1,
-                                  "minimum": 0,
+                                  "maximum": 1.0,
+                                  "minimum": 0.0,
                                   "type": "number"
                                 },
                                 "minimum_margin": {
-                                  "maximum": 1,
-                                  "minimum": 0,
+                                  "maximum": 1.0,
+                                  "minimum": 0.0,
                                   "type": "number"
                                 },
                                 "multi_label_threshold": {
-                                  "maximum": 1,
-                                  "minimum": 0,
+                                  "maximum": 1.0,
+                                  "minimum": 0.0,
                                   "type": "number"
                                 },
                                 "out_of_domain_digest": {
@@ -6760,7 +7635,7 @@
                         },
                         "receipt": {
                           "additionalProperties": false,
-                          "description": "Policy receipt (platform contract item P1), present only when the request opted in. Signed with HMAC-SHA256 when the service has a receipt signing key; otherwise `signature` is null.",
+                          "description": "Policy receipt (platform contract item P1) of the decision. Signed with HMAC-SHA256 when the service has a receipt signing key; otherwise `signature` is null.",
                           "properties": {
                             "count_bands": {
                               "additionalProperties": {
@@ -6775,8 +7650,8 @@
                             },
                             "counts": {
                               "additionalProperties": {
-                                "maximum": 9007199254740991,
-                                "minimum": 0,
+                                "maximum": 9007199254740991.0,
+                                "minimum": 0.0,
                                 "type": "integer"
                               },
                               "maxProperties": 256,
@@ -6870,13 +7745,13 @@
                                     "description": "Journey text_span coordinates; end must be greater than start.",
                                     "properties": {
                                       "end": {
-                                        "maximum": 9007199254740991,
-                                        "minimum": 1,
+                                        "maximum": 9007199254740991.0,
+                                        "minimum": 1.0,
                                         "type": "integer"
                                       },
                                       "start": {
-                                        "maximum": 9007199254740990,
-                                        "minimum": 0,
+                                        "maximum": 9007199254740990.0,
+                                        "minimum": 0.0,
                                         "type": "integer"
                                       }
                                     },
@@ -7071,7 +7946,8 @@
                       },
                       "required": [
                         "model",
-                        "answers"
+                        "answers",
+                        "receipt"
                       ],
                       "title": "OpenAI-compatible Decisions Response",
                       "type": "object"
@@ -7080,32 +7956,11 @@
                 }
               }
             },
-            "description": "A calibrated decision in the shape of the request: an OpenMed result for an OpenMed request, or an OpenAI-compatible Decisions response for that body.",
+            "description": "A calibrated decision in the shape of the request: an OpenMed result document (schema 2.0.0) for an OpenMed request, or an OpenAI-compatible Decisions response for that body. Both carry a policy receipt.",
             "headers": {
-              "Deprecation": {
-                "description": "Announcement date for the legacy receipt-free representation. Sent only when the request did not opt in to a receipt.",
-                "example": "@1794069192",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Link": {
-                "description": "Migration guide for the receipt-free representation. Sent only when the request did not opt in to a receipt.",
-                "example": "<https://openmed.life/docs/migration/#policy-receipts>; rel=\"deprecation\"",
-                "schema": {
-                  "type": "string"
-                }
-              },
               "Preference-Applied": {
-                "description": "`return=receipt` when the request sent `Prefer: return=receipt` and the response carries a `receipt` member.",
+                "description": "`return=receipt` when the request sent `Prefer: return=receipt`. Every decision response carries a `receipt` member, so the preference is always honoured.",
                 "example": "return=receipt",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Vary": {
-                "description": "Always includes `Prefer`: the body depends on it.",
-                "example": "Prefer",
                 "schema": {
                   "type": "string"
                 }

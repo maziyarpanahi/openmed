@@ -192,12 +192,12 @@ def _default_controls() -> tuple[ControlEvidence, ...]:
     )
     audit_chain = _pointer(
         "implementation",
-        "openmed/compliance/audit_chain.py::HashChainAuditLog",
-        "Links privacy-safe audit records so later mutation is detectable.",
+        "openmed/core/audit_chain.py::AuditChain.append_event",
+        "Links value-free audit events so later mutation is detectable.",
     )
     audit_chain_guard = _pointer(
         "guard-test",
-        "tests/unit/compliance/test_audit_chain.py::test_records_form_a_hash_chain",
+        "tests/unit/compliance/test_audit_chain.py::test_core_sink_events_form_one_chain",
         "Verifies record linkage and tamper detection.",
     )
     offline_flag = _pointer(

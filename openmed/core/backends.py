@@ -19,6 +19,7 @@ from typing import (
     Callable,
     Dict,
     Literal,
+    Mapping,
     Optional,
     Protocol,
     runtime_checkable,
@@ -137,10 +138,15 @@ class MLXBackend:
 class OnnxTokenClassificationPipeline:
     """Transform :class:`OnnxModel` output into the standard pipeline schema."""
 
-    def __init__(self, model: Any) -> None:
+    def __init__(
+        self, model: Any, *, model_source: Optional[Mapping[str, str]] = None
+    ) -> None:
         self.model = model
         self.tokenizer = model.tokenizer
         self.variant = model.variant
+        # Value-free description of where the weights came from (bundled
+        # companion wheel, Hub repository, or local directory without its path).
+        self.openmed_model_source = dict(model_source) if model_source else None
 
     def __call__(self, inputs: Any, **kwargs: Any) -> Any:
         """Run one or more inputs without importing a Torch runtime."""
@@ -186,9 +192,14 @@ class OnnxTokenClassificationPipeline:
 
 
 class OnnxBackend:
-    """CPU-only ONNX Runtime backend with an INT8-capable model loader."""
+    """CPU-only ONNX Runtime backend with an INT8-capable model loader.
 
-    _RUNTIME_MODULES = ("huggingface_hub", "numpy", "onnxruntime", "tokenizers")
+    ``pip install 'openmed[pii]'`` installs everything local inference needs.
+    Hub downloads import ``huggingface_hub`` lazily and raise their own install
+    hint, so the availability probe does not require it.
+    """
+
+    _RUNTIME_MODULES = ("numpy", "onnxruntime", "tokenizers")
 
     def __init__(self, config: Any = None) -> None:
         self._config = config
@@ -212,8 +223,18 @@ class OnnxBackend:
 
         from openmed.onnx.inference import load_onnx_model
 
+        from .bundled_pii import resolve_onnx_pii_model
+
         kwargs.pop("use_fast_tokenizer", None)
         variant = getattr(self._config, "onnx_variant", "auto")
+        revision = (
+            kwargs.pop("revision", None)
+            or getattr(self._config, "pii_model_revision", None)
+            or "main"
+        )
+        load_target, model_source = resolve_onnx_pii_model(
+            model_name, revision=revision
+        )
         threads = getattr(self._config, "onnx_intra_op_num_threads", None)
         session_options = None
         if threads is not None:
@@ -224,13 +245,9 @@ class OnnxBackend:
             session_options.inter_op_num_threads = 1
 
         model = load_onnx_model(
-            model_name,
+            load_target,
             variant=variant,
-            revision=(
-                kwargs.pop("revision", None)
-                or getattr(self._config, "pii_model_revision", None)
-                or "main"
-            ),
+            revision=revision,
             cache_dir=getattr(self._config, "cache_dir", None),
             token=getattr(self._config, "hf_token", None),
             local_files_only=is_local_only(self._config),
@@ -241,7 +258,7 @@ class OnnxBackend:
             raise RuntimeError(
                 f"Low-resource profile requires model_int8.onnx; got {model.variant!r}"
             )
-        return OnnxTokenClassificationPipeline(model)
+        return OnnxTokenClassificationPipeline(model, model_source=model_source)
 
 
 class RemoteInferenceBackend:
@@ -301,7 +318,8 @@ def get_backend(
     Auto-detection order:
         1. MLX — if on Apple Silicon *and* ``mlx`` is importable.
         2. HuggingFace — default fallback.
-        3. ONNX Runtime — CPU fallback when only ``onnx-runtime`` is installed.
+        3. ONNX Runtime — CPU fallback when only ``openmed[pii]`` (or
+           ``onnx-runtime``) is installed.
     """
     configured_name = getattr(config, "backend", None)
     if name is None and configured_name is not None:
@@ -317,7 +335,7 @@ def get_backend(
             if name == "onnx":
                 raise RuntimeError(
                     "Backend 'onnx' is not available. Install the CPU runtime "
-                    "with: pip install 'openmed[onnx-runtime]'. The low_resource "
+                    "with: pip install 'openmed[pii]'. The low_resource "
                     "profile does not fall back to a Torch backend."
                 )
             if name == "remote":
@@ -339,8 +357,8 @@ def get_backend(
 
     raise RuntimeError(
         "No inference backend available. "
-        "Install at least one: pip install openmed[hf], openmed[mlx], "
-        "or openmed[onnx-runtime]"
+        "Install at least one: pip install openmed[pii] (ONNX Runtime, no "
+        "Torch), openmed[hf], or openmed[mlx]"
     )
 
 

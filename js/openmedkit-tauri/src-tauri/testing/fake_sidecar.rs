@@ -180,7 +180,7 @@ fn engine(request: &Value) -> Value {
     json!({
         "deidentified_text": redacted,
         "spans": [{
-            "schema_version": 1,
+            "schema_version": 2,
             "doc_id": doc_id,
             "start": start,
             "end": end,
@@ -191,7 +191,7 @@ fn engine(request: &Value) -> Value {
             "regulatory_tags": [],
             "score": 0.99,
             "detector": "fake-reference-engine",
-            "evidence": {},
+            "evidence": [],
             "action": "mask",
             "replacement": replacement,
             "reversible_id": null,

@@ -121,7 +121,7 @@ accelerated attention backends.
 
 | v1 surface | Status in 1.9.1 | Replacement | v2 action |
 |---|---|---|---|
-| `deidentify(..., shift_dates=True)` | Deprecated alias, still accepted | `deidentify(..., method="shift_dates")` | Use the method argument before 5.0. |
+| `deidentify(..., shift_dates=True)` | Deprecated alias, still accepted | `deidentify(..., method="shift_dates")` | Use the method argument before 5.0; [removed in 5.0](migration/4.3-to-5.0.md#date-shift-boolean-alias). |
 
 The following compatibility behaviors are not currently deprecated:
 
@@ -166,27 +166,44 @@ promoting the new version.
 
 ## Planned 5.0 changes
 
+The [4.x to 5.0 migration guide](migration/4.3-to-5.0.md) has one section per
+5.0 break, with before and after examples and the matching `openmed migrate`
+rule or codemod.
+
 The [removals ledger](migration/5.0-removals.json) tracks the warning status and
 replacement for each planned change. Run
+
+The [planned 5.0 removals](migration/5.0-removals.md) table lists the warning
+status and replacement for each planned change. It is rendered from the
+[removals ledger](migration/5.0-removals.json). Run
 `python scripts/release/check_removals_ledger.py` from the repository root to
-check the entries against source.
+check the entries against source, and
+`python scripts/release/render_removals_ledger.py` to update the table after
+changing the ledger.
 
 ### Typed span evidence
 
-Free-form `OpenMedSpan.evidence` keys are deprecated in 4.3. Pass
-`evidence=[EvidenceRef, ...]` and read the references back with
-`OpenMedSpan.evidence_refs`; that call keeps working when 5.0 types the field
-as a list. See the [4.3 migration entry](migration/4.2-to-4.3.md#free-form-span-evidence).
+Free-form `OpenMedSpan.evidence` keys are deprecated in 4.3 and removed in
+5.0, where `evidence` is a list of `EvidenceRef` locators and detector details
+live in `metadata["detection"]`. Pass `evidence=[EvidenceRef, ...]`;
+`OpenMedSpan.evidence_refs` keeps working. See the
+[4.3 migration entry](migration/4.2-to-4.3.md#free-form-span-evidence) and the
+[5.0 migration entry](migration/4.3-to-5.0.md#typed-span-evidence).
 
 ### Audit chain
 
-Direct construction of `HashChainAuditLog` is deprecated in 4.3 for removal
-in 5.0. Pass `CoreAuditSink(chain)` from `openmed.compliance` to
+Direct construction of `HashChainAuditLog` is deprecated in 4.3 and removed
+in 5.0, where `CoreAuditSink` records each compliance event as a value-free
+entry of the core chain (see [Audit chain](migration/4.3-to-5.0.md#audit-chain)).
+Pass `CoreAuditSink(chain)` from `openmed.compliance` to
 `assemble_dsar_package(..., audit_sink=sink)` or `Part11AuditEmitter(audit_sink=sink)`,
 where `chain` is an `openmed.core.audit_chain.AuditChain`. The core ledger
-holds only commitments. Existing Part 11 exports keep their wire format.
+holds only commitments. In 5.0 Part 11 records are `part11.audit` events on
+that chain and exports are version 2; a 4.x version 1 Part 11 export is
+re-anchored with `openmed migrate audit-chain` (see
+[Part 11 and DSAR](migration/4.3-to-5.0.md#audit-chain-part11-dsar)).
 Persist the core chain separately with `chain.write(path)` for independent
-verification with `openmed audit verify`.
+verification with `openmed audit verify-chain`.
 
 ### Policy receipts
 
@@ -233,6 +250,12 @@ Without a key, receipts are unsigned (`"signature": null`) and carry no
 digests, so verification reports `receipt_unsigned`. Treat an unsigned or
 missing receipt as absence of policy evidence.
 
+!!! note "5.0"
+    `POST /pii/deidentify` now returns the receipt by default and the
+    de-identification stream ends with a `receipt` line; the opt-in is
+    accepted as a no-op. See
+    [REST de-identification responses](migration/4.3-to-5.0.md#rest-deidentification-receipts).
+
 ### Generated clients
 
 The hand-written TypeScript and Go REST clients are deprecated in 4.3 and
@@ -260,6 +283,10 @@ warns in 4.3, configures authorization exactly as before, and is scheduled for
 removal in 5.0.
 [Python authorization configuration](mcp-clients.md#python-authorization-configuration)
 
+OpenMed 5.0 removes the alias; see
+[MCP authorization alias](migration/4.3-to-5.0.md#mcp-auth-config-alias) in
+the 5.0 guide.
+
 ### Android model acquisition
 
 The Android MLX-named cache state and four model-store helpers emit compiler
@@ -275,7 +302,8 @@ The PHI-capable MCP server warns on non-loopback HTTP startup in 4.3.
 For 5.0 bind the server to loopback behind an authenticated reverse proxy,
 or use stdio. Docker deployments can colocate the proxy and the MCP server
 in the same network namespace. A separate PHI-free server for code lookups
-is planned for 5.0 and is not part of 4.3.
+is planned for 5.0 and is not part of 4.3. 5.0 refuses the bind; see
+[Local-only MCP server](migration/4.3-to-5.0.md#mcp-local-only).
 [Transport and container examples](mcp-clients.md#streamable-http-connections)
 
 ### FHIR Bulk import path
@@ -287,6 +315,25 @@ legacy module warns in 4.3 and is scheduled for removal in 5.0.
 ```python
 from openmed.interop.fhir.bulk import deidentify_ndjson
 ```
+
+OpenMed 5.0 removes the legacy module; see
+[FHIR Bulk import path](migration/4.3-to-5.0.md#fhir-bulk-import-path) in the
+5.0 guide.
+
+### Secret redaction in `openmed redact`
+
+In 5.0, `openmed redact` (and `redact-files`) also redacts secrets such as API
+keys, access tokens, authorization header values, and private-key blocks by
+default, and the PHI-free report adds `secret_counts`, `detectors`, and a
+`source` field on each offset. Pass `--only pii` or `--no-secrets` to keep the
+4.x PII-only output. `--only secrets` redacts secrets without loading a model.
+
+```bash
+# 4.x output: PII only
+openmed redact in.txt out.txt --only pii
+```
+
+[File redaction secrets](guides/file-redaction.md#secrets)
 
 
 ### Date shift boolean alias
@@ -309,8 +356,12 @@ and the OpenAPI document marks every `shift_dates` request field
 method argument alone to select date shifting.
 
 `OpenMed-Deprecation` appears only when a request sends `shift_dates`. It is
-separate from the RFC 9745 `Deprecation` and `Link` headers that
-`/pii/deidentify` sends on every successful response for the receipt-free
-representation (see [Policy receipts](#policy-receipts)). RFC 9745 marks a
+separate from the RFC 9745 `Deprecation` and `Link` headers that 4.3 sent on
+`/pii/deidentify` responses for the receipt-free representation (see
+[Policy receipts](#policy-receipts)). RFC 9745 marks a
 whole resource as deprecated, so a request field that is deprecated uses the
 OpenMed header instead.
+
+OpenMed 5.0 removes the boolean from every surface; see
+[Date shift boolean alias](migration/4.3-to-5.0.md#date-shift-boolean-alias)
+in the 5.0 guide.

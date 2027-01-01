@@ -122,6 +122,8 @@ _LEGACY_STABLE_ERROR_CATEGORIES = (
     "privacy_proxy_response_rejected",
     "privacy_proxy_timeout",
     "privacy_proxy_transport_failed",
+    "privacy_proxy_upstream_denied",
+    "privacy_proxy_upstream_timeout",
     "rate_limited",
     "replacement_state_error",
     "replacement_state_limit",

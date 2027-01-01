@@ -198,7 +198,7 @@ model available when the product must support constrained devices.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.3.0"),
+    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "5.0.0"),
 ]
 ```
 
@@ -1647,9 +1647,55 @@ reports whether the stored hash matches, as `verify_repro_hash()` does. The
 result never echoes the report, and the verifier's descriptions never show the
 key. It verifies the bytes it receives: a report that Python accepts only after
 normalizing it (unknown fields, an integer where Python writes a float) does
-not verify. OpenMedKit only verifies; it never signs. The shared vectors and
-the cross-kit contract are described in
+not verify. OpenMedKit only verifies audit reports; it never signs them. The
+shared vectors and the cross-kit contract are described in
 [Audit Receipt Verification Vectors](swift-kotlin-parity.md#audit-receipt-verification-vectors).
+
+## Policy receipts on de-identification results
+
+Every `DeidentificationResult` and `PolicyDeidentificationResult` carries a
+non-optional `receipt`: an `OpenMedPolicyReceipt`, the Swift form of the
+Python `PolicyReceipt` envelope. It records, value-free, that a
+de-identification ran (`receipt_type` `deidentification`, `decision`
+`completed`), the portable policy's name, version and digest, span counts by
+canonical label and action, the method for method results, and model and
+bundle details you supply. It never holds the text, replacements or
+identifiers.
+
+Receipts are unsigned by default. Configure a key to sign them and to record
+keyed `input_text` and `output_text` digests; the caller keeps custody of the
+key and OpenMedKit ships none. `issuedAt` is yours to supply, because
+OpenMedKit never reads a clock for a receipt.
+
+```swift
+import CryptoKit
+
+let openmed = try OpenMed(backend: .mlx(modelDirectoryURL: modelDirectory))
+openmed.receiptOptions = try OpenMedReceiptOptions(
+    key: SymmetricKey(data: receiptKey),  // from the Keychain
+    keyID: "device-2026",
+    modelID: "OpenMed/OpenMed-PII-Example-v1",
+    modelFormat: "mlx",
+    modelDigest: catalogEntryDigest,
+    issuedAt: "2026-01-02T03:04:05Z"
+)
+let result = try openmed.deidentify(note, policy: Policy.defaultName)
+let receiptJSON = result.receipt.canonicalJSON  // RFC 8785 bytes, as Python writes them
+
+let verifier = OpenMedReceiptVerifier(key: SymmetricKey(data: receiptKey))
+let outcome = verifier?.verifyPolicyReceipt(receiptJSON, keyID: "device-2026")
+// outcome?.reason is .verified, .receiptUnsigned, .signatureMismatch,
+// .signatureKeyMismatch, .signatureAlgorithmUnsupported or .receiptInvalid
+```
+
+`OpenMedRuntime` takes the same options through `setReceiptOptions(_:)`. A
+model id is stored only as a label: `org/name` becomes `org:name`, and a
+path-like or malformed id becomes `local`. `OpenMedPolicyReceipt(jsonData:)`
+accepts and refuses exactly what Python's `PolicyReceipt.from_json()` does,
+with the same `OpenMedPolicyReceiptError` reason codes and fields, and
+`verifyPolicyReceipt(_:keyID:)` returns the reason codes of Python's
+`verify_policy_receipt`. `verify(_:)` keeps verifying audit reports unchanged.
+The shared vectors are `tests/fixtures/parity/deidentification_receipt_v1.json`.
 
 ## Patient-keyed date shifting
 
@@ -1714,3 +1760,33 @@ candidate. They are not wired into detection patterns yet; the existing
 `PostProcessing` SSN and Luhn checks are unchanged.
 `IdentifierValidatorParityTests` replays
 `tests/fixtures/parity/identifier_validators_v1.json`.
+
+## Secret-token detection
+
+`OpenMedSecretTokenDetector.detect(in:)` finds credentials pasted into a note or
+a prompt, on device. It ports the token shapes and the private-key block rule of
+`openmed/core/secrets.py`:
+
+| Category | Shapes |
+| --- | --- |
+| `accessToken` | GitHub, Slack, Hugging Face and Google OAuth tokens, and JWTs |
+| `apiKey` | Google, Stripe, `sk-`, npm and PyPI keys |
+| `accessKey` | AWS access key identifiers |
+| `privateKey` | PEM and PGP private-key blocks |
+
+```swift
+for finding in OpenMedSecretTokenDetector.detect(in: note) {
+    print(finding.category, finding.start, finding.end)
+}
+```
+
+`start` and `end` are Unicode scalar offsets, like those of `EntityPrediction`.
+Findings come in source order and never overlap: the higher-priority shape wins,
+then the earlier start. A private-key `BEGIN` line with no matching `END` line
+covers the rest of the text.
+
+An `OpenMedSecretTokenFinding` holds only the category and the offsets, so its
+description and JSON never contain the credential. JSON categories use the
+Python names, such as `access_token`. The detector recognizes shapes only. It
+doesn't check whether a credential is live, redact it, or look at header names
+and `NAME=value` assignments, which the Python detector also covers.

@@ -1,0 +1,258 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openmed.life/schemas/privacy_proxy_config.schema.json",
+  "title": "OpenMed privacy-proxy configuration",
+  "description": "Version 1 of the TOML file that configures the local privacy proxy. The TOML document is validated as the equivalent JSON value. Unknown keys fail closed, secrets are accepted only as file references, and relative paths resolve against the directory of the configuration file. docs/service/privacy-proxy.md documents every key, its default and the environment setting it overrides.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "description": "Configuration format version. Optional; only version 1 is accepted.",
+      "const": 1,
+      "default": 1
+    },
+    "listen": {
+      "description": "Listener address and the Host-header allowlist.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "description": "Bind address. Defaults to the IPv4 loopback address.",
+          "type": "string",
+          "pattern": "^(?:[0-9A-Fa-f:.]{2,45}|[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)$",
+          "default": "127.0.0.1"
+        },
+        "port": {
+          "description": "TCP port.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 8787
+        },
+        "trusted_hosts": {
+          "description": "Allowed Host header names. Omit to use OPENMED_PRIVACY_PROXY_TRUSTED_HOSTS or the loopback-only default. The global '*' host is refused.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9*.:\\[\\]-]{1,255}$",
+            "not": {"const": "*"}
+          }
+        }
+      }
+    },
+    "api": {
+      "description": "Client API shapes the proxy serves.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "shapes": {
+          "description": "Enabled request shapes. openai_chat_completions serves /v1/chat/completions and /chat/completions; anthropic_messages serves /v1/messages and /messages where the build provides them.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"enum": ["openai_chat_completions", "anthropic_messages"]},
+          "default": ["openai_chat_completions"]
+        }
+      }
+    },
+    "redaction": {
+      "description": "Local PHI detection before any transport call.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "description": "Hub repository id of the local redaction model.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}(/[A-Za-z0-9][A-Za-z0-9._-]{0,95})?$",
+          "not": {"pattern": "\\.\\."},
+          "default": "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1"
+        },
+        "confidence_floor": {
+          "description": "Detector confidence threshold passed to the extractor. Spans below it are not returned by the detector.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.0
+        }
+      }
+    },
+    "policy": {
+      "description": "Fail-closed privacy-gateway policy applied to detected spans.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Policy label recorded in value-free audit metadata.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "default": "strict"
+        },
+        "min_confidence": {
+          "description": "A detected span below this confidence blocks the request before any transport call.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.85
+        },
+        "disallowed_entity_categories": {
+          "description": "Entity categories that block the request when detected.",
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          },
+          "default": []
+        }
+      }
+    },
+    "limits": {
+      "description": "Work bounds checked before redaction or any transport call. Each omitted key falls back to its OPENMED_PRIVACY_PROXY_* setting, then to the default.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_request_bytes": {
+          "description": "Largest request body in bytes (OPENMED_PRIVACY_PROXY_MAX_REQUEST_BYTES).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 268435456,
+          "default": 16777216
+        },
+        "max_messages": {
+          "description": "Most chat messages in one request (OPENMED_PRIVACY_PROXY_MAX_MESSAGES).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 256
+        },
+        "max_text_chars": {
+          "description": "Most characters across every redacted text value (OPENMED_PRIVACY_PROXY_MAX_TEXT_CHARS).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 67108864,
+          "default": 1000000
+        },
+        "max_stream_seconds": {
+          "description": "Longest wall-clock time for one streaming response (OPENMED_PRIVACY_PROXY_MAX_STREAM_SECONDS).",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 86400,
+          "default": 300
+        }
+      }
+    },
+    "auth": {
+      "description": "Inbound authentication. When this table is present it replaces the OPENMED_SERVICE_AUTH_* settings for the proxy. Credentials are read only from files.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Require credentials on the completion routes. Enabled authentication needs api_keys_file, jwks_file or both.",
+          "type": "boolean",
+          "default": false
+        },
+        "deny_by_default": {
+          "description": "Require credentials on routes without a declared scope.",
+          "type": "boolean",
+          "default": true
+        },
+        "api_keys_file": {
+          "description": "File holding the hashed API-key credential JSON accepted by OPENMED_SERVICE_AUTH_API_KEYS.",
+          "$ref": "#/$defs/file_reference"
+        },
+        "jwks_file": {
+          "description": "File holding the JWT verification key set accepted by OPENMED_SERVICE_AUTH_JWKS_FILE.",
+          "$ref": "#/$defs/file_reference"
+        },
+        "jwt_issuer": {
+          "description": "Expected JWT issuer.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "jwt_audiences": {
+          "description": "Accepted JWT audiences.",
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1, "maxLength": 256}
+        }
+      }
+    },
+    "conversation_vault": {
+      "description": "Opt-in vault that keeps placeholders stable across the turns of one conversation. Reversible values stay encrypted; a file store requires an operator-supplied key file.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Turn the conversation vault on.",
+          "type": "boolean",
+          "default": false
+        },
+        "ttl_seconds": {
+          "description": "Seconds a conversation stays restorable after its last turn.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 604800,
+          "default": 3600
+        },
+        "max_conversations": {
+          "description": "Most conversations kept at once; the least recently used is evicted.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 1024
+        },
+        "max_entries": {
+          "description": "Most placeholders kept for one conversation.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 4096
+        },
+        "store": {
+          "description": "Where encrypted entries live.",
+          "enum": ["memory", "file"],
+          "default": "memory"
+        },
+        "path": {
+          "description": "Encrypted vault file for the file store.",
+          "$ref": "#/$defs/file_reference"
+        },
+        "key_file": {
+          "description": "File holding the vault encryption key for the file store.",
+          "$ref": "#/$defs/file_reference"
+        }
+      },
+      "if": {
+        "required": ["store"],
+        "properties": {"store": {"const": "file"}}
+      },
+      "then": {"required": ["path", "key_file"]}
+    },
+    "routes": {
+      "description": "Model routing.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "table": {
+          "description": "Route-table file read by the model router.",
+          "$ref": "#/$defs/file_reference"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "file_reference": {
+      "description": "Absolute path, or a path relative to the configuration file.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+    }
+  }
+}

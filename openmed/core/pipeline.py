@@ -34,7 +34,16 @@ from .errors import ConfigurationError, InputError, InternalError
 from .labels import hipaa_class_for, normalize_label, policy_label_for
 from .language_router import DocumentLanguageDecision, LanguageRouter
 from .pii_entity_merger import PII_PATTERNS, PIIPattern
-from .schemas.span import ACTION_KEEP, OpenMedSpan, _resolve_hmac_secret, hmac_text_hash
+from .schemas.evidence_ref import EVIDENCE_REF_KIND_TEXT_SPAN, EvidenceRef
+from .schemas.span import (
+    ACTION_KEEP,
+    DETECTION_METADATA_KEY,
+    OpenMedSpan,
+    _resolve_hmac_secret,
+    hmac_text_hash,
+    relocate_span,
+    span_text_locator,
+)
 from .telemetry import PIPELINE_STAGE_NAMES, PipelineTelemetry, StageTelemetry
 
 # Keep this runtime alias aligned with ``pii.DeidentificationMethod``. Importing
@@ -251,6 +260,11 @@ class Pipeline:
     work. The latency-scaling regression tests in
     ``tests/unit/core/test_pipeline_latency.py`` guard against a regression that
     reintroduces super-linear behaviour.
+
+    Every de-identification result the pipeline emits carries a value-free
+    policy receipt (see :mod:`openmed.core.deidentification_receipt`). Pass
+    ``receipt_key`` (and optionally ``receipt_key_id``) to sign it and add
+    keyed content digests; without a key the receipt is attached unsigned.
     """
 
     stage_names = STAGE_NAMES
@@ -296,8 +310,11 @@ class Pipeline:
         hmac_secret: str | bytes | None = DEFAULT_HASH_SECRET,
         telemetry: PipelineTelemetry | None = None,
         telemetry_enabled: bool | None = None,
+        receipt_key: str | bytes | None = None,
+        receipt_key_id: str = "default",
     ) -> None:
         from . import pii
+        from .deidentification_receipt import resolve_receipt_key
         from .policy import load_policy
 
         resolved_policy = load_policy(policy) if policy is not None else None
@@ -374,6 +391,9 @@ class Pipeline:
             else None
         )
         self.hmac_secret = _resolve_hmac_secret(hmac_secret)
+        self.receipt_key, self.receipt_key_id = resolve_receipt_key(
+            receipt_key, receipt_key_id
+        )
         if telemetry is not None and telemetry_enabled is not None:
             raise ValueError("Pass either telemetry or telemetry_enabled, not both")
         if telemetry is not None and not isinstance(telemetry, PipelineTelemetry):
@@ -389,19 +409,12 @@ class Pipeline:
 
         self.clinical_protect_options = protection_options_from_config(config)
 
-    @_deprecation.deprecated_parameter(
-        "shift_dates",
-        since="4.3",
-        remove_in="5.0",
-        replacement='method="shift_dates"',
-    )
     def run(
         self,
         text: str,
         *,
         method: str = "mask",
         keep_year: bool = False,
-        shift_dates: Optional[bool] = None,
         date_shift_days: Optional[int] = None,
         patient_key: Optional[str | bytes] = None,
         date_shift_max_days: Optional[int] = None,
@@ -454,7 +467,6 @@ class Pipeline:
 
         effective_method = pii._resolve_deidentification_method(
             cast("DeidentificationMethod", method),
-            shift_dates,
             date_shift_days,
             patient_key=patient_key,
             date_shift_max_days=date_shift_max_days,
@@ -991,6 +1003,9 @@ class Pipeline:
                 ),
                 audit=audit,
                 config=self.config,
+                policy_profile=self.policy,
+                receipt_key=self.receipt_key,
+                receipt_key_id=self.receipt_key_id,
             )
             _record_telemetry_spans(stage_telemetry, final_spans)
             if stage_telemetry.active:
@@ -1695,6 +1710,9 @@ class Pipeline:
         policy: str = "hipaa_safe_harbor",
         audit: bool = False,
         config: Any = None,
+        policy_profile: Any = None,
+        receipt_key: Optional[str | bytes] = None,
+        receipt_key_id: str = "default",
     ) -> Any:
         from . import pii
 
@@ -1723,6 +1741,9 @@ class Pipeline:
             policy=policy,
             audit=audit,
             config=config,
+            policy_profile=policy_profile,
+            receipt_key=receipt_key,
+            receipt_key_id=receipt_key_id,
         )
 
     def _entities_to_spans(
@@ -1741,25 +1762,29 @@ class Pipeline:
                 continue
             start, end = bounds
             surface = text[start:end]
+            text_hash = hmac_text_hash(surface, self.hmac_secret)
             label = str(getattr(entity, "label", "") or "")
             canonical = normalize_label(label, lang=context.route.lang)
             detector = _detector_for_entity(entity, default_detector)
             metadata = dict(getattr(entity, "metadata", None) or {})
             metadata.setdefault("pipeline_stage", stage)
+            detection = _detection_for_entity(entity)
+            if detection:
+                metadata[DETECTION_METADATA_KEY] = detection
             hipaa_class = hipaa_class_for(canonical, lang=context.route.lang)
             spans.append(
                 OpenMedSpan(
                     doc_id=context.doc_id,
                     start=start,
                     end=end,
-                    text_hash=hmac_text_hash(surface, self.hmac_secret),
+                    text_hash=text_hash,
                     entity_type=label or canonical,
                     canonical_label=canonical,
                     policy_label=policy_label_for(canonical, lang=context.route.lang),
                     regulatory_tags=(hipaa_class,) if hipaa_class is not None else (),
                     score=float(getattr(entity, "confidence", 0.0) or 0.0),
                     detector=detector,
-                    evidence=_evidence_for_entity(entity),
+                    evidence=span_text_locator(start, end, text_hash),
                     section=_section_for_span(start, end, context.section_metadata),
                     metadata=metadata,
                 )
@@ -1813,17 +1838,18 @@ class Pipeline:
                     continue
 
                 surface = text[span.start : span.end]
+                text_hash = hmac_text_hash(surface, self.hmac_secret)
                 canonical = normalize_label(span.canonical_label, context.route.lang)
                 metadata = _sanitize_plugin_mapping(span.metadata, surface)
                 metadata.setdefault("pipeline_stage", pipeline_stage)
                 metadata.setdefault("plugin_detector", spec.name)
-                evidence = _sanitize_plugin_mapping(span.evidence, surface)
                 hipaa_class = hipaa_class_for(canonical, lang=context.route.lang)
                 spans.append(
                     replace(
                         span,
                         doc_id=context.doc_id,
-                        text_hash=hmac_text_hash(surface, self.hmac_secret),
+                        text_hash=text_hash,
+                        evidence=_plugin_span_evidence(span, text_hash),
                         entity_type=span.entity_type or canonical,
                         canonical_label=canonical,
                         policy_label=policy_label_for(
@@ -1834,7 +1860,6 @@ class Pipeline:
                         if hipaa_class is not None
                         else (),
                         detector=detector_provenance(spec),
-                        evidence=evidence,
                         section=span.section
                         or _section_for_span(
                             span.start,
@@ -2387,16 +2412,40 @@ def _detector_for_entity(entity: Any, default_detector: str) -> str:
     return default_detector
 
 
-def _evidence_for_entity(entity: Any) -> Mapping[str, Any]:
+def _plugin_span_evidence(
+    span: OpenMedSpan,
+    text_hash: str,
+) -> tuple[EvidenceRef, ...]:
+    """Return a detector-plugin span's locators keyed for the pipeline.
+
+    The span's own text locator is rebuilt over ``[start, end)`` with the
+    pipeline ``text_hash``, and added when the plugin left it out. ``digest``
+    references are kept on the plugin-stage span. Other ``text_span`` locators
+    are dropped: their digests use the plugin's key and their offsets cannot
+    follow the remap to original text or streaming window shifts. Emitted
+    spans are rebuilt from the arbitrated entities and carry their own locator.
+    """
+    kept = tuple(
+        ref for ref in span.evidence if ref.kind != EVIDENCE_REF_KIND_TEXT_SPAN
+    )
+    return (*span_text_locator(span.start, span.end, text_hash), *kept)
+
+
+def _detection_for_entity(entity: Any) -> dict[str, Any]:
+    """Return how a detector found ``entity``, for ``metadata["detection"]``.
+
+    These are the safety-sweep rule id, the patterns version and the custom
+    recognizer name that 4.x kept in span ``evidence``.
+    """
     metadata = dict(getattr(entity, "metadata", None) or {})
-    evidence: dict[str, Any] = {}
+    detection: dict[str, Any] = {}
     if "safety_sweep" in metadata:
-        evidence["rule"] = metadata["safety_sweep"]
+        detection["rule"] = metadata["safety_sweep"]
     if "patterns_version" in metadata:
-        evidence["patterns_version"] = metadata["patterns_version"]
+        detection["patterns_version"] = metadata["patterns_version"]
     if "custom_recognizer" in metadata:
-        evidence["custom_recognizer"] = metadata["custom_recognizer"]
-    return evidence
+        detection["custom_recognizer"] = metadata["custom_recognizer"]
+    return detection
 
 
 def _section_for_span(
@@ -2913,15 +2962,13 @@ def _remap_spans_to_original(
             "normalized_text_hash",
             hmac_text_hash(normalized_surface, hmac_secret),
         )
-        remapped_spans.append(
-            replace(
-                span,
-                start=original_start,
-                end=original_end,
-                text_hash=hmac_text_hash(original_surface, hmac_secret),
-                metadata=metadata,
-            )
+        moved = relocate_span(
+            span,
+            start=original_start,
+            end=original_end,
+            text_hash=hmac_text_hash(original_surface, hmac_secret),
         )
+        remapped_spans.append(replace(moved, metadata=metadata))
     return tuple(remapped_spans)
 
 

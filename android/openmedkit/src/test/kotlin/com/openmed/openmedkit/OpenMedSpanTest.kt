@@ -3,6 +3,7 @@ package com.openmed.openmedkit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class OpenMedSpanTest {
@@ -10,8 +11,21 @@ class OpenMedSpanTest {
     fun schemaVersionDefaultsToConstant() {
         val span = OpenMedSpan(0, 5, "Alice", "PERSON", "PERSON", 0.98f)
 
-        assertEquals(1, OpenMedSpan.SCHEMA_VERSION)
+        assertEquals(2, OpenMedSpan.SCHEMA_VERSION)
         assertEquals(OpenMedSpan.SCHEMA_VERSION, span.schemaVersion)
+        assertTrue(span.evidence.isEmpty())
+    }
+
+    @Test
+    fun fromEntityPredictionAttachesOneValueFreeTextLocator() {
+        val prediction = EntityPrediction("PERSON", "Alice", 0.98f, 0, 5)
+
+        val locator = OpenMedSpan.fromEntityPrediction(prediction).evidence.single()
+
+        assertEquals("text_span", locator.kind.wireName)
+        assertEquals(0L, locator.location?.start)
+        assertEquals(5L, locator.location?.end)
+        assertFalse(locator.canonicalJson().contains("Alice"))
     }
 
     @Test

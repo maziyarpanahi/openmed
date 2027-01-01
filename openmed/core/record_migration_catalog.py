@@ -11,11 +11,15 @@ Registered edges:
   ``openmed.clinical.review_packet_migrations.migrate_review_packet``.
 - ``clinical_review_packet_mapping`` 1 to 2, lossless, through
   ``openmed.clinical.review_packet_mapping_migrations.migrate_review_packet``.
-- ``decision_result`` 1.0.0 to 1.1.0 and 1.1.0 to 1.2.0, lossless, through
+- ``decision_result`` 1.0.0 to 1.1.0 and 1.1.0 to 1.2.0, lossless, and 1.2.0
+  to 2.0.0, lossy (the receipt is a ``not_recorded`` marker), through
   ``openmed.structured.decision.migrate_decision_result``.
 - ``dp_budget_ledger`` unversioned to ``openmed.dp_budget_ledger.v1``, lossy,
   through ``openmed.risk.budget_migration.BudgetLedgerSnapshot`` and checked
   with ``enforce_budget_migration``.
+- ``span`` 1 to 2, lossless, through
+  ``openmed.core.schemas.span.migrate_span_v1`` (the ``span 1 -> 2`` rule that
+  turns stored 4.x span evidence into ``EvidenceRef`` lists).
 """
 
 from __future__ import annotations
@@ -44,9 +48,15 @@ DP_BUDGET_LEDGER_VERSION: Final = "openmed.dp_budget_ledger.v1"
 UNVERSIONED: Final = "unversioned"
 """Version assigned to budget snapshots that carry no ``schema_version``."""
 
+SPAN: Final = "span"
+"""Canonical spans (``span.schema.json``), integer-versioned."""
+
 _REVIEW_PACKET_FIELDS = frozenset({"packet_id", "conflict_id", "fact_ids", "state"})
 _DECISION_RESULT_FIELDS = frozenset(
     {"advisory", "autonomous_action", "mode", "option_scores", "state"}
+)
+_SPAN_FIELDS = frozenset(
+    {"doc_id", "start", "end", "text_hash", "entity_type", "canonical_label"}
 )
 
 
@@ -89,7 +99,7 @@ def register_record_migrations(registry: MigratorRegistry) -> None:
     )
     registry.register_schema(
         DECISION_RESULT,
-        current_version="1.2.0",
+        current_version="2.0.0",
         matcher=_is_decision_result,
     )
     for source, target in (("1.0.0", "1.1.0"), ("1.1.0", "1.2.0")):
@@ -101,6 +111,16 @@ def register_record_migrations(registry: MigratorRegistry) -> None:
             lossless=True,
             fixture=f"decision_result/{source}-to-{target}",
         )
+    # A 4.x result has no receipt and none can be issued for a past decision:
+    # the step adds a not_recorded marker, so it is declared lossy.
+    registry.register_migrator(
+        DECISION_RESULT,
+        "1.2.0",
+        "2.0.0",
+        _decision_result_to("2.0.0"),
+        lossless=False,
+        fixture="decision_result/1.2.0-to-2.0.0",
+    )
     registry.register_schema(
         DP_BUDGET_LEDGER,
         current_version=DP_BUDGET_LEDGER_VERSION,
@@ -114,6 +134,10 @@ def register_record_migrations(registry: MigratorRegistry) -> None:
         _dp_budget_snapshot_to_ledger,
         lossless=False,
         fixture="dp_budget_ledger/unversioned-to-v1",
+    )
+    registry.register_schema(SPAN, current_version=2, matcher=_is_span)
+    registry.register_migrator(
+        SPAN, 1, 2, _span_to_2, lossless=True, fixture="span/1-to-2"
     )
 
 
@@ -156,6 +180,21 @@ def _dp_budget_snapshot_to_ledger(record: dict[str, Any]) -> dict[str, Any]:
     return migrated
 
 
+def _span_to_2(record: dict[str, Any]) -> dict[str, Any]:
+    from .schemas.span import migrate_span_v1
+
+    return migrate_span_v1(record)
+
+
+def _is_span(record: Mapping[str, Any]) -> bool:
+    version = record.get("schema_version")
+    return (
+        isinstance(version, int)
+        and not isinstance(version, bool)
+        and _SPAN_FIELDS <= record.keys()
+    )
+
+
 def _is_clinical_review_packet(record: Mapping[str, Any]) -> bool:
     return isinstance(record.get("schema_version"), str) and (
         _REVIEW_PACKET_FIELDS <= record.keys()
@@ -181,6 +220,7 @@ __all__ = [
     "DECISION_RESULT",
     "DP_BUDGET_LEDGER",
     "DP_BUDGET_LEDGER_VERSION",
+    "SPAN",
     "UNVERSIONED",
     "BuiltinMigrationError",
     "register_record_migrations",

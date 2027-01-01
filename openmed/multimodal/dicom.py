@@ -8,9 +8,12 @@ actions only; raw PHI and original UIDs are intentionally omitted.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import importlib
 import math
+import os
 import re
+import secrets
 import uuid
 from collections import Counter
 from collections.abc import Iterable, Mapping
@@ -42,7 +45,11 @@ from .redaction_admission import (
 )
 
 _DICOM_INSTALL_HINT = 'Install with: pip install "openmed[multimodal]".'
-_DEFAULT_UID_SALT = "openmed-dicom-uid-v1"
+# A project secret that keys replacement UIDs when the policy sets no uid_salt.
+_UID_SALT_ENV_VAR = "OPENMED_DICOM_UID_SALT"
+_MIN_UID_SALT_BYTES = 16
+_UID_CONSISTENCY_PROJECT = "project"
+_UID_CONSISTENCY_RUN = "run"
 _PROFILE_NAME = "DICOM PS3.15 Basic Application Level Confidentiality Profile"
 
 
@@ -56,23 +63,38 @@ class DicomPixelStatus(str, Enum):
 
 
 class DicomDeidentificationError(ValueError, LegacyRootedError):
-    """Refuse an unsafe DICOM operation with a value-free reason code."""
+    """Refuse an unsafe DICOM operation with a value-free reason code.
 
-    def __init__(self, reason_code: str) -> None:
+    Args:
+        reason_code: Fixed machine-readable reason, also kept as an attribute.
+        hint: Optional fixed guidance appended to the message. It must never
+            contain a supplied or source value.
+    """
+
+    def __init__(self, reason_code: str, *, hint: str | None = None) -> None:
         self.reason_code = reason_code
-        super().__init__(reason_code)
+        super().__init__(reason_code if hint is None else f"{reason_code}: {hint}")
 
 
 @dataclass(frozen=True)
 class DicomHeaderDeidPolicy:
-    """Policy knobs for DICOM header de-identification."""
+    """Policy knobs for DICOM header de-identification.
+
+    Retaining modified dates needs a shift that is the same for every file of
+    a patient. Supply ``patient_key`` with ``date_shift_secret``, a fixed
+    ``date_shift_days``, or an integer ``seed``. Alternatively set
+    ``derive_patient_key`` with ``date_shift_secret`` to use each file's
+    PatientID as the patient key. ``seed`` applies only when dates are
+    retained; it does not request retention by itself.
+    """
 
     output_path: str | Path | None = None
     date_shift_days: int | None = None
     patient_key: str | bytes | None = None
     date_shift_max_days: int | None = None
     date_shift_secret: str | bytes | None = None
-    uid_salt: str | bytes = _DEFAULT_UID_SALT
+    # None reads OPENMED_DICOM_UID_SALT, else draws a random salt for this run.
+    uid_salt: str | bytes | None = None
     keep_year: bool = False
     fail_on_unclean_pixels: bool = False
     redact_encapsulated_documents: bool = False
@@ -87,6 +109,8 @@ class DicomHeaderDeidPolicy:
     detector: Any = None
     keep_slide_associated_images: bool = False
     reviewer_confirmed: bool = False
+    seed: int | None = None
+    derive_patient_key: bool = False
 
 
 @dataclass(frozen=True)
@@ -132,6 +156,8 @@ class DicomHeaderDeidResult:
     private_tag_removed_count: int
     pixel_status: DicomPixelStatus = DicomPixelStatus.NOT_CLEANED
     profile_options: tuple[str, ...] = ()
+    uid_consistency: str = _UID_CONSISTENCY_RUN
+    uid_salt_fingerprint: str | None = None
 
     @property
     def action_count(self) -> int:
@@ -161,6 +187,8 @@ class DicomHeaderDeidResult:
             "action_count": self.action_count,
             "action_counts": dict(sorted(action_counts.items())),
             "uid_remap_count": self.uid_remap_count,
+            "uid_consistency": self.uid_consistency,
+            "uid_salt_fingerprint": self.uid_salt_fingerprint,
             "private_tag_removed_count": self.private_tag_removed_count,
             "pixel_status": self.pixel_status.value,
             "actions": [action.to_dict() for action in self.actions],
@@ -1671,6 +1699,11 @@ _PROFILE_OPTIONS = {
     "retain_uids": ("113110", "Retain UIDs Option"),
 }
 
+_RETAINED_DATES_HINT = (
+    "to retain dates, set patient_key with date_shift_secret, date_shift_days, "
+    "seed, or derive_patient_key with date_shift_secret"
+)
+
 _DT_DATE_RE = re.compile(r"^(?P<date>\d{8})(?P<rest>.*)$")
 _SEEDED_PHI_SCRUB_VRS = frozenset(
     {"AE", "AS", "CS", "LO", "LT", "SH", "ST", "UC", "UR", "UT"}
@@ -1689,6 +1722,12 @@ def deidentify_dicom_headers(
     ``policy`` may be a :class:`DicomHeaderDeidPolicy`, a mapping, or any object
     exposing equivalent attributes. When no ``output_path`` is supplied, the
     source file is rewritten in place.
+
+    Raises:
+        DicomDeidentificationError: If the file or policy cannot be processed
+            safely. ``temporal_shift_key_required`` means dates were to be
+            retained without a patient key, fixed offset or seed. Nothing is
+            written when an error is raised.
     """
     return _deidentify_headers(
         path, policy=policy, slide_pixel_redaction=slide_pixel_redaction
@@ -1712,11 +1751,13 @@ def _deidentify_headers(
         if resolved_policy.output_path is not None
         else source
     )
-    output_path.parent.mkdir(parents=True, exist_ok=True)
 
     profile_options = _enabled_profile_options(resolved_policy)
+    if dataset is None:
+        dataset = pydicom.dcmread(source, force=True)
+    # The shift can depend on PatientID, so resolve it before headers are cleared.
     shift_days = (
-        _resolve_shift_days(resolved_policy)
+        _resolve_shift_days(resolved_policy, dataset)
         if "retain_longitudinal_temporal_information" in profile_options
         else 0
     )
@@ -1734,17 +1775,16 @@ def _deidentify_headers(
         detector is None
     ):
         raise DicomDeidentificationError("profile_detector_required")
+    uid_salt, uid_consistency = _resolve_uid_salt(resolved_policy.uid_salt)
     context = _Context(
         date_shift_days=shift_days,
         keep_year=resolved_policy.keep_year,
-        uid_salt=_bytes_value(resolved_policy.uid_salt, name="uid_salt"),
+        uid_salt=uid_salt,
         processed_document_digests=set(processed_document_digests),
         profile_options=profile_options,
         detector=detector,
     )
 
-    if dataset is None:
-        dataset = pydicom.dcmread(source, force=True)
     _guard_slide_headers(dataset, resolved_policy, slide_pixel_redaction)
     pixel_status = _pixel_coverage(dataset)
     if resolved_policy.fail_on_unclean_pixels and (
@@ -1766,6 +1806,7 @@ def _deidentify_headers(
     if hasattr(dataset, "preamble"):
         dataset.preamble = b"\0" * 128
 
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     _save_dataset(dataset, output_path)
     return DicomHeaderDeidResult(
         source_path=source,
@@ -1776,6 +1817,8 @@ def _deidentify_headers(
         private_tag_removed_count=context.private_tag_removed_count,
         pixel_status=pixel_status,
         profile_options=profile_options,
+        uid_consistency=uid_consistency,
+        uid_salt_fingerprint=_uid_salt_fingerprint(uid_salt),
     )
 
 
@@ -1885,7 +1928,9 @@ def _redact_pixels(
         and "PixelData" in dataset
     ):
         raise ValueError("dicom_slide_associated_image_refused")
-    context = _Context(date_shift_days=0, keep_year=False, uid_salt=b"unused")
+    context = _Context(
+        date_shift_days=0, keep_year=False, uid_salt=secrets.token_bytes(32)
+    )
     if "FloatPixelData" in dataset or "DoubleFloatPixelData" in dataset:
         raise DicomDeidentificationError("pixel_data_unsupported")
     if not isinstance(
@@ -2199,7 +2244,7 @@ def _coerce_policy(policy: Any | None) -> DicomHeaderDeidPolicy:
             patient_key=policy.get("patient_key"),
             date_shift_max_days=_optional_int(policy.get("date_shift_max_days")),
             date_shift_secret=policy.get("date_shift_secret"),
-            uid_salt=policy.get("uid_salt", _DEFAULT_UID_SALT),
+            uid_salt=policy.get("uid_salt"),
             keep_year=bool(policy.get("keep_year", False)),
             keep_slide_associated_images=policy.get("keep_slide_associated_images")
             is True,
@@ -2214,7 +2259,7 @@ def _coerce_policy(policy: Any | None) -> DicomHeaderDeidPolicy:
         patient_key=getattr(policy, "patient_key", None),
         date_shift_max_days=_optional_int(getattr(policy, "date_shift_max_days", None)),
         date_shift_secret=getattr(policy, "date_shift_secret", None),
-        uid_salt=getattr(policy, "uid_salt", _DEFAULT_UID_SALT),
+        uid_salt=getattr(policy, "uid_salt", None),
         keep_year=bool(getattr(policy, "keep_year", False)),
         keep_slide_associated_images=getattr(
             policy, "keep_slide_associated_images", False
@@ -2235,16 +2280,21 @@ def _profile_policy_fields(policy: Any) -> dict[str, Any]:
     )
     fields = {name: get(name, False) for name in _PROFILE_OPTIONS}
     fields["detector"] = get("detector", None)
+    fields["seed"] = get("seed", None)
+    fields["derive_patient_key"] = get("derive_patient_key", False)
     return fields
 
 
 def _enabled_profile_options(policy: DicomHeaderDeidPolicy) -> tuple[str, ...]:
-    if any(type(getattr(policy, name)) is not bool for name in _PROFILE_OPTIONS):
+    if any(
+        type(getattr(policy, name)) is not bool
+        for name in (*_PROFILE_OPTIONS, "derive_patient_key")
+    ):
         raise DicomDeidentificationError("invalid_profile_option")
     enabled = {name for name in _PROFILE_OPTIONS if getattr(policy, name)}
     # Explicit legacy shift parameters are an existing request to retain dates
     # with modification. Declare that option rather than silently losing them.
-    if any(
+    if policy.derive_patient_key or any(
         value is not None
         for value in (
             policy.date_shift_days,
@@ -2539,18 +2589,49 @@ def _optional_float(value: Any | None, *, default: float) -> float:
     return float(value)
 
 
-def _resolve_shift_days(policy: DicomHeaderDeidPolicy) -> int:
+def _resolve_shift_days(policy: DicomHeaderDeidPolicy, dataset: Any) -> int:
     from openmed.core.pii import _resolve_date_shift_days
 
+    patient_key = policy.patient_key
+    if policy.derive_patient_key:
+        patient_key = _patient_key_from_dataset(policy, dataset)
+    elif patient_key is None and policy.date_shift_days is None and policy.seed is None:
+        # A random fallback would give each file of a patient its own offset.
+        raise DicomDeidentificationError(
+            "temporal_shift_key_required", hint=_RETAINED_DATES_HINT
+        )
     shift_days = _resolve_date_shift_days(
         date_shift_days=policy.date_shift_days,
-        patient_key=policy.patient_key,
+        patient_key=patient_key,
         date_shift_max_days=policy.date_shift_max_days,
         date_shift_secret=policy.date_shift_secret,
+        seed=policy.seed,
     )
     if shift_days == 0:
         raise ValueError("date_shift_days must be non-zero for DICOM de-id")
     return shift_days
+
+
+def _patient_key_from_dataset(policy: DicomHeaderDeidPolicy, dataset: Any) -> str:
+    """Return PatientID as the shift key; it is only ever used as HMAC input."""
+    if policy.patient_key is not None:
+        raise DicomDeidentificationError(
+            "temporal_shift_key_conflict",
+            hint="set either patient_key or derive_patient_key, not both",
+        )
+    if policy.date_shift_secret is None:
+        raise DicomDeidentificationError(
+            "temporal_shift_secret_required",
+            hint="derive_patient_key needs date_shift_secret",
+        )
+    patient_id = dataset.get("PatientID")
+    # A blank or multi-valued ID would let unrelated patients share one key.
+    if not isinstance(patient_id, str) or not patient_id.strip():
+        raise DicomDeidentificationError(
+            "temporal_shift_patient_id_required",
+            hint="derive_patient_key needs one non-empty PatientID in every file",
+        )
+    return patient_id.strip()
 
 
 def _resolve_pixel_model_name(models: Any, policy_model_name: str | None) -> str | None:
@@ -3255,7 +3336,7 @@ def _dummy_value(element: Any, context: _Context) -> Any:
 
 def _clean_profile_text(value: Any, context: _Context) -> str:
     text = str(value)
-    if not text:
+    if not any(character.isalnum() for character in text):
         return text
     if context.detector is None:
         raise DicomDeidentificationError("profile_detector_required")
@@ -3634,6 +3715,16 @@ def _is_structural_uid(element: Any) -> bool:
     }
 
 
+_REQUIRED_INSTANCE_UIDS = frozenset(
+    {
+        "SOPInstanceUID",
+        "StudyInstanceUID",
+        "SeriesInstanceUID",
+        "MediaStorageSOPInstanceUID",
+    }
+)
+
+
 def _should_remap_uid(element: Any) -> bool:
     return element.VR == "UI" and not _is_structural_uid(element)
 
@@ -3646,9 +3737,22 @@ def _remap_uid_element(element: Any, context: _Context, *, location: str) -> Non
         ps315_action="U",
         location=location,
     )
+    required = _keyword(element) in _REQUIRED_INSTANCE_UIDS
     element.value = _map_dicom_values(
-        element.value, lambda value: _remap_uid(value, context)
+        element.value,
+        lambda value: _remap_uid_value(value, context, required=required),
     )
+
+
+def _remap_uid_value(value: Any, context: _Context, *, required: bool) -> Any:
+    # DICOM allows zero-length Type 2 and Type 3 UIDs. An empty UID identifies
+    # nothing, so it stays empty. The UIDs that identify the instance itself
+    # are Type 1 and still fail closed when blank.
+    if value is None or not str(value).strip():
+        if required:
+            raise DicomDeidentificationError("profile_uid_invalid")
+        return value
+    return _remap_uid(value, context)
 
 
 def _remap_uid(value: Any, context: _Context) -> str:
@@ -3767,17 +3871,36 @@ def _hash_value(value: Any) -> str:
     return hashlib.sha256(str(value).encode("utf-8", errors="replace")).hexdigest()
 
 
-def _bytes_value(value: str | bytes, *, name: str) -> bytes:
-    if isinstance(value, bytes):
-        if not value:
-            raise ValueError(f"{name} must be non-empty")
-        return value
+def _resolve_uid_salt(value: str | bytes | None) -> tuple[bytes, str]:
+    """Return the salt that keys replacement UIDs and how far it links them.
+
+    A salt from the policy, or from ``OPENMED_DICOM_UID_SALT`` when the policy
+    sets none, maps a source UID to the same replacement in every run that
+    uses it. Without one, each run draws a random salt, so replacements are
+    consistent within that run only and nobody can recompute them from the
+    source UIDs. Salts shorter than 16 bytes are refused.
+    """
+
+    if value is None:
+        value = os.environ.get(_UID_SALT_ENV_VAR) or None
+    if value is None:
+        return secrets.token_bytes(32), _UID_CONSISTENCY_RUN
     if isinstance(value, str):
-        encoded = value.encode("utf-8")
-        if not encoded:
-            raise ValueError(f"{name} must be non-empty")
-        return encoded
-    raise TypeError(f"{name} must be str or bytes")
+        value = value.encode("utf-8")
+    elif isinstance(value, bytearray):
+        value = bytes(value)
+    if not isinstance(value, bytes):
+        raise DicomDeidentificationError("uid_salt_invalid")
+    if len(value) < _MIN_UID_SALT_BYTES:
+        raise DicomDeidentificationError("uid_salt_too_short")
+    return value, _UID_CONSISTENCY_PROJECT
+
+
+def _uid_salt_fingerprint(salt: bytes) -> str:
+    """Return a keyed check value that never reveals the salt itself."""
+
+    digest = hmac.new(salt, b"openmed.dicom.uid-salt-check", hashlib.sha256)
+    return f"hmac-sha256:{digest.hexdigest()}"
 
 
 def _save_dataset(dataset: Any, output_path: Path) -> None:

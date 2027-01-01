@@ -80,7 +80,7 @@ rejected):
   (`en/fr/de/it/es/nl/hi/te/pt/ar/ja/tr`), `normalize_accents`, `keep_alive`.
 - **`PIIDeidentifyRequest`**: same base plus `method`
   (`mask|remove|replace|hash|shift_dates`, default `mask`),
-  `confidence_threshold` (0.7), `keep_year`, `shift_dates`, `date_shift_days`,
+  `confidence_threshold` (0.7), `keep_year`, `date_shift_days`,
   `keep_mapping`, `policy`, `use_smart_merging`, `use_safety_sweep`.
 
 Responses are the OpenMed result `to_dict()` (e.g. `{text, entities[...], ...}`).

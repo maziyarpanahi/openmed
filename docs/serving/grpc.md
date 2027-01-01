@@ -40,6 +40,8 @@ The `OpenMedService` exposes:
 
 Response messages include typed entity records and the canonical `OpenMedSpan`
 message shape for callers that consume schema-versioned span contracts.
+`DeidentifyResponse` and the final `DeidentifyStreamResponse` also carry a
+value-free `PolicyReceipt`; see [Policy receipts](#policy-receipts).
 
 `GetCapabilities` takes an empty request and returns a `CapabilitiesResponse`
 whose fields mirror the descriptor JSON. Its `digest` equals the digest that
@@ -404,6 +406,41 @@ request = openmed_pb2.DeidentifyStreamRequest(
 for event in stub.StreamDeidentify(request):
     if event.redacted_text:
         print(event.redacted_text, end="")
+    if event.final:
+        receipt = event.receipt
+```
+
+## Policy Receipts {#policy-receipts}
+
+`Deidentify` sets `DeidentifyResponse.receipt` on every response, and
+`StreamDeidentify` sets `DeidentifyStreamResponse.receipt` once, on the final
+message. Earlier stream messages leave it unset. A stream that fails ends with
+a gRPC status and carries no receipt, because no message can follow the
+status.
+
+The `PolicyReceipt` message mirrors the canonical
+[policy receipt](../api/policy-receipts.md) JSON envelope member for member.
+An unset optional or message field is the JSON `null`. The server builds the
+receipt exactly as REST does for the same input, so the receipts from
+`Deidentify` and `POST /pii/deidentify` match apart from `issued_at` and the
+signature. A receipt holds codes, counts, labels, flags and digests, never
+text, replacements, identifiers or scores.
+
+Receipts are signed with the key the REST service uses, read from the
+`OPENMED_SERVICE_RECEIPT_SIGNING_*` settings, or from the
+`receipt_signing_keyring` argument of `create_grpc_server`. Without a key the
+receipt is unsigned and has no keyed digests. If a key is configured but
+cannot be read, both RPCs fail with `INTERNAL` and the `internal_error`
+reason before any model work. To verify a receipt, convert it back to the
+JSON envelope:
+
+```python
+from openmed.core.schemas import verify_policy_receipt
+from openmed.service.grpc_server import policy_receipt_to_dict
+
+receipt = policy_receipt_to_dict(response.receipt)
+result = verify_policy_receipt(receipt, receipt_secret, key_id="receipts-2026")
+assert result.valid, result.reason_code
 ```
 
 ## Regeneration Gate
@@ -422,9 +459,21 @@ hand: change the schema, then run `make grpc-proto`, which renders the block
 before it regenerates the stubs. Wire numbers stay stable through the committed
 field map `scripts/codegen/openmed_span_fields.json`. A new schema property
 takes the next free number, and a removed one becomes a `reserved` number and
-name that is never reused. `make grpc-proto-check` runs
+name that is never reused. A property whose wire type changes moves to a new
+number and its old number is reserved without the name: in 5.0 `evidence`
+moved from the `google.protobuf.Struct` field 12 to
+`repeated EvidenceRef evidence = 18`, and 12 is reserved. `make grpc-proto-check` runs
 `scripts/codegen/span_proto.py --check` first, so a schema change that was not
 regenerated fails the gate.
+
+`EvidenceRef` and `EvidenceLocation` are hand-written messages that mirror
+`openmed/core/schemas/json/evidence_ref.schema.json`: `schema_version`,
+`kind` (`digest` or `text_span`), `evidence_type`, `digest`, the optional
+`media_type`, `evidence_schema` and `locator`, and a `location` with the
+`start` and `end` offsets of a `text_span` locator. Locators carry offsets and
+digests, never text. `PIIEntity.evidence` is unchanged: it is the entity's
+audit record (raw label, language, model id), still a
+`google.protobuf.Struct`.
 
 The unit test suite also runs the same drift checks, so CI fails when
 `span.schema.json`, the `OpenMedSpan` block, `openmed.proto` and the committed

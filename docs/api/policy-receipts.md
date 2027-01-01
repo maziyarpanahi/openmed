@@ -109,21 +109,137 @@ reason code instead of raising for a bad receipt:
 | `verified` | The signature matches. |
 | `receipt_invalid` | The receipt does not parse against the schema. |
 | `receipt_unsigned` | `signature` is `null`. |
+| `receipt_not_recorded` | The value is the `not_recorded` marker of a migrated record (see below). |
 | `signature_algorithm_unsupported` | The algorithm is not `HMAC-SHA256`. |
 | `signature_key_mismatch` | The receipt names a different `key_id` than the one expected. |
 | `signature_mismatch` | Any member changed after signing, or the key is wrong. |
+
+For a complete run, see the
+[policy receipt round-trip example](https://github.com/maziyarpanahi/openmed/blob/master/examples/policy_receipt_roundtrip.py).
+It signs a synthetic receipt with a throwaway key, verifies it, and shows the
+reason codes for a changed count, a different `key_id` and an unsigned copy.
 
 Key rotation and revocation are the caller's policy: resolve the key from the
 receipt's `key_id` with your own key store before calling
 `verify_policy_receipt`.
 
+From the CLI, verify a signed receipt file offline using `--key-file`:
+
+```bash
+openmed receipt verify receipt.json --key-file site-hmac.key --key-id site-key-2026-11 --json
+```
+
+The command strips one trailing newline from `--key-file`, never prints the key
+or signature value, and exits `0` when valid, `1` when verification fails, or
+`2` if the receipt or key file is missing/empty.
+
+### Records written before receipts
+
+A receipt cannot be issued after the fact for an operation that happened
+before its producer issued receipts. Record migrators put a marker in the
+receipt slot instead:
+
+```json
+{"status": "not_recorded", "receipt_type": "decision"}
+```
+
+`not_recorded_receipt(receipt_type)` builds it and `is_not_recorded_receipt`
+recognizes it. It holds no digests, counts or signature, and
+`verify_policy_receipt` reports it as `receipt_not_recorded`, never as valid.
+Treat it as absence of policy evidence, like an unsigned receipt. A mapping
+with any other member is not a marker and fails as `receipt_invalid`.
+
+## De-identification results
+
+Every `DeidentificationResult` returned by `deidentify()`, a `Pipeline` or a
+batch run carries a `PolicyReceipt` in `receipt` (`to_dict()["receipt"]`). It
+records the policy id, version and digest, the method, language, model and
+detectors, and span counts by canonical label, and it is signed when the
+caller passes `receipt_key`. See
+[De-identification API](deidentification.md#policy-receipt).
+
 ## REST responses
 
-`POST /pii/deidentify` and `POST /v1/decisions` return a `receipt` member when
-the request opts in with `Prefer: return=receipt` or `include_receipt=true`.
-OpenMed 5.0 makes it the default. See
-[Policy receipts](../migration.md#policy-receipts) for the opt-in, the signing
-key settings and the deprecation headers on responses that do not opt in.
+Every `POST /v1/decisions` response carries a `receipt` member; see
+[fixed-option decision receipts](fixed-option-decisions.md#policy-receipts)
+and the [5.0 migration guide](../migration/4.3-to-5.0.md#decision-receipts).
+
+Every forwarded `POST /privacy-gateway/complete` response carries a
+`privacy_gateway.completion` receipt in place of the 4.x `audit` hash; see the
+[REST service reference](../rest-service.md#post-privacy-gatewaycomplete) and
+the [5.0 migration guide](../migration/4.3-to-5.0.md#privacy-gateway-receipts).
+
+The local privacy proxy attaches a `privacy_proxy.chat_completion` receipt to
+every successful chat completion: a top-level `openmed_receipt` on JSON
+responses and a final chunk with empty `choices` before `data: [DONE]` on
+streams. See [Local privacy proxy](../service/privacy-proxy.md#policy-receipts)
+and the [5.0 migration guide](../migration/4.3-to-5.0.md#privacy-proxy-receipts).
+
+Every `POST /pii/deidentify` success body has a `receipt` member: the library
+result receipt re-keyed with the service receipt key and the response time,
+so it matches the Python receipt for the same input apart from `issued_at`,
+the keyed digests and the signature. `Prefer: return=receipt` and
+`include_receipt=true` are accepted and change nothing.
+
+`POST /pii/deidentify/stream` ends with one `receipt` line after the `final`
+line, or after an in-band error line:
+
+```json
+{"type": "receipt", "receipt": {"receipt_type": "deidentification",
+  "decision": "completed", "source_schema": "openmed.deidentification_stream.v1",
+  "counts": {"chunks": 2, "documents": 1, "entities": 1, "entities.PERSON": 1},
+  "digests": {"input_text": "hmac-sha256:...", "output_text": "hmac-sha256:..."},
+  "...": "..."}}
+```
+
+Its counts cover the completed document only. After a `timeout`, `bad_request`
+or `internal_error` line the receipt has `decision: "failed"`, the error code
+as its only reason code, `documents: 0`, no span counts and no output digest.
+The `output_text` digest covers the concatenated `redacted_text` of the chunk
+lines. The transport bounds (event cap, write idle) and a client disconnect
+end the stream without a receipt.
+
+The service signs receipts with HMAC-SHA256 when it has a receipt signing key
+(`OPENMED_SERVICE_RECEIPT_SIGNING_KEYRING_FILE`, or
+`OPENMED_SERVICE_RECEIPT_SIGNING_SECRET` / `..._SECRET_FILE` with an optional
+`OPENMED_SERVICE_RECEIPT_SIGNING_KEY_ID`). Without one the receipt is unsigned
+and has no content digests. A configured key that cannot be read fails the
+request with `internal_error` before the model runs.
+
+See the [migration guide](../migration/4.3-to-5.0.md#rest-deidentification-receipts)
+for the de-identification change.
+
+## MCP tool results
+
+The MCP tools `openmed_deidentify` and `openmed_extract_pii` (version `2.0.0`)
+return a required `receipt` member, declared in their registry output schemas
+and in `openmed/interop/tools.json`:
+
+- `openmed_deidentify` returns the de-identification result receipt described
+  above.
+- `openmed_extract_pii` returns a `pii_extraction` receipt
+  (`source_schema` `openmed.pii_extraction_result.v1`) built with
+  `openmed.core.deidentification_receipt.build_pii_extraction_receipt`: the
+  model label, language, `detector.ml` flag and span counts by canonical label
+  (each raw label normalized with `normalize_label`). Extraction redacts
+  nothing, so the receipt has no policy, method or actions.
+
+The MCP server holds no receipt key, so both receipts are unsigned
+(`"signature": null`, no content digests).
+
+## gRPC responses
+
+The gRPC `Deidentify` and `StreamDeidentify` RPCs return the receipt as an
+`openmed.service.v1.PolicyReceipt` message that mirrors this envelope member
+for member: `DeidentifyResponse.receipt` on every response, and
+`DeidentifyStreamResponse.receipt` on the final stream message only. An unset
+optional or message field is the JSON `null`. The receipt is built exactly as
+the REST receipt for the same input and signed with the same receipt key
+settings, so it matches the REST receipt apart from `issued_at` and the
+signature. A failed gRPC stream ends with a status and carries no receipt.
+`openmed.service.grpc_server.policy_receipt_to_dict` converts the message
+back to the JSON object that `verify_policy_receipt` checks. See
+[gRPC policy receipts](../serving/grpc.md#policy-receipts).
 
 ## Projections
 
@@ -162,7 +278,12 @@ adding parallel envelopes:
 - Private-learning receipts project onto the envelope and release-gate and
   round evidence cite artifacts through digest-kind `EvidenceRef` values
   (#5309, #5310, #5311).
-- De-identification results, the REST de-identification routes and the
-  privacy gateway return a `PolicyReceipt` (#5107, #5108, #5110).
+- De-identification results carry a `PolicyReceipt` (#5107); the REST
+  de-identification routes, the MCP tools, the gRPC RPCs and the privacy
+  gateway return one (#5108, #5111, #5165, #5110).
+- Fixed-option decision results carry a `decision` receipt (#5109),
+  forwarded privacy-gateway requests a `privacy_gateway.completion` receipt
+  (#5110), and privacy-proxy chat completions a
+  `privacy_proxy.chat_completion` receipt (#5094).
 - `OpenMedSpan.evidence` becomes a list of `EvidenceRef` locators, with
   further located kinds (#5261, #5092, #5100).

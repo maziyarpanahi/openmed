@@ -164,6 +164,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -368,6 +369,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -622,11 +624,119 @@
                       "type": "string"
                     },
                     "evidence": {
-                      "deprecated": true,
-                      "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
-                      "type": "object"
+                      "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+                      "items": {
+                        "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "if": {
+                              "properties": {
+                                "kind": {
+                                  "const": "digest"
+                                }
+                              },
+                              "required": [
+                                "kind"
+                              ]
+                            },
+                            "then": {
+                              "not": {
+                                "required": [
+                                  "location"
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "if": {
+                              "properties": {
+                                "kind": {
+                                  "const": "text_span"
+                                }
+                              },
+                              "required": [
+                                "kind"
+                              ]
+                            },
+                            "then": {
+                              "required": [
+                                "location"
+                              ]
+                            }
+                          }
+                        ],
+                        "properties": {
+                          "digest": {
+                            "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                            "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                            "type": "string"
+                          },
+                          "evidence_schema": {
+                            "description": "Controlled schema identifier of the referenced document.",
+                            "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                            "type": "string"
+                          },
+                          "evidence_type": {
+                            "description": "Controlled token naming what the evidence is.",
+                            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                            "enum": [
+                              "digest",
+                              "text_span"
+                            ]
+                          },
+                          "location": {
+                            "additionalProperties": false,
+                            "description": "Journey text_span coordinates; end must be greater than start.",
+                            "properties": {
+                              "end": {
+                                "maximum": 9007199254740991,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "start": {
+                                "maximum": 9007199254740990,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "end",
+                              "start"
+                            ],
+                            "type": "object"
+                          },
+                          "locator": {
+                            "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                            "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                            "type": "string"
+                          },
+                          "media_type": {
+                            "maxLength": 127,
+                            "minLength": 3,
+                            "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                            "type": "string"
+                          },
+                          "schema_version": {
+                            "const": 1,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "digest",
+                          "evidence_type",
+                          "kind",
+                          "schema_version"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
                     },
                     "metadata": {
+                      "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
                       "type": "object"
                     },
                     "policy_label": {
@@ -657,7 +767,7 @@
                       ]
                     },
                     "schema_version": {
-                      "const": 1,
+                      "const": 2,
                       "type": "integer"
                     },
                     "score": {
@@ -812,7 +922,7 @@
           "final_output": {},
           "schema_version": {
             "enum": [
-              "openmed.clinical_pipeline.v1"
+              "openmed.clinical_pipeline.v2"
             ],
             "type": "string"
           },
@@ -884,8 +994,9 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
-      "version": "1.0.0"
+      "version": "2.0.0"
     },
     {
       "annotations": {
@@ -1445,54 +1556,10 @@
       },
       "name": "openmed_decide",
       "output_schema": {
-        "$id": "https://openmed.dev/schemas/decision-result/1.2.0",
+        "$id": "https://openmed.dev/schemas/decision-result/2.0.0",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "allOf": [
-          {
-            "else": {
-              "required": [
-                "questions",
-                "level_scores",
-                "expected_level"
-              ]
-            },
-            "if": {
-              "properties": {
-                "schema_version": {
-                  "const": "1.0.0"
-                }
-              }
-            },
-            "then": {
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "questions"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "level_scores"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "expected_level"
-                    ]
-                  }
-                ]
-              },
-              "properties": {
-                "mode": {
-                  "not": {
-                    "const": "question_set"
-                  }
-                }
-              }
-            }
-          },
           {
             "else": {
               "properties": {
@@ -2055,6 +2122,316 @@
             "maxItems": 64,
             "type": "array"
           },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "Value-free policy receipt of the decision (platform contract item P1). Signed with HMAC-SHA256 when the issuing service has a receipt signing key; otherwise `signature` is null.",
+            "properties": {
+              "count_bands": {
+                "additionalProperties": {
+                  "pattern": "^[a-z0-9][a-z0-9_.+-]{0,63}$",
+                  "type": "string"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "counts": {
+                "additionalProperties": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "decision": {
+                "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                "type": "string"
+              },
+              "digests": {
+                "additionalProperties": {
+                  "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "evidence": {
+                "description": "Evidence references in canonical order.",
+                "items": {
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "kind": {
+                            "const": "digest"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      },
+                      "then": {
+                        "not": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "properties": {
+                          "kind": {
+                            "const": "text_span"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      },
+                      "then": {
+                        "required": [
+                          "location"
+                        ]
+                      }
+                    }
+                  ],
+                  "properties": {
+                    "digest": {
+                      "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                      "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "evidence_schema": {
+                      "description": "Controlled schema identifier of the referenced document.",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                      "type": "string"
+                    },
+                    "evidence_type": {
+                      "description": "Controlled token naming what the evidence is.",
+                      "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                      "enum": [
+                        "digest",
+                        "text_span"
+                      ]
+                    },
+                    "location": {
+                      "additionalProperties": false,
+                      "description": "Journey text_span coordinates; end must be greater than start.",
+                      "properties": {
+                        "end": {
+                          "maximum": 9007199254740991,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "start": {
+                          "maximum": 9007199254740990,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "end",
+                        "start"
+                      ],
+                      "type": "object"
+                    },
+                    "locator": {
+                      "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                      "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                      "type": "string"
+                    },
+                    "media_type": {
+                      "maxLength": 127,
+                      "minLength": 3,
+                      "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                      "type": "string"
+                    },
+                    "schema_version": {
+                      "const": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "digest",
+                    "evidence_type",
+                    "kind",
+                    "schema_version"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 256,
+                "type": "array"
+              },
+              "flags": {
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "issued_at": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+                    "type": "string"
+                  }
+                ]
+              },
+              "labels": {
+                "additionalProperties": {
+                  "pattern": "^[a-z0-9][a-z0-9_.:+-]{0,127}$",
+                  "type": "string"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "policy": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "digest": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "policy_id": {
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "version": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "policy_id",
+                      "version"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "reason_codes": {
+                "description": "Sorted, unique controlled reason codes.",
+                "items": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "receipt_type": {
+                "description": "Dotted controlled name of what the receipt attests.",
+                "maxLength": 128,
+                "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*$",
+                "type": "string"
+              },
+              "schema_version": {
+                "const": 1,
+                "type": "integer"
+              },
+              "signature": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "algorithm": {
+                        "const": "HMAC-SHA256"
+                      },
+                      "key_id": {
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                        "type": "string"
+                      },
+                      "value": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "algorithm",
+                      "key_id",
+                      "value"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "source_schema": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "count_bands",
+              "counts",
+              "decision",
+              "digests",
+              "evidence",
+              "flags",
+              "issued_at",
+              "labels",
+              "policy",
+              "reason_codes",
+              "receipt_type",
+              "schema_version",
+              "signature",
+              "source_schema"
+            ],
+            "type": "object"
+          },
           "review": {
             "additionalProperties": false,
             "properties": {
@@ -2089,9 +2466,7 @@
           },
           "schema_version": {
             "enum": [
-              "1.0.0",
-              "1.1.0",
-              "1.2.0"
+              "2.0.0"
             ],
             "type": "string"
           },
@@ -2129,6 +2504,9 @@
           "scalar_score",
           "confidence",
           "margin",
+          "questions",
+          "level_scores",
+          "expected_level",
           "calibration",
           "backend",
           "access",
@@ -2138,13 +2516,15 @@
           "autonomous_action",
           "schema_version",
           "compatibility_policy",
-          "extensions"
+          "extensions",
+          "receipt"
         ],
         "title": "OpenMed Fixed-Option Decision Result",
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
-      "version": "1.2.0"
+      "version": "2.0.0"
     },
     {
       "annotations": {
@@ -2262,13 +2642,6 @@
           "normalize_accents": {
             "default": null,
             "description": "Override language-specific accent normalization.",
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "shift_dates": {
-            "default": null,
             "type": [
               "boolean",
               "null"
@@ -2424,6 +2797,316 @@
             },
             "type": "array"
           },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "Value-free policy receipt of the de-identification result: policy, method, model, detectors and span counts by canonical label, never text. Unsigned (signature null): the MCP server holds no receipt key.",
+            "properties": {
+              "count_bands": {
+                "additionalProperties": {
+                  "pattern": "^[a-z0-9][a-z0-9_.+-]{0,63}$",
+                  "type": "string"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "counts": {
+                "additionalProperties": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "decision": {
+                "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                "type": "string"
+              },
+              "digests": {
+                "additionalProperties": {
+                  "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "evidence": {
+                "description": "Evidence references in canonical order.",
+                "items": {
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "kind": {
+                            "const": "digest"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      },
+                      "then": {
+                        "not": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "properties": {
+                          "kind": {
+                            "const": "text_span"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      },
+                      "then": {
+                        "required": [
+                          "location"
+                        ]
+                      }
+                    }
+                  ],
+                  "properties": {
+                    "digest": {
+                      "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                      "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "evidence_schema": {
+                      "description": "Controlled schema identifier of the referenced document.",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                      "type": "string"
+                    },
+                    "evidence_type": {
+                      "description": "Controlled token naming what the evidence is.",
+                      "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                      "enum": [
+                        "digest",
+                        "text_span"
+                      ]
+                    },
+                    "location": {
+                      "additionalProperties": false,
+                      "description": "Journey text_span coordinates; end must be greater than start.",
+                      "properties": {
+                        "end": {
+                          "maximum": 9007199254740991,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "start": {
+                          "maximum": 9007199254740990,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "end",
+                        "start"
+                      ],
+                      "type": "object"
+                    },
+                    "locator": {
+                      "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                      "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                      "type": "string"
+                    },
+                    "media_type": {
+                      "maxLength": 127,
+                      "minLength": 3,
+                      "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                      "type": "string"
+                    },
+                    "schema_version": {
+                      "const": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "digest",
+                    "evidence_type",
+                    "kind",
+                    "schema_version"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 256,
+                "type": "array"
+              },
+              "flags": {
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "issued_at": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+                    "type": "string"
+                  }
+                ]
+              },
+              "labels": {
+                "additionalProperties": {
+                  "pattern": "^[a-z0-9][a-z0-9_.:+-]{0,127}$",
+                  "type": "string"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "policy": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "digest": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "policy_id": {
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "version": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "policy_id",
+                      "version"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "reason_codes": {
+                "description": "Sorted, unique controlled reason codes.",
+                "items": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "receipt_type": {
+                "description": "Dotted controlled name of what the receipt attests.",
+                "maxLength": 128,
+                "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*$",
+                "type": "string"
+              },
+              "schema_version": {
+                "const": 1,
+                "type": "integer"
+              },
+              "signature": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "algorithm": {
+                        "const": "HMAC-SHA256"
+                      },
+                      "key_id": {
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                        "type": "string"
+                      },
+                      "value": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "algorithm",
+                      "key_id",
+                      "value"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "source_schema": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "count_bands",
+              "counts",
+              "decision",
+              "digests",
+              "evidence",
+              "flags",
+              "issued_at",
+              "labels",
+              "policy",
+              "reason_codes",
+              "receipt_type",
+              "schema_version",
+              "signature",
+              "source_schema"
+            ],
+            "type": "object"
+          },
           "timestamp": {
             "type": "string"
           }
@@ -2436,12 +3119,14 @@
           "timestamp",
           "num_entities_redacted",
           "metadata",
-          "audit_report"
+          "audit_report",
+          "receipt"
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
-      "version": "1.0.0"
+      "version": "2.0.0"
     },
     {
       "annotations": {
@@ -2704,11 +3389,119 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "deprecated": true,
-                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
-                  "type": "object"
+                  "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+                  "items": {
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "digest"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "not": {
+                            "required": [
+                              "location"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "text_span"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    ],
+                    "properties": {
+                      "digest": {
+                        "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                        "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "evidence_schema": {
+                        "description": "Controlled schema identifier of the referenced document.",
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "evidence_type": {
+                        "description": "Controlled token naming what the evidence is.",
+                        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                        "enum": [
+                          "digest",
+                          "text_span"
+                        ]
+                      },
+                      "location": {
+                        "additionalProperties": false,
+                        "description": "Journey text_span coordinates; end must be greater than start.",
+                        "properties": {
+                          "end": {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "start": {
+                            "maximum": 9007199254740990,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "end",
+                          "start"
+                        ],
+                        "type": "object"
+                      },
+                      "locator": {
+                        "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                        "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                        "type": "string"
+                      },
+                      "media_type": {
+                        "maxLength": 127,
+                        "minLength": 3,
+                        "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                        "type": "string"
+                      },
+                      "schema_version": {
+                        "const": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "evidence_type",
+                      "kind",
+                      "schema_version"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "metadata": {
+                  "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
                   "type": "object"
                 },
                 "policy_label": {
@@ -2739,7 +3532,7 @@
                   ]
                 },
                 "schema_version": {
-                  "const": 1,
+                  "const": 2,
                   "type": "integer"
                 },
                 "score": {
@@ -2857,7 +3650,7 @@
           },
           "schema_version": {
             "enum": [
-              "openmed.export_fhir.v1"
+              "openmed.export_fhir.v2"
             ],
             "type": "string"
           },
@@ -3074,11 +3867,119 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "deprecated": true,
-                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
-                  "type": "object"
+                  "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+                  "items": {
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "digest"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "not": {
+                            "required": [
+                              "location"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "text_span"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    ],
+                    "properties": {
+                      "digest": {
+                        "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                        "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "evidence_schema": {
+                        "description": "Controlled schema identifier of the referenced document.",
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "evidence_type": {
+                        "description": "Controlled token naming what the evidence is.",
+                        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                        "enum": [
+                          "digest",
+                          "text_span"
+                        ]
+                      },
+                      "location": {
+                        "additionalProperties": false,
+                        "description": "Journey text_span coordinates; end must be greater than start.",
+                        "properties": {
+                          "end": {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "start": {
+                            "maximum": 9007199254740990,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "end",
+                          "start"
+                        ],
+                        "type": "object"
+                      },
+                      "locator": {
+                        "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                        "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                        "type": "string"
+                      },
+                      "media_type": {
+                        "maxLength": 127,
+                        "minLength": 3,
+                        "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                        "type": "string"
+                      },
+                      "schema_version": {
+                        "const": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "evidence_type",
+                      "kind",
+                      "schema_version"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "metadata": {
+                  "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
                   "type": "object"
                 },
                 "policy_label": {
@@ -3109,7 +4010,7 @@
                   ]
                 },
                 "schema_version": {
-                  "const": 1,
+                  "const": 2,
                   "type": "integer"
                 },
                 "score": {
@@ -3177,8 +4078,9 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
-      "version": "1.0.0"
+      "version": "2.0.0"
     },
     {
       "annotations": {
@@ -3352,6 +4254,316 @@
               "null"
             ]
           },
+          "receipt": {
+            "additionalProperties": false,
+            "description": "Value-free policy receipt (receipt_type pii_extraction): model, language and span counts by canonical label, never text or scores. Unsigned (signature null): the MCP server holds no receipt key.",
+            "properties": {
+              "count_bands": {
+                "additionalProperties": {
+                  "pattern": "^[a-z0-9][a-z0-9_.+-]{0,63}$",
+                  "type": "string"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "counts": {
+                "additionalProperties": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "decision": {
+                "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                "type": "string"
+              },
+              "digests": {
+                "additionalProperties": {
+                  "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "evidence": {
+                "description": "Evidence references in canonical order.",
+                "items": {
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "kind": {
+                            "const": "digest"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      },
+                      "then": {
+                        "not": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "properties": {
+                          "kind": {
+                            "const": "text_span"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      },
+                      "then": {
+                        "required": [
+                          "location"
+                        ]
+                      }
+                    }
+                  ],
+                  "properties": {
+                    "digest": {
+                      "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                      "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "evidence_schema": {
+                      "description": "Controlled schema identifier of the referenced document.",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                      "type": "string"
+                    },
+                    "evidence_type": {
+                      "description": "Controlled token naming what the evidence is.",
+                      "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                      "enum": [
+                        "digest",
+                        "text_span"
+                      ]
+                    },
+                    "location": {
+                      "additionalProperties": false,
+                      "description": "Journey text_span coordinates; end must be greater than start.",
+                      "properties": {
+                        "end": {
+                          "maximum": 9007199254740991,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "start": {
+                          "maximum": 9007199254740990,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "end",
+                        "start"
+                      ],
+                      "type": "object"
+                    },
+                    "locator": {
+                      "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                      "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                      "type": "string"
+                    },
+                    "media_type": {
+                      "maxLength": 127,
+                      "minLength": 3,
+                      "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                      "type": "string"
+                    },
+                    "schema_version": {
+                      "const": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "digest",
+                    "evidence_type",
+                    "kind",
+                    "schema_version"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 256,
+                "type": "array"
+              },
+              "flags": {
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "issued_at": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+                    "type": "string"
+                  }
+                ]
+              },
+              "labels": {
+                "additionalProperties": {
+                  "pattern": "^[a-z0-9][a-z0-9_.:+-]{0,127}$",
+                  "type": "string"
+                },
+                "maxProperties": 256,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$"
+                },
+                "type": "object"
+              },
+              "policy": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "digest": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "policy_id": {
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "version": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "policy_id",
+                      "version"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "reason_codes": {
+                "description": "Sorted, unique controlled reason codes.",
+                "items": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "receipt_type": {
+                "description": "Dotted controlled name of what the receipt attests.",
+                "maxLength": 128,
+                "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*$",
+                "type": "string"
+              },
+              "schema_version": {
+                "const": 1,
+                "type": "integer"
+              },
+              "signature": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "algorithm": {
+                        "const": "HMAC-SHA256"
+                      },
+                      "key_id": {
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                        "type": "string"
+                      },
+                      "value": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "algorithm",
+                      "key_id",
+                      "value"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "source_schema": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "count_bands",
+              "counts",
+              "decision",
+              "digests",
+              "evidence",
+              "flags",
+              "issued_at",
+              "labels",
+              "policy",
+              "reason_codes",
+              "receipt_type",
+              "schema_version",
+              "signature",
+              "source_schema"
+            ],
+            "type": "object"
+          },
           "text": {
             "type": "string"
           },
@@ -3365,12 +4577,14 @@
           "model_name",
           "timestamp",
           "processing_time",
-          "metadata"
+          "metadata",
+          "receipt"
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
-      "version": "1.0.0"
+      "version": "2.0.0"
     },
     {
       "annotations": {
@@ -3471,6 +4685,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -3478,7 +4693,7 @@
       "annotations": {
         "destructiveHint": false,
         "idempotentHint": true,
-        "openWorldHint": true,
+        "openWorldHint": false,
         "readOnlyHint": true,
         "title": "Ground Clinical Spans"
       },
@@ -3715,11 +4930,119 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "deprecated": true,
-                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
-                  "type": "object"
+                  "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+                  "items": {
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "digest"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "not": {
+                            "required": [
+                              "location"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "text_span"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    ],
+                    "properties": {
+                      "digest": {
+                        "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                        "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "evidence_schema": {
+                        "description": "Controlled schema identifier of the referenced document.",
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "evidence_type": {
+                        "description": "Controlled token naming what the evidence is.",
+                        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                        "enum": [
+                          "digest",
+                          "text_span"
+                        ]
+                      },
+                      "location": {
+                        "additionalProperties": false,
+                        "description": "Journey text_span coordinates; end must be greater than start.",
+                        "properties": {
+                          "end": {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "start": {
+                            "maximum": 9007199254740990,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "end",
+                          "start"
+                        ],
+                        "type": "object"
+                      },
+                      "locator": {
+                        "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                        "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                        "type": "string"
+                      },
+                      "media_type": {
+                        "maxLength": 127,
+                        "minLength": 3,
+                        "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                        "type": "string"
+                      },
+                      "schema_version": {
+                        "const": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "evidence_type",
+                      "kind",
+                      "schema_version"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "metadata": {
+                  "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
                   "type": "object"
                 },
                 "policy_label": {
@@ -3750,7 +5073,7 @@
                   ]
                 },
                 "schema_version": {
-                  "const": 1,
+                  "const": 2,
                   "type": "integer"
                 },
                 "score": {
@@ -3882,7 +5205,7 @@
           },
           "schema_version": {
             "enum": [
-              "openmed.ground.v1"
+              "openmed.ground.v2"
             ],
             "type": "string"
           },
@@ -4099,11 +5422,119 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "deprecated": true,
-                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
-                  "type": "object"
+                  "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+                  "items": {
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "digest"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "not": {
+                            "required": [
+                              "location"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "text_span"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    ],
+                    "properties": {
+                      "digest": {
+                        "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                        "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "evidence_schema": {
+                        "description": "Controlled schema identifier of the referenced document.",
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "evidence_type": {
+                        "description": "Controlled token naming what the evidence is.",
+                        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                        "enum": [
+                          "digest",
+                          "text_span"
+                        ]
+                      },
+                      "location": {
+                        "additionalProperties": false,
+                        "description": "Journey text_span coordinates; end must be greater than start.",
+                        "properties": {
+                          "end": {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "start": {
+                            "maximum": 9007199254740990,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "end",
+                          "start"
+                        ],
+                        "type": "object"
+                      },
+                      "locator": {
+                        "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                        "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                        "type": "string"
+                      },
+                      "media_type": {
+                        "maxLength": 127,
+                        "minLength": 3,
+                        "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                        "type": "string"
+                      },
+                      "schema_version": {
+                        "const": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "evidence_type",
+                      "kind",
+                      "schema_version"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "metadata": {
+                  "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
                   "type": "object"
                 },
                 "policy_label": {
@@ -4134,7 +5565,7 @@
                   ]
                 },
                 "schema_version": {
-                  "const": 1,
+                  "const": 2,
                   "type": "integer"
                 },
                 "score": {
@@ -4201,8 +5632,9 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
-      "version": "1.0.0"
+      "version": "2.0.0"
     },
     {
       "annotations": {
@@ -4577,6 +6009,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -4690,6 +6123,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_free",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -4753,6 +6187,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_free",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -4782,6 +6217,7 @@
         "required": [],
         "type": "object"
       },
+      "phi_class": "phi_free",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -5315,6 +6751,7 @@
         "title": "OpenMed Read Cohort Result",
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -5845,6 +7282,7 @@
         "title": "OpenMed Read Dataset Snapshot Result",
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -6375,6 +7813,7 @@
         "title": "OpenMed Read Patient Journey Result",
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -6906,6 +8345,7 @@
         "title": "OpenMed Read Measure Results Result",
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -7436,6 +8876,7 @@
         "title": "OpenMed Read Clinical Registry Result",
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -7966,6 +9407,7 @@
         "title": "OpenMed Read Trial Review Result",
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -8137,6 +9579,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -8411,11 +9854,119 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "deprecated": true,
-                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
-                  "type": "object"
+                  "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+                  "items": {
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "digest"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "not": {
+                            "required": [
+                              "location"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "text_span"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    ],
+                    "properties": {
+                      "digest": {
+                        "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                        "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "evidence_schema": {
+                        "description": "Controlled schema identifier of the referenced document.",
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "evidence_type": {
+                        "description": "Controlled token naming what the evidence is.",
+                        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                        "enum": [
+                          "digest",
+                          "text_span"
+                        ]
+                      },
+                      "location": {
+                        "additionalProperties": false,
+                        "description": "Journey text_span coordinates; end must be greater than start.",
+                        "properties": {
+                          "end": {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "start": {
+                            "maximum": 9007199254740990,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "end",
+                          "start"
+                        ],
+                        "type": "object"
+                      },
+                      "locator": {
+                        "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                        "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                        "type": "string"
+                      },
+                      "media_type": {
+                        "maxLength": 127,
+                        "minLength": 3,
+                        "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                        "type": "string"
+                      },
+                      "schema_version": {
+                        "const": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "evidence_type",
+                      "kind",
+                      "schema_version"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "metadata": {
+                  "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
                   "type": "object"
                 },
                 "policy_label": {
@@ -8446,7 +9997,7 @@
                   ]
                 },
                 "schema_version": {
-                  "const": 1,
+                  "const": 2,
                   "type": "integer"
                 },
                 "score": {
@@ -8560,7 +10111,7 @@
           },
           "schema_version": {
             "enum": [
-              "openmed.risk_score.v1"
+              "openmed.risk_score.v2"
             ],
             "type": "string"
           },
@@ -8777,11 +10328,119 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "deprecated": true,
-                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
-                  "type": "object"
+                  "description": "Source locators of the span: EvidenceRef objects (evidence_ref.schema.json), such as a text_span locator over [start, end) whose digest is the span text_hash. Locators carry offsets and digests, never text. How a detector found the span belongs in metadata.detection.",
+                  "items": {
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "digest"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "not": {
+                            "required": [
+                              "location"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "text_span"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "location"
+                          ]
+                        }
+                      }
+                    ],
+                    "properties": {
+                      "digest": {
+                        "description": "sha256 or keyed hmac-sha256 digest of the referenced content.",
+                        "pattern": "^(?:sha256|hmac-sha256):[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "evidence_schema": {
+                        "description": "Controlled schema identifier of the referenced document.",
+                        "pattern": "^[a-z][a-z0-9_.-]{0,127}$",
+                        "type": "string"
+                      },
+                      "evidence_type": {
+                        "description": "Controlled token naming what the evidence is.",
+                        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "digest references a whole artifact; text_span a [start, end) range of Unicode scalar offsets inside one.",
+                        "enum": [
+                          "digest",
+                          "text_span"
+                        ]
+                      },
+                      "location": {
+                        "additionalProperties": false,
+                        "description": "Journey text_span coordinates; end must be greater than start.",
+                        "properties": {
+                          "end": {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "start": {
+                            "maximum": 9007199254740990,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "end",
+                          "start"
+                        ],
+                        "type": "object"
+                      },
+                      "locator": {
+                        "description": "Opaque id of the artifact in a local store; never a path or URL.",
+                        "pattern": "^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$",
+                        "type": "string"
+                      },
+                      "media_type": {
+                        "maxLength": 127,
+                        "minLength": 3,
+                        "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+                        "type": "string"
+                      },
+                      "schema_version": {
+                        "const": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "digest",
+                      "evidence_type",
+                      "kind",
+                      "schema_version"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "metadata": {
+                  "description": "Detector and pipeline details. The detection member records how a detector found the span, for example rule, patterns_version, custom_recognizer, structure_valid, validator, sources or threshold.",
                   "type": "object"
                 },
                 "policy_label": {
@@ -8812,7 +10471,7 @@
                   ]
                 },
                 "schema_version": {
-                  "const": 1,
+                  "const": 2,
                   "type": "integer"
                 },
                 "score": {
@@ -8879,8 +10538,9 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
-      "version": "1.0.0"
+      "version": "2.0.0"
     },
     {
       "annotations": {
@@ -9035,6 +10695,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -9163,6 +10824,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_free",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -9446,6 +11108,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -9487,6 +11150,7 @@
         "required": [],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -9684,6 +11348,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -9881,6 +11546,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -10078,6 +11744,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -10275,6 +11942,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     }
@@ -10289,37 +11957,37 @@
         },
         {
           "name": "detect",
-          "schema_id": "openmed.clinical_artifact.detect.v1",
+          "schema_id": "openmed.clinical_artifact.detect.v2",
           "source_tool": "openmed_clinical_pipeline"
         },
         {
           "name": "context",
-          "schema_id": "openmed.clinical_artifact.context.v1",
+          "schema_id": "openmed.clinical_artifact.context.v2",
           "source_tool": "openmed_clinical_pipeline"
         },
         {
           "name": "sections",
-          "schema_id": "openmed.clinical_artifact.sections.v1",
+          "schema_id": "openmed.clinical_artifact.sections.v2",
           "source_tool": "openmed_clinical_pipeline"
         },
         {
           "name": "relations",
-          "schema_id": "openmed.clinical_artifact.relations.v1",
+          "schema_id": "openmed.clinical_artifact.relations.v2",
           "source_tool": "openmed_clinical_pipeline"
         },
         {
           "name": "ground",
-          "schema_id": "openmed.ground.v1",
+          "schema_id": "openmed.ground.v2",
           "source_tool": "openmed_ground"
         },
         {
           "name": "export",
-          "schema_id": "openmed.export_fhir.v1",
+          "schema_id": "openmed.export_fhir.v2",
           "source_tool": "openmed_export_fhir"
         },
         {
           "name": "risk",
-          "schema_id": "openmed.risk_score.v1",
+          "schema_id": "openmed.risk_score.v2",
           "source_tool": "openmed_risk_score"
         }
       ],
@@ -10346,7 +12014,7 @@
         "openmed_export_fhir",
         "openmed_risk_score"
       ],
-      "version": "1.0.0"
+      "version": "2.0.0"
     }
   ]
 }

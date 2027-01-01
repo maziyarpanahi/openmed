@@ -30,6 +30,7 @@ if TYPE_CHECKING:
         extract_pii,
         reidentify,
     )
+    from .core.redact import RedactionResult, RedactionSpan, redact
     from .core.results import AnalyzeResult
     from .processing import BatchProcessor
     from .processing.advanced_ner import extract_clinical_entities
@@ -131,6 +132,9 @@ _LAZY_IMPORTS = {
     "get_india_clinical_model_route": ".core.pii_i18n",
     "get_patterns_for_language": ".core.pii_i18n",
     "india_clinical_route_active": ".core.pii_i18n",
+    "RedactionResult": ".core.redact",
+    "RedactionSpan": ".core.redact",
+    "redact": ".core.redact",
     "redaction_preview": ".core.redaction_preview",
     "render_redaction_preview": ".core.redaction_preview",
     "ReviewFeedback": ".core.review_workflow",
@@ -818,6 +822,9 @@ def analyze_text(
 
     base_metadata = dict(metadata) if metadata else {}
     base_metadata.setdefault("sentence_detection", sentence_detection)
+    model_source = getattr(ner_pipeline, "openmed_model_source", None)
+    if isinstance(model_source, dict):
+        base_metadata.setdefault("model_source", dict(model_source))
     if sentence_detection:
         base_metadata.setdefault("sentence_count", len(processed_segments))
         base_metadata.setdefault("sentence_language", sentence_language)
@@ -1013,6 +1020,10 @@ __all__ = [
     "reidentify",
     "PIIEntity",
     "DeidentificationResult",
+    # One-pass PII and secret redaction
+    "redact",
+    "RedactionResult",
+    "RedactionSpan",
     # Structured public error taxonomy
     "ERROR_CODES",
     "OpenMedError",

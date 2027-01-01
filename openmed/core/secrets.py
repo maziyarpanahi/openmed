@@ -43,6 +43,12 @@ PRIVATE_KEY: Final = "private_key"
 ENVIRONMENT_SECRET: Final = "environment_secret"
 """Category for secret-looking values assigned to configuration names."""
 
+PRIVATE_PATH: Final = "private_path"
+"""Category for account-name segments of user home-directory paths."""
+
+URL_CREDENTIAL: Final = "url_credential"
+"""Category for passwords embedded in URL userinfo."""
+
 _SECRET_CATEGORIES = frozenset(
     {
         ACCESS_KEY,
@@ -51,6 +57,8 @@ _SECRET_CATEGORIES = frozenset(
         AUTHORIZATION_HEADER,
         ENVIRONMENT_SECRET,
         PRIVATE_KEY,
+        PRIVATE_PATH,
+        URL_CREDENTIAL,
     }
 )
 _FINGERPRINT_PREFIX = "sha256:"
@@ -214,6 +222,38 @@ _TOKEN_PATTERNS: tuple[_TokenPattern, ...] = (
         API_KEY,
         80,
     ),
+    # GitLab personal, project and group access tokens. Routable tokens add a
+    # dot-separated length and checksum.
+    # https://docs.gitlab.com/security/tokens/
+    _token_pattern(
+        r"(?<![A-Za-z0-9_])glpat-[A-Za-z0-9_-]{20,300}"
+        r"(?:\.[0-9a-z]{2}\.[0-9a-z]{9}|\.[0-9a-z]{9})?(?![A-Za-z0-9_])",
+        ACCESS_TOKEN,
+        80,
+    ),
+    # DigitalOcean personal access tokens: 64 hexadecimal characters.
+    # https://docs.digitalocean.com/reference/api/create-personal-access-token/
+    _token_pattern(
+        r"(?<![A-Za-z0-9_])dop_v1_[a-f0-9]{64}(?![A-Za-z0-9_])",
+        ACCESS_TOKEN,
+        80,
+    ),
+    # SendGrid API keys: 69 characters in three dot-separated parts.
+    # https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys
+    _token_pattern(
+        r"(?<![A-Za-z0-9_])SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])",
+        API_KEY,
+        82,
+    ),
+    # Slack incoming webhooks. The path is the credential, so the span covers
+    # the whole URL.
+    # https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks
+    _token_pattern(
+        r"(?<![A-Za-z0-9_])https://hooks\.slack\.com/services/"
+        r"T[A-Z0-9]{8,12}/B[A-Z0-9]{8,12}/[A-Za-z0-9]{24}(?![A-Za-z0-9_])",
+        ACCESS_TOKEN,
+        82,
+    ),
 )
 
 _PRIVATE_KEY_BOUNDARY_PATTERN = re.compile(
@@ -227,6 +267,7 @@ _AUTHORIZATION_HEADER_PATTERN = re.compile(
     r"(?<![A-Za-z0-9_-])"
     r"(?:authorization|proxy-authorization|x-api-key|x-auth-token|"
     r"x-access-token|api-key|api-token|client-secret)"
+    r"(?P<key_quote>[\"'])?"
     r"\s*:\s*"
     r"(?:(?:bearer|basic|token)\s+)?"
     r"(?:\"[^\r\n\"]*\"|'[^\r\n']*'|[^\s,;\]}#]+)"
@@ -239,12 +280,32 @@ _PARAMETERIZED_AUTHORIZATION_HEADER_PATTERN = re.compile(
     r"(?P<value>(?:aws4-hmac-sha256|digest|signature)\s+[^\r\n]+)"
 )
 
+_QUERY_PARAMETER_PATTERN = re.compile(
+    r"[?&](?P<name>[A-Za-z][A-Za-z0-9_-]{0,95})=(?P<value>[^&#\s\"']+)"
+)
+
+_URL_CREDENTIAL_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://"
+    r"[^\s:/?#@]*:"
+    r"(?P<password>[^\s/?#@]+)@"
+)
+
 _ENVIRONMENT_ASSIGNMENT_PATTERN = re.compile(
     r"(?ix)"
     r"(?<![A-Za-z0-9_-])"
     r"[A-Za-z][A-Za-z0-9_-]{0,95}"
     r"\s*[:=]\s*"
     r"(?:\"[^\r\n\"]*\"|'[^\r\n']*'|\[[^\r\n\]]*\]|[^\s,;\]}#]+)"
+)
+# Quoted keys are matched without their values, so a non-secret key such as
+# ``"headers"`` never consumes the nested object or string that follows it.
+_QUOTED_KEY_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_-])"
+    r"(?P<name>[A-Za-z][A-Za-z0-9_-]{0,95})"
+    r"[\"']\s*[:=]\s*"
+)
+_QUOTED_KEY_VALUE_PATTERN = re.compile(
+    r"\"[^\r\n\"]*\"|'[^\r\n']*'|\[[^\r\n\]]*\]|(?!\{)[^\s,;\]}#]+"
 )
 
 _SECRET_NAME_PARTS = frozenset(
@@ -321,8 +382,50 @@ _PLACEHOLDER_PREFIXES = (
     "your_",
 )
 _RUNTIME_VALUE_PATTERN = re.compile(
-    r"(?ix)^(?:\$\{|\$[A-Za-z_]|\{\{|os\.environ|os\.getenv|"
-    r"getenv\(|process\.env|secrets\.)"
+    r"(?ix)^(?:\$\{|\$[A-Za-z_]|\{\{|%[A-Za-z_][A-Za-z0-9_]*%|os\.environ|"
+    r"os\.getenv|getenv\(|process\.env|secrets\.)"
+)
+
+_POSIX_HOME_PATH_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9._-])/(?:Users|home)/(?P<name>[\w.$%~@-]+)"
+)
+_WINDOWS_HOME_PATH_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_/\\])[A-Za-z]:[\\/](?i:Users)[\\/](?P<name>[\w.$%~@-]+)"
+)
+_NON_IDENTIFYING_ACCOUNT_NAMES = frozenset(
+    {
+        "account",
+        "admin",
+        "administrator",
+        "anonymous",
+        "default",
+        "demo",
+        "docker",
+        "example",
+        "guest",
+        "home",
+        "jenkins",
+        "local",
+        "me",
+        "name",
+        "owner",
+        "profile",
+        "public",
+        "root",
+        "runner",
+        "shared",
+        "system",
+        "test",
+        "testing",
+        "unknown",
+        "user",
+        "username",
+        "users",
+        "you",
+        "your-name",
+        "your_name",
+        "~",
+    }
 )
 
 
@@ -347,6 +450,18 @@ def _looks_like_secret(value: str) -> bool:
     if not (
         _MIN_SECRET_VALUE_LENGTH <= len(normalized) <= _MAX_ENVIRONMENT_VALUE_LENGTH
     ):
+        return False
+    if _is_placeholder(normalized):
+        return False
+    return any(character.isalnum() for character in normalized)
+
+
+def _is_account_name(name: str) -> bool:
+    """Return whether a home-directory segment can identify a person."""
+    normalized = name.strip()
+    if len(normalized) < 2:
+        return False
+    if normalized.casefold() in _NON_IDENTIFYING_ACCOUNT_NAMES:
         return False
     if _is_placeholder(normalized):
         return False
@@ -452,6 +567,15 @@ def _header_candidate(text: str, match: re.Match[str]) -> _Candidate | None:
         return None
     start = match.start() + separator.end()
     end = match.end()
+    opening_quote = text[match.start() - 1 : match.start()]
+    if match["key_quote"]:
+        if text[start] == "{":
+            return None
+    elif opening_quote in {'"', "'"} and text[start] not in "\"'":
+        # The whole header is quoted, as in ``curl -H "Name: value"``.
+        closing_quote = text.find(opening_quote, start, end)
+        if closing_quote != -1:
+            end = closing_quote
     start, end = _trim_value_bounds(text, start, end)
     if start >= end:
         return None
@@ -491,6 +615,30 @@ def _environment_candidate(text: str, match: re.Match[str]) -> _Candidate | None
     )
 
 
+def _quoted_key_candidates(text: str) -> list[_Candidate]:
+    """Extract values assigned to quoted JSON, Python or YAML secret names."""
+    candidates: list[_Candidate] = []
+    resume_at = 0
+    for key in _QUOTED_KEY_PATTERN.finditer(text):
+        name = key["name"]
+        # The header pass owns ``Authorization`` because it removes the scheme.
+        if (
+            key.start() < resume_at
+            or name.casefold() == "authorization"
+            or not _is_secret_name(name)
+        ):
+            continue
+        value = _QUOTED_KEY_VALUE_PATTERN.match(text, key.end())
+        if value is None:
+            continue
+        resume_at = value.end()
+        start, end = _trim_value_bounds(text, *value.span())
+        candidate = _candidate(text, start, end, ENVIRONMENT_SECRET, 60)
+        if candidate is not None:
+            candidates.append(candidate)
+    return candidates
+
+
 def _parameterized_header_candidate(
     text: str,
     match: re.Match[str],
@@ -505,6 +653,12 @@ def _parameterized_header_candidate(
         AUTHORIZATION_HEADER,
         94,
     )
+
+
+def _url_credential_candidate(text: str, match: re.Match[str]) -> _Candidate | None:
+    """Extract only the password segment of URL userinfo."""
+    start, end = match.span("password")
+    return _candidate(text, start, end, URL_CREDENTIAL, 70)
 
 
 def _private_key_candidates(text: str) -> list[_Candidate]:
@@ -535,6 +689,24 @@ def _private_key_candidates(text: str) -> list[_Candidate]:
     return candidates
 
 
+def _private_path_candidates(text: str) -> list[_Candidate]:
+    """Report only the account-name segment of a user home-directory path."""
+    candidates: list[_Candidate] = []
+    for pattern in (_POSIX_HOME_PATH_PATTERN, _WINDOWS_HOME_PATH_PATTERN):
+        for match in pattern.finditer(text):
+            if not _is_account_name(match.group("name")):
+                continue
+            candidates.append(
+                _Candidate(
+                    start=match.start("name"),
+                    end=match.end("name"),
+                    category=PRIVATE_PATH,
+                    priority=70,
+                )
+            )
+    return candidates
+
+
 def _collect_candidates(text: str) -> list[_Candidate]:
     """Collect deterministic candidates without retaining matched surfaces."""
     candidates: list[_Candidate] = []
@@ -551,6 +723,7 @@ def _collect_candidates(text: str) -> list[_Candidate]:
                 candidates.append(candidate)
 
     candidates.extend(_private_key_candidates(text))
+    candidates.extend(_private_path_candidates(text))
 
     for match in _AUTHORIZATION_HEADER_PATTERN.finditer(text):
         candidate = _header_candidate(text, match)
@@ -562,10 +735,31 @@ def _collect_candidates(text: str) -> list[_Candidate]:
         if candidate is not None:
             candidates.append(candidate)
 
+    for match in _URL_CREDENTIAL_PATTERN.finditer(text):
+        candidate = _url_credential_candidate(text, match)
+        if candidate is not None:
+            candidates.append(candidate)
+
+    # The assignment pass can consume the whole URL as the scheme's value.
+    # Scan raw query values separately so offsets still refer to the input.
+    query_names: set[int] = set()
+    for match in _QUERY_PARAMETER_PATTERN.finditer(text):
+        if not _is_secret_name(match["name"]):
+            continue
+        query_names.add(match.start("name"))
+        candidate = _candidate(text, *match.span("value"), ENVIRONMENT_SECRET, 60)
+        if candidate is not None:
+            candidates.append(candidate)
+
     for match in _ENVIRONMENT_ASSIGNMENT_PATTERN.finditer(text):
+        # A relative URL may also match here, extending into the next field.
+        if match.start() in query_names:
+            continue
         candidate = _environment_candidate(text, match)
         if candidate is not None:
             candidates.append(candidate)
+
+    candidates.extend(_quoted_key_candidates(text))
 
     return candidates
 
@@ -663,6 +857,8 @@ __all__ = [
     "AUTHORIZATION_HEADER",
     "ENVIRONMENT_SECRET",
     "PRIVATE_KEY",
+    "PRIVATE_PATH",
+    "URL_CREDENTIAL",
     "SecretDetector",
     "SecretFinding",
     "SecretMatch",

@@ -14,6 +14,15 @@ property path, never a schema value, so a schema change can never silently
 produce a lossy type. ``description`` and the boolean ``deprecated``
 annotation do not change a type, so the lowering accepts and drops them.
 
+Span evidence is the one property the native kits type ahead of its schema
+node. OpenMed 5.0 makes ``OpenMedSpan.evidence`` a list of ``EvidenceRef``
+locators (``evidence_ref.schema.json``). An emitter that passes
+``typed_evidence=True`` gets that property as kind ``evidence_refs``, whether
+``span.schema.json`` still declares the 4.x deprecated mapping or already
+declares the 5.0 array, together with the legacy span schema versions whose
+mapping-typed evidence its decoder must still accept. Emitters that do not opt
+in keep lowering the schema node as written.
+
 Every emitter shares :func:`run_emitter`: without flags it rewrites its target
 file; ``--check`` regenerates in memory and exits non-zero when the committed
 file has drifted from the schemas.
@@ -45,6 +54,11 @@ CORE_SCHEMAS: tuple[str, ...] = (
     "code",
     "provenance",
 )
+
+#: The web emitter and its shared 4.x examples retain the legacy span wire
+#: format. Swift and Android opt into the typed schema and decode the older
+#: mapping as an empty list with a decoding note.
+PINNED_SCHEMA_FILES: Mapping[str, str] = {"span": "span_v1.schema.json"}
 
 #: Prefix removed from schema titles before emitters add their own prefix.
 TITLE_PREFIX = "OpenMed"
@@ -105,6 +119,30 @@ NAMED_ENUMS: tuple[NamedEnumSpec, ...] = (
 )
 
 
+@dataclass(frozen=True)
+class EvidenceRefField:
+    """A property the native kits type as a list of ``EvidenceRef`` locators.
+
+    Attributes:
+        schema: Core schema stem, for example ``span``.
+        property: Top-level property name, for example ``evidence``.
+        legacy_schema_versions: Earlier record schema versions whose payloads
+            carried the 4.x free-form evidence mapping. A decoder accepts them
+            and reads the mapping as an empty list plus a decoding note.
+    """
+
+    schema: str
+    property: str
+    legacy_schema_versions: tuple[int, ...]
+
+
+#: Properties typed as ``EvidenceRef`` lists when an emitter opts in with
+#: ``typed_evidence=True`` (#6007, #6008).
+EVIDENCE_REF_FIELDS: tuple[EvidenceRefField, ...] = (
+    EvidenceRefField("span", "evidence", legacy_schema_versions=(1,)),
+)
+
+
 class ContractSchemaError(Exception):
     """A value-free failure while lowering the contract schemas.
 
@@ -133,7 +171,8 @@ class TypeRef:
 
     Attributes:
         kind: ``string``, ``integer``, ``number``, ``boolean``, ``enum``,
-            ``record``, ``array`` or ``json_object``.
+            ``record``, ``array``, ``json_object`` or ``evidence_refs`` (a
+            list of ``EvidenceRef`` locators, see :data:`EVIDENCE_REF_FIELDS`).
         nullable: Whether JSON ``null`` is also accepted.
         const: Required literal value for ``const`` scalars, else ``None``.
         enum: Enum values for ``kind == "enum"``.
@@ -144,6 +183,9 @@ class TypeRef:
             ``hmac-sha256:``).
         constraints: Validation keywords kept for documentation, in a fixed
             order.
+        legacy_schema_versions: For ``evidence_refs``, the record schema
+            versions other than the current one whose mapping-typed evidence
+            a decoder still accepts.
     """
 
     kind: str
@@ -154,6 +196,7 @@ class TypeRef:
     items: TypeRef | None = None
     string_prefix: str | None = None
     constraints: tuple[tuple[str, Any], ...] = ()
+    legacy_schema_versions: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -188,8 +231,12 @@ class Record:
 
     @property
     def source(self) -> str:
-        """Return ``<file>`` or ``<file> <pointer>`` for documentation."""
-        file_name = schema_file_name(self.schema)
+        """Return ``<file>`` or ``<file> <pointer>`` for documentation.
+
+        The file is the record's canonical ``<schema>.schema.json`` name, also
+        while :data:`PINNED_SCHEMA_FILES` generates it from a frozen copy.
+        """
+        file_name = f"{self.schema}.schema.json"
         return file_name if self.pointer == "#" else f"{file_name} {self.pointer}"
 
 
@@ -211,17 +258,27 @@ class ContractModel:
     digest: str
 
 
-def schema_file_name(schema: str) -> str:
-    """Return the file name of a core schema stem."""
-    return f"{schema}.schema.json"
+def schema_file_name(schema: str, *, typed_evidence: bool = False) -> str:
+    """Return the file the contract types of a core schema stem are read from.
+
+    This is ``<schema>.schema.json`` unless :data:`PINNED_SCHEMA_FILES` pins
+    the stem to a frozen copy.
+    """
+    if typed_evidence and schema == "span":
+        return "span.schema.json"
+    return PINNED_SCHEMA_FILES.get(schema, f"{schema}.schema.json")
 
 
-def load_contract_model(schema_dir: Path = SCHEMA_DIR) -> ContractModel:
+def load_contract_model(
+    schema_dir: Path = SCHEMA_DIR, *, typed_evidence: bool = False
+) -> ContractModel:
     """Lower the core schemas in ``schema_dir`` into a :class:`ContractModel`.
 
     Args:
         schema_dir: Directory holding ``<name>.schema.json`` for every name in
             :data:`CORE_SCHEMAS`.
+        typed_evidence: Lower every :data:`EVIDENCE_REF_FIELDS` property as
+            kind ``evidence_refs`` instead of its schema node.
 
     Returns:
         The lowered model. Equal inputs always give an equal model.
@@ -232,7 +289,7 @@ def load_contract_model(schema_dir: Path = SCHEMA_DIR) -> ContractModel:
     """
     documents: dict[str, Mapping[str, Any]] = {}
     for name in CORE_SCHEMAS:
-        path = schema_dir / schema_file_name(name)
+        path = schema_dir / schema_file_name(name, typed_evidence=typed_evidence)
         try:
             document = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -241,10 +298,37 @@ def load_contract_model(schema_dir: Path = SCHEMA_DIR) -> ContractModel:
             raise ContractSchemaError("schema_not_json", f"{name}#") from None
         if not isinstance(document, Mapping):
             raise ContractSchemaError("schema_not_object", f"{name}#")
+        if name == "span" and typed_evidence and "$defs" in document:
+            # EvidenceRef has its own native codec. Only consume the exact
+            # inline definition and reference that codec implements.
+            reference = json.loads(
+                (SCHEMA_DIR / "evidence_ref.schema.json").read_text(encoding="utf-8")
+            )
+            contract = {
+                k: v
+                for k, v in reference.items()
+                if k not in _ANNOTATION_KEYWORDS and k != "description"
+            }
+            properties = document.get("properties")
+            evidence = (
+                properties.get("evidence") if isinstance(properties, Mapping) else None
+            )
+            if (
+                document["$defs"] != {"evidence_ref": contract}
+                or not isinstance(evidence, Mapping)
+                or evidence.get("items") != {"$ref": "#/$defs/evidence_ref"}
+                or evidence.get("type") != "array"
+            ):
+                raise ContractSchemaError(
+                    "evidence_contract_mismatch", "span#/properties/evidence"
+                )
+            document = {key: value for key, value in document.items() if key != "$defs"}
         documents[name] = document
 
     enums = tuple(_resolve_named_enum(spec, documents) for spec in NAMED_ENUMS)
-    lowering = _Lowering(enums)
+    lowering = _Lowering(
+        enums, EVIDENCE_REF_FIELDS if typed_evidence else (), documents
+    )
     roots: list[Record] = []
     for name in CORE_SCHEMAS:
         roots.append(lowering.root(name, documents[name]))
@@ -312,10 +396,30 @@ def _digest(documents: Mapping[str, Mapping[str, Any]]) -> str:
 
 
 class _Lowering:
-    def __init__(self, enums: Sequence[NamedEnum]) -> None:
+    def __init__(
+        self,
+        enums: Sequence[NamedEnum],
+        evidence_fields: Sequence[EvidenceRefField] = (),
+        documents: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> None:
         self._enums = tuple(enums)
         self.records: list[Record] = []
         self._names: set[str] = set()
+        self._evidence = {
+            (item.schema, f"#/properties/{item.property}"): item
+            for item in evidence_fields
+        }
+        self._documents = documents or {}
+
+    def _evidence_refs(self, schema: str, pointer: str) -> TypeRef | None:
+        item = self._evidence.get((schema, pointer))
+        if item is None:
+            return None
+        current = self._documents.get(schema, {}).get("schema_version")
+        legacy = tuple(
+            version for version in item.legacy_schema_versions if version != current
+        )
+        return TypeRef(kind="evidence_refs", legacy_schema_versions=legacy)
 
     def root(self, schema: str, document: Mapping[str, Any]) -> Record:
         location = f"{schema}#"
@@ -387,10 +491,14 @@ class _Lowering:
                 raise ContractSchemaError("property_name_unsupported", location)
             child = properties[key]
             child_pointer = f"{pointer}/properties/{key}"
+            # A typed evidence property replaces its schema node, which may be
+            # the 4.x mapping or the 5.0 ``$ref`` array.
+            typed = self._evidence_refs(schema, child_pointer)
             fields.append(
                 Field(
                     name=key,
-                    type=self._type(
+                    type=typed
+                    or self._type(
                         child,
                         schema=schema,
                         pointer=child_pointer,
@@ -566,6 +674,7 @@ def run_emitter(
     default_output: Path,
     render: Callable[[ContractModel], str],
     argv: Sequence[str] | None = None,
+    typed_evidence: bool = False,
 ) -> int:
     """Run the shared ``generate`` / ``--check`` command line of an emitter.
 
@@ -575,6 +684,7 @@ def run_emitter(
         default_output: Committed file the emitter owns.
         render: Function rendering the full file text from a model.
         argv: Arguments, defaulting to ``sys.argv[1:]``.
+        typed_evidence: Passed to :func:`load_contract_model`.
 
     Returns:
         ``0`` on success, ``1`` when ``--check`` finds drift, ``2`` when the
@@ -600,7 +710,9 @@ def run_emitter(
     )
     args = parser.parse_args(argv)
     try:
-        expected = render(load_contract_model(args.schema_dir))
+        expected = render(
+            load_contract_model(args.schema_dir, typed_evidence=typed_evidence)
+        )
     except ContractSchemaError as exc:
         print(f"contract schema lowering failed: {exc}", file=sys.stderr)
         return 2

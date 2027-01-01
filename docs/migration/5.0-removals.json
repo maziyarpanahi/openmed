@@ -2,21 +2,33 @@
   {
     "id": "E2",
     "surfaces": [
-      "python",
-      "json-schema",
       "web"
     ],
     "symbols": {
-      "openmed/core/schemas/json/span.schema.json": [
-        "evidence"
-      ],
       "js/openmedkit-web/src/types.ts": [
         "evidence"
       ]
     },
-    "replacement": "OpenMedSpan(evidence=[EvidenceRef, ...]) and OpenMedSpan.evidence_refs",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration/4.2-to-4.3.md#free-form-span-evidence",
+    "replacement": "OpenMedSpan.evidence: EvidenceRef[]; token_count under metadata.detection",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#web-span-evidence",
+    "since": "4.3",
+    "remove_in": "5.0"
+  },
+  {
+    "id": "E2-span-schema",
+    "surfaces": [
+      "python",
+      "json-schema"
+    ],
+    "symbols": {
+      "openmed/core/schemas/json/span.schema.json": [
+        "evidence"
+      ]
+    },
+    "replacement": "OpenMedSpan(evidence=[EvidenceRef, ...]); detector details under metadata[\"detection\"]",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#typed-span-evidence",
     "since": "4.3",
     "remove_in": "5.0"
   },
@@ -31,45 +43,70 @@
       ]
     },
     "replacement": "openmed.core.audit_chain.AuditChain",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#audit-chain",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#audit-chain",
     "since": "4.3",
     "remove_in": "5.0"
   },
   {
-    "id": "P5",
+    "id": "P5-deidentify",
     "surfaces": [
       "rest"
     ],
     "symbols": {
       "docs/api/openapi.json": [
-        "POST /pii/deidentify",
+        "POST /pii/deidentify"
+      ]
+    },
+    "replacement": "Every de-identification response carries a policy receipt; Prefer: return=receipt and include_receipt are accepted as no-ops",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#rest-deidentification-receipts",
+    "since": "4.3",
+    "remove_in": "5.0"
+  },
+  {
+    "id": "P5-decisions",
+    "surfaces": [
+      "rest"
+    ],
+    "symbols": {
+      "docs/api/openapi.json": [
         "POST /v1/decisions"
       ]
     },
-    "replacement": "Policy receipts attached to de-identification and decision responses (opt in with Prefer: return=receipt)",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#policy-receipts",
+    "replacement": "Every POST /v1/decisions response carries a policy receipt (result document schema 2.0.0)",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#decision-receipts",
     "since": "4.3",
     "remove_in": "5.0"
   },
   {
     "id": "G2",
     "surfaces": [
-      "typescript",
       "go"
     ],
     "symbols": {
-      "clients/typescript/src/index.ts": [
-        "OpenMedClient"
-      ],
       "clients/go/client.go": [
         "Client"
       ]
     },
-    "replacement": "Clients generated from the OpenAPI contract",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#generated-clients"
+    "replacement": "Client generated from docs/api/openapi.json in clients/go/client_gen.go (module github.com/maziyarpanahi/openmed/clients/go/v5)",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#generated-clients-go"
+  },
+  {
+    "id": "G2-typescript",
+    "surfaces": [
+      "typescript"
+    ],
+    "symbols": {
+      "clients/typescript/src/index.ts": [
+        "OpenMedClient"
+      ]
+    },
+    "replacement": "OpenMedClient generated from docs/api/openapi.json in clients/typescript/src/rest.generated.ts",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#generated-clients-typescript"
   },
   {
     "id": "C2",
@@ -88,11 +125,17 @@
       "openmed/service/tracing.py": [
         "service_trace_config_from_env",
         "service_tracing_from_env"
+      ],
+      "openmed/service/app.py": [
+        "service_log_config_from_env",
+        "request_body_read_limits_from_env",
+        "request_limits_from_env",
+        "service_tracing_from_env"
       ]
     },
     "replacement": "Validated service settings loader",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#service-settings",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#service-settings-removed-helpers",
     "since": "4.3",
     "remove_in": "5.0"
   },
@@ -111,8 +154,8 @@
       ]
     },
     "replacement": "Format-aware Android model acquisition API",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#android-model-acquisition"
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#android-model-acquisition"
   },
   {
     "id": "mcp-non-loopback-bind",
@@ -125,8 +168,8 @@
       ]
     },
     "replacement": "Loopback bind behind an authenticated reverse proxy, or stdio",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#mcp-non-loopback-http-binds"
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#mcp-local-only"
   },
   {
     "id": "mcp-auth-config-alias",
@@ -142,8 +185,8 @@
     "since": "4.3",
     "remove_in": "5.0",
     "replacement": "create_mcp_server(authorization_config=config)",
-    "status": "deprecated",
-    "migration_anchor": "docs/mcp-clients.md#python-authorization-configuration"
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#mcp-auth-config-alias"
   },
   {
     "id": "fhir-bulk-module",
@@ -158,8 +201,8 @@
     "since": "4.3",
     "remove_in": "5.0",
     "replacement": "openmed.interop.fhir.bulk",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#fhir-bulk-import-path"
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#fhir-bulk-import-path"
   },
   {
     "id": "shift-dates-alias",
@@ -201,7 +244,7 @@
     "since": "4.3",
     "remove_in": "5.0",
     "replacement": "deidentify(method=\"shift_dates\")",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#date-shift-boolean-alias"
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#date-shift-boolean-alias"
   }
 ]

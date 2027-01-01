@@ -35,7 +35,9 @@ sealed class ReceiptVerification(val code: String) {
 
 /**
  * Verifies a signed OpenMed `AuditReport` JSON exactly as Python
- * `AuditReport.verify()` does. Kits never sign, and the caller owns the key.
+ * `AuditReport.verify()` does, and a [PolicyReceipt] exactly as Python's
+ * `verify_policy_receipt` does ([verifyPolicyReceipt]). Kits never sign audit
+ * reports, and the caller owns every key.
  *
  * The received report is canonicalized like Python `_canonical_json()`: members
  * sorted by Unicode code point, `,` and `:` separators, non-ASCII escaped as
@@ -108,6 +110,60 @@ object ReceiptVerifier {
             }
         }
         return ReceiptVerification.Rejected(if (hashMatched) SIGNATURE_MISMATCH else HASH_MISMATCH)
+    }
+
+    /**
+     * Verifies a [PolicyReceipt]'s HMAC-SHA256 signature offline, exactly as
+     * Python's `verify_policy_receipt`.
+     *
+     * The receipt is parsed strictly first, so a tampered member that breaks
+     * the schema fails with `receipt_invalid` and one that keeps it fails with
+     * `signature_mismatch`. The MAC is compared in constant time. This adds
+     * policy receipts next to [verify], which keeps verifying audit reports
+     * unchanged.
+     *
+     * @param receiptJson The receipt's JSON text.
+     * @param key The caller-supplied HMAC key.
+     * @param keyId When given, the receipt must name this key id.
+     * @return The verdict; a bad receipt never throws and is never echoed.
+     * @throws PolicyReceiptException `signing_key_missing` for an empty key; a
+     *   missing key is a caller error, not a receipt failure.
+     */
+    @JvmOverloads
+    fun verifyPolicyReceipt(receiptJson: String, key: ByteArray, keyId: String? = null): PolicyReceiptVerification {
+        if (key.isEmpty()) throw PolicyReceiptException(PolicyReceiptReason.SIGNING_KEY_MISSING)
+        val parsed = try {
+            PolicyReceipt.fromJson(receiptJson)
+        } catch (error: PolicyReceiptException) {
+            val reason = if (error.reason == PolicyReceiptReason.SIGNATURE_ALGORITHM_UNSUPPORTED) {
+                PolicyReceiptVerificationReason.SIGNATURE_ALGORITHM_UNSUPPORTED
+            } else {
+                PolicyReceiptVerificationReason.RECEIPT_INVALID
+            }
+            return PolicyReceiptVerification(reason)
+        } catch (error: StackOverflowError) {
+            return PolicyReceiptVerification(PolicyReceiptVerificationReason.RECEIPT_INVALID)
+        }
+        val digest = parsed.receiptDigest
+        val signature = parsed.signature
+            ?: return PolicyReceiptVerification(
+                PolicyReceiptVerificationReason.RECEIPT_UNSIGNED,
+                receiptDigest = digest,
+            )
+        if (keyId != null && keyId != signature.keyId) {
+            return PolicyReceiptVerification(
+                PolicyReceiptVerificationReason.SIGNATURE_KEY_MISMATCH,
+                keyId = signature.keyId,
+                receiptDigest = digest,
+            )
+        }
+        val expected = hex(PolicyReceipt.hmac(key, parsed.unsignedBytes()))
+        val reason = if (PolicyReceipt.sameMac(expected, signature.value)) {
+            PolicyReceiptVerificationReason.VERIFIED
+        } else {
+            PolicyReceiptVerificationReason.SIGNATURE_MISMATCH
+        }
+        return PolicyReceiptVerification(reason, keyId = signature.keyId, receiptDigest = digest)
     }
 
     /**

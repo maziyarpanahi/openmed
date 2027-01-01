@@ -14,9 +14,8 @@ from typing import Any, Mapping, Optional, Sequence
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from openmed.utils.deprecation import deprecated
-
 from .request_id import REQUEST_ID_HEADER, request_id_or_generated
+from .settings import ServiceSettings
 
 ACCESS_LOGGER_NAME = "openmed.service.access"
 SERVICE_LOG_LEVEL_ENV_VAR = "OPENMED_SERVICE_LOG_LEVEL"
@@ -64,23 +63,31 @@ class StructuredJsonLogFormatter(logging.Formatter):
         )
 
 
-def _service_log_config_from_env() -> ServiceLogConfig:
-    """Implement ``service_log_config_from_env`` without the deprecation warning."""
+def service_log_config_from_settings(
+    settings: Optional[ServiceSettings] = None,
+) -> ServiceLogConfig:
+    """Build the access-log configuration from validated service settings.
+
+    Args:
+        settings: Loaded service settings; defaults to
+            ``ServiceSettings.load()``.
+
+    Returns:
+        The level from ``OPENMED_SERVICE_LOG_LEVEL`` (``OFF``, ``NONE`` or
+        ``DISABLED`` turn access logs off) and the format from
+        ``OPENMED_SERVICE_LOG_FORMAT``, where ``plain`` and ``text`` both
+        select plain text.
+
+    Raises:
+        ServiceSettingsError: If ``settings`` is omitted and a service setting
+            is invalid.
+    """
+    if settings is None:
+        settings = ServiceSettings.load()
     return ServiceLogConfig(
-        level=_parse_log_level(os.getenv(SERVICE_LOG_LEVEL_ENV_VAR)),
-        fmt=_parse_log_format(os.getenv(SERVICE_LOG_FORMAT_ENV_VAR)),
+        level=_parse_log_level(settings.value(SERVICE_LOG_LEVEL_ENV_VAR)),
+        fmt=_parse_log_format(settings.value(SERVICE_LOG_FORMAT_ENV_VAR)),
     )
-
-
-@deprecated(
-    since="4.3",
-    remove_in="5.0",
-    replacement="openmed.core.settings_registry.setting_declarations and openmed config service-check",
-    once=True,
-)
-def service_log_config_from_env() -> ServiceLogConfig:
-    """Return service logging settings from environment variables."""
-    return _service_log_config_from_env()
 
 
 def current_request_id() -> Optional[str]:
@@ -168,7 +175,7 @@ class CorrelationIdMiddleware:
         minimal_log_paths: Sequence[str] = (),
     ) -> None:
         self.app = app
-        self.log_config = log_config or _service_log_config_from_env()
+        self.log_config = log_config or service_log_config_from_settings()
         self.logger = logging.getLogger(ACCESS_LOGGER_NAME)
         self.logger.setLevel(self.log_config.level)
         self.minimal_log_paths = frozenset(minimal_log_paths)
@@ -355,7 +362,7 @@ __all__ = [
     "ServiceLogConfig",
     "StructuredJsonLogFormatter",
     "current_request_id",
-    "service_log_config_from_env",
+    "service_log_config_from_settings",
     "set_access_log_grounding",
     "set_access_log_identity",
     "set_access_log_model_name",
@@ -409,7 +416,9 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     ``OPENMED_SERVICE_TIMEOUT_KEEP_ALIVE`` and
     ``OPENMED_SERVICE_TIMEOUT_GRACEFUL_SHUTDOWN`` (or the built-in defaults of
     128 connections, 5 seconds and 30 seconds), and the matching command-line
-    flags override them.
+    flags override them. The launcher loads every service setting before it
+    starts the server, so an invalid one stops it with the loader's value-free
+    error.
 
     Args:
         argv: Command-line arguments; defaults to ``sys.argv[1:]``.
@@ -420,14 +429,11 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
 
     from .request_limits import (
         ServerConnectionLimits,
-        _server_connection_limits_from_env,
+        server_connection_limits_from_settings,
     )
+    from .security_profile import LISTEN_HOST_ENV_VAR, LISTEN_TLS_ENV_VAR
 
     parser = argparse.ArgumentParser(description=__doc__)
-    try:
-        defaults = _server_connection_limits_from_env()
-    except ValueError as exc:
-        parser.error(str(exc))
     parser.add_argument("app", nargs="?", default="openmed.service.app:app")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", default=8080, type=int)
@@ -443,36 +449,42 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument(
         "--limit-concurrency",
         type=int,
-        default=defaults.limit_concurrency,
         help="Connections or tasks per worker before answering 503.",
     )
     parser.add_argument(
         "--timeout-keep-alive",
         type=int,
-        default=defaults.timeout_keep_alive,
         help="Seconds an idle HTTP keep-alive connection stays open.",
     )
     parser.add_argument(
         "--timeout-graceful-shutdown",
         type=int,
-        default=defaults.timeout_graceful_shutdown,
         help="Seconds shutdown waits for open connections before cancelling.",
     )
     options = vars(parser.parse_args(argv))
+    # The security-profile self-check reads the real bind address and
+    # transport from here; worker processes inherit the environment. They are
+    # recorded before the settings load, so a stale value never stops a launch.
+    os.environ[LISTEN_HOST_ENV_VAR] = str(options["host"])
+    os.environ[LISTEN_TLS_ENV_VAR] = "true" if options["ssl_certfile"] else "false"
+    flags = {
+        name: options.pop(name)
+        for name in (
+            "limit_concurrency",
+            "timeout_keep_alive",
+            "timeout_graceful_shutdown",
+        )
+    }
     try:
+        defaults = server_connection_limits_from_settings()
         connection_limits = ServerConnectionLimits(
-            limit_concurrency=options.pop("limit_concurrency"),
-            timeout_keep_alive=options.pop("timeout_keep_alive"),
-            timeout_graceful_shutdown=options.pop("timeout_graceful_shutdown"),
+            **{
+                name: getattr(defaults, name) if value is None else value
+                for name, value in flags.items()
+            }
         )
     except ValueError as exc:
         parser.error(str(exc))
-    from .security_profile import LISTEN_HOST_ENV_VAR, LISTEN_TLS_ENV_VAR
-
-    # The security-profile self-check reads the real bind address and
-    # transport from here; worker processes inherit the environment.
-    os.environ[LISTEN_HOST_ENV_VAR] = str(options["host"])
-    os.environ[LISTEN_TLS_ENV_VAR] = "true" if options["ssl_certfile"] else "false"
     # ``server_header=False`` keeps uvicorn from announcing itself.
     uvicorn.run(
         **options,

@@ -21,6 +21,7 @@ from openmed.service import security_profile as sp
 from openmed.service.app import create_app
 from openmed.service.auth import ServiceAuth, hash_api_key, parse_service_auth_config
 from openmed.service.security_headers import ServiceSecurityConfig
+from openmed.service.settings import ServiceSettingsError
 
 ROOT = Path(__file__).resolve().parents[3]
 LOOPBACK_BASE_URL = "http://127.0.0.1"
@@ -342,7 +343,8 @@ _JOURNEY_STUBS = {"journey.encryption_at_rest"}
             {"auth.deny_by_default"},
         ),
         (
-            {"OPENMED_SERVICE_AUTH_API_KEYS": ""},
+            # An empty key list loads; an unset one fails at settings load.
+            {"OPENMED_SERVICE_AUTH_API_KEYS": "[]"},
             "auth.credentials",
             "credentials_missing",
             {"auth.credentials"},
@@ -466,6 +468,24 @@ def test_unsafe_production_configuration_blocks_readiness(
     assert report.exit_code == sp.EXIT_PROFILE_INVALID
     error = _assert_invalid(readyz, details=True)
     assert set(error["details"]["blocking_checks"]) == blocking
+
+
+def test_auth_without_a_credential_source_fails_at_settings_load(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure_production(monkeypatch)
+    monkeypatch.setenv("OPENMED_SERVICE_AUTH_API_KEYS", "")
+
+    with pytest.raises(ServiceSettingsError) as caught:
+        create_app()
+
+    assert [issue.to_dict() for issue in caught.value.issues] == [
+        {
+            "name": "OPENMED_SERVICE_AUTH_ENABLED",
+            "code": "missing_required_setting",
+            "related": "OPENMED_SERVICE_AUTH_API_KEYS",
+        }
+    ]
 
 
 def _evaluate(app: Any, **kwargs: Any) -> sp.SecurityProfileReport:

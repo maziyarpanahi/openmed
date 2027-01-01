@@ -1,0 +1,32 @@
+{
+  "breaks": [
+    {
+      "id": "decisions-receipt-default",
+      "operation": "POST /v1/decisions",
+      "pointer": "/paths/~1v1~1decisions/post/parameters/query/include_receipt",
+      "issue": 5109,
+      "migration_anchor": "docs/migration/4.3-to-5.0.md#decision-receipts"
+    },
+    {
+      "id": "remove-shift-dates-jobs",
+      "operation": "POST /jobs",
+      "pointer": "/paths/~1jobs/post/requestBody/content/application~1json/schema/properties/shift_dates",
+      "issue": 5170,
+      "migration_anchor": "docs/migration/4.3-to-5.0.md#date-shift-boolean-alias"
+    },
+    {
+      "id": "remove-shift-dates-pii-deidentify",
+      "operation": "POST /pii/deidentify",
+      "pointer": "/paths/~1pii~1deidentify/post/requestBody/content/application~1json/schema/properties/shift_dates",
+      "issue": 5170,
+      "migration_anchor": "docs/migration/4.3-to-5.0.md#date-shift-boolean-alias"
+    },
+    {
+      "id": "remove-shift-dates-pii-deidentify-stream",
+      "operation": "POST /pii/deidentify/stream",
+      "pointer": "/paths/~1pii~1deidentify~1stream/post/requestBody/content/application~1json/schema/properties/shift_dates",
+      "issue": 5170,
+      "migration_anchor": "docs/migration/4.3-to-5.0.md#date-shift-boolean-alias"
+    }
+  ]
+}

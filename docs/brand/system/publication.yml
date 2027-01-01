@@ -6,6 +6,7 @@ expected_routes:
   - index.html
   - docs/index.html
   - docs/multimodal/index.html
+  - docs/release/v5.0.0/index.html
   - docs/release/v4.2.0/index.html
   - docs/release/v3.3.0/index.html
   - docs/migration/3.2-to-3.3/index.html
@@ -14,6 +15,8 @@ expected_routes:
   - docs/migration/4.0-to-4.1/index.html
   - docs/migration/4.1-to-4.2/index.html
   - docs/migration/4.2-to-4.3/index.html
+  - docs/migration/4.3-to-5.0/index.html
+  - docs/migration/5.0-removals/index.html
   - docs/migration/3.1-to-3.2/index.html
   - docs/migration/3.0-to-3.1/index.html
   - docs/agent/index.html
@@ -100,6 +103,7 @@ classification:
   navigated:
     - index.md
     - feature-map.md
+    - release/v5.0.0.md
     - release/v4.2.0.md
     - release/v3.3.0.md
     - migration/3.2-to-3.3.md
@@ -107,6 +111,8 @@ classification:
     - migration/4.0-to-4.1.md
     - migration/4.1-to-4.2.md
     - migration/4.2-to-4.3.md
+    - migration/4.3-to-5.0.md
+    - migration/5.0-removals.md
     - release/v2.5.0.md
     - release/v2.2.0.md
     - release/v2.2-standards-matrix.md
@@ -215,7 +221,9 @@ classification:
     - service/self-hosted-redaction.md
     - service/inbound-restoration.md
     - service/privacy-proxy.md
+    - service/model-router.md
     - mcp-clients.md
+    - mcp-tools.md
     - security/mcp-threat-model.md
     - rest-recipes.md
     - serving/tracing.md
@@ -947,6 +955,8 @@ classification:
     - api-reference.md
   link_only:
     - api/policy-receipts.md
+    - offline-redaction-quickstart.md
+    - release/pii-bundled-model.md
     - release/v3.2.0.md
     - migration/3.1-to-3.2.md
     - migration/v3.3-private-learning-schemas.md
@@ -989,6 +999,7 @@ classification:
     - security/federated-learning-threat-model.md
     - security/secret-handling.md
     - security/secret-scanning.md
+    - serving/model-router-operations.md
     - status/index.md
     - status/open-benchmark-publication.md
     - status/trust-status-contract.md

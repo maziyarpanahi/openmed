@@ -102,7 +102,7 @@ Auf unterstützter Apple-Hardware kann OpenMed **MLX** und **[OpenMedKit](swift/
 ```swift
 // Add OpenMedKit to your app
 dependencies: [
-    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.3.0"),
+    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "5.0.0"),
 ]
 ```
 

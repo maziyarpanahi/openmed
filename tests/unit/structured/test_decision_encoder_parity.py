@@ -10,7 +10,9 @@ synthetic and reproducible offline.
 OpenMedKit (Swift), OpenMedKit Android (Kotlin) and the ``openmed`` web package
 replay the same tokenizer and encoder from the fixture's weights, run their own
 decision runtimes and compare encoder inputs exactly and scores within the
-fixture's tolerances.
+fixture's tolerances. The kits share the 1.x result contract, so the expected
+results are the receipt-free 1.x rendering
+(:meth:`~openmed.structured.decision.DecisionResult.to_unreceipted_dict`).
 
 Regenerate the fixture from the repository root with::
 
@@ -43,7 +45,7 @@ from openmed.structured.decision import (
     DecisionUnsupportedError,
     decide,
     decision_request_schema,
-    decision_result_schema,
+    unreceipted_decision_result_schema,
 )
 from openmed.structured.decision_gliclass import (
     GLICLASS_DEFAULT_SCORE_LEVELS,
@@ -911,7 +913,7 @@ def fixture() -> dict[str, Any]:
             backend=backend,
             policy=_policy(case.get("policy")),
             calibration_profiles=_profiles(case.get("calibration_profiles")),
-        ).to_dict()
+        ).to_unreceipted_dict()
         cases.append(
             {
                 "id": case["id"],
@@ -1000,7 +1002,7 @@ def test_committed_vectors_match_the_python_reference() -> None:
 
 
 def test_every_expected_result_validates_against_the_current_schema() -> None:
-    result_schema = Draft202012Validator(decision_result_schema())
+    result_schema = Draft202012Validator(unreceipted_decision_result_schema())
     request_schema = Draft202012Validator(decision_request_schema())
     corpus = _committed()
 

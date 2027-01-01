@@ -81,6 +81,7 @@ successful case and a rejected case with its stable reason code.
 | Inspect synthetic human-approval failure receipts | [`examples/agent_approval_failures.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/agent_approval_failures.py) |
 | Add a privacy boundary to a graph flow | [`examples/graph_orchestration_privacy.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/graph_orchestration_privacy.py) |
 | Redact before an external model call | [`examples/privacy_gateway_quickstart.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/privacy_gateway_quickstart.py) |
+| Run the local privacy proxy without a network or model download | [`examples/privacy_proxy_echo.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/privacy_proxy_echo.py) |
 | Preserve retrieval utility after redaction | [`examples/redaction_preserving_retrieval.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/redaction_preserving_retrieval.py) |
 | Protect a local search pipeline | [`examples/search_pipeline_privacy.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/search_pipeline_privacy.py) |
 
@@ -92,6 +93,7 @@ successful case and a rejected case with its stable reason code.
 | Compare a release with a reference population | [`examples/structured_population_risk.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/structured_population_risk.py) |
 | Exercise policy, audit, and release gates | [`examples/v16_policy_audit_release_gates.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/v16_policy_audit_release_gates.py) |
 | Verify a signed audit report and catch tampering | [`examples/verify_audit_report.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/verify_audit_report.py) |
+| Sign a policy receipt and see why verification fails | [`examples/policy_receipt_roundtrip.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/policy_receipt_roundtrip.py) |
 | Produce the signed v3 Journey release packet | [`scripts/release/journey_release_gate.py`](https://github.com/maziyarpanahi/openmed/blob/master/scripts/release/journey_release_gate.py) |
 | Exercise multimodal, interop, and browser exports | [`examples/v17_multimodal_browser_interop.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/v17_multimodal_browser_interop.py) |
 | Audit SMART scopes before an agent workflow | [`examples/smart_scope_audit.py`](https://github.com/maziyarpanahi/openmed/blob/master/examples/smart_scope_audit.py) |

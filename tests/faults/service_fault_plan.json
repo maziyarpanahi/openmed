@@ -69,11 +69,7 @@
         "at_call": 1
       },
       "expected_outcome": "rolled_back",
-      "require_no_residue": true,
-      "known_gap": {
-        "issue": 3574,
-        "reason_code": "publish_not_fsynced"
-      }
+      "require_no_residue": true
     },
     {
       "case_id": "jobs-store.kill-before-replace",
@@ -98,11 +94,7 @@
         "at_call": 1
       },
       "expected_outcome": "no_effect",
-      "require_no_residue": true,
-      "known_gap": {
-        "issue": 3574,
-        "reason_code": "stale_publish_temp_not_swept"
-      }
+      "require_no_residue": true
     },
     {
       "case_id": "jobs-store.kill-after-replace",
@@ -616,11 +608,7 @@
         "at_call": 1
       },
       "expected_outcome": "rolled_back",
-      "require_no_residue": true,
-      "known_gap": {
-        "issue": 3702,
-        "reason_code": "cancelled_ingest_orphans_blob"
-      }
+      "require_no_residue": true
     },
     {
       "case_id": "journey.truncated-restart",

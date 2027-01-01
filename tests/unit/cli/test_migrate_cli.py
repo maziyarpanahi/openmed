@@ -539,7 +539,10 @@ def test_mixed_directory_produces_the_expected_counts(
         "ignored": 2,
         "invalid": 2 if fifo else 1,
         "scanned": 7,
+        "written": 0,
     }
+    assert data["write_skipped"] == {}
+    assert data["unknown_span_evidence_keys"] == {}
 
 
 def test_symlink_outside_the_directory_is_refused_and_counted_invalid(
@@ -593,6 +596,8 @@ def test_records_output_holds_counts_schema_ids_and_versions_only(
         "outcomes",
         "reasons",
         "records",
+        "unknown_span_evidence_keys",
+        "write_skipped",
         "written",
     }
     for group in data["groups"]:
@@ -637,16 +642,31 @@ def test_records_human_output_summarises_groups(
     ]
 
 
-def test_records_requires_the_dry_run_flag(
+def test_records_is_a_dry_run_without_a_mode_flag(
+    records_registry: MigratorRegistry,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _mixed_store(tmp_path)
+    before = _tree(tmp_path)
+
+    assert main(["migrate", "records", str(root), "--json"]) == 0
+
+    data = json.loads(capsys.readouterr().out)["data"]
+    assert (data["dry_run"], data["written"]) == (True, False)
+    assert _tree(tmp_path) == before
+
+
+def test_records_dry_run_and_write_are_mutually_exclusive(
     records_registry: MigratorRegistry,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     with pytest.raises(SystemExit) as caught:
-        main(["migrate", "records", str(tmp_path)])
+        main(["migrate", "records", str(tmp_path), "--dry-run", "--write"])
 
     assert caught.value.code == 2
-    assert "--dry-run" in capsys.readouterr().err
+    assert "--write" in capsys.readouterr().err
 
 
 def test_records_bounds_file_size_and_line_length(
@@ -768,3 +788,133 @@ def test_records_schema_option_applies_one_schema_to_every_record(
         },
     ]
     assert payload["data"]["reasons"] == {"migrator_failed": 1}
+
+
+AUDIT_FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "audit_chain"
+AUDIT_CANARIES = ("run-synthetic-01", "reviewer-001", "synthetic-review")
+
+
+def _copy_fixture(tmp_path: Path, name: str) -> Path:
+    target = tmp_path / name
+    target.write_bytes((AUDIT_FIXTURES / name).read_bytes())
+    return target
+
+
+def _migrate_audit_chain(
+    capsys: pytest.CaptureFixture[str], legacy: Path, output: Path
+) -> tuple[int, dict[str, Any], str]:
+    code = main(
+        ["migrate", "audit-chain", str(legacy), "--output", str(output), "--json"]
+    )
+    out = capsys.readouterr().out
+    return code, json.loads(out), out
+
+
+@pytest.mark.parametrize(
+    "name", ["legacy_compliance_chain.json", "part11_v1_trail.json"]
+)
+def test_migrate_audit_chain_anchors_a_legacy_chain_and_leaves_it_untouched(
+    name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    legacy = _copy_fixture(tmp_path, name)
+    before = _snapshot(legacy)
+    output = tmp_path / "unified-chain.json"
+
+    code, payload, out = _migrate_audit_chain(capsys, legacy, output)
+
+    assert code == 0 and payload["ok"] is True
+    data = payload["data"]
+    assert data["status"] == "anchored" and data["written"] is True
+    assert data["legacy_modified"] is False and data["chain_version"] == 3
+    assert data["legacy_document_hash"] == "sha256:" + before[0]
+    assert _snapshot(legacy) == before
+    for canary in AUDIT_CANARIES:
+        assert canary not in out
+    assert str(tmp_path) not in out
+
+    verify_code = main(
+        ["audit", "verify-chain", str(output), "--legacy", str(legacy), "--json"]
+    )
+    envelope = json.loads(capsys.readouterr().out)
+    assert verify_code == 0
+    assert envelope["data"]["verified"] is True
+    assert envelope["data"]["legacy_anchor"]["verified"] is True
+    assert envelope["data"]["legacy_anchor"]["format"] == data["legacy_format"]
+    assert _snapshot(legacy) == before
+
+
+def test_migrate_audit_chain_refuses_a_tampered_chain_with_its_sequence(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    document = json.loads((AUDIT_FIXTURES / "legacy_compliance_chain.json").read_text())
+    document["records"][1]["payload"]["erasable_count"] = 7
+    legacy = _write(tmp_path / "tampered.json", document)
+    before = _snapshot(legacy)
+    output = tmp_path / "unified-chain.json"
+
+    code, payload, out = _migrate_audit_chain(capsys, legacy, output)
+
+    assert code == 1 and payload["ok"] is False
+    assert payload["error"]["code"] == "legacy_chain_unverified"
+    assert "entry_hash_mismatch" in payload["error"]["message"]
+    assert "at sequence 1" in payload["error"]["message"]
+    assert not output.exists()
+    assert _snapshot(legacy) == before
+    assert "run-synthetic-01" not in out and str(tmp_path) not in out
+
+
+def test_migrate_audit_chain_never_overwrites_an_existing_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    legacy = _copy_fixture(tmp_path, "legacy_compliance_chain.json")
+    output = tmp_path / "existing.json"
+    output.write_text("{}\n", encoding="utf-8")
+
+    code, payload, _ = _migrate_audit_chain(capsys, legacy, output)
+
+    assert code == 2 and payload["error"]["code"] == "output_exists"
+    assert output.read_text(encoding="utf-8") == "{}\n"
+
+
+def test_migrate_audit_chain_refuses_documents_that_are_not_legacy_chains(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    legacy = _copy_fixture(tmp_path, "legacy_compliance_chain.json")
+    unified = tmp_path / "unified-chain.json"
+    assert _migrate_audit_chain(capsys, legacy, unified)[0] == 0
+
+    code, payload, _ = _migrate_audit_chain(capsys, unified, tmp_path / "again.json")
+
+    assert code == 2 and payload["error"]["code"] == "legacy_chain_unrecognized"
+    assert not (tmp_path / "again.json").exists()
+
+
+def test_verify_chain_flags_an_anchor_that_does_not_match_the_legacy_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    legacy = _copy_fixture(tmp_path, "legacy_compliance_chain.json")
+    output = tmp_path / "unified-chain.json"
+    assert _migrate_audit_chain(capsys, legacy, output)[0] == 0
+    other = _copy_fixture(tmp_path, "part11_v1_trail.json")
+
+    code = main(["audit", "verify-chain", str(output), "--legacy", str(other)])
+    out = capsys.readouterr().out
+
+    assert code == 1
+    assert "Legacy anchor: FAIL" in out
+    assert "reviewer-001" not in out
+
+
+def test_verify_chain_checks_a_version_1_part11_export_read_only(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    trail = _copy_fixture(tmp_path, "part11_v1_trail.json")
+    before = _snapshot(trail)
+
+    code = main(["audit", "verify-chain", str(trail), "--json"])
+    envelope = json.loads(capsys.readouterr().out)
+
+    assert code == 0
+    assert envelope["data"]["chain"]["format"] == "openmed.part11-audit-trail"
+    assert envelope["data"]["chain"]["read_only"] is True
+    assert _snapshot(trail) == before

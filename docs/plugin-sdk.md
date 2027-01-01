@@ -85,6 +85,36 @@ labels, finite scores, and privacy-safe evidence and metadata. Components must
 not persist the source text or raw PHI. OpenMed rewrites document identity,
 text hashes, and recognizer provenance before pipeline arbitration.
 
+### Span evidence
+
+`OpenMedSpan.evidence` is a list of `EvidenceRef` locators: offsets and keyed
+digests, never text. How a recognizer found a span (a rule id, a validator
+name) belongs in `metadata["detection"]`. A mapping such as
+`evidence={"rule": "..."}` is the 4.x shape and raises
+`openmed.core.schemas.span.SpanEvidenceError`, a `TypeError`.
+
+```python
+from openmed.core.schemas.span import OpenMedSpan, hmac_text_hash, span_text_locator
+
+text_hash = hmac_text_hash(text[start:end], plugin_key)
+span = OpenMedSpan(
+    doc_id="plugin-placeholder",
+    start=start,
+    end=end,
+    text_hash=text_hash,
+    entity_type="person",
+    canonical_label="PERSON",
+    evidence=span_text_locator(start, end, text_hash),
+    metadata={"detection": {"rule": "synthetic_marker"}},
+)
+```
+
+In the pipeline, OpenMed rebuilds the span's own text locator with the
+pipeline key (adding it if the recognizer left it out), keeps `digest`
+references on the recognizer-stage span and drops other `text_span` locators,
+whose offsets cannot follow normalization and window shifts. Emitted spans
+carry their own text locator over original-text offsets.
+
 ### Anonymizer provider example
 
 An anonymizer provider is routed by its declared canonical labels and
@@ -272,6 +302,14 @@ The example's malformed synthetic fixture fails with the stable reason
 `invalid_metadata` and message `network_egress must be a boolean`. The
 conformance kit exercises each component protocol with synthetic values and
 does not enumerate installed packages, open sockets, or persist source text.
+
+A recognizer whose spans break the evidence contract fails with the stable
+reason `invalid_span_evidence`. The message names one detail code:
+`span_evidence_mapping` (the recognizer built a span with 4.x mapping
+evidence), `span_evidence_invalid` (evidence is not a list of `EvidenceRef`),
+`unkeyed_text_digest` (a locator digests probe text with plain `sha256`
+instead of a keyed `hmac-sha256` hash) or `locator_out_of_bounds` (a
+`text_span` locator ends past the probe text).
 
 ## Semantic-versioning policy
 

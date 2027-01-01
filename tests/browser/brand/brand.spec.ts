@@ -1438,6 +1438,8 @@ test("docs deep links, admonitions, tabs, and tables are explicit", async ({
   await expect(page.locator("#piientity")).toBeInViewport();
   // Material's navigation.tracking may normalize the API alias to its heading.
   await expect(page).toHaveURL(/#(?:openmed\.PIIEntity|piientity)$/);
+  // Network idle can precede the last language request from the search worker.
+  await waitForSearchReady(page);
 
   await page.goto("/docs/onboarding-india/", {
     waitUntil: "networkidle",
@@ -1447,6 +1449,7 @@ test("docs deep links, admonitions, tabs, and tables are explicit", async ({
     /synthetic walkthrough only/i,
   );
   await expect(page.locator(".md-typeset table").first()).toBeVisible();
+  await waitForSearchReady(page);
 
   await page.goto("/docs/getting-started/", {
     waitUntil: "networkidle",
@@ -1457,6 +1460,7 @@ test("docs deep links, admonitions, tabs, and tables are explicit", async ({
   await expect(tabSet.locator('input[type="radio"]:checked')).toHaveCount(1);
   await expectNoPageOverflow(page);
   await expectAccessible(page);
+  await waitForSearchReady(page);
   expectCleanAudit(audit);
 });
 

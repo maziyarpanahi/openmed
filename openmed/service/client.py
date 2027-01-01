@@ -179,13 +179,6 @@ class PIIExtractStreamRequest(PIIExtractRequest):
     include_text: bool = True
 
 
-@_deprecation.deprecated_parameter(
-    "shift_dates",
-    since="4.3",
-    remove_in="5.0",
-    replacement='method="shift_dates"',
-    ignore_default=True,
-)
 @dataclass(frozen=True)
 class PIIDeidentifyRequest:
     """Typed request body for the ``POST /pii/deidentify`` endpoint."""
@@ -195,7 +188,6 @@ class PIIDeidentifyRequest:
     model_name: str = _DEFAULT_PII_MODEL
     confidence_threshold: float = 0.7
     keep_year: bool = False
-    shift_dates: Optional[bool] = None
     date_shift_days: Optional[int] = None
     keep_mapping: bool = False
     policy: Optional[str] = None
@@ -611,12 +603,6 @@ class OpenMedClient(JourneyWorkflowClientMixin, WorkflowClientMixin):
             request_id=request_id,
         )
 
-    @_deprecation.deprecated_parameter(
-        "shift_dates",
-        since="4.3",
-        remove_in="5.0",
-        replacement='method="shift_dates"',
-    )
     def deidentify(
         self,
         text: str,
@@ -625,7 +611,6 @@ class OpenMedClient(JourneyWorkflowClientMixin, WorkflowClientMixin):
         model_name: str = _DEFAULT_PII_MODEL,
         confidence_threshold: float = 0.7,
         keep_year: bool = False,
-        shift_dates: Optional[bool] = None,
         date_shift_days: Optional[int] = None,
         keep_mapping: bool = False,
         policy: Optional[str] = None,
@@ -645,7 +630,6 @@ class OpenMedClient(JourneyWorkflowClientMixin, WorkflowClientMixin):
                 model_name=model_name,
                 confidence_threshold=confidence_threshold,
                 keep_year=keep_year,
-                shift_dates=shift_dates,
                 date_shift_days=date_shift_days,
                 keep_mapping=keep_mapping,
                 policy=policy,
@@ -763,8 +747,9 @@ class OpenMedClient(JourneyWorkflowClientMixin, WorkflowClientMixin):
         """Send an OpenAI-compatible Decisions body to ``POST /v1/decisions``.
 
         The service answers in the same shape: ``model``, one entry per
-        question under ``answers``, and an ``openmed`` object carrying the
-        review requirement, advisory, calibration and backend provenance.
+        question under ``answers``, an ``openmed`` object carrying the
+        review requirement, advisory, calibration and backend provenance, and
+        a value-free policy ``receipt``.
 
         Args:
             request: ``{"model": str, "input": str, "questions": [question]}``;

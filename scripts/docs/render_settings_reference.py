@@ -123,6 +123,7 @@ def render_reference(
         parts.append(f"{count} {noun}.\n\n")
         parts.append(_TABLE_HEADER)
         parts.extend(_row(setting) for setting in section.settings)
+    parts.append(_loader_sections(sections))
     if excluded:
         parts.append(_EXCLUDED_INTRO)
         parts.extend(
@@ -130,6 +131,42 @@ def render_reference(
             for name, reason in sorted(excluded.items())
         )
     return "".join(parts)
+
+
+_LOADER_INTRO = """
+## Service settings sections
+
+`openmed.service.settings.ServiceSettings` loads the settings above that the
+service owns and groups them by owning module. Each line names a section, its
+module and its fields: `OPENMED_SERVICE_OTLP_ENDPOINT` is
+`settings.tracing.otlp_endpoint`. See
+[Service settings](../rest-service.md#service-settings).
+
+"""
+
+
+def _loader_sections(sections: Sequence[SettingsSection]) -> str:
+    """Render the sections of the service settings loader, or nothing."""
+
+    from openmed.service.settings import setting_fields
+
+    fields = setting_fields(
+        setting for section in sections for setting in section.settings
+    )
+    if not fields:
+        return ""
+    grouped: dict[str, list[Any]] = {}
+    for item in fields:
+        grouped.setdefault(item.section, []).append(item)
+    lines = [_LOADER_INTRO]
+    for name in sorted(grouped):
+        items = sorted(grouped[name], key=lambda item: item.field)
+        modules = ", ".join(
+            _code(module) for module in sorted({i.declaration.module for i in items})
+        )
+        names = ", ".join(_code(item.field) for item in items)
+        lines.append(f"- {_code('settings.' + name)} ({modules}): {names}\n")
+    return "".join(lines)
 
 
 _EXCLUDED_INTRO = """

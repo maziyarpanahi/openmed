@@ -108,7 +108,7 @@ route instead; send the same credentials as other authenticated calls:
 ```json
 {
   "service": "openmed-rest",
-  "version": "4.3.0",
+  "version": "5.0.0",
   "profile": "prod"
 }
 ```
@@ -370,8 +370,9 @@ curl -sS --max-time 310 -X POST "$OPENMED_URL/pii/deidentify" \
   }'
 ```
 
-The deprecated `shift_dates: true` boolean is still accepted as an alias for
-`method: "shift_dates"`.
+OpenMed 5.0 removed the `shift_dates: true` boolean alias. A request that
+still sends `shift_dates` gets `422 validation_error`; see
+[the 5.0 migration guide](migration/4.3-to-5.0.md#date-shift-boolean-alias).
 
 ## Inspect loaded models — `GET /models/loaded`
 

@@ -7,9 +7,9 @@ import json
 import pytest
 
 from openmed.compliance import (
+    CoreAuditSink,
     DsarPackage,
     ErasurePlan,
-    HashChainAuditLog,
     SubjectIdentifier,
     assemble_dsar_package,
     plan_erasure,
@@ -119,7 +119,7 @@ def test_subject_ref_is_deterministic_and_not_raw_phi():
 
 def test_export_is_logged_to_the_audit_sink():
     vault = _subject_vault()
-    log = HashChainAuditLog()
+    log = CoreAuditSink()
 
     package = assemble_dsar_package(_subject_ids(), vault, audit_sink=log)
 
@@ -132,7 +132,7 @@ def test_export_is_logged_to_the_audit_sink():
 
 def test_audit_payload_carries_no_raw_phi():
     vault = _subject_vault()
-    log = HashChainAuditLog()
+    log = CoreAuditSink()
 
     assemble_dsar_package(_subject_ids(), vault, audit_sink=log)
 
@@ -189,7 +189,7 @@ def test_erasure_plan_lists_erasable_records_without_deleting():
 
 def test_erasure_preview_is_audit_logged_non_destructively():
     vault = _subject_vault()
-    log = HashChainAuditLog()
+    log = CoreAuditSink()
     package = assemble_dsar_package(_subject_ids(), vault)
 
     plan_erasure(package, vault, audit_sink=log)
@@ -278,6 +278,51 @@ def test_dsar_export_and_erasure_emit_core_receipts():
     plan_erasure(package, vault, audit_sink=sink)
     assert len(chain.entries) == 2 and sink.verify()
     assert "John Smith" not in chain.to_json()
+
+
+def test_dsar_events_reload_and_verify_with_reports_on_one_chain(tmp_path):
+    from openmed.core.audit_chain import AuditChain, AuditEventEntry, verify_chain
+
+    chain = AuditChain()
+    sink = CoreAuditSink(chain)
+    vault = _subject_vault()
+    package = assemble_dsar_package(
+        _subject_ids(), vault, audit_sink=sink, audit_references=["run-0001"]
+    )
+    plan = plan_erasure(package, vault, audit_sink=sink)
+
+    assert isinstance(package.audit_record, AuditEventEntry)
+    assert isinstance(plan.audit_record, AuditEventEntry)
+    assert package.audit_record.payload["audit_references"] == ("run-0001",)
+    path = chain.write(tmp_path / "chain.json")
+    reloaded = AuditChain.load(path)
+    assert reloaded.verify() and reloaded.head_hash == chain.head_hash
+    assert [entry.event_type for entry in reloaded.event_entries] == [
+        "dsar.export",
+        "dsar.erasure_preview",
+    ]
+
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["entries"][1]["payload"]["erasable_count"] = 0
+    result = verify_chain(document)
+    assert not result.valid and result.sequence == 1
+
+
+def test_free_text_audit_reference_is_refused_before_recording():
+    from openmed.core import AuditEventError
+
+    sink = CoreAuditSink()
+    with pytest.raises(AuditEventError) as error:
+        assemble_dsar_package(
+            _subject_ids(),
+            _subject_vault(),
+            audit_sink=sink,
+            audit_references=["John Smith asked on the phone"],
+        )
+
+    assert error.value.reason == "field_invalid"
+    assert "John Smith" not in str(error.value)
+    assert sink.records == ()
 
 
 def test_vault_withdrawal_stays_partial_while_a_legacy_key_resolves():
