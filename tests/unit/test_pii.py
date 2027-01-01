@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import re
 from datetime import datetime
 from unittest.mock import MagicMock, patch
 
@@ -343,6 +344,155 @@ class TestExtractPII:
         mock_analyze.assert_not_called()
         mock_merge.assert_not_called()
         mock_be.assert_called_once_with(str(artifact_dir))
+
+
+# ---------------------------------------------------------------------------
+# preserve_whitespace Offset Tests
+# ---------------------------------------------------------------------------
+
+
+class _NameLoader:
+    """Offline loader whose pipeline finds synthetic names in the text it is given.
+
+    ``analyze_text`` itself stays unpatched, so its input stripping is exercised.
+    """
+
+    config = None
+
+    def create_pipeline(self, model_name, **_kwargs):
+        def find(text):
+            return [
+                {
+                    "entity_group": "NAME",
+                    "score": 0.99,
+                    "word": match.group(),
+                    "start": match.start(),
+                    "end": match.end(),
+                }
+                for match in re.finditer("Ramiro Quintanilla|रवि कुमार", text)
+            ]
+
+        def pipeline(inputs, **_call_kwargs):
+            if isinstance(inputs, str):
+                return find(inputs)
+            return [find(text) for text in inputs]
+
+        return pipeline
+
+    def get_max_sequence_length(self, *_args, **_kwargs):
+        return 512
+
+
+_EDGE_WHITESPACE = pytest.mark.parametrize(
+    ("leading", "trailing"),
+    [
+        ("", ""),
+        ("    ", ""),
+        ("\n", ""),
+        ("\r\n", ""),
+        ("\t\u00a0 ", ""),
+        ("", "  \n"),
+        (" \n ", " \r\n"),
+    ],
+)
+
+
+class TestPreserveWhitespaceOffsets:
+    """Spans must index the caller's text when edge whitespace is kept."""
+
+    NAME = "Ramiro Quintanilla"
+
+    @_EDGE_WHITESPACE
+    @pytest.mark.parametrize("use_smart_merging", [True, False])
+    def test_extract_pii(self, leading, trailing, use_smart_merging):
+        text = f"{leading}soy {self.NAME}. Vivo en Salta.{trailing}"
+
+        result = extract_pii(
+            text,
+            model_name="fixture-model",
+            lang="es",
+            loader=_NameLoader(),
+            preserve_whitespace=True,
+            use_smart_merging=use_smart_merging,
+        )
+
+        assert result.text == text
+        assert [(e.start, e.end, e.text) for e in result.entities] == [
+            (len(leading) + 4, len(leading) + 4 + len(self.NAME), self.NAME)
+        ]
+
+    def test_extract_pii_with_length_changing_normalization(self):
+        # The zero-width space is dropped before inference, so the whitespace
+        # shift and the normalization offset map have to compose.
+        text = f"  \u200bsoy {self.NAME}."
+
+        result = extract_pii(
+            text,
+            model_name="fixture-model",
+            lang="es",
+            loader=_NameLoader(),
+            preserve_whitespace=True,
+        )
+
+        assert result.text == text
+        assert [text[e.start : e.end] for e in result.entities] == [self.NAME]
+
+    def test_extract_pii_without_preserve_whitespace_is_unchanged(self):
+        result = extract_pii(
+            f"    soy {self.NAME}.",
+            model_name="fixture-model",
+            lang="es",
+            loader=_NameLoader(),
+        )
+
+        assert result.text == f"soy {self.NAME}."
+        assert [(e.start, e.end) for e in result.entities] == [(4, 22)]
+
+    @_EDGE_WHITESPACE
+    def test_india_clinical_script_windows(self, leading, trailing):
+        text = f"{leading}रोगी रवि कुमार. Patient {self.NAME} has fever.{trailing}"
+
+        result = extract_pii(
+            text,
+            model_name="fixture-model",
+            lang="hi",
+            loader=_NameLoader(),
+            preserve_whitespace=True,
+        )
+
+        assert "india_clinical" in result.metadata
+        assert result.text == text
+        assert [text[e.start : e.end] for e in result.entities] == [
+            "रवि कुमार",
+            self.NAME,
+        ]
+
+    @_EDGE_WHITESPACE
+    @pytest.mark.parametrize("code_mixed", [True, False])
+    def test_pipeline_leaves_no_identifier_fragment(
+        self, leading, trailing, code_mixed
+    ):
+        from openmed.core.pipeline import Pipeline
+
+        text = f"{leading}Patient {self.NAME} ko fever hai{trailing}"
+        tags = [
+            {"start": m.start(), "end": m.end(), "label": "en"}
+            for m in re.finditer(r"\S+", text)
+        ]
+
+        result = Pipeline(
+            model_name="fixture-model",
+            lang="hi",
+            loader=_NameLoader(),
+            preserve_whitespace=True,
+            use_safety_sweep=False,
+            code_mixed=code_mixed,
+            token_language_tags=tags if code_mixed else None,
+        ).run(text)
+
+        assert result.redacted_text == (
+            f"{leading}Patient [PERSON] ko fever hai{trailing}"
+        )
 
 
 # ---------------------------------------------------------------------------

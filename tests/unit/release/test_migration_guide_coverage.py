@@ -33,7 +33,12 @@ PLANNED_SECTIONS = {
     "fhir-bulk-module": "fhir-bulk-import-path",
     "shift-dates-alias": "date-shift-boolean-alias",
 }
-OTHER_SECTIONS = ("removed-apis", "dicom-uid-salt", "rest-api-changes")
+OTHER_SECTIONS = (
+    "removed-apis",
+    "redact-secrets-default",
+    "dicom-uid-salt",
+    "rest-api-changes",
+)
 GUIDE_TEXT = (
     "# Migrating from 4.x to 5.0\n\n## Span evidence {#span-evidence}\n\n"
     "```text\n## Fenced {#fenced}\n```\n\n### Audit chain\n"

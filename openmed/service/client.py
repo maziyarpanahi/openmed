@@ -17,6 +17,7 @@ from openmed.structured.decision import (
     decision_request_schema,
 )
 from openmed.structured.decision_interop import openai_decisions_request_schema
+from openmed.utils import deprecation as _deprecation
 
 from .governed_workflows import WorkflowReference, WorkflowView
 from .journey_client_generated import (
@@ -178,6 +179,13 @@ class PIIExtractStreamRequest(PIIExtractRequest):
     include_text: bool = True
 
 
+@_deprecation.deprecated_parameter(
+    "shift_dates",
+    since="4.3",
+    remove_in="5.0",
+    replacement='method="shift_dates"',
+    ignore_default=True,
+)
 @dataclass(frozen=True)
 class PIIDeidentifyRequest:
     """Typed request body for the ``POST /pii/deidentify`` endpoint."""
@@ -603,6 +611,12 @@ class OpenMedClient(JourneyWorkflowClientMixin, WorkflowClientMixin):
             request_id=request_id,
         )
 
+    @_deprecation.deprecated_parameter(
+        "shift_dates",
+        since="4.3",
+        remove_in="5.0",
+        replacement='method="shift_dates"',
+    )
     def deidentify(
         self,
         text: str,
