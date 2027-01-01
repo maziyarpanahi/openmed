@@ -227,6 +227,7 @@ def redact(
     config: Any | None = None,
     loader: Any | None = None,
     deidentify_fn: Callable[..., Any] | None = None,
+    secret_findings: Sequence[SecretFinding] | None = None,
 ) -> RedactionResult:
     """Redact PII and secrets in one call with a single merged span set.
 
@@ -273,14 +274,21 @@ def redact(
         deidentify_fn: Optional callable with the :func:`openmed.deidentify`
             signature used instead of the default PII pipeline, for example a
             pre-warmed pipeline or a test double.
+        secret_findings: Optional precomputed secret findings with offsets into
+            ``text``, used instead of running the detector. A caller that splits
+            a document into units can scan the whole document once, so
+            multi-line secrets such as private-key blocks stay covered, and pass
+            each unit its clipped findings. Ignored when ``secrets`` is false.
 
     Returns:
         A :class:`RedactionResult` with the redacted text, the merged spans and
         value-free counts.
 
     Raises:
-        InputError: If ``text`` is not a string, ``method`` is unsupported, or
-            both detectors are disabled.
+        InputError: If ``text`` is not a string, ``method`` is unsupported,
+            both detectors are disabled, or ``secret_findings`` holds an item
+            that is not a :class:`~openmed.core.secrets.SecretFinding` inside
+            ``text``.
         InferenceError: If the PII pass returns offsets that do not fit the
             input, so the text cannot be redacted safely.
 
@@ -331,10 +339,14 @@ def redact(
             )
         )
     if secrets:
+        if secret_findings is None:
+            findings: Sequence[SecretFinding] = detect_secrets(text)
+        else:
+            findings = _checked_findings(text, secret_findings)
         candidates.extend(
             _secret_candidates(
                 text,
-                detect_secrets(text),
+                findings,
                 method=method,
                 order_offset=len(candidates),
             )
@@ -471,6 +483,23 @@ def _secret_candidates(
             )
         )
     return candidates
+
+
+def _checked_findings(
+    text: str,
+    findings: Sequence[SecretFinding],
+) -> list[SecretFinding]:
+    """Validate caller-supplied findings before they drive redaction."""
+    checked = list(findings)
+    for finding in checked:
+        if not isinstance(finding, SecretFinding):
+            raise InputError("Secret findings must be SecretFinding records.")
+        if finding.end > len(text):
+            raise InputError(
+                "A secret finding lies outside the input.",
+                details={"input_length": len(text)},
+            )
+    return checked
 
 
 def _merge_candidates(

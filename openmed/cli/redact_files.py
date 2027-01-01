@@ -9,14 +9,16 @@ import os
 import re
 import tempfile
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import Any, Callable, Literal, Sequence
 
 from openmed.core.config import get_config
 from openmed.core.offline import network_blocked_if_offline
 from openmed.core.pii_i18n import DEFAULT_PII_MODELS
 from openmed.core.policy import canonical_policy_name
+from openmed.core.redact import PII_SOURCE, SECRETS_SOURCE, redact
+from openmed.core.secrets import SecretFinding, detect_secrets
 
 from ._output import EXIT_ERROR, EXIT_USAGE, CliError, emit
 
@@ -50,6 +52,7 @@ _FORMAT_ALIASES = {
     "ndjson": "jsonl",
 }
 _SAFE_LABEL = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+DETECTOR_CHOICES = (PII_SOURCE, SECRETS_SOURCE)
 
 
 @dataclass(frozen=True)
@@ -62,6 +65,7 @@ class RedactionOffset:
     label: str
     replacement_length: int
     line: int | None = None
+    source: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return counts and offsets without the source span value."""
@@ -74,6 +78,8 @@ class RedactionOffset:
         }
         if self.line is not None:
             payload["line"] = self.line
+        if self.source is not None:
+            payload["source"] = self.source
         return payload
 
 
@@ -87,6 +93,8 @@ class FileRedactionSummary:
     total_spans: int
     per_label_counts: dict[str, int]
     offsets: list[RedactionOffset]
+    secret_counts: dict[str, int] = field(default_factory=dict)
+    detectors: tuple[str, ...] = DETECTOR_CHOICES
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the summary without source values or file paths."""
@@ -98,6 +106,8 @@ class FileRedactionSummary:
             "redacted_documents": self.redacted_documents,
             "total_spans": self.total_spans,
             "per_label_counts": counts,
+            "secret_counts": dict(sorted(self.secret_counts.items())),
+            "detectors": list(self.detectors),
             "offsets": [offset.to_dict() for offset in self.offsets],
         }
 
@@ -224,6 +234,18 @@ def add_redact_files_command(subparsers: argparse._SubParsersAction) -> None:
         action="store_false",
         help="Disable deterministic structured-identifier detection.",
     )
+    parser.add_argument(
+        "--secrets",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Also redact API keys, tokens, and other secrets (default: on).",
+    )
+    parser.add_argument(
+        "--only",
+        choices=DETECTOR_CHOICES,
+        default=None,
+        help="Run one detector only. --only secrets loads no model.",
+    )
     parser.set_defaults(handler=run_from_args, use_safety_sweep=True)
 
 
@@ -235,6 +257,7 @@ def run_from_args(args: argparse.Namespace, *, config: Any | None = None) -> int
         config = _load_and_apply_config(args)
 
     input_path, output_path = _resolve_paths(args)
+    secrets, only = _detector_args(args)
     report_path = getattr(args, "report", None)
     if report_path is not None:
         _ensure_distinct_paths(input_path, report_path, "input and report")
@@ -256,6 +279,8 @@ def run_from_args(args: argparse.Namespace, *, config: Any | None = None) -> int
             locale=getattr(args, "locale", None),
             use_safety_sweep=getattr(args, "use_safety_sweep", True),
             config=config,
+            secrets=secrets,
+            only=only,
         )
     except FileNotFoundError:
         raise CliError(
@@ -321,6 +346,8 @@ def redact_file(
     use_safety_sweep: bool = True,
     config: Any | None = None,
     deidentify_fn: Callable[..., Any] | None = None,
+    secrets: bool = True,
+    only: str | None = None,
 ) -> FileRedactionResult:
     """Redact a local file without making network requests.
 
@@ -333,6 +360,13 @@ def redact_file(
     The replacement path is always seeded and consistent. Callers must provide
     a cached model or a local model path; the local-only guard prevents an
     implicit model download.
+
+    PII and secrets are redacted in one pass through :func:`openmed.redact`.
+    ``secrets=False`` keeps the PII-only behaviour; ``only="pii"`` does the
+    same and ``only="secrets"`` redacts secrets without loading any model. In
+    ``lines`` and ``jsonl`` formats the secret detector scans the whole file
+    once, so multi-line secrets such as private-key blocks are redacted on
+    every line they cover.
     """
     source = Path(input_path)
     target = Path(output_path)
@@ -346,6 +380,7 @@ def redact_file(
         raise ValueError("unsupported redaction method")
     if not math.isfinite(confidence_threshold) or not 0 <= confidence_threshold <= 1:
         raise ValueError("confidence threshold must be between 0 and 1")
+    pii_enabled, secrets_enabled = _resolve_detectors(only, secrets)
 
     with source.open("r", encoding=encoding, newline="") as handle:
         source_text = handle.read()
@@ -375,6 +410,8 @@ def redact_file(
                     use_safety_sweep=use_safety_sweep,
                     config=config,
                     deidentify_fn=deidentify_fn,
+                    pii=pii_enabled,
+                    secrets=secrets_enabled,
                 )
             offsets.extend(unit_offsets)
             redacted_documents = int(redacted_text != source_text)
@@ -394,11 +431,16 @@ def redact_file(
             use_safety_sweep=use_safety_sweep,
             config=config,
             deidentify_fn=deidentify_fn,
+            pii=pii_enabled,
+            secrets=secrets_enabled,
         )
         offsets.extend(line_offsets)
 
+    secret_counts: Counter[str] = Counter()
     for offset in offsets:
         label_counts[offset.label] += 1
+        if offset.source == SECRETS_SOURCE:
+            secret_counts[offset.label.lower()] += 1
 
     _write_text(target, redacted_text, encoding)
     summary = FileRedactionSummary(
@@ -408,6 +450,15 @@ def redact_file(
         total_spans=len(offsets),
         per_label_counts=dict(label_counts),
         offsets=offsets,
+        secret_counts=dict(secret_counts),
+        detectors=tuple(
+            source
+            for source, enabled in (
+                (PII_SOURCE, pii_enabled),
+                (SECRETS_SOURCE, secrets_enabled),
+            )
+            if enabled
+        ),
     )
     return FileRedactionResult(output_path=target, summary=summary)
 
@@ -426,21 +477,33 @@ def _redact_lines(
     use_safety_sweep: bool,
     config: Any,
     deidentify_fn: Callable[..., Any] | None,
+    pii: bool = True,
+    secrets: bool = True,
 ) -> tuple[str, int, int, list[RedactionOffset]]:
     """Redact physical lines while preserving their exact delimiters."""
     output_parts: list[str] = []
     offsets: list[RedactionOffset] = []
     documents = 0
     redacted_documents = 0
+    file_findings = detect_secrets(source_text) if secrets else []
+    finding_index = 0
+    line_start = 0
     with network_blocked_if_offline(config, local_only=True):
         for line_number, raw_line in enumerate(
             source_text.splitlines(keepends=True),
             start=1,
         ):
             line, ending = _split_line_ending(raw_line)
+            unit_start = line_start
+            line_start += len(raw_line)
             if not line.strip():
                 output_parts.append(raw_line)
                 continue
+            while (
+                finding_index < len(file_findings)
+                and file_findings[finding_index].end <= unit_start
+            ):
+                finding_index += 1
             documents += 1
             redacted_line, line_offsets = _redact_unit(
                 line,
@@ -457,6 +520,18 @@ def _redact_lines(
                 use_safety_sweep=use_safety_sweep,
                 config=config,
                 deidentify_fn=deidentify_fn,
+                pii=pii,
+                secrets=secrets,
+                secret_findings=(
+                    _clip_findings(
+                        file_findings,
+                        finding_index,
+                        unit_start,
+                        unit_start + len(line),
+                    )
+                    if secrets
+                    else None
+                ),
             )
             output_parts.append(redacted_line + ending)
             offsets.extend(line_offsets)
@@ -481,15 +556,15 @@ def _redact_unit(
     use_safety_sweep: bool,
     config: Any,
     deidentify_fn: Callable[..., Any] | None,
+    pii: bool = True,
+    secrets: bool = True,
+    secret_findings: Sequence[SecretFinding] | None = None,
 ) -> tuple[str, list[RedactionOffset]]:
     """Redact one text unit and retain only safe span metadata."""
-    if deidentify_fn is None:
-        from openmed.core.pii import deidentify
-
-        deidentify_fn = deidentify
-
-    result = deidentify_fn(
+    result = redact(
         text,
+        pii=pii,
+        secrets=secrets,
         method=method,
         model_name=model_name,
         confidence_threshold=confidence_threshold,
@@ -501,44 +576,23 @@ def _redact_unit(
         consistent=True,
         seed=seed,
         locale=locale,
+        deidentify_fn=deidentify_fn,
+        secret_findings=secret_findings,
     )
-    redacted = getattr(result, "deidentified_text", None)
-    if not isinstance(redacted, str):
-        raise ValueError("de-identification returned no text")
-
-    offset_shift = 0
-    original = getattr(result, "original_text", None)
-    if isinstance(original, str) and original != text and original == text.strip():
-        leading = text[: len(text) - len(text.lstrip())]
-        trailing = text[len(text.rstrip()) :]
-        redacted = leading + redacted + trailing
-        offset_shift = len(leading)
-
-    offsets: list[RedactionOffset] = []
-    for entity in getattr(result, "pii_entities", ()) or ():
-        start = _safe_offset(getattr(entity, "start", None))
-        end = _safe_offset(getattr(entity, "end", None))
-        if start is None or end is None or start < 0 or end < start:
-            continue
-        start += offset_shift
-        end += offset_shift
-        if end > len(text):
-            continue
-        label = _safe_label(getattr(entity, "label", None))
-        replacement = getattr(entity, "redacted_text", None)
-        replacement_length = len(replacement) if isinstance(replacement, str) else 0
-        offsets.append(
-            RedactionOffset(
-                document=document,
-                line=line,
-                start=start,
-                end=end,
-                label=label,
-                replacement_length=replacement_length,
-            )
+    offsets = [
+        RedactionOffset(
+            document=document,
+            line=line,
+            start=span.start,
+            end=span.end,
+            label=_safe_label(span.label),
+            replacement_length=span.replacement_length,
+            source=span.source,
         )
+        for span in result.spans
+    ]
     offsets.sort(key=lambda item: (item.document, item.start, item.end, item.label))
-    return redacted, offsets
+    return result.text, offsets
 
 
 def _resolve_paths(args: argparse.Namespace) -> tuple[Path, Path]:
@@ -620,14 +674,54 @@ def _confidence_arg(value: str) -> float:
     return parsed
 
 
-def _safe_offset(value: Any) -> int | None:
-    if isinstance(value, bool):
-        return None
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return parsed
+def _clip_findings(
+    findings: Sequence[SecretFinding],
+    first_index: int,
+    unit_start: int,
+    unit_end: int,
+) -> list[SecretFinding]:
+    """Return file-level secret findings clipped to one unit's offsets."""
+    clipped: list[SecretFinding] = []
+    for finding in findings[first_index:]:
+        if finding.start >= unit_end:
+            break
+        start = max(finding.start, unit_start)
+        end = min(finding.end, unit_end)
+        if start < end:
+            clipped.append(
+                SecretFinding(
+                    category=finding.category,
+                    offset=(start - unit_start, end - unit_start),
+                    fingerprint=finding.fingerprint,
+                )
+            )
+    return clipped
+
+
+def _detector_args(args: argparse.Namespace) -> tuple[bool, str | None]:
+    """Resolve ``--secrets`` and ``--only`` into redact_file arguments."""
+    secrets = getattr(args, "secrets", None)
+    only = getattr(args, "only", None)
+    if (only == PII_SOURCE and secrets is True) or (
+        only == SECRETS_SOURCE and secrets is False
+    ):
+        raise CliError(
+            "--only conflicts with the --secrets/--no-secrets choice.",
+            code="conflicting_detectors",
+            exit_code=EXIT_USAGE,
+        )
+    return secrets is not False, only
+
+
+def _resolve_detectors(only: str | None, secrets: bool) -> tuple[bool, bool]:
+    """Return which detectors run as ``(pii, secrets)``."""
+    if only is None:
+        return True, bool(secrets)
+    if only == PII_SOURCE:
+        return True, False
+    if only == SECRETS_SOURCE and secrets:
+        return False, True
+    raise ValueError("unsupported or conflicting detector selection")
 
 
 def _safe_label(value: Any) -> str:
