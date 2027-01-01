@@ -17,7 +17,7 @@ RUN python -m pip install --no-cache-dir --upgrade \
     && pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch \
     && pip install --no-cache-dir ".[hf,mcp,service]"
 
-EXPOSE 8081
-
+# The PHI-capable server speaks MCP over stdin and stdout only. Run it with
+# `docker run -i`; it refuses any listener that is not loopback.
 ENTRYPOINT ["openmed-mcp"]
 CMD ["--transport", "stdio"]

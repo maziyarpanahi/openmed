@@ -228,7 +228,7 @@ Model Context Protocol server transport and opt-in remote authorization settings
 | `OPENMED_MCP_ALLOW_INSECURE_LOCALHOST` | Allow plain-HTTP MCP authorization URLs on localhost, for local development only. | boolean | `false` | - | no | `openmed.service.security` |
 | `OPENMED_MCP_AUTHORIZATION_SERVER_URL` | OAuth authorization server URL for MCP clients. | string (URL) | unset | - | no | `openmed.service.security` |
 | `OPENMED_MCP_AUTH_ENABLED` | Enable OAuth authorization for remote MCP transports. | boolean | `false` | - | no | `openmed.service.security` |
-| `OPENMED_MCP_HOST` | Bind host for the streamable HTTP transport. | string | `127.0.0.1` | - | no | `openmed.mcp.server` |
+| `OPENMED_MCP_HOST` | Bind host for the streamable HTTP transport; loopback only (localhost, 127.0.0.0/8 or ::1). | string | `127.0.0.1` | - | no | `openmed.mcp.server` |
 | `OPENMED_MCP_INJECTION_GUARD_MODE` | Prompt-injection guard mode for MCP tool inputs: strict rejects a flagged input, allow quarantines it. | string | `strict` | one of `allow`, `strict` | no | `openmed.mcp.server` |
 | `OPENMED_MCP_PATH` | Path for the streamable HTTP transport; must start with a `/`. | string | `/mcp` | - | no | `openmed.mcp.server` |
 | `OPENMED_MCP_PORT` | Port for the streamable HTTP transport; from 1 to 65535. | integer | `8081` | - | no | `openmed.mcp.server` |

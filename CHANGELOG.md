@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `server.json` manifests for both MCP servers in `openmed/mcp/manifests/`,
+  written by `scripts/generate_mcp_manifests.py` from the package version, the
+  tool registries and the settings schema. `openmed-mcp` declares stdio only;
+  `openmed-med-codes` declares stdio and Streamable HTTP. `--check` fails on a
+  stale manifest, and `README.md` carries the `mcp-name:` markers registries
+  use for PyPI ownership checks (#5151).
+- `openmed-med-codes` refuses patient-like input before any lookup: codes
+  must match their system's format (`invalid_code_format`), terms are capped
+  at 120 characters and 12 words (`input_too_long`), and multi-line terms,
+  long numbers and anything the deterministic safety sweep flags as an SSN,
+  email, phone number, date, record number, card number, IP address or URL
+  are refused with `phi_input_refused`. Refusals and log lines carry codes and
+  argument names only (#5149).
+- `openmed-med-codes`, a PHI-free MCP server in `openmed.mcp.med_codes`, looks
+  up, validates and navigates codes with `lookup_code`, `validate_code`,
+  `code_ancestors`, `code_children`, `crosswalk_code`, `search_terms` and
+  `list_vocabularies`. Every tool is `phi_free`, read-only and closed-world.
+  It loads code systems only from operator-supplied release files (ICD-10-CM,
+  HPO, LOINC, RxNorm, MeSH, CVX) plus the bundled CC0 crosswalks, refuses
+  SNOMED CT, CPT and UMLS, and serves stdio or Streamable HTTP (#5148).
 - Add `openmed-mcp --list-tools`, which prints each registered tool's name,
   version, title and behavior hints without starting a server, and `--json`
   for machine-readable output; it works without the `mcp` package (#5186).
@@ -334,6 +354,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `openmed-mcp` refuses non-local transports. Streamable HTTP and SSE start
+  only on `localhost`, `127.0.0.0/8` or `::1`; any other host exits with a
+  usage error before binding (or raises `ConfigurationError` from
+  `create_mcp_server(...).run()`), with no override flag. An invalid
+  `OPENMED_MCP_PORT` now stops startup instead of falling back to 8081.
+  `Dockerfile.mcp` and the Compose `mcp` services run stdio only. See the
+  [migration guide](docs/migration/4.3-to-5.0.md#mcp-local-only) (#5098).
+- The terminology system URIs, aliases and restricted-system list moved to
+  the dependency-free `openmed.core.code_systems`;
+  `openmed.clinical.grounding.systems` re-exports the same objects. `openmed-med-codes` uses that table, so it
+  refuses exactly the systems grounding restricts, and an isolation test keeps
+  the server from loading `openmed.mcp.server`, `openmed.core.pii`,
+  `openmed.clinical`, `torch` or `transformers` (#5150).
+- The MCP client guide now starts with a table for choosing between the
+  PHI-free `openmed-med-codes` server (hosted agents, any transport) and the
+  local `openmed-mcp` server (stdio or loopback only), with client snippets
+  for each. The MCP threat model names the med-codes boundary and the tests
+  that hold it, the authorization matrix states that its cases cover
+  `openmed-mcp`, and `tests/unit/mcp/test_mcp_docs.py` fails on any snippet
+  that binds `openmed-mcp` beyond loopback or uses non-synthetic values
+  (#5153).
 - `openmed redact` and `redact-files` now redact secrets as well as PII by
   default through `openmed.redact`, add `--secrets/--no-secrets` and
   `--only {pii,secrets}`, and report `secret_counts` by category, `detectors`

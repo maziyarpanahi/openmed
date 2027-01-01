@@ -249,8 +249,11 @@ services:
     cpus: "${OPENMED_MCP_CPU_LIMIT:-2}"
     mem_limit: "${OPENMED_MCP_MEMORY_LIMIT:-4g}"
     profiles: ["mcp"]
+    # stdio only: the PHI-capable server opens no listener. An MCP client
+    # launches it with `docker compose ... --profile mcp run --rm -T mcp`.
     entrypoint: ["/usr/bin/tini", "--", "/usr/bin/python3", "-m", "openmed.mcp.server"]
-    command: ["--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8081"]
+    command: ["--transport", "stdio"]
+    stdin_open: true
     environment:
       <<: *openmed-environment
     volumes:
@@ -261,20 +264,8 @@ services:
         condition: service_healthy
     networks:
       - openmed-internal
-    restart: unless-stopped
+    restart: "no"
     stop_grace_period: 30s
-    healthcheck:
-      test:
-        - CMD
-        - /usr/bin/python3
-        - -c
-        - >-
-          import socket;
-          s=socket.create_connection(("127.0.0.1",8081),3);s.close()
-      interval: 30s
-      timeout: 5s
-      start_period: 20s
-      retries: 3
 
 volumes:
   openmed-cache:

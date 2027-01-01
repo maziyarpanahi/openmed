@@ -1,0 +1,87 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.maziyarpanahi/openmed-mcp",
+  "title": "OpenMed (local)",
+  "description": "Local clinical NLP and de-identification tools for patient text. Runs on your machine over stdio.",
+  "version": "4.3.0",
+  "repository": {
+    "url": "https://github.com/maziyarpanahi/openmed",
+    "source": "github"
+  },
+  "websiteUrl": "https://openmed.life/docs/mcp-clients/",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "openmed",
+      "version": "4.3.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--transport",
+          "value": "stdio"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "OPENMED_MCP_INJECTION_GUARD_MODE",
+          "description": "Prompt-injection guard mode for MCP tool inputs: strict rejects a flagged input, allow quarantines it.",
+          "isRequired": false,
+          "isSecret": false,
+          "choices": [
+            "allow",
+            "strict"
+          ]
+        },
+        {
+          "name": "OPENMED_GROUNDING_CACHE_DIR",
+          "description": "Terminology grounding vocabulary cache used by the service and MCP grounding tools.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "filepath"
+        }
+      ]
+    }
+  ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "console_script": "openmed-mcp",
+      "install": "pip install \"openmed[mcp]==4.3.0\"",
+      "data_class": "phi_capable",
+      "tools": [
+        "openmed_analyze_text",
+        "openmed_brief",
+        "openmed_clinical_pipeline",
+        "openmed_decide",
+        "openmed_deidentify",
+        "openmed_export_fhir",
+        "openmed_extract_pii",
+        "openmed_fhir_bundle",
+        "openmed_ground",
+        "openmed_ground_concepts",
+        "openmed_list_models",
+        "openmed_list_pii_languages",
+        "openmed_loaded_models",
+        "openmed_read_cohort",
+        "openmed_read_dataset",
+        "openmed_read_journey",
+        "openmed_read_measure",
+        "openmed_read_registry",
+        "openmed_read_trial_review",
+        "openmed_risk_report",
+        "openmed_risk_score",
+        "openmed_run_workflow",
+        "openmed_search_models",
+        "openmed_signed_audit_report",
+        "openmed_unload_model",
+        "openmed_workflow_preflight",
+        "openmed_workflow_preview",
+        "openmed_workflow_request_review",
+        "openmed_workflow_status"
+      ]
+    }
+  }
+}

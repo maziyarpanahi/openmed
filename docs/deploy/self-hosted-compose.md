@@ -116,14 +116,17 @@ to PostgreSQL, and verifies both read paths. Repeating it is idempotent. It
 does not contain clinical input, identifiers, credentials, or an external API
 call.
 
-Enable MCP only when needed:
+Enable MCP only when needed. The PHI-capable server speaks stdio only and
+opens no listener, so an MCP client on the same host launches it as a child
+process:
 
 ```bash
-docker compose -f deploy/openmed-compose.yaml --profile mcp up -d mcp
+docker compose -f deploy/openmed-compose.yaml --profile mcp run --rm -T mcp
 ```
 
-The MCP container is reachable only on the internal Docker network. Publish it
-through a reviewed TLS and authentication boundary if another host needs it.
+The MCP container joins only the internal Docker network and publishes no
+port. `openmed-mcp` refuses any non-loopback bind, so the profile cannot be
+published to another host. Remote callers use the authenticated REST API.
 
 ## Startup and health semantics
 

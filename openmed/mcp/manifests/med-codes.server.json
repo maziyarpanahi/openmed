@@ -1,0 +1,115 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.maziyarpanahi/openmed-med-codes",
+  "title": "OpenMed med-codes",
+  "description": "PHI-free medical code lookup, validation and hierarchy. Takes codes and short terms only.",
+  "version": "4.3.0",
+  "repository": {
+    "url": "https://github.com/maziyarpanahi/openmed",
+    "source": "github"
+  },
+  "websiteUrl": "https://openmed.life/docs/mcp-clients/",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "openmed",
+      "version": "4.3.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--transport",
+          "value": "stdio"
+        },
+        {
+          "type": "named",
+          "name": "--vocabulary",
+          "description": "Load a release file for a free code system, as SYSTEM=PATH (icd10cm, hpo, loinc, rxnorm, mesh or cvx). Repeat per system.",
+          "valueHint": "SYSTEM=PATH",
+          "isRepeated": true,
+          "isRequired": false
+        }
+      ]
+    },
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "openmed",
+      "version": "4.3.0",
+      "transport": {
+        "type": "streamable-http",
+        "url": "http://localhost:{--port}/mcp"
+      },
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--transport",
+          "value": "streamable-http"
+        },
+        {
+          "type": "named",
+          "name": "--port",
+          "description": "Port for the Streamable HTTP transport.",
+          "format": "number",
+          "default": "8082",
+          "isRequired": false
+        },
+        {
+          "type": "named",
+          "name": "--vocabulary",
+          "description": "Load a release file for a free code system, as SYSTEM=PATH (icd10cm, hpo, loinc, rxnorm, mesh or cvx). Repeat per system.",
+          "valueHint": "SYSTEM=PATH",
+          "isRepeated": true,
+          "isRequired": false
+        }
+      ]
+    }
+  ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "console_script": "openmed-med-codes",
+      "install": "pip install \"openmed[mcp]==4.3.0\"",
+      "data_class": "phi_free",
+      "tools": [
+        {
+          "name": "list_vocabularies",
+          "data_class": "phi_free",
+          "read_only": true
+        },
+        {
+          "name": "lookup_code",
+          "data_class": "phi_free",
+          "read_only": true
+        },
+        {
+          "name": "validate_code",
+          "data_class": "phi_free",
+          "read_only": true
+        },
+        {
+          "name": "code_ancestors",
+          "data_class": "phi_free",
+          "read_only": true
+        },
+        {
+          "name": "code_children",
+          "data_class": "phi_free",
+          "read_only": true
+        },
+        {
+          "name": "crosswalk_code",
+          "data_class": "phi_free",
+          "read_only": true
+        },
+        {
+          "name": "search_terms",
+          "data_class": "phi_free",
+          "read_only": true
+        }
+      ]
+    }
+  }
+}

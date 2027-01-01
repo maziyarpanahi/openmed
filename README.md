@@ -116,6 +116,10 @@ typed [tool registry](openmed/mcp/tool_registry.py), or the
 [command-line interface](docs/agent-usage.md#command-line-interface). Ready-made
 cross-tool procedures live in the [repository skills catalog](skills/README.md).
 
+<!-- MCP registry ownership markers; keep both. -->
+<!-- mcp-name: io.github.maziyarpanahi/openmed-mcp -->
+<!-- mcp-name: io.github.maziyarpanahi/openmed-med-codes -->
+
 ---
 
 ## Why OpenMed?
