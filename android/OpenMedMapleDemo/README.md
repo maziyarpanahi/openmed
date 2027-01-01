@@ -18,6 +18,12 @@ an incomplete final answer is blocked for review. PII redaction ignores any
 model-authored rewritten note: the app verifies that every proposed entity is
 an exact, unique source surface and applies bracketed replacements itself.
 
+For extracted entities, both `text` and `evidence` must occur in the source note.
+For relations, this check applies only to `evidence`. After trimming field values,
+the parser matches exact, case-sensitive substrings, including internal whitespace.
+If any match is missing, the parser rejects the entire result. Reviewers still
+need to check whether the quoted phrases support the interpretation.
+
 ## Run the UI immediately
 
 Install JDK 17 and Android SDK Platform 35, then run:

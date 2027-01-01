@@ -77,6 +77,83 @@ class MaplePromptAndOutputTest {
     }
 
     @Test
+    fun preservesGroundedEntityAndRelationRows() {
+        val source = SyntheticClinicalNote.text
+        val entities = """{"entities":[
+            {"text":"migraine","label":"PROBLEM","evidence":"migraine without aura"}
+        ]}"""
+        val relations = """{"relations":[
+            {"subject":"sumatriptan","relation":"HAS_DOSAGE","object":"50 mg",
+             "evidence":"sumatriptan 50 mg"}
+        ]}"""
+
+        assertEquals(
+            MapleResultRow("migraine", "migraine without aura", "PROBLEM"),
+            MapleOutputParser.parse(MapleTask.ENTITIES, entities, source).rows.single(),
+        )
+        assertEquals(
+            MapleResultRow("sumatriptan → HAS_DOSAGE → 50 mg", "sumatriptan 50 mg", "HAS_DOSAGE"),
+            MapleOutputParser.parse(MapleTask.RELATIONS, relations, source).rows.single(),
+        )
+    }
+
+    @Test
+    fun rejectsAbsentEntityTextEvenWithGroundedEvidence() {
+        for (text in listOf("invented-entity-text", "Migraine")) {
+            val raw = """{"entities":[
+                {"text":"$text","label":"PROBLEM","evidence":"migraine without aura"}
+            ]}"""
+
+            val error = assertFailsWith<MapleOutputException> {
+                MapleOutputParser.parse(MapleTask.ENTITIES, raw, SyntheticClinicalNote.text)
+            }
+            assertEquals(
+                "Entity 1 has text that is absent from the source. " +
+                    "No output was applied; review the source.",
+                error.message,
+            )
+        }
+    }
+
+    @Test
+    fun rejectsEntireResultWhenSecondEntityEvidenceIsAbsent() {
+        for (evidence in listOf("invented-entity-evidence", "frontal  headache")) {
+            val raw = """{"entities":[
+                {"text":"migraine","label":"PROBLEM","evidence":"migraine without aura"},
+                {"text":"headache","label":"PROBLEM","evidence":"$evidence"}
+            ]}"""
+
+            val error = assertFailsWith<MapleOutputException> {
+                MapleOutputParser.parse(MapleTask.ENTITIES, raw, SyntheticClinicalNote.text)
+            }
+            assertEquals(
+                "Entity 2 cites evidence that is absent from the source. " +
+                    "No output was applied; review the source.",
+                error.message,
+            )
+        }
+    }
+
+    @Test
+    fun rejectsAbsentRelationEvidence() {
+        val raw = """{"relations":[
+            {"subject":"sumatriptan","relation":"HAS_DOSAGE","object":"50 mg",
+             "evidence":"sumatriptan 50 mg"},
+            {"subject":"sumatriptan","relation":"TREATS","object":"migraine",
+             "evidence":"invented-relation-evidence"}
+        ]}"""
+
+        val error = assertFailsWith<MapleOutputException> {
+            MapleOutputParser.parse(MapleTask.RELATIONS, raw, SyntheticClinicalNote.text)
+        }
+        assertEquals(
+            "Relation 2 cites evidence that is absent from the source. " +
+                "No output was applied; review the source.",
+            error.message,
+        )
+    }
+
+    @Test
     fun redactionIsDerivedFromExactSourceInsteadOfGeneratedRewrite() {
         val source = "Patient Alex takes aspirin."
         val hallucinated = """{
