@@ -42,14 +42,21 @@ DECISION_RESULT = "openmed/core/schemas/json/decision_result.schema.json"
 CLINICAL_MEASURE = "openmed/core/schemas/json/clinical_measure.schema.json"
 
 
+def _core_version(name: str) -> int:
+    # 5.0 moved the span record to version 2 (typed evidence locators); the
+    # other core records are still at version 1.
+    return CURRENT_SCHEMA_VERSION if name == "span" else 1
+
+
 def test_each_shipped_json_schema_is_valid_and_versioned() -> None:
+    assert CURRENT_SCHEMA_VERSION == 2
     for name in SCHEMA_NAMES:
         schema = load_schema(name)
         validator = validator_for(schema)
         validator.check_schema(schema)
 
-        assert schema["schema_version"] == CURRENT_SCHEMA_VERSION
-        assert schema["properties"]["schema_version"]["const"] == CURRENT_SCHEMA_VERSION
+        assert schema["schema_version"] == _core_version(name)
+        assert schema["properties"]["schema_version"]["const"] == _core_version(name)
 
 
 def test_schema_loader_returns_bundle_and_current_version() -> None:
@@ -297,7 +304,7 @@ def test_core_drift_accepts_semver_versions_without_type_errors() -> None:
 
 
 def test_core_drift_results_keep_integer_versions() -> None:
-    for result in compare_all_schema_drift().values():
-        assert result.schema_version == CURRENT_SCHEMA_VERSION
-        assert result.snapshot_version == CURRENT_SCHEMA_VERSION
+    for name, result in compare_all_schema_drift().items():
+        assert result.schema_version == _core_version(name)
+        assert result.snapshot_version == _core_version(name)
         assert type(result.schema_version) is int

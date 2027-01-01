@@ -34,7 +34,13 @@ from .errors import ConfigurationError, InputError, InternalError
 from .labels import hipaa_class_for, normalize_label, policy_label_for
 from .language_router import DocumentLanguageDecision, LanguageRouter
 from .pii_entity_merger import PII_PATTERNS, PIIPattern
-from .schemas.span import ACTION_KEEP, OpenMedSpan, _resolve_hmac_secret, hmac_text_hash
+from .schemas.span import (
+    ACTION_KEEP,
+    DETECTION_METADATA_KEY,
+    OpenMedSpan,
+    _resolve_hmac_secret,
+    hmac_text_hash,
+)
 from .telemetry import PIPELINE_STAGE_NAMES, PipelineTelemetry, StageTelemetry
 
 # Keep this runtime alias aligned with ``pii.DeidentificationMethod``. Importing
@@ -1746,6 +1752,9 @@ class Pipeline:
             detector = _detector_for_entity(entity, default_detector)
             metadata = dict(getattr(entity, "metadata", None) or {})
             metadata.setdefault("pipeline_stage", stage)
+            detection = _detection_for_entity(entity)
+            if detection:
+                metadata[DETECTION_METADATA_KEY] = detection
             hipaa_class = hipaa_class_for(canonical, lang=context.route.lang)
             spans.append(
                 OpenMedSpan(
@@ -1759,7 +1768,6 @@ class Pipeline:
                     regulatory_tags=(hipaa_class,) if hipaa_class is not None else (),
                     score=float(getattr(entity, "confidence", 0.0) or 0.0),
                     detector=detector,
-                    evidence=_evidence_for_entity(entity),
                     section=_section_for_span(start, end, context.section_metadata),
                     metadata=metadata,
                 )
@@ -1817,7 +1825,6 @@ class Pipeline:
                 metadata = _sanitize_plugin_mapping(span.metadata, surface)
                 metadata.setdefault("pipeline_stage", pipeline_stage)
                 metadata.setdefault("plugin_detector", spec.name)
-                evidence = _sanitize_plugin_mapping(span.evidence, surface)
                 hipaa_class = hipaa_class_for(canonical, lang=context.route.lang)
                 spans.append(
                     replace(
@@ -1834,7 +1841,6 @@ class Pipeline:
                         if hipaa_class is not None
                         else (),
                         detector=detector_provenance(spec),
-                        evidence=evidence,
                         section=span.section
                         or _section_for_span(
                             span.start,
@@ -2387,16 +2393,21 @@ def _detector_for_entity(entity: Any, default_detector: str) -> str:
     return default_detector
 
 
-def _evidence_for_entity(entity: Any) -> Mapping[str, Any]:
+def _detection_for_entity(entity: Any) -> dict[str, Any]:
+    """Return how a detector found ``entity``, for ``metadata["detection"]``.
+
+    These are the safety-sweep rule id, the patterns version and the custom
+    recognizer name that 4.x kept in span ``evidence``.
+    """
     metadata = dict(getattr(entity, "metadata", None) or {})
-    evidence: dict[str, Any] = {}
+    detection: dict[str, Any] = {}
     if "safety_sweep" in metadata:
-        evidence["rule"] = metadata["safety_sweep"]
+        detection["rule"] = metadata["safety_sweep"]
     if "patterns_version" in metadata:
-        evidence["patterns_version"] = metadata["patterns_version"]
+        detection["patterns_version"] = metadata["patterns_version"]
     if "custom_recognizer" in metadata:
-        evidence["custom_recognizer"] = metadata["custom_recognizer"]
-    return evidence
+        detection["custom_recognizer"] = metadata["custom_recognizer"]
+    return detection
 
 
 def _section_for_span(

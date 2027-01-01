@@ -354,6 +354,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `OpenMedSpan.evidence` is a list of `EvidenceRef` locators and
+  `span.schema.json` is at `schema_version` 2. Mapping evidence raises
+  `TypeError` naming the `openmed migrate` rule `span 1 -> 2`, version 1
+  records are refused by `OpenMedSpan.from_dict`, and detector details such as
+  `rule`, `validator` and `threshold` move to `metadata["detection"]`.
+  `read_span_v1` reads stored 4.x spans, the Tauri client accepts locator
+  lists, and `FREE_FORM_EVIDENCE_WARNING_CODE` is removed (#5092).
 - `openmed-mcp` refuses non-local transports. Streamable HTTP and SSE start
   only on `localhost`, `127.0.0.0/8` or `::1`; any other host exits with a
   usage error before binding (or raises `ConfigurationError` from

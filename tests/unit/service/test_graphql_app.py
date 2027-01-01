@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime
 from pathlib import Path
@@ -392,10 +393,14 @@ def _sdl_span_type(sdl: str):
 
 
 def test_every_span_schema_property_is_on_the_sdl_with_its_mapped_type() -> None:
-    from openmed.core.schemas import load_schema
-    from scripts.codegen.span_graphql import camel_case, graphql_type
+    from scripts.codegen.span_graphql import (
+        DEFAULT_SCHEMA_PATH,
+        camel_case,
+        graphql_type,
+    )
 
-    schema = load_schema("span")
+    # Until #5103 the SDL span type is generated from the frozen 4.x schema.
+    schema = json.loads(DEFAULT_SCHEMA_PATH.read_text(encoding="utf-8"))
     for sdl in (
         DEFAULT_OUTPUT_PATH.read_text(encoding="utf-8"),
         render_graphql_schema(),

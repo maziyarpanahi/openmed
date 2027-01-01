@@ -2,14 +2,9 @@
   {
     "id": "E2",
     "surfaces": [
-      "python",
-      "json-schema",
       "web"
     ],
     "symbols": {
-      "openmed/core/schemas/json/span.schema.json": [
-        "evidence"
-      ],
       "js/openmedkit-web/src/types.ts": [
         "evidence"
       ]
@@ -17,6 +12,23 @@
     "replacement": "OpenMedSpan(evidence=[EvidenceRef, ...]) and OpenMedSpan.evidence_refs",
     "status": "deprecated",
     "migration_anchor": "docs/migration/4.2-to-4.3.md#free-form-span-evidence",
+    "since": "4.3",
+    "remove_in": "5.0"
+  },
+  {
+    "id": "E2-span-schema",
+    "surfaces": [
+      "python",
+      "json-schema"
+    ],
+    "symbols": {
+      "openmed/core/schemas/json/span.schema.json": [
+        "evidence"
+      ]
+    },
+    "replacement": "OpenMedSpan(evidence=[EvidenceRef, ...]); detector details under metadata[\"detection\"]",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#typed-span-evidence",
     "since": "4.3",
     "remove_in": "5.0"
   },

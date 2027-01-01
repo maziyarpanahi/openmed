@@ -31,7 +31,7 @@ from openmed.mcp.workflow import (
 
 PHI_NOTE = "Patient Jane Doe called 555-1212 about diabetes."
 SYNTHETIC_CLINICAL_SPAN = {
-    "schema_version": 1,
+    "schema_version": 2,
     "doc_id": "synthetic-note-1302",
     "start": 0,
     "end": 9,
@@ -42,7 +42,7 @@ SYNTHETIC_CLINICAL_SPAN = {
     "regulatory_tags": [],
     "score": 0.95,
     "detector": "synthetic-offline-detector",
-    "evidence": {"synthetic": True},
+    "evidence": [],
     "action": "keep",
     "replacement": None,
     "reversible_id": None,

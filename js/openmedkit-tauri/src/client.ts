@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export const OPENMED_SPAN_SCHEMA_VERSION = 1 as const;
+export const OPENMED_SPAN_SCHEMA_VERSION = 2 as const;
 export const OPENMED_TAURI_MAX_TEXT_CHARS = 1_000_000;
 export const OPENMED_TAURI_MAX_TEXT_BYTES = 4_000_000;
 export const OPENMED_TAURI_MAX_SPANS = 65_536;
@@ -9,7 +9,24 @@ const MAX_DEIDENTIFIED_TEXT_CHARS = 8_000_000;
 const MAX_DEIDENTIFIED_TEXT_BYTES = 32_000_000;
 const MAX_DOC_ID_CHARS = 256;
 const MAX_SHORT_FIELD_CHARS = 128;
+const MAX_SPAN_EVIDENCE = 64;
 const TEXT_HASH_PATTERN = /^hmac-sha256:[0-9a-f]{64}$/;
+const EVIDENCE_DIGEST_PATTERN = /^(?:sha256|hmac-sha256):[0-9a-f]{64}$/;
+const EVIDENCE_TYPE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+const EVIDENCE_SCHEMA_PATTERN = /^[a-z][a-z0-9_.-]{0,127}$/;
+const EVIDENCE_LOCATOR_PATTERN = /^[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}$/;
+const MEDIA_TYPE_PATTERN =
+  /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/;
+const EVIDENCE_REF_KEYS = new Set([
+  "digest",
+  "evidence_schema",
+  "evidence_type",
+  "kind",
+  "locator",
+  "location",
+  "media_type",
+  "schema_version",
+]);
 const TOKEN_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/;
 const CANONICAL_LABEL_PATTERN = /^[A-Z0-9_]{1,128}$/;
 const REASON_PATTERN = /^[a-z0-9_]{1,64}$/;
@@ -50,6 +67,18 @@ export type PolicyLabel =
   | "CLINICAL_CONCEPT";
 export type TextHash = `hmac-sha256:${string}`;
 
+/** Value-free evidence locator: offsets and digests, never text. */
+export interface EvidenceRef {
+  schema_version: 1;
+  kind: "digest" | "text_span";
+  evidence_type: string;
+  digest: `sha256:${string}` | `hmac-sha256:${string}`;
+  media_type?: string;
+  evidence_schema?: string;
+  locator?: string;
+  location?: { start: number; end: number };
+}
+
 export interface OpenMedSpan {
   schema_version: typeof OPENMED_SPAN_SCHEMA_VERSION;
   doc_id: string;
@@ -62,7 +91,7 @@ export interface OpenMedSpan {
   regulatory_tags: string[];
   score: number | null;
   detector: string | null;
-  evidence: Record<string, unknown>;
+  evidence: EvidenceRef[];
   action: SpanAction;
   replacement: string | null;
   reversible_id: string | null;
@@ -368,7 +397,7 @@ function isOpenMedSpan(
         value.score >= 0 &&
         value.score <= 1)) &&
     validNullableString(value.detector, MAX_SHORT_FIELD_CHARS, false) &&
-    isRecord(value.evidence) &&
+    isSpanEvidence(value.evidence) &&
     typeof value.action === "string" &&
     SPAN_ACTIONS.has(value.action as SpanAction) &&
     validNullableString(value.replacement, 4_096, true) &&
@@ -376,6 +405,66 @@ function isOpenMedSpan(
     validNullableString(value.section, 256, false) &&
     isRecord(value.metadata)
   );
+}
+
+function isSpanEvidence(value: unknown): value is EvidenceRef[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_SPAN_EVIDENCE &&
+    value.every(isEvidenceRef)
+  );
+}
+
+function isEvidenceRef(value: unknown): value is EvidenceRef {
+  if (
+    !isRecord(value) ||
+    !Object.keys(value).every((key) => EVIDENCE_REF_KEYS.has(key))
+  ) {
+    return false;
+  }
+  const locationValid =
+    value.kind === "digest"
+      ? !("location" in value)
+      : value.kind === "text_span" && isTextLocation(value.location);
+  return (
+    locationValid &&
+    value.schema_version === 1 &&
+    typeof value.digest === "string" &&
+    EVIDENCE_DIGEST_PATTERN.test(value.digest) &&
+    typeof value.evidence_type === "string" &&
+    EVIDENCE_TYPE_PATTERN.test(value.evidence_type) &&
+    optionalMatch(value.evidence_schema, EVIDENCE_SCHEMA_PATTERN) &&
+    optionalMatch(value.locator, EVIDENCE_LOCATOR_PATTERN) &&
+    (value.media_type === undefined ||
+      (typeof value.media_type === "string" &&
+        value.media_type.length >= 3 &&
+        value.media_type.length <= 127 &&
+        MEDIA_TYPE_PATTERN.test(value.media_type)))
+  );
+}
+
+function isTextLocation(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    Object.keys(value).length === 2 &&
+    Number.isSafeInteger(value.start) &&
+    Number.isSafeInteger(value.end) &&
+    (value.start as number) >= 0 &&
+    (value.end as number) > (value.start as number)
+  );
+}
+
+function optionalMatch(value: unknown, pattern: RegExp): boolean {
+  return (
+    value === undefined || (typeof value === "string" && pattern.test(value))
+  );
+}
+
+function copyEvidenceRef(ref: EvidenceRef): EvidenceRef {
+  return {
+    ...ref,
+    ...(ref.location === undefined ? {} : { location: { ...ref.location } }),
+  };
 }
 
 function copySpan(span: OpenMedSpan): OpenMedSpan {
@@ -391,7 +480,7 @@ function copySpan(span: OpenMedSpan): OpenMedSpan {
     regulatory_tags: [...span.regulatory_tags],
     score: span.score,
     detector: span.detector,
-    evidence: { ...span.evidence },
+    evidence: span.evidence.map(copyEvidenceRef),
     action: span.action,
     replacement: span.replacement,
     reversible_id: span.reversible_id,
