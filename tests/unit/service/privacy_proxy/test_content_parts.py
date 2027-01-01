@@ -514,3 +514,13 @@ def test_messages_rejects_late_media_before_redacting_any_text(
     }
     assert SENTINEL not in response.text
     recorder.assert_untouched()
+
+
+def test_messages_rejects_media_attached_to_system_text(recorder: Recorder) -> None:
+    system = [{"type": "text", "text": "safe", "source": {"data": SENTINEL}}]
+    payload = _request(_user(_text()), system=system, max_tokens=16)
+    with _client(recorder) as client:
+        response = client.post("/v1/messages", json=payload)
+    assert response.status_code == 400
+    assert SENTINEL not in response.text
+    recorder.assert_untouched()

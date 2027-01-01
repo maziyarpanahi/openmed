@@ -22,6 +22,8 @@ from typing import Any
 
 from ..privacy_gateway import sha256_text
 from .app import (
+    _CHAT_CONTENT_PART_TYPES,
+    _MEDIA_CONTENT_PART_KEYS,
     PrivacyProxy,
     PrivacyProxyError,
     PrivacyProxyLimitError,
@@ -45,8 +47,8 @@ _TOOL_FIELDS = ("tools", "tool_choice")
 _TEXT_BLOCK = "text"
 _TOOL_USE_BLOCK = "tool_use"
 _TOOL_RESULT_BLOCK = "tool_result"
-_MESSAGE_TYPES = frozenset({_TEXT_BLOCK, _TOOL_USE_BLOCK, _TOOL_RESULT_BLOCK})
-_RESULT_TYPES = frozenset({_TEXT_BLOCK})
+_MESSAGE_TYPES = _CHAT_CONTENT_PART_TYPES | {_TOOL_USE_BLOCK, _TOOL_RESULT_BLOCK}
+_RESULT_TYPES = _CHAT_CONTENT_PART_TYPES
 # Identifiers that link a tool result to its call; forwarded byte for byte.
 _TOOL_USE_VERBATIM = frozenset({"type", "id", "name"})
 _TOOL_RESULT_VERBATIM = frozenset({"type", "tool_use_id", "is_error"})
@@ -179,6 +181,9 @@ def _validate_content(
         block_type = block["type"]
         if message_index is not None:
             _check_content_part(block, _MESSAGE_TYPES, message_index)
+        elif _MEDIA_CONTENT_PART_KEYS.intersection(block):
+            # System blocks have no message index.
+            raise PrivacyProxyRequestError(reason_code="content_block_unsupported")
         if block_type == _TEXT_BLOCK:
             _validate_text_block(block)
         elif message_index is not None and block_type == _TOOL_USE_BLOCK:

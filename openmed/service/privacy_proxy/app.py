@@ -67,7 +67,11 @@ from .inbound import (
     InboundRestorationError,
     InboundRestorationState,
 )
-from .outbound import UnsupportedContentTypeError, _normalize_content_type
+from .outbound import (
+    _TEXT_CONTENT_TYPES,
+    UnsupportedContentTypeError,
+    _normalize_content_type,
+)
 from .settings import (
     PrivacyProxyLimits,
     privacy_proxy_limits_from_env,
@@ -108,10 +112,9 @@ _DONE = object()
 # Chat-completions content-part types the proxy can redact. Any other part
 # (``image_url``, ``input_audio``, ``file`` or an unrecognized type) carries
 # data the text detector cannot inspect, so the whole request is refused.
-# The outbound filter's ``_TEXT_CONTENT_TYPES`` is not reused because it also
-# admits the Responses API's ``input_text`` and ``output_text`` parts, which
-# chat completions does not define.
-_CHAT_CONTENT_PART_TYPES = frozenset({"text"})
+# Restrict outbound text types to the common chat and Messages subset.
+# Responses-only parts must not become accepted on either route.
+_CHAT_CONTENT_PART_TYPES = _TEXT_CONTENT_TYPES.intersection({"text"})
 _ASSISTANT_CONTENT_PART_TYPES = _CHAT_CONTENT_PART_TYPES | {"refusal"}
 # An accepted part must hold its payload as a string under its own type name
 # (``text`` or ``refusal``) and may not also carry a media payload key.
