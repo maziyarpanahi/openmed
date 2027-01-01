@@ -31,10 +31,9 @@ Upgrade legacy image environments before processing untrusted input; vulnerable
 Pillow is unsupported. The lock also requires Certifi 2026.10.19. No audit
 exception is added.
 
-Pillow tests run on every supported Python version. Beam needs the explicit,
-DirectRunner-tested
-[installation overrides](../integrations/beam.md); pip does not inherit uv
-project overrides. Other runners and image transforms need separate validation.
+Pillow tests run on every supported Python version. The [Beam integration](../integrations/beam.md)
+requires Beam 2.79 or later to support PyArrow 26.0.1. The SDK lock uses the
+patched PyArrow release for CVE-2026-111497. Other runners and image transforms need separate validation.
 Brand checks retain generator-version provenance, master bytes, derivative
 pixels and committed hashes; upgrades do not authorize image drift.
 

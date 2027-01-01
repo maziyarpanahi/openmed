@@ -13,7 +13,7 @@ import type {
 } from "./workflow-client.js";
 
 /** Version of the OpenAPI document this client was rendered from. */
-export const OPENAPI_VERSION = "4.3.0";
+export const OPENAPI_VERSION = "5.0.0";
 
 // Shared enums
 

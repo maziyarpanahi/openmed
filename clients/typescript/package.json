@@ -1,6 +1,6 @@
 {
   "name": "@openmed/rest-client",
-  "version": "4.3.0",
+  "version": "5.0.0",
   "description": "Dependency-light TypeScript client for the OpenMed REST service, generated from its OpenAPI document.",
   "keywords": [
     "openmed",

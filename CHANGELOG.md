@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.0] - 2027-01-01
+
+OpenMed 5.0 adds policy receipts to de-identification, decisions and proxy
+responses. It unifies audit events and removes the aliases deprecated in 4.3.
+Before upgrading, read the [4.x to 5.0 migration guide](docs/migration/4.3-to-5.0.md).
+Run `openmed migrate code PATH` to preview Python changes and
+`openmed migrate records PATH --dry-run` to check stored records.
+The [4.3 LTS line](docs/release/lts-backport-policy.md) remains available
+for deployments that need more time to validate the upgrade.
+
 ### Added
 
 - Derive the DICOM date-shift key from PatientID and a caller-supplied secret
@@ -760,6 +770,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Require PyArrow 26.0.1 or later for CVE-2026-111497 and Apache Beam 2.79
+  or later for compatibility with the patched Arrow release.
 - **Breaking:** reject unsupported media in chat and Messages requests
   before redaction or transport, including media nested in tool results.
   HTTP 400 reports `unsupported_content_part` with a safe type and message

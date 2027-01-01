@@ -7,12 +7,15 @@ infrastructure. This documentation keeps copied snippets and workflows close
 at hand: each section is Markdown-first, searchable, and optimized for quick
 scanning or copy/paste into notebooks.
 
+OpenMed 5.0.0 adds policy receipts and a unified audit chain. Check the
+[4.x to 5.0 migration guide](migration/4.3-to-5.0.md) before upgrading.
+
 OpenMed 4.3.0 is the long-term-support line for regulated deployments. Every
 capability declares its intended use and regulatory tier, evidence packs bind it
 to signed validation evidence that verifies offline, and restricted capabilities
 need an explicit clinician scope on every runtime. See the
 [4.2-to-4.3 migration guide](migration/4.2-to-4.3.md) for the deprecations that
-announce each planned 5.0 change.
+announced the changes in 5.0.
 Low-resource cohort languages remain experimental until their
 independent review and graduation gates pass.
 New-model training and checkpoint publication are optional research, not feature

@@ -75,7 +75,7 @@ export declare const JOURNEY_WORKFLOW_RESOURCE_TYPES: {
 // rest.generated.d.ts
 import { RestClientBase, type EventStream, type RequestOptions } from "./runtime.js";
 import type { WorkflowMutationOptions, WorkflowReadOptions, WorkflowSnapshot } from "./workflow-client.js";
-export declare const OPENAPI_VERSION = "4.3.0";
+export declare const OPENAPI_VERSION = "5.0.0";
 export type AggregationStrategy = "simple" | "first" | "average" | "max";
 export type DeidentificationMethod = "mask" | "remove" | "replace" | "hash" | "shift_dates";
 export type PIILanguage = "am" | "as" | "bn" | "en" | "fr" | "de" | "it" | "es" | "nl" | "hi" | "gu" | "kn" | "ml" | "mr" | "ne" | "or" | "pl" | "pa" | "si" | "ta" | "te" | "ur" | "pt" | "ar" | "fa" | "he" | "ja" | "tr" | "id" | "th" | "ko" | "ro" | "ru" | "sv" | "da" | "no" | "sw" | "zu" | "xh" | "zh" | "uk" | "cs" | "el" | "vi";

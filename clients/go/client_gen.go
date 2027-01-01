@@ -10,7 +10,7 @@ import (
 
 // OpenAPIVersion is the version of the OpenAPI document this client was
 // generated from.
-const OpenAPIVersion = "4.3.0"
+const OpenAPIVersion = "5.0.0"
 
 // AggregationStrategy is a value the service accepts wherever the schemas use this list.
 type AggregationStrategy string
