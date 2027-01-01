@@ -149,6 +149,9 @@ cluster and limits each replica to that budget divided by the replica count:
   positive integer, leaves the last share in force. Limiting does not turn off
   because membership is unknown. `replica_count_failures` counts these reads,
   including the ones before the first valid count.
+- A cluster rate or burst of `0` turns limiting off, as in the in-memory
+  backend. There is nothing to divide then, so requests are admitted without a
+  replica count, even while the provider fails.
 
 The shares do not always add up to the cluster budget:
 

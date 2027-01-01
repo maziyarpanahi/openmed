@@ -1070,15 +1070,45 @@ def test_async_consume_is_refused_before_the_first_valid_count() -> None:
     assert admitted.allowed is True
 
 
-def test_disabled_cluster_budget_needs_no_replica_count() -> None:
+# Either one at zero turns limiting off, even when the other is positive.
+_ZERO_SETTINGS = [(0.0, 40), (40.0, 0), (0.0, 0)]
+
+
+@pytest.mark.parametrize(("requests_per_second", "burst_size"), _ZERO_SETTINGS)
+@pytest.mark.parametrize("fault", _REPLICA_COUNT_FAULTS)
+def test_zero_rate_or_burst_needs_no_replica_count(
+    fault: Any, requests_per_second: float, burst_size: int
+) -> None:
     limiter = _divided(
-        _FakeReplicas(RuntimeError("membership down")),
+        _FakeReplicas(fault),
         _FakeClock(),
-        requests_per_second=0.0,
-        burst_size=0,
+        requests_per_second=requests_per_second,
+        burst_size=burst_size,
     )
 
     # There is no limit to divide, so an unknown count refuses nothing.
+    assert limiter.enabled is False
+    assert limiter.replicas is None
+    assert _admitted(limiter, attempts=50) == 50
+    assert asyncio.run(limiter.consume("client")).allowed is True
+
+
+@pytest.mark.parametrize(("requests_per_second", "burst_size"), _ZERO_SETTINGS)
+@pytest.mark.parametrize("fault", _REPLICA_COUNT_FAULTS)
+def test_zero_rate_or_burst_stays_disabled_after_a_later_fault(
+    fault: Any, requests_per_second: float, burst_size: int
+) -> None:
+    replicas = _FakeReplicas(4)
+    limiter = _divided(
+        replicas,
+        _FakeClock(),
+        requests_per_second=requests_per_second,
+        burst_size=burst_size,
+    )
+    assert _admitted(limiter, attempts=50) == 50
+
+    replicas.count = fault
+
     assert limiter.enabled is False
     assert _admitted(limiter, attempts=50) == 50
 

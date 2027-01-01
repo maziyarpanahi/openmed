@@ -244,6 +244,7 @@ class ReplicaDividedRateLimiter:
     No request is admitted before the first valid count, which must be a
     positive integer. A replica cannot know its share without one, and starting
     from the whole budget would let every replica admit the full cluster rate.
+    A cluster rate or burst of zero turns limiting off and needs no count.
 
     The share is recomputed when the count changes, and buckets are kept across
     the change. After the first valid count, a provider that raises or returns
