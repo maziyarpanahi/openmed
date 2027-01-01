@@ -922,7 +922,7 @@
           "final_output": {},
           "schema_version": {
             "enum": [
-              "openmed.clinical_pipeline.v1"
+              "openmed.clinical_pipeline.v2"
             ],
             "type": "string"
           },
@@ -996,7 +996,7 @@
       },
       "phi_class": "phi_capable",
       "stability": "stable",
-      "version": "1.0.0"
+      "version": "2.0.0"
     },
     {
       "annotations": {
@@ -3346,7 +3346,7 @@
           },
           "schema_version": {
             "enum": [
-              "openmed.export_fhir.v1"
+              "openmed.export_fhir.v2"
             ],
             "type": "string"
           },
@@ -3776,7 +3776,7 @@
       },
       "phi_class": "phi_capable",
       "stability": "stable",
-      "version": "1.0.0"
+      "version": "2.0.0"
     },
     {
       "annotations": {
@@ -4590,7 +4590,7 @@
           },
           "schema_version": {
             "enum": [
-              "openmed.ground.v1"
+              "openmed.ground.v2"
             ],
             "type": "string"
           },
@@ -5019,7 +5019,7 @@
       },
       "phi_class": "phi_capable",
       "stability": "stable",
-      "version": "1.0.0"
+      "version": "2.0.0"
     },
     {
       "annotations": {
@@ -9496,7 +9496,7 @@
           },
           "schema_version": {
             "enum": [
-              "openmed.risk_score.v1"
+              "openmed.risk_score.v2"
             ],
             "type": "string"
           },
@@ -9925,7 +9925,7 @@
       },
       "phi_class": "phi_capable",
       "stability": "stable",
-      "version": "1.0.0"
+      "version": "2.0.0"
     },
     {
       "annotations": {
@@ -11342,37 +11342,37 @@
         },
         {
           "name": "detect",
-          "schema_id": "openmed.clinical_artifact.detect.v1",
+          "schema_id": "openmed.clinical_artifact.detect.v2",
           "source_tool": "openmed_clinical_pipeline"
         },
         {
           "name": "context",
-          "schema_id": "openmed.clinical_artifact.context.v1",
+          "schema_id": "openmed.clinical_artifact.context.v2",
           "source_tool": "openmed_clinical_pipeline"
         },
         {
           "name": "sections",
-          "schema_id": "openmed.clinical_artifact.sections.v1",
+          "schema_id": "openmed.clinical_artifact.sections.v2",
           "source_tool": "openmed_clinical_pipeline"
         },
         {
           "name": "relations",
-          "schema_id": "openmed.clinical_artifact.relations.v1",
+          "schema_id": "openmed.clinical_artifact.relations.v2",
           "source_tool": "openmed_clinical_pipeline"
         },
         {
           "name": "ground",
-          "schema_id": "openmed.ground.v1",
+          "schema_id": "openmed.ground.v2",
           "source_tool": "openmed_ground"
         },
         {
           "name": "export",
-          "schema_id": "openmed.export_fhir.v1",
+          "schema_id": "openmed.export_fhir.v2",
           "source_tool": "openmed_export_fhir"
         },
         {
           "name": "risk",
-          "schema_id": "openmed.risk_score.v1",
+          "schema_id": "openmed.risk_score.v2",
           "source_tool": "openmed_risk_score"
         }
       ],
@@ -11399,7 +11399,7 @@
         "openmed_export_fhir",
         "openmed_risk_score"
       ],
-      "version": "1.0.0"
+      "version": "2.0.0"
     }
   ]
 }

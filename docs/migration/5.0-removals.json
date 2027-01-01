@@ -9,9 +9,9 @@
         "evidence"
       ]
     },
-    "replacement": "OpenMedSpan(evidence=[EvidenceRef, ...]) and OpenMedSpan.evidence_refs",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration/4.2-to-4.3.md#free-form-span-evidence",
+    "replacement": "OpenMedSpan.evidence: EvidenceRef[]; token_count under metadata.detection",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#web-span-evidence",
     "since": "4.3",
     "remove_in": "5.0"
   },

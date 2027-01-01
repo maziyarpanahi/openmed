@@ -13,14 +13,18 @@
     "regulatory_tags": 9,
     "score": 10,
     "detector": 11,
-    "evidence": 12,
     "action": 13,
     "replacement": 14,
     "reversible_id": 15,
     "section": 16,
-    "metadata": 17
+    "metadata": 17,
+    "evidence": 18
   },
-  "reserved": [],
+  "reserved": [
+    {
+      "number": 12
+    }
+  ],
   "explicit_presence": [
     "policy_label"
   ]

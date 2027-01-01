@@ -171,6 +171,7 @@ the owning packages are imported only when one of their migrators runs.
 | `decision_result` | `1.0.0` to `1.1.0`, `1.1.0` to `1.2.0` | yes | `openmed.structured.decision.migrate_decision_result` | yes |
 | `decision_result` | `1.2.0` to `2.0.0` | no | `openmed.structured.decision.migrate_decision_result` | yes |
 | `dp_budget_ledger` | `unversioned` to `openmed.dp_budget_ledger.v1` | no | `openmed.risk.budget_migration.BudgetLedgerSnapshot`, checked with `enforce_budget_migration` | yes |
+| `span` | `1` to `2` | yes | `openmed.core.schemas.span.migrate_span_v1` | yes |
 
 The budget step turns an accountant payload (`compositions`, `policies` and the
 per-spend `ledger`) into the canonical aggregate snapshot. It drops the
@@ -187,6 +188,11 @@ The step therefore adds a `{"status": "not_recorded", "receipt_type":
 
 Integer-versioned review packet mappings carry no distinctive fields, so they
 are not identified automatically; pass `schema_id="clinical_review_packet_mapping"`.
+
+The span step is the `span 1 -> 2` rule: it moves 4.x evidence keys to
+`metadata["detection"]` and turns `evidence` into a list of `EvidenceRef`
+locators that starts with the span's own text locator. Every value is kept,
+so it is lossless; see [Stored spans](../cli/migrate.md#stored-spans).
 
 `openmed.training.private_training_schemas` registers the five stable
 private-training schemas (`federated_round_lifecycle`, `federated_round_schedule`,

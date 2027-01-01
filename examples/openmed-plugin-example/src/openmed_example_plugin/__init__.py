@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from openmed.core.schemas import EvidenceRef
 from openmed.core.schemas.span import OpenMedSpan, hmac_text_hash
 
 SYNTHETIC_PERSON_MARKER = "OPENMED_SYNTHETIC_PERSON"
@@ -40,6 +41,8 @@ class ToyRecognizer:
 
         Returns:
             Canonical PERSON spans with source-relative character offsets.
+            Each span's ``evidence`` is one text locator for its own range;
+            how it was found goes in ``metadata["detection"]``.
         """
 
         del kwargs
@@ -50,16 +53,18 @@ class ToyRecognizer:
             if start < 0:
                 break
             end = start + len(SYNTHETIC_PERSON_MARKER)
+            text_hash = hmac_text_hash(SYNTHETIC_PERSON_MARKER, _HASH_KEY)
             spans.append(
                 OpenMedSpan(
                     doc_id="openmed-example-synthetic",
                     start=start,
                     end=end,
-                    text_hash=hmac_text_hash(SYNTHETIC_PERSON_MARKER, _HASH_KEY),
+                    text_hash=text_hash,
                     entity_type="person",
                     canonical_label="PERSON",
                     score=1.0,
                     detector="plugin:openmed-example-plugin:toy-recognizer",
+                    evidence=[EvidenceRef.for_text_span(text_hash, start, end)],
                     metadata={
                         "fixture_policy": "synthetic_only",
                         "detection": {"source": "synthetic_literal_marker"},

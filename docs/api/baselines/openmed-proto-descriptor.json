@@ -350,6 +350,70 @@
       ]
     },
     {
+      "name": "openmed.service.v1.EvidenceLocation",
+      "fields": [
+        {
+          "name": "start",
+          "number": 1,
+          "type": "int64"
+        },
+        {
+          "name": "end",
+          "number": 2,
+          "type": "int64"
+        }
+      ]
+    },
+    {
+      "name": "openmed.service.v1.EvidenceRef",
+      "fields": [
+        {
+          "name": "schema_version",
+          "number": 1,
+          "type": "int32"
+        },
+        {
+          "name": "kind",
+          "number": 2,
+          "type": "string"
+        },
+        {
+          "name": "evidence_type",
+          "number": 3,
+          "type": "string"
+        },
+        {
+          "name": "digest",
+          "number": 4,
+          "type": "string"
+        },
+        {
+          "name": "media_type",
+          "number": 5,
+          "type": "string",
+          "proto3_optional": true
+        },
+        {
+          "name": "evidence_schema",
+          "number": 6,
+          "type": "string",
+          "proto3_optional": true
+        },
+        {
+          "name": "locator",
+          "number": 7,
+          "type": "string",
+          "proto3_optional": true
+        },
+        {
+          "name": "location",
+          "number": 8,
+          "type": "message",
+          "type_name": "openmed.service.v1.EvidenceLocation"
+        }
+      ]
+    },
+    {
       "name": "openmed.service.v1.ExtractRequest",
       "fields": [
         {
@@ -504,12 +568,6 @@
           "proto3_optional": true
         },
         {
-          "name": "evidence",
-          "number": 12,
-          "type": "message",
-          "type_name": "google.protobuf.Struct"
-        },
-        {
           "name": "action",
           "number": 13,
           "type": "string"
@@ -537,7 +595,20 @@
           "number": 17,
           "type": "message",
           "type_name": "google.protobuf.Struct"
+        },
+        {
+          "name": "evidence",
+          "number": 18,
+          "type": "message",
+          "type_name": "openmed.service.v1.EvidenceRef",
+          "cardinality": "repeated"
         }
+      ],
+      "reserved_numbers": [
+        [
+          12,
+          12
+        ]
       ]
     },
     {

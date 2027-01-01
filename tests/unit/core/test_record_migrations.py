@@ -27,6 +27,7 @@ from openmed.core.record_migrations import (
     diff_field_paths,
     record_digest,
 )
+from openmed.core.schemas.span import CURRENT_SCHEMA_VERSION, SPAN_SCHEMA_VERSION_V1
 
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = "synthetic_visit_note"
@@ -695,6 +696,7 @@ BUILTIN_EDGES = {
     ("decision_result", "1.1.0", "1.2.0"),
     ("decision_result", "1.2.0", "2.0.0"),
     ("dp_budget_ledger", "unversioned", "openmed.dp_budget_ledger.v1"),
+    ("span", "1", "2"),
 }
 EXPECTED_BUILTIN_FIELDS = {
     "clinical_review_packet/1.0.0-to-1.1.0": {
@@ -741,6 +743,20 @@ EXPECTED_BUILTIN_FIELDS = {
         "dropped": ["/compositions", "/ledger", "/policies"],
         "moved": [],
     },
+    # Evidence changes type (object to list), so its keys show as added under
+    # metadata.detection rather than as moves.
+    "span/1-to-2": {
+        "added": [
+            "/metadata/detection/patterns_version",
+            "/metadata/detection/rule",
+            "/metadata/detection/structure_valid",
+            "/metadata/detection/token_count",
+            "/metadata/detection/validator",
+        ],
+        "changed": ["/evidence", "/policy_label", "/schema_version"],
+        "dropped": [],
+        "moved": [],
+    },
 }
 # Values present in the built-in fixtures that must never reach a report.
 BUILTIN_VALUE_CANARIES = (
@@ -752,6 +768,11 @@ BUILTIN_VALUE_CANARIES = (
     "assistive review evidence",
     "NAME",
     "2026-09-21",
+    "synthetic-span-doc",
+    "synthetic-record-id",
+    "synthetic-checksum",
+    "5e5e5e5e",
+    "7a7a7a7a",
 )
 
 
@@ -883,6 +904,7 @@ def test_builtin_chains_reach_the_current_version_of_every_supported_version() -
             ),
         ),
         "dp_budget_ledger": (ledger_version, ("unversioned", ledger_version)),
+        "span": (str(CURRENT_SCHEMA_VERSION), (str(SPAN_SCHEMA_VERSION_V1),)),
     }
 
     assert {schema.schema_id for schema in registry.schemas()} == set(current)

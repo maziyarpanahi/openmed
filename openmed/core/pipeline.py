@@ -34,12 +34,15 @@ from .errors import ConfigurationError, InputError, InternalError
 from .labels import hipaa_class_for, normalize_label, policy_label_for
 from .language_router import DocumentLanguageDecision, LanguageRouter
 from .pii_entity_merger import PII_PATTERNS, PIIPattern
+from .schemas.evidence_ref import EVIDENCE_REF_KIND_TEXT_SPAN, EvidenceRef
 from .schemas.span import (
     ACTION_KEEP,
     DETECTION_METADATA_KEY,
     OpenMedSpan,
     _resolve_hmac_secret,
     hmac_text_hash,
+    relocate_span,
+    span_text_locator,
 )
 from .telemetry import PIPELINE_STAGE_NAMES, PipelineTelemetry, StageTelemetry
 
@@ -1747,6 +1750,7 @@ class Pipeline:
                 continue
             start, end = bounds
             surface = text[start:end]
+            text_hash = hmac_text_hash(surface, self.hmac_secret)
             label = str(getattr(entity, "label", "") or "")
             canonical = normalize_label(label, lang=context.route.lang)
             detector = _detector_for_entity(entity, default_detector)
@@ -1761,13 +1765,14 @@ class Pipeline:
                     doc_id=context.doc_id,
                     start=start,
                     end=end,
-                    text_hash=hmac_text_hash(surface, self.hmac_secret),
+                    text_hash=text_hash,
                     entity_type=label or canonical,
                     canonical_label=canonical,
                     policy_label=policy_label_for(canonical, lang=context.route.lang),
                     regulatory_tags=(hipaa_class,) if hipaa_class is not None else (),
                     score=float(getattr(entity, "confidence", 0.0) or 0.0),
                     detector=detector,
+                    evidence=span_text_locator(start, end, text_hash),
                     section=_section_for_span(start, end, context.section_metadata),
                     metadata=metadata,
                 )
@@ -1821,6 +1826,7 @@ class Pipeline:
                     continue
 
                 surface = text[span.start : span.end]
+                text_hash = hmac_text_hash(surface, self.hmac_secret)
                 canonical = normalize_label(span.canonical_label, context.route.lang)
                 metadata = _sanitize_plugin_mapping(span.metadata, surface)
                 metadata.setdefault("pipeline_stage", pipeline_stage)
@@ -1830,7 +1836,8 @@ class Pipeline:
                     replace(
                         span,
                         doc_id=context.doc_id,
-                        text_hash=hmac_text_hash(surface, self.hmac_secret),
+                        text_hash=text_hash,
+                        evidence=_plugin_span_evidence(span, text_hash),
                         entity_type=span.entity_type or canonical,
                         canonical_label=canonical,
                         policy_label=policy_label_for(
@@ -2393,6 +2400,25 @@ def _detector_for_entity(entity: Any, default_detector: str) -> str:
     return default_detector
 
 
+def _plugin_span_evidence(
+    span: OpenMedSpan,
+    text_hash: str,
+) -> tuple[EvidenceRef, ...]:
+    """Return a detector-plugin span's locators keyed for the pipeline.
+
+    The span's own text locator is rebuilt over ``[start, end)`` with the
+    pipeline ``text_hash``, and added when the plugin left it out. ``digest``
+    references are kept on the plugin-stage span. Other ``text_span`` locators
+    are dropped: their digests use the plugin's key and their offsets cannot
+    follow the remap to original text or streaming window shifts. Emitted
+    spans are rebuilt from the arbitrated entities and carry their own locator.
+    """
+    kept = tuple(
+        ref for ref in span.evidence if ref.kind != EVIDENCE_REF_KIND_TEXT_SPAN
+    )
+    return (*span_text_locator(span.start, span.end, text_hash), *kept)
+
+
 def _detection_for_entity(entity: Any) -> dict[str, Any]:
     """Return how a detector found ``entity``, for ``metadata["detection"]``.
 
@@ -2924,15 +2950,13 @@ def _remap_spans_to_original(
             "normalized_text_hash",
             hmac_text_hash(normalized_surface, hmac_secret),
         )
-        remapped_spans.append(
-            replace(
-                span,
-                start=original_start,
-                end=original_end,
-                text_hash=hmac_text_hash(original_surface, hmac_secret),
-                metadata=metadata,
-            )
+        moved = relocate_span(
+            span,
+            start=original_start,
+            end=original_end,
+            text_hash=hmac_text_hash(original_surface, hmac_secret),
         )
+        remapped_spans.append(replace(moved, metadata=metadata))
     return tuple(remapped_spans)
 
 

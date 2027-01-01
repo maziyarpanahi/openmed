@@ -163,7 +163,7 @@ _LEGACY_URL = "https://legacy-grounder.example.test/v1/complete"
 
 def _external_output(span: dict[str, object]) -> dict[str, object]:
     return {
-        "schema_version": "openmed.ground.v1",
+        "schema_version": "openmed.ground.v2",
         "status": "completed",
         "spans": [span],
         "grounded_concepts": [{"system": "ICD10CM", "code": "SYN-ROUTED-1301"}],

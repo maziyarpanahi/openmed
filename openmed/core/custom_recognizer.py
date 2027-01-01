@@ -12,7 +12,12 @@ from typing import Any
 from ..processing.outputs import EntityPrediction
 from ..processing.text import InputComplexityError, InputError
 from .labels import hipaa_class_for, normalize_label, policy_label_for
-from .schemas.span import OpenMedSpan, _resolve_hmac_secret, hmac_text_hash
+from .schemas.span import (
+    OpenMedSpan,
+    _resolve_hmac_secret,
+    hmac_text_hash,
+    span_text_locator,
+)
 
 CUSTOM_DENY_DETECTOR = "custom:deny"
 DEFAULT_CUSTOM_HASH_SECRET = None
@@ -326,6 +331,7 @@ class CustomRecognizer:
         spans: list[OpenMedSpan] = []
         for match in self.deny_matches(text):
             surface = text[match.start : match.end]
+            text_hash = hmac_text_hash(surface, hmac_secret)
             canonical = normalize_label(match.label, lang=lang)
             hipaa_class = hipaa_class_for(canonical, lang=lang)
             spans.append(
@@ -333,13 +339,14 @@ class CustomRecognizer:
                     doc_id=doc_id,
                     start=match.start,
                     end=match.end,
-                    text_hash=hmac_text_hash(surface, hmac_secret),
+                    text_hash=text_hash,
                     entity_type=match.label,
                     canonical_label=canonical,
                     policy_label=policy_label_for(canonical, lang=lang),
                     regulatory_tags=(hipaa_class,) if hipaa_class is not None else (),
                     score=match.confidence,
                     detector=CUSTOM_DENY_DETECTOR,
+                    evidence=span_text_locator(match.start, match.end, text_hash),
                     metadata=_match_metadata(
                         match,
                         text=text,

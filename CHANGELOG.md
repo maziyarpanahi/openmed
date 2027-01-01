@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `openmed migrate` converts stored 4.x spans with the lossless `span 1 -> 2`
+  rule (`openmed.core.schemas.span.migrate_span_v1`): evidence keys move to
+  `metadata["detection"]`, `evidence` becomes an `EvidenceRef` list led by the
+  span's own text locator, and unknown evidence keys are reported by name and
+  count only. `openmed migrate check` and `openmed migrate records` gain
+  `--write`, which replaces fully losslessly migratable files atomically;
+  both commands stay dry runs by default, and `records` no longer requires
+  `--dry-run` (#5161).
 - Keep privacy-proxy placeholders stable across the turns of a chat: with
   `[conversation_vault]` enabled, requests that send
   `x-openmed-conversation-id` get one placeholder per identifier for the life
@@ -395,6 +403,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- REST, MCP and the web kit carry span evidence as `EvidenceRef` locators. The
+  OpenAPI document gains `OpenMedSpan` and `EvidenceRef` components and
+  documents the `/pii/deidentify/stream` NDJSON events. MCP `detect` spans
+  carry their own text locator; the span-bearing tools move to version `2.0.0`
+  with `.v2` output `schema_version` tokens, and the clinical workflow and its
+  span artifact schema ids follow. The `openmed` npm package types
+  `OpenMedSpan.evidence` as `EvidenceRef[]` at span schema version 2, emits a
+  locator per span, moves `token_count` to `metadata.detection` and exports
+  `spanTextLocator()` (#5104).
+- gRPC and GraphQL carry span evidence as typed `EvidenceRef` locators: the
+  protobuf `OpenMedSpan` gains `repeated EvidenceRef evidence = 18` and
+  reserves the old `Struct` field 12, and the GraphQL span field becomes
+  `evidence: [EvidenceRef!]!`. The API compatibility baselines accept both
+  breaks (#5103).
+- Interop adapter spans (search pipeline components and LangGraph nodes) carry
+  their own EvidenceRef text locator and keep detector `sources` and
+  `threshold` under `metadata["detection"]` (#5102).
+- Builtin detector-plugin spans carry their own EvidenceRef text locator, the
+  pipeline re-keys plugin locators, and mapping evidence raises
+  `SpanEvidenceError`. The plugin conformance kit reports bad span evidence
+  with the stable reason `invalid_span_evidence`; the plugin SDK guide and
+  example plugin use the new shape (#5101).
+- Core pipeline, streaming and custom-recognizer spans carry one EvidenceRef
+  text locator for their own range, keyed by the span `text_hash`, and keep
+  safety-sweep rule and patterns version under `metadata["detection"]`.
+  `relocate_span`, `span_text_locator` and `is_span_text_locator` keep the
+  locator in step when offsets move (#5100).
 - `OpenMedSpan.evidence` is a list of `EvidenceRef` locators and
   `span.schema.json` is at `schema_version` 2. Mapping evidence raises
   `TypeError` naming the `openmed migrate` rule `span 1 -> 2`, version 1

@@ -90,7 +90,8 @@ def test_example_distribution_declares_entry_point_and_permissive_license() -> N
 
     project = config["project"]
     assert project["license"] == "Apache-2.0"
-    assert project["dependencies"] == ["openmed>=2.0.0"]
+    # Typed EvidenceRef span evidence is accepted from 4.3 on.
+    assert project["dependencies"] == ["openmed>=4.3.0"]
     assert project["entry-points"]["openmed.plugins"] == {
         "example": "openmed_example_plugin:plugin_components"
     }

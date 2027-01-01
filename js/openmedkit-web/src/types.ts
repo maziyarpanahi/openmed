@@ -14,9 +14,37 @@ import {
 export { CANONICAL_LABELS, POLICY_LABELS, SPAN_ACTIONS };
 export type { CanonicalLabel, PolicyLabel, SpanAction };
 
-export const OPENMED_SPAN_SCHEMA_VERSION = 1 as const;
+export const OPENMED_SPAN_SCHEMA_VERSION = 2 as const;
+export const OPENMED_EVIDENCE_REF_SCHEMA_VERSION = 1 as const;
 
 export type TextHash = `hmac-sha256:${string}`;
+
+/** `[start, end)` offsets of a `text_span` locator; `end` is greater than `start`. */
+export interface EvidenceLocation {
+  start: number;
+  end: number;
+}
+
+/**
+ * Value-free reference to span evidence (platform contract item E1,
+ * `evidence_ref.schema.json`). It carries offsets and digests, never text.
+ * A span's own locator is a `text_span` whose `digest` is the span's
+ * `text_hash` and whose `location` repeats the span's `start` and `end`.
+ */
+export interface EvidenceRef {
+  schema_version: typeof OPENMED_EVIDENCE_REF_SCHEMA_VERSION;
+  /** `digest` references a whole artifact; `text_span` a range inside one. */
+  kind: "digest" | "text_span";
+  /** Controlled token naming what the evidence is, such as `text`. */
+  evidence_type: string;
+  digest: `sha256:${string}` | `hmac-sha256:${string}`;
+  media_type?: string;
+  evidence_schema?: string;
+  /** Opaque id of the artifact in a local store; never a path or URL. */
+  locator?: string;
+  /** Set only for `text_span`. */
+  location?: EvidenceLocation;
+}
 
 export interface OpenMedSpan {
   schema_version: typeof OPENMED_SPAN_SCHEMA_VERSION;
@@ -30,8 +58,8 @@ export interface OpenMedSpan {
   regulatory_tags: string[];
   score: number | null;
   detector: string | null;
-  /** @deprecated Free-form span evidence is supported through 4.x. See the 4.3 migration guide. */
-  evidence: Record<string, unknown>;
+  /** Source locators; how the detector found the span is in `metadata.detection`. */
+  evidence: EvidenceRef[];
   action: SpanAction;
   replacement: string | null;
   reversible_id: string | null;

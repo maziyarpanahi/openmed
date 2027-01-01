@@ -14,6 +14,7 @@ from openmed.core.schemas.span import (
     ACTION_VALUES,
     DETECTION_METADATA_KEY,
     _resolve_hmac_secret,
+    span_text_locator,
 )
 from openmed.core.surrogate_vault import SurrogateSource, SurrogateVault
 
@@ -43,7 +44,10 @@ def canonical_redaction(
     The public de-identification API returns ``PIIEntity`` records, while
     graph and search pipelines exchange :class:`OpenMedSpan` artifacts. This
     bridge keeps only offsets, hashes, labels, and safe provenance; source
-    surfaces never enter the canonical records.
+    surfaces never enter the canonical records. Each span built from an
+    entity carries one text locator for its own range in ``evidence``; the
+    entity's detector ``sources`` and ``threshold`` are kept under
+    ``metadata["detection"]``.
     """
 
     hash_secret = _resolve_hmac_secret(hash_secret)
@@ -134,16 +138,18 @@ def _entity_to_openmed_span(
         metadata[DETECTION_METADATA_KEY] = detection
 
     score = value(entity, ("confidence", "score"))
+    text_hash = hmac_text_hash(source_text[start:end], hash_secret)
     return OpenMedSpan(
         doc_id=doc_id,
         start=start,
         end=end,
-        text_hash=hmac_text_hash(source_text[start:end], hash_secret),
+        text_hash=text_hash,
         entity_type=raw_label,
         canonical_label=canonical,
         policy_label=policy_label_for(canonical, lang),
         score=float(score) if score is not None else None,
         detector=detector,
+        evidence=span_text_locator(start, end, text_hash),
         action=action,
         replacement=(
             str(replacement)

@@ -7,15 +7,15 @@ import hashlib
 import hmac
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from importlib import resources
 from pathlib import Path
 from typing import Any, Final, Mapping, Sequence
 
-from openmed.core.errors import ConfigurationError, InputError
+from openmed.core.errors import ConfigurationError, InputError, LegacyRootedError
 from openmed.core.labels import CANONICAL_LABELS, policy_label_for
 
-from .evidence_ref import EvidenceRef
+from .evidence_ref import EVIDENCE_REF_KIND_TEXT_SPAN, EvidenceRef
 
 CURRENT_SCHEMA_VERSION = 2
 #: Version of the 4.x span record, whose ``evidence`` was a JSON object. Only
@@ -86,6 +86,8 @@ DETECTION_EVIDENCE_KEYS: Final = (
     "sources",
     "threshold",
 )
+#: ``evidence_type`` of the text locator a span carries for its own range.
+SPAN_TEXT_EVIDENCE_TYPE: Final = "text"
 #: Record-migration schema id of stored spans (the ``span.schema.json`` stem).
 #: ``openmed migrate`` converts version 1 spans to version 2 under it.
 SPAN_MIGRATION_SCHEMA_ID: Final = "span"
@@ -104,6 +106,34 @@ _V1_RECORD_MESSAGE = (
     "Convert stored 4.x spans with the openmed migrate rule "
     f"{SPAN_EVIDENCE_MIGRATION_RULE}."
 )
+
+
+#: ``SpanEvidenceError.reason_code`` for 4.x mapping evidence.
+SPAN_EVIDENCE_MAPPING: Final = "span_evidence_mapping"
+#: ``SpanEvidenceError.reason_code`` for any other non-``EvidenceRef`` value.
+SPAN_EVIDENCE_INVALID: Final = "span_evidence_invalid"
+_INVALID_EVIDENCE_MESSAGE = "OpenMedSpan.evidence must be a list of EvidenceRef"
+
+
+class SpanEvidenceError(TypeError, LegacyRootedError):
+    """``OpenMedSpan.evidence`` is not a list of ``EvidenceRef`` locators.
+
+    A ``TypeError``, so existing ``except TypeError`` handlers keep working.
+    The message never contains span values.
+
+    Attributes:
+        reason_code: :data:`SPAN_EVIDENCE_MAPPING` for 4.x mapping evidence
+            (the message names the ``openmed migrate`` rule) or
+            :data:`SPAN_EVIDENCE_INVALID` for any other value.
+    """
+
+    def __init__(
+        self,
+        message: str = _INVALID_EVIDENCE_MESSAGE,
+        reason_code: str = SPAN_EVIDENCE_INVALID,
+    ) -> None:
+        self.reason_code = reason_code
+        super().__init__(message)
 
 
 @dataclass(frozen=True)
@@ -257,6 +287,115 @@ class OpenMedSpan:
         return cls.from_dict(json.loads(text))
 
 
+def parse_span_evidence(value: Any) -> tuple[EvidenceRef, ...]:
+    """Parse span evidence from its JSON wire form.
+
+    Transports use this to turn a span's ``evidence`` (a list of
+    ``EvidenceRef`` objects or their JSON mappings) into typed records.
+
+    Args:
+        value: The wire ``evidence`` value; ``None`` means no evidence.
+
+    Returns:
+        The validated ``EvidenceRef`` records, in order.
+
+    Raises:
+        SpanEvidenceError: ``value`` is a mapping (the 4.x shape) or not a
+            list.
+        EvidenceRefError: An item is not a valid ``EvidenceRef``.
+    """
+
+    return _evidence_from_wire(value)
+
+
+def span_text_locator(start: int, end: int, text_hash: str) -> tuple[EvidenceRef, ...]:
+    """Return the text locator for a span's own ``[start, end)`` range.
+
+    The locator carries the offsets (Unicode scalar values) and the span's keyed
+    ``text_hash`` as its digest, never the text itself.
+
+    Args:
+        start: Inclusive start offset of the span.
+        end: Exclusive end offset of the span.
+        text_hash: The span's ``hmac-sha256`` text hash.
+
+    Returns:
+        A one-element tuple, or an empty tuple for an empty range, which has no
+        text locator.
+    """
+
+    if end <= start:
+        return ()
+    return (
+        EvidenceRef.for_text_span(
+            text_hash, start, end, evidence_type=SPAN_TEXT_EVIDENCE_TYPE
+        ),
+    )
+
+
+def is_span_text_locator(span: OpenMedSpan, ref: EvidenceRef) -> bool:
+    """Return whether ``ref`` locates ``span``'s own range and text.
+
+    Args:
+        span: The span the locator belongs to.
+        ref: One of the span's evidence locators.
+
+    Returns:
+        ``True`` for a ``text_span`` locator over ``[span.start, span.end)``
+        whose digest is ``span.text_hash``.
+    """
+
+    location = ref.location or {}
+    return (
+        ref.kind == EVIDENCE_REF_KIND_TEXT_SPAN
+        and ref.digest == span.text_hash
+        and location.get("start") == span.start
+        and location.get("end") == span.end
+    )
+
+
+def relocate_span(
+    span: OpenMedSpan,
+    *,
+    start: int,
+    end: int,
+    text_hash: str | None = None,
+) -> OpenMedSpan:
+    """Return ``span`` moved to ``[start, end)`` with its own locator moved along.
+
+    Use this whenever span offsets change, for example when they are mapped
+    from normalized back to original text or shifted by a window offset, so
+    the span's own text locator keeps matching ``start``, ``end`` and
+    ``text_hash``. Other locators are kept unchanged.
+
+    Args:
+        span: The span to move.
+        start: New inclusive start offset.
+        end: New exclusive end offset.
+        text_hash: New text hash, or ``None`` to keep the current one.
+
+    Returns:
+        The moved span.
+    """
+
+    new_hash = span.text_hash if text_hash is None else text_hash
+    evidence: list[EvidenceRef] = []
+    for ref in span.evidence:
+        if not is_span_text_locator(span, ref):
+            evidence.append(ref)
+        elif end > start:
+            evidence.append(
+                EvidenceRef.for_text_span(
+                    new_hash,
+                    start,
+                    end,
+                    evidence_type=ref.evidence_type,
+                    locator=ref.locator,
+                )
+            )
+    return replace(span, start=start, end=end, text_hash=new_hash, evidence=evidence)
+
+
 def read_span_v1(payload: Mapping[str, Any]) -> dict[str, Any]:
     """Read one stored 4.x (schema version 1) span record without upgrading it.
 
@@ -346,6 +485,122 @@ def read_span_v1(payload: Mapping[str, Any]) -> dict[str, Any]:
     if record["policy_label"] is None:
         record["policy_label"] = policy_label_for(record["canonical_label"])
     return json.loads(json.dumps(record, sort_keys=True))
+
+
+_V1_RECORD_FIELDS: Final = frozenset(
+    {
+        "schema_version",
+        "doc_id",
+        "start",
+        "end",
+        "text_hash",
+        "entity_type",
+        "canonical_label",
+        "policy_label",
+        "regulatory_tags",
+        "score",
+        "detector",
+        "evidence",
+        "action",
+        "replacement",
+        "reversible_id",
+        "section",
+        "metadata",
+    }
+)
+
+
+def unknown_span_evidence_keys(payload: Mapping[str, Any]) -> tuple[str, ...]:
+    """Return the 4.x ``evidence`` keys of a span that the span rule does not know.
+
+    The ``openmed migrate`` span rule (:data:`SPAN_EVIDENCE_MIGRATION_RULE`)
+    knows the detector keys in :data:`DETECTION_EVIDENCE_KEYS` and the 4.3
+    ``refs`` list (:data:`EVIDENCE_REFS_KEY`). Any other key is still moved,
+    with its value, to ``metadata["detection"]``; this function names those
+    keys so tools can report them by name and count, never by value.
+
+    Args:
+        payload: A stored span record.
+
+    Returns:
+        The sorted unknown key names, or an empty tuple when ``evidence`` is
+        not a JSON object.
+    """
+
+    evidence = payload.get("evidence") if isinstance(payload, Mapping) else None
+    if not isinstance(evidence, Mapping):
+        return ()
+    known = {*DETECTION_EVIDENCE_KEYS, EVIDENCE_REFS_KEY}
+    return tuple(sorted(str(key) for key in evidence if key not in known))
+
+
+def migrate_span_v1(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Convert one stored 4.x (schema version 1) span record to version 2.
+
+    This is the ``openmed migrate`` span rule
+    (:data:`SPAN_EVIDENCE_MIGRATION_RULE`). The conversion keeps every value:
+
+    * every 4.x ``evidence`` key except ``refs`` moves, with its value, to
+      ``metadata["detection"]`` (:data:`DETECTION_METADATA_KEY`); keys outside
+      :data:`DETECTION_EVIDENCE_KEYS` move too and are named by
+      :func:`unknown_span_evidence_keys`;
+    * ``evidence`` becomes a list that starts with the span's own text locator
+      (:func:`span_text_locator`, none for an empty range), followed by the
+      4.3 ``refs`` entries that differ from it, in their stored order;
+    * ``schema_version`` becomes 2. Other fields are read with the 4.x rules
+      of :func:`read_span_v1`.
+
+    The result is a version 2 record that :meth:`OpenMedSpan.from_dict`
+    accepts. Converting it again is refused, because it is no longer a
+    version 1 span.
+
+    Args:
+        payload: A version 1 span record.
+
+    Returns:
+        A new version 2 span record.
+
+    Raises:
+        ValueError: The record is not a valid version 1 span, has fields the
+            version 1 schema does not define, or ``metadata["detection"]``
+            already holds a different value for a moved key. Messages name
+            the field and never echo a record value.
+        TypeError: ``evidence``, ``metadata`` or ``metadata["detection"]``
+            is not a JSON object, or ``refs`` is not a list.
+        EvidenceRefError: A ``refs`` entry is not a valid ``EvidenceRef``.
+    """
+
+    if isinstance(payload, Mapping) and not set(payload) <= _V1_RECORD_FIELDS:
+        raise ValueError("span record has fields the version 1 schema does not define")
+    record = read_span_v1(payload)
+    evidence = dict(record.pop("evidence"))
+    refs = evidence.pop(EVIDENCE_REFS_KEY, None)
+    metadata = dict(record["metadata"])
+    if evidence:
+        existing = metadata.get(DETECTION_METADATA_KEY, {})
+        if not isinstance(existing, Mapping):
+            raise TypeError(
+                f'metadata["{DETECTION_METADATA_KEY}"] must be a JSON object'
+            )
+        detection = dict(existing)
+        for key, value in evidence.items():
+            if key in detection and detection[key] != value:
+                raise ValueError(
+                    f'metadata["{DETECTION_METADATA_KEY}"] already holds a '
+                    "different value for a moved evidence key"
+                )
+            detection[key] = value
+        metadata[DETECTION_METADATA_KEY] = detection
+    if refs is not None and not isinstance(refs, list):
+        raise TypeError(f"evidence {EVIDENCE_REFS_KEY} must be a list")
+    own = span_text_locator(record["start"], record["end"], record["text_hash"])
+    stored = parse_span_evidence(refs or [])
+    record.update(
+        schema_version=CURRENT_SCHEMA_VERSION,
+        evidence=[*own, *(ref for ref in stored if ref not in own)],
+        metadata=metadata,
+    )
+    return OpenMedSpan.from_dict(record).to_dict()
 
 
 @dataclass(frozen=True)
@@ -786,19 +1041,19 @@ def _evidence_refs(value: Any) -> tuple[EvidenceRef, ...]:
     """Return ``evidence`` as a tuple of ``EvidenceRef`` records.
 
     Raises:
-        TypeError: ``value`` is a mapping (the 4.x shape; the message names
-            the migration rule) or is not a list of ``EvidenceRef``.
+        SpanEvidenceError: ``value`` is a mapping (the 4.x shape; the message
+            names the migration rule) or is not a list of ``EvidenceRef``.
     """
 
     if isinstance(value, Mapping):
-        raise TypeError(_MAPPING_EVIDENCE_MESSAGE)
+        raise SpanEvidenceError(_MAPPING_EVIDENCE_MESSAGE, SPAN_EVIDENCE_MAPPING)
     if isinstance(value, (str, bytes, bytearray)) or not isinstance(
         value, (list, tuple)
     ):
-        raise TypeError("OpenMedSpan.evidence must be a list of EvidenceRef")
+        raise SpanEvidenceError()
     for item in value:
         if not isinstance(item, EvidenceRef):
-            raise TypeError("OpenMedSpan.evidence must be a list of EvidenceRef")
+            raise SpanEvidenceError()
     return tuple(value)
 
 
@@ -808,11 +1063,11 @@ def _evidence_from_wire(value: Any) -> tuple[EvidenceRef, ...]:
     if value is None:
         return ()
     if isinstance(value, Mapping):
-        raise TypeError(_MAPPING_EVIDENCE_MESSAGE)
+        raise SpanEvidenceError(_MAPPING_EVIDENCE_MESSAGE, SPAN_EVIDENCE_MAPPING)
     if isinstance(value, (str, bytes, bytearray)) or not isinstance(
         value, (list, tuple)
     ):
-        raise TypeError("OpenMedSpan.evidence must be a list of EvidenceRef")
+        raise SpanEvidenceError()
     return tuple(
         item if isinstance(item, EvidenceRef) else EvidenceRef.from_dict(item)
         for item in value
@@ -976,11 +1231,15 @@ __all__ = [
     "PACKAGED_SCHEMA_ROOT",
     "PACKAGED_SCHEMA_SUFFIX",
     "SCHEMA_NAMES",
+    "SPAN_EVIDENCE_INVALID",
+    "SPAN_EVIDENCE_MAPPING",
     "SPAN_EVIDENCE_MIGRATION_RULE",
     "SPAN_MIGRATION_SCHEMA_ID",
     "SPAN_SCHEMA_VERSION_V1",
+    "SPAN_TEXT_EVIDENCE_TYPE",
     "OpenMedSpan",
     "SchemaDriftResult",
+    "SpanEvidenceError",
     "build_packaged_schema_snapshot",
     "build_schema_snapshot",
     "compare_all_packaged_schema_drift",
@@ -989,16 +1248,22 @@ __all__ = [
     "compare_schema_drift",
     "current_schema_version",
     "hmac_text_hash",
+    "is_span_text_locator",
     "load_all_schemas",
     "load_packaged_schema",
     "load_packaged_schemas",
     "load_schema",
     "load_schema_bundle",
     "load_schema_snapshot",
+    "migrate_span_v1",
     "read_span_v1",
+    "relocate_span",
     "schema_aliases",
     "packaged_schema_paths",
     "schema_fingerprint",
     "schema_version_bumped",
     "schema_version_of",
+    "parse_span_evidence",
+    "span_text_locator",
+    "unknown_span_evidence_keys",
 ]
