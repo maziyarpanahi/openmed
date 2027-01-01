@@ -34,8 +34,18 @@ def _write_report(
     release_tag: str = "v2.0.0",
     run_date: str = "2026-07-17T12:00:00Z",
     repro_character: str = "a",
+    intervals: dict[str, dict[str, float | bool]] | None = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    intervals = intervals or {}
+    span_metrics = {"f1": f1, "recall": recall}
+    leakage_metrics = {"overall": leakage}
+    if "leakage" in intervals:
+        leakage_metrics["confidence_interval"] = intervals["leakage"]
+    if "recall" in intervals:
+        span_metrics["recall_confidence_interval"] = intervals["recall"]
+    if "f1" in intervals:
+        span_metrics["confidence_interval"] = intervals["f1"]
     BenchmarkReport(
         suite=suite,
         model_name=model_name,
@@ -43,8 +53,8 @@ def _write_report(
         fixture_count=3,
         generated_at=run_date,
         metrics={
-            "exact_span_f1": {"f1": f1, "recall": recall},
-            "leakage": {"overall": leakage},
+            "exact_span_f1": span_metrics,
+            "leakage": leakage_metrics,
         },
         metadata={
             "family": family,
@@ -60,6 +70,82 @@ def _snapshot(directory: Path) -> dict[str, bytes]:
         path.relative_to(directory).as_posix(): path.read_bytes()
         for path in sorted(item for item in directory.rglob("*") if item.is_file())
     }
+
+
+def test_leaderboard_groups_overlapping_leakage_intervals(tmp_path: Path) -> None:
+    reports = tmp_path / "reports"
+    for name, leakage, low, high in [
+        ("model-a", 0.02, 0.01, 0.03),
+        ("model-b", 0.03, 0.02, 0.04),
+        ("model-c", 0.20, 0.18, 0.24),
+    ]:
+        _write_report(
+            reports / f"{name}.json",
+            model_name=name,
+            leakage=leakage,
+            recall=0.8,
+            intervals={
+                "leakage": {"lower": low, "upper": high, "alpha": 0.05},
+                "recall": {"lower": 0.75, "upper": 0.85, "alpha": 0.05},
+            },
+        )
+    _write_report(
+        reports / "model-d.json",
+        model_name="model-d",
+        leakage=0.25,
+        intervals={"f1": {"lower": 0.70, "upper": 0.90}},
+    )
+    artifacts = write_leaderboard(reports, tmp_path / "output")
+    payload = json.loads(artifacts.json_path.read_text(encoding="utf-8"))
+    assert [row["rank"] for row in payload["rows"]] == [1, 1, 3, 4]
+    assert [row["rank"] for row in payload["suites"][0]["families"][0]["rows"]] == [
+        1,
+        1,
+        3,
+        4,
+    ]
+    assert payload["rows"][0]["leakage_interval"] == {
+        "lower": 0.01,
+        "upper": 0.03,
+        "alpha": 0.05,
+    }
+    assert payload["rows"][0]["recall_interval"] == {
+        "lower": 0.75,
+        "upper": 0.85,
+        "alpha": 0.05,
+    }
+    assert payload["rows"][3]["recall_interval"] is None
+
+    html = artifacts.html_path.read_text(encoding="utf-8")
+    assert html.count('<td class="numeric">1</td>') == 2
+    assert "1.0000%–3.0000%" in html
+    assert "75.0000%–85.0000%" in html
+    assert "interval not reported" in html
+
+
+def test_unusable_or_different_confidence_levels_do_not_merge_ranks(
+    tmp_path: Path,
+) -> None:
+    reports = tmp_path / "reports"
+    for i, interval in enumerate(
+        [
+            {"lower": 0.01, "upper": 0.07, "alpha": 0.05},
+            {"lower": 0.01, "upper": 0.07, "alpha": 0.10},
+            {"lower": 0.04, "upper": 0.04, "degenerate": True},
+            {"lower": 0.09, "upper": 0.01},
+        ],
+        start=2,
+    ):
+        _write_report(
+            reports / f"model-{i}.json",
+            model_name=f"model-{i}",
+            leakage=i / 100,
+            intervals={"leakage": interval},
+        )
+    artifacts = write_leaderboard(reports, tmp_path / "output")
+    rows = json.loads(artifacts.json_path.read_text(encoding="utf-8"))["rows"]
+    assert [row["rank"] for row in rows] == [1, 2, 3, 4]
+    assert all(row["leakage_interval"] is None for row in rows[2:])
 
 
 def test_renderer_sorts_leakage_first_then_recall(tmp_path: Path) -> None:
