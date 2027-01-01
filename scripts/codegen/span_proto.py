@@ -39,7 +39,12 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_SCHEMA_PATH = REPO_ROOT / "openmed/core/schemas/json/span.schema.json"
+# 5.0 types span evidence as a list of EvidenceRef locators (span schema
+# version 2, #5092). Until #5103 gives gRPC and GraphQL a typed EvidenceRef,
+# their span type is generated from the frozen 4.x schema and carries
+# evidence in the 4.x wire shape, an object whose refs member lists the
+# locators.
+DEFAULT_SCHEMA_PATH = REPO_ROOT / "openmed/core/schemas/json/span_v1.schema.json"
 DEFAULT_PROTO_PATH = REPO_ROOT / "openmed/service/proto/openmed.proto"
 DEFAULT_FIELD_MAP_PATH = Path(__file__).resolve().with_name("openmed_span_fields.json")
 MESSAGE_NAME = "OpenMedSpan"

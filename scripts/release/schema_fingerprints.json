@@ -3434,6 +3434,48 @@
     "schema_version": "1.0.0"
   },
   "openmed/core/schemas/json/span.schema.json": {
+    "fingerprint": "sha256:b87cb590f9890e67cf1f923b354e58c30d1365d357b78f44b2db70b81598f3f5",
+    "properties": [
+      "action",
+      "canonical_label",
+      "detector",
+      "doc_id",
+      "end",
+      "entity_type",
+      "evidence",
+      "metadata",
+      "policy_label",
+      "regulatory_tags",
+      "replacement",
+      "reversible_id",
+      "schema_version",
+      "score",
+      "section",
+      "start",
+      "text_hash"
+    ],
+    "required": [
+      "action",
+      "canonical_label",
+      "detector",
+      "doc_id",
+      "end",
+      "entity_type",
+      "evidence",
+      "metadata",
+      "policy_label",
+      "regulatory_tags",
+      "replacement",
+      "reversible_id",
+      "schema_version",
+      "score",
+      "section",
+      "start",
+      "text_hash"
+    ],
+    "schema_version": 2
+  },
+  "openmed/core/schemas/json/span_v1.schema.json": {
     "fingerprint": "sha256:8a8dbf4cda1caaba56b90bd8817819fa4b16b08d0ab32c582c51081e36ced5e9",
     "properties": [
       "action",

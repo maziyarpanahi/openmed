@@ -7,20 +7,21 @@ import hashlib
 import hmac
 import json
 import re
-import sys
-import threading
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Final, Mapping, Sequence
 
 from openmed.core.errors import ConfigurationError, InputError
 from openmed.core.labels import CANONICAL_LABELS, policy_label_for
 
-from .evidence_ref import EvidenceRef, EvidenceRefError
+from .evidence_ref import EvidenceRef
 
-CURRENT_SCHEMA_VERSION = 1
+CURRENT_SCHEMA_VERSION = 2
+#: Version of the 4.x span record, whose ``evidence`` was a JSON object. Only
+#: :func:`read_span_v1` (and the ``openmed migrate`` span rule built on it)
+#: accepts it.
+SPAN_SCHEMA_VERSION_V1: Final = 1
 SCHEMA_PACKAGE = "openmed.core.schemas.json"
 PACKAGED_SCHEMA_ROOT = "openmed"
 PACKAGED_SCHEMA_SUFFIX = ".schema.json"
@@ -66,38 +67,60 @@ _SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 _LABEL_VERSION_RE = re.compile(r"^(?P<label>.*?)v(?P<major>0|[1-9]\d*)$")
 _ID_SEMVER_RE = re.compile(r"/((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$")
 
-#: Member of ``OpenMedSpan.evidence`` that holds typed evidence references in
-#: 4.x. In 5.0 the ``evidence`` field itself becomes that list.
+#: Member of a stored 4.x span's ``evidence`` object that held typed evidence
+#: references. In 5.0 the ``evidence`` field itself is that list.
 EVIDENCE_REFS_KEY = "refs"
-#: Stable code of the once-per-process warning for free-form span evidence.
-FREE_FORM_EVIDENCE_WARNING_CODE = "span_evidence_free_form"
-# Frames in these modules build or copy a span on someone else's behalf, so
-# the warning is attributed to the first frame outside them.
-_SPAN_BUILDER_MODULES = frozenset({__name__, "dataclasses"})
-_free_form_evidence_lock = threading.Lock()
-_free_form_evidence_warned = False
-# Set while a span is read back with ``from_dict``/``from_json``: reading a
-# stored 4.x span is not writing free-form evidence.
-_reading_span: ContextVar[bool] = ContextVar("_reading_span", default=False)
+#: ``OpenMedSpan.metadata`` member that holds how a detector found a span.
+DETECTION_METADATA_KEY: Final = "detection"
+#: 4.x ``evidence`` keys that described how a detector found a span. 5.0 keeps
+#: them, with the same values, under ``metadata["detection"]``.
+DETECTION_EVIDENCE_KEYS: Final = (
+    "rule",
+    "patterns_version",
+    "custom_recognizer",
+    "structure_valid",
+    "validator",
+    "sources",
+    "threshold",
+)
+#: Record-migration schema id of stored spans (the ``span.schema.json`` stem).
+#: ``openmed migrate`` converts version 1 spans to version 2 under it.
+SPAN_MIGRATION_SCHEMA_ID: Final = "span"
+#: The ``openmed migrate`` rule that converts stored 4.x span evidence.
+SPAN_EVIDENCE_MIGRATION_RULE: Final = (
+    f"{SPAN_MIGRATION_SCHEMA_ID} {SPAN_SCHEMA_VERSION_V1} -> {CURRENT_SCHEMA_VERSION}"
+)
+_MAPPING_EVIDENCE_MESSAGE = (
+    "OpenMedSpan.evidence must be a list of EvidenceRef; mapping evidence is "
+    "the 4.x span shape. Convert stored spans with the openmed migrate rule "
+    f"{SPAN_EVIDENCE_MIGRATION_RULE} and keep detector details under "
+    f'metadata["{DETECTION_METADATA_KEY}"].'
+)
+_V1_RECORD_MESSAGE = (
+    "OpenMedSpan reads schema_version {expected}; got a version {got} span. "
+    "Convert stored 4.x spans with the openmed migrate rule "
+    f"{SPAN_EVIDENCE_MIGRATION_RULE}."
+)
 
 
 @dataclass(frozen=True)
 class OpenMedSpan:
     """Immutable span contract shared across OpenMed privacy layers.
 
-    ``evidence`` is a JSON object in 4.x. Typed evidence is a list of
-    :class:`~openmed.core.schemas.evidence_ref.EvidenceRef` records: pass them
-    as ``evidence=[ref, ...]`` and read them back with :attr:`evidence_refs`.
-    On the wire they are the ``evidence["refs"]`` array, and in 5.0 the
-    ``evidence`` field itself becomes that list, so ``evidence=[ref, ...]``
-    keeps working.
+    ``evidence`` is a tuple of
+    :class:`~openmed.core.schemas.evidence_ref.EvidenceRef` source locators:
+    value-free pointers, by offsets and digest, to where a span came from. The
+    usual locator is :meth:`EvidenceRef.for_text_span` over the span's own
+    ``[start, end)`` range with its keyed ``text_hash`` digest. A locator never
+    carries surface text.
 
-    Any other ``evidence`` key is free-form evidence, which is deprecated
-    since 4.3 and keeps working through 4.x. The first span built with
-    free-form evidence outside OpenMed's own detectors emits one
-    ``DeprecationWarning`` per process. Reading stored spans with
-    :meth:`from_dict` or :meth:`from_json` never warns. Detector details
-    that are not evidence belong in ``metadata``.
+    How a detector found a span (rule ids, pattern versions, validators,
+    detector sources, thresholds) is not evidence; it lives under
+    ``metadata["detection"]`` (:data:`DETECTION_METADATA_KEY`).
+
+    Schema version 2 removed the 4.x mapping form of ``evidence``. Passing a
+    mapping raises ``TypeError``; stored 4.x spans convert with the
+    ``openmed migrate`` rule :data:`SPAN_EVIDENCE_MIGRATION_RULE`.
     """
 
     doc_id: str
@@ -110,7 +133,7 @@ class OpenMedSpan:
     regulatory_tags: Sequence[str] = field(default_factory=tuple)
     score: float | None = None
     detector: str | None = None
-    evidence: Mapping[str, Any] = field(default_factory=dict)
+    evidence: Sequence[EvidenceRef] = field(default_factory=tuple)
     action: str = ACTION_KEEP
     replacement: str | None = None
     reversible_id: str | None = None
@@ -119,43 +142,25 @@ class OpenMedSpan:
     schema_version: int = CURRENT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
+        # Evidence is checked first so a stored 4.x span names the migration.
+        object.__setattr__(self, "evidence", _evidence_refs(self.evidence))
         if self.schema_version != CURRENT_SCHEMA_VERSION:
+            if self.schema_version == SPAN_SCHEMA_VERSION_V1:
+                raise ValueError(
+                    _V1_RECORD_MESSAGE.format(
+                        expected=CURRENT_SCHEMA_VERSION,
+                        got=SPAN_SCHEMA_VERSION_V1,
+                    )
+                )
             raise ValueError(
                 f"schema_version must be {CURRENT_SCHEMA_VERSION}, "
                 f"got {self.schema_version!r}"
             )
-        if not self.doc_id:
-            raise ValueError("doc_id must be non-empty")
-        if not isinstance(self.start, int) or not isinstance(self.end, int):
-            raise TypeError("start and end must be integers")
-        if self.start < 0 or self.end < self.start:
-            # InputError is still a ValueError with the same message.
-            raise InputError(
-                "start/end must be non-negative offsets with end >= start",
-                details={"start": self.start, "end": self.end},
-            )
-        if not _TEXT_HASH_RE.fullmatch(self.text_hash):
-            raise ValueError("text_hash must be hmac-sha256:<64 lowercase hex chars>")
-        if self.canonical_label not in CANONICAL_LABELS:
-            raise ValueError(
-                f"canonical_label must be in CANONICAL_LABELS: {self.canonical_label!r}"
-            )
-        if not self.entity_type:
-            raise ValueError("entity_type must be non-empty")
-        if self.action not in ACTION_VALUES:
-            raise ValueError(f"action must be one of {ACTION_VALUES!r}")
-        if self.score is not None and not 0.0 <= float(self.score) <= 1.0:
-            raise ValueError("score must be between 0.0 and 1.0")
-
+        _check_span_fields(self)
         object.__setattr__(
             self, "regulatory_tags", tuple(map(str, self.regulatory_tags))
         )
-        evidence = _evidence_mapping(self.evidence)
-        object.__setattr__(self, "evidence", evidence)
         object.__setattr__(self, "metadata", _plain_mapping(self.metadata))
-        if not _free_form_evidence_warned and not _reading_span.get():
-            if not _is_typed_evidence(evidence):
-                _warn_free_form_evidence()
         if self.policy_label is None:
             object.__setattr__(
                 self, "policy_label", policy_label_for(self.canonical_label)
@@ -163,27 +168,26 @@ class OpenMedSpan:
 
     @property
     def evidence_refs(self) -> tuple[EvidenceRef, ...]:
-        """Typed evidence references held in ``evidence["refs"]``.
+        """The evidence locators; the same tuple as :attr:`evidence`.
 
-        Returns:
-            The references in stored order, or an empty tuple when the span
-            has no ``refs`` member. Free-form keys are ignored.
-
-        Raises:
-            EvidenceRefError: ``evidence_refs_invalid`` when ``refs`` is not a
-                list, or the reason code of the first entry that is not an
-                ``EvidenceRef`` object. The error never echoes evidence values.
+        Kept so 4.3 code that read typed references through this property
+        keeps working.
         """
 
-        refs = self.evidence.get(EVIDENCE_REFS_KEY)
-        if refs is None:
-            return ()
-        if not isinstance(refs, list):
-            raise EvidenceRefError("evidence_refs_invalid", EVIDENCE_REFS_KEY)
-        return tuple(EvidenceRef.from_dict(item) for item in refs)
+        return self.evidence  # type: ignore[return-value]
+
+    @property
+    def detection(self) -> dict[str, Any]:
+        """A copy of ``metadata["detection"]``, or an empty dict."""
+
+        value = self.metadata.get(DETECTION_METADATA_KEY)
+        return copy.deepcopy(dict(value)) if isinstance(value, Mapping) else {}
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize this span to a JSON-compatible dictionary."""
+        """Serialize this span to a JSON-compatible dictionary.
+
+        ``evidence`` is a JSON array of ``EvidenceRef`` objects.
+        """
 
         return {
             "schema_version": self.schema_version,
@@ -197,7 +201,7 @@ class OpenMedSpan:
             "regulatory_tags": list(self.regulatory_tags),
             "score": self.score,
             "detector": self.detector,
-            "evidence": copy.deepcopy(dict(self.evidence)),
+            "evidence": [ref.to_dict() for ref in self.evidence],
             "action": self.action,
             "replacement": self.replacement,
             "reversible_id": self.reversible_id,
@@ -212,20 +216,17 @@ class OpenMedSpan:
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> "OpenMedSpan":
-        """Deserialize a span from a JSON-compatible dictionary.
+        """Deserialize a schema version 2 span from a JSON-compatible dictionary.
 
-        Reading a stored span never emits the free-form evidence warning.
+        Raises:
+            TypeError: ``evidence`` is a mapping (a stored 4.x span). The
+                message names the ``openmed migrate`` rule and no span value.
+            ValueError: The record is a version 1 span, or a field is invalid.
+            EvidenceRefError: An ``evidence`` entry is not a valid
+                ``EvidenceRef`` object.
         """
 
         data = dict(payload)
-        token = _reading_span.set(True)
-        try:
-            return cls._from_data(data)
-        finally:
-            _reading_span.reset(token)
-
-    @classmethod
-    def _from_data(cls, data: dict[str, Any]) -> "OpenMedSpan":
         return cls(
             doc_id=str(data["doc_id"]),
             start=int(data["start"]),
@@ -237,7 +238,7 @@ class OpenMedSpan:
             regulatory_tags=tuple(data.get("regulatory_tags") or ()),
             score=data.get("score"),
             detector=data.get("detector"),
-            evidence=data.get("evidence") or {},
+            evidence=_evidence_from_wire(data.get("evidence")),
             action=str(data.get("action") or ACTION_KEEP),
             replacement=data.get("replacement"),
             reversible_id=data.get("reversible_id"),
@@ -251,6 +252,149 @@ class OpenMedSpan:
         """Deserialize a span from JSON text."""
 
         return cls.from_dict(json.loads(text))
+
+
+def read_span_v1(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Read one stored 4.x (schema version 1) span record without upgrading it.
+
+    This is the read-only reader behind the ``openmed migrate`` span rule
+    (:data:`SPAN_EVIDENCE_MIGRATION_RULE`). It checks every field with the 4.x
+    rules, keeps ``evidence`` as the JSON object it was, and never builds an
+    :class:`OpenMedSpan`. Application code reads current spans with
+    :meth:`OpenMedSpan.from_dict`.
+
+    Args:
+        payload: A version 1 span record.
+
+    Returns:
+        A normalized deep copy of the record: every field present,
+        ``policy_label`` filled from the canonical label when it was null.
+
+    Raises:
+        ValueError: The record is not a valid version 1 span. Messages name
+            the field and never echo a record value.
+        TypeError: ``evidence`` or ``metadata`` is not a JSON object.
+    """
+
+    if not isinstance(payload, Mapping):
+        raise TypeError("span record must be a JSON object")
+    data = dict(payload)
+    version = data.get("schema_version", SPAN_SCHEMA_VERSION_V1)
+    if type(version) is not int or version != SPAN_SCHEMA_VERSION_V1:
+        raise ValueError(f"schema_version must be {SPAN_SCHEMA_VERSION_V1}")
+    for name in ("doc_id", "start", "end", "text_hash", "entity_type"):
+        if name not in data:
+            raise ValueError(f"{name} is required")
+    if "canonical_label" not in data:
+        raise ValueError("canonical_label is required")
+    evidence = data.get("evidence")
+    if evidence is None:
+        evidence = {}
+    if not isinstance(evidence, Mapping):
+        raise TypeError("evidence must be a JSON object in a version 1 span")
+    metadata = data.get("metadata")
+    if metadata is None:
+        metadata = {}
+    if not isinstance(metadata, Mapping):
+        raise TypeError("metadata must be a JSON object")
+    record = {
+        "schema_version": SPAN_SCHEMA_VERSION_V1,
+        "doc_id": data["doc_id"],
+        "start": data["start"],
+        "end": data["end"],
+        "text_hash": data["text_hash"],
+        "entity_type": data["entity_type"],
+        "canonical_label": data["canonical_label"],
+        "policy_label": data.get("policy_label"),
+        "regulatory_tags": data.get("regulatory_tags") or [],
+        "score": data.get("score"),
+        "detector": data.get("detector"),
+        "evidence": evidence,
+        "action": data.get("action") or ACTION_KEEP,
+        "replacement": data.get("replacement"),
+        "reversible_id": data.get("reversible_id"),
+        "section": data.get("section"),
+        "metadata": metadata,
+    }
+    if not isinstance(record["doc_id"], str):
+        raise ValueError("doc_id must be a string")
+    for name in ("start", "end"):
+        if type(record[name]) is not int:
+            raise ValueError("start and end must be integers")
+    if not isinstance(record["text_hash"], str):
+        raise ValueError("text_hash must be hmac-sha256:<64 lowercase hex chars>")
+    for name in ("entity_type", "canonical_label", "action"):
+        if not isinstance(record[name], str):
+            raise ValueError(f"{name} must be a string")
+    tags = record["regulatory_tags"]
+    if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+        raise ValueError("regulatory_tags must be a list of strings")
+    score = record["score"]
+    if score is not None and (
+        isinstance(score, bool) or not isinstance(score, (int, float))
+    ):
+        raise ValueError("score must be a number or null")
+    for name in ("policy_label", "detector", "replacement", "reversible_id"):
+        if record[name] is not None and not isinstance(record[name], str):
+            raise ValueError(f"{name} must be a string or null")
+    if record["section"] is not None and not isinstance(record["section"], str):
+        raise ValueError("section must be a string or null")
+    _check_span_fields(_SpanFields(**{k: record[k] for k in _SpanFields.FIELDS}))
+    if record["policy_label"] is None:
+        record["policy_label"] = policy_label_for(record["canonical_label"])
+    return json.loads(json.dumps(record, sort_keys=True))
+
+
+@dataclass(frozen=True)
+class _SpanFields:
+    """The fields :func:`_check_span_fields` validates, for the v1 reader."""
+
+    FIELDS = (
+        "doc_id",
+        "start",
+        "end",
+        "text_hash",
+        "entity_type",
+        "canonical_label",
+        "action",
+        "score",
+    )
+
+    doc_id: str
+    start: int
+    end: int
+    text_hash: str
+    entity_type: str
+    canonical_label: str
+    action: str
+    score: float | None
+
+
+def _check_span_fields(span: Any) -> None:
+    """Apply the field rules shared by version 1 and version 2 spans."""
+
+    if not span.doc_id:
+        raise ValueError("doc_id must be non-empty")
+    if not isinstance(span.start, int) or not isinstance(span.end, int):
+        raise TypeError("start and end must be integers")
+    if span.start < 0 or span.end < span.start:
+        # InputError is still a ValueError with the same message.
+        raise InputError(
+            "start/end must be non-negative offsets with end >= start",
+            details={"start": span.start, "end": span.end},
+        )
+    if not _TEXT_HASH_RE.fullmatch(span.text_hash):
+        raise ValueError("text_hash must be hmac-sha256:<64 lowercase hex chars>")
+    if span.canonical_label not in CANONICAL_LABELS:
+        raise ValueError(
+            f"canonical_label must be in CANONICAL_LABELS: {span.canonical_label!r}"
+        )
+    if not span.entity_type:
+        raise ValueError("entity_type must be non-empty")
+    if span.action not in ACTION_VALUES:
+        raise ValueError(f"action must be one of {ACTION_VALUES!r}")
+    if span.score is not None and not 0.0 <= float(span.score) <= 1.0:
+        raise ValueError("score must be between 0.0 and 1.0")
 
 
 @dataclass(frozen=True)
@@ -306,7 +450,10 @@ def hmac_text_hash(surface: str | bytes, secret: str | bytes) -> str:
 
 
 def current_schema_version() -> int:
-    """Return the current schema version."""
+    """Return the current ``OpenMedSpan`` schema version.
+
+    The other core record schemas declare their own ``schema_version``.
+    """
 
     return CURRENT_SCHEMA_VERSION
 
@@ -358,7 +505,7 @@ def load_all_schemas() -> dict[str, dict[str, Any]]:
 
 
 def load_schema_bundle() -> dict[str, Any]:
-    """Return current schema_version plus parsed bundled schemas."""
+    """Return the current span schema_version plus parsed bundled schemas."""
 
     return {
         "schema_version": current_schema_version(),
@@ -632,78 +779,40 @@ def _plain_mapping(value: Mapping[str, Any]) -> dict[str, Any]:
     return json.loads(json.dumps(dict(value), sort_keys=True))
 
 
-def _evidence_mapping(value: Any) -> dict[str, Any]:
-    """Return the 4.x ``evidence`` object for a mapping or a list of refs."""
+def _evidence_refs(value: Any) -> tuple[EvidenceRef, ...]:
+    """Return ``evidence`` as a tuple of ``EvidenceRef`` records.
+
+    Raises:
+        TypeError: ``value`` is a mapping (the 4.x shape; the message names
+            the migration rule) or is not a list of ``EvidenceRef``.
+    """
 
     if isinstance(value, Mapping):
-        return _plain_mapping(value)
+        raise TypeError(_MAPPING_EVIDENCE_MESSAGE)
     if isinstance(value, (str, bytes, bytearray)) or not isinstance(
         value, (list, tuple)
     ):
-        raise TypeError("evidence must be a mapping or a list of EvidenceRef")
-    refs = []
+        raise TypeError("OpenMedSpan.evidence must be a list of EvidenceRef")
     for item in value:
         if not isinstance(item, EvidenceRef):
-            raise TypeError("evidence must be a mapping or a list of EvidenceRef")
-        refs.append(item.to_dict())
-    return _plain_mapping({EVIDENCE_REFS_KEY: refs}) if refs else {}
+            raise TypeError("OpenMedSpan.evidence must be a list of EvidenceRef")
+    return tuple(value)
 
 
-def _is_typed_evidence(evidence: Mapping[str, Any]) -> bool:
-    """Return whether ``evidence`` holds nothing but valid ``refs`` entries."""
+def _evidence_from_wire(value: Any) -> tuple[EvidenceRef, ...]:
+    """Parse the JSON ``evidence`` array of a version 2 span record."""
 
-    if not evidence:
-        return True
-    if set(evidence) != {EVIDENCE_REFS_KEY}:
-        return False
-    refs = evidence[EVIDENCE_REFS_KEY]
-    if not isinstance(refs, list):
-        return False
-    try:
-        for item in refs:
-            EvidenceRef.from_dict(item)
-    except (EvidenceRefError, TypeError):
-        return False
-    return True
-
-
-def _warn_free_form_evidence() -> None:
-    """Warn once per process for a span built with free-form evidence.
-
-    The warning names the first frame outside this module and ``dataclasses``.
-    OpenMed's own detectors keep their 4.x evidence keys until 5.0 moves them
-    into ``metadata``, so spans they build do not warn and do not use up the
-    single warning a third-party producer should see.
-    """
-
-    global _free_form_evidence_warned
-    frame = sys._getframe(1)
-    depth = 1
-    while frame is not None and frame.f_globals.get("__name__") in (
-        _SPAN_BUILDER_MODULES
+    if value is None:
+        return ()
+    if isinstance(value, Mapping):
+        raise TypeError(_MAPPING_EVIDENCE_MESSAGE)
+    if isinstance(value, (str, bytes, bytearray)) or not isinstance(
+        value, (list, tuple)
     ):
-        frame = frame.f_back
-        depth += 1
-    if frame is None:
-        return
-    producer = str(frame.f_globals.get("__name__") or "")
-    if producer == "openmed" or producer.startswith("openmed."):
-        return
-    with _free_form_evidence_lock:
-        if _free_form_evidence_warned:
-            return
-        _free_form_evidence_warned = True
-    from openmed.utils.deprecation import warn_deprecated
-
-    warn_deprecated(
-        FREE_FORM_EVIDENCE_WARNING_CODE,
-        "4.3",
-        "5.0",
-        replacement=(
-            "OpenMedSpan(evidence=[EvidenceRef, ...]) for evidence and "
-            "OpenMedSpan.metadata for other detector details"
-        ),
-        stacklevel=depth + 1,
+        raise TypeError("OpenMedSpan.evidence must be a list of EvidenceRef")
+    return tuple(
+        item if isinstance(item, EvidenceRef) else EvidenceRef.from_dict(item)
+        for item in value
     )
 
 
@@ -857,11 +966,15 @@ __all__ = [
     "ACTION_FORMAT_PRESERVE",
     "ACTION_VALUES",
     "CURRENT_SCHEMA_VERSION",
+    "DETECTION_EVIDENCE_KEYS",
+    "DETECTION_METADATA_KEY",
     "EVIDENCE_REFS_KEY",
-    "FREE_FORM_EVIDENCE_WARNING_CODE",
     "PACKAGED_SCHEMA_ROOT",
     "PACKAGED_SCHEMA_SUFFIX",
     "SCHEMA_NAMES",
+    "SPAN_EVIDENCE_MIGRATION_RULE",
+    "SPAN_MIGRATION_SCHEMA_ID",
+    "SPAN_SCHEMA_VERSION_V1",
     "OpenMedSpan",
     "SchemaDriftResult",
     "build_packaged_schema_snapshot",
@@ -878,6 +991,7 @@ __all__ = [
     "load_schema",
     "load_schema_bundle",
     "load_schema_snapshot",
+    "read_span_v1",
     "schema_aliases",
     "packaged_schema_paths",
     "schema_fingerprint",

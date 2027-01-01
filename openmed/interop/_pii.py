@@ -10,7 +10,11 @@ from openmed.core.labels import normalize_label, policy_label_for
 from openmed.core.pii import PIIEntity
 from openmed.core.pipeline import DEFAULT_HASH_SECRET
 from openmed.core.schemas import OpenMedSpan, hmac_text_hash
-from openmed.core.schemas.span import ACTION_VALUES, _resolve_hmac_secret
+from openmed.core.schemas.span import (
+    ACTION_VALUES,
+    DETECTION_METADATA_KEY,
+    _resolve_hmac_secret,
+)
 from openmed.core.surrogate_vault import SurrogateSource, SurrogateVault
 
 Merger = Callable[..., list[dict[str, Any]]]
@@ -119,12 +123,15 @@ def _entity_to_openmed_span(
     else:
         sources = tuple(str(source) for source in raw_sources)
     detector = sources[0] if sources else "openmed"
-    evidence: dict[str, Any] = {}
+    detection: dict[str, Any] = {}
     if sources:
-        evidence["sources"] = list(sources)
+        detection["sources"] = list(sources)
     threshold = value(entity, "threshold")
     if threshold is not None:
-        evidence["threshold"] = float(threshold)
+        detection["threshold"] = float(threshold)
+    metadata: dict[str, Any] = {"adapter": "openmed"}
+    if detection:
+        metadata[DETECTION_METADATA_KEY] = detection
 
     score = value(entity, ("confidence", "score"))
     return OpenMedSpan(
@@ -137,7 +144,6 @@ def _entity_to_openmed_span(
         policy_label=policy_label_for(canonical, lang),
         score=float(score) if score is not None else None,
         detector=detector,
-        evidence=evidence,
         action=action,
         replacement=(
             str(replacement)
@@ -149,7 +155,7 @@ def _entity_to_openmed_span(
             if (reversible_id := value(entity, "reversible_id")) is not None
             else None
         ),
-        metadata={"adapter": "openmed"},
+        metadata=metadata,
     )
 
 

@@ -60,8 +60,10 @@ class ToyRecognizer:
                     canonical_label="PERSON",
                     score=1.0,
                     detector="plugin:openmed-example-plugin:toy-recognizer",
-                    evidence={"source": "synthetic_literal_marker"},
-                    metadata={"fixture_policy": "synthetic_only"},
+                    metadata={
+                        "fixture_policy": "synthetic_only",
+                        "detection": {"source": "synthetic_literal_marker"},
+                    },
                 )
             )
             cursor = end

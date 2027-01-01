@@ -46,6 +46,16 @@ CORE_SCHEMAS: tuple[str, ...] = (
     "provenance",
 )
 
+#: Core schemas whose contract types are generated from a frozen copy rather
+#: than from ``<schema>.schema.json``. 5.0 types span evidence as a list of
+#: ``EvidenceRef`` locators (span schema version 2, #5092), but the generated
+#: web, Swift and Android types and the shared examples in
+#: ``tests/fixtures/contracts/core_contract_examples.json`` keep the 4.x span
+#: (``span_v1.schema.json``) until the native kits adopt typed evidence
+#: (#6007, #6008). Drop the entry, regenerate every emitter and update the
+#: shared examples in the same change.
+PINNED_SCHEMA_FILES: Mapping[str, str] = {"span": "span_v1.schema.json"}
+
 #: Prefix removed from schema titles before emitters add their own prefix.
 TITLE_PREFIX = "OpenMed"
 
@@ -188,8 +198,12 @@ class Record:
 
     @property
     def source(self) -> str:
-        """Return ``<file>`` or ``<file> <pointer>`` for documentation."""
-        file_name = schema_file_name(self.schema)
+        """Return ``<file>`` or ``<file> <pointer>`` for documentation.
+
+        The file is the record's canonical ``<schema>.schema.json`` name, also
+        while :data:`PINNED_SCHEMA_FILES` generates it from a frozen copy.
+        """
+        file_name = f"{self.schema}.schema.json"
         return file_name if self.pointer == "#" else f"{file_name} {self.pointer}"
 
 
@@ -212,8 +226,12 @@ class ContractModel:
 
 
 def schema_file_name(schema: str) -> str:
-    """Return the file name of a core schema stem."""
-    return f"{schema}.schema.json"
+    """Return the file the contract types of a core schema stem are read from.
+
+    This is ``<schema>.schema.json`` unless :data:`PINNED_SCHEMA_FILES` pins
+    the stem to a frozen copy.
+    """
+    return PINNED_SCHEMA_FILES.get(schema, f"{schema}.schema.json")
 
 
 def load_contract_model(schema_dir: Path = SCHEMA_DIR) -> ContractModel:

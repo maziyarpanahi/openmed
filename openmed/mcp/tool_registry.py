@@ -1091,6 +1091,13 @@ def _openmed_span_schema() -> JsonSchema:
     for metadata_key in ("$id", "$schema", "schema_version", "title"):
         schema.pop(metadata_key, None)
     schema["properties"]["canonical_label"]["enum"] = sorted(CANONICAL_LABELS)
+    # A nested schema cannot keep root-relative ``#/$defs`` pointers, so the
+    # EvidenceRef definition is inlined into the evidence item schema.
+    definitions = schema.pop("$defs", {})
+    evidence = schema["properties"]["evidence"]
+    items = evidence.get("items")
+    if isinstance(items, Mapping) and "$ref" in items:
+        evidence["items"] = definitions[items["$ref"].rsplit("/", 1)[-1]]
     return schema
 
 
