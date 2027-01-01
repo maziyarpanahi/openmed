@@ -119,11 +119,15 @@ receipt's `key_id` with your own key store before calling
 
 ## REST responses
 
-`POST /pii/deidentify` and `POST /v1/decisions` return a `receipt` member when
-the request opts in with `Prefer: return=receipt` or `include_receipt=true`.
-OpenMed 5.0 makes it the default. See
-[Policy receipts](../migration.md#policy-receipts) for the opt-in, the signing
-key settings and the deprecation headers on responses that do not opt in.
+Every `POST /v1/decisions` response carries a `receipt` member; see
+[fixed-option decision receipts](fixed-option-decisions.md#policy-receipts)
+and the [5.0 migration guide](../migration/4.3-to-5.0.md#decision-receipts).
+
+`POST /pii/deidentify` returns a `receipt` member when the request opts in
+with `Prefer: return=receipt` or `include_receipt=true`. OpenMed 5.0 makes it
+the default. See [Policy receipts](../migration.md#policy-receipts) for the
+opt-in, the signing key settings and the deprecation headers on responses that
+do not opt in.
 
 ## Projections
 
@@ -164,5 +168,6 @@ adding parallel envelopes:
   (#5309, #5310, #5311).
 - De-identification results, the REST de-identification routes and the
   privacy gateway return a `PolicyReceipt` (#5107, #5108, #5110).
+- Fixed-option decision results carry a `decision` receipt (#5109).
 - `OpenMedSpan.evidence` becomes a list of `EvidenceRef` locators, with
   further located kinds (#5261, #5092, #5100).

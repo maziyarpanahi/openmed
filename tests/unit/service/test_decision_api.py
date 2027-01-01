@@ -14,17 +14,23 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 
 from openmed.mcp.server import build_mcp_tool_handlers
-from openmed.mcp.tool_registry import TOOL_REGISTRY, check_tool_registry_compatibility
+from openmed.mcp.tool_registry import (
+    TOOL_REGISTRY,
+    ToolCompatibilityError,
+    check_tool_registry_compatibility,
+)
 from openmed.service.app import create_app
 from openmed.service.client import OpenMedClient
 from openmed.structured.decision import (
     DECISION_ADVISORY,
+    DECISION_RESULT_SCHEMA_VERSION,
     DECISION_SCHEMA_VERSION,
     MAX_INPUT_CHARS,
     DecisionRequest,
     decide,
     decision_request_schema,
     decision_result_schema,
+    unreceipted_decision_result_schema,
 )
 
 pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
@@ -60,6 +66,17 @@ def _payload() -> dict[str, Any]:
     }
 
 
+def _undated(body: dict[str, Any]) -> dict[str, Any]:
+    """Drop the issue time the service adds to an unsigned decision receipt."""
+
+    undated = deepcopy(body)
+    receipt = undated["receipt"]
+    assert receipt["signature"] is None
+    assert receipt["issued_at"] is None or len(receipt["issued_at"]) == 20
+    receipt["issued_at"] = None
+    return undated
+
+
 def test_python_rest_client_and_mcp_return_identical_decisions() -> None:
     payload = _payload()
     expected = decide(DecisionRequest.from_dict(payload)).to_dict()
@@ -70,7 +87,11 @@ def test_python_rest_client_and_mcp_return_identical_decisions() -> None:
         typed_result = OpenMedClient(client=rest_client).decision(payload)
 
     assert response.status_code == 200
-    assert response.json() == typed_result == mcp_result == expected
+    assert response.json()["receipt"]["issued_at"].endswith("Z")
+    assert _undated(response.json()) == _undated(typed_result) == mcp_result
+    assert mcp_result == expected
+    assert expected["schema_version"] == DECISION_RESULT_SCHEMA_VERSION
+    assert expected["receipt"]["labels"]["schema_version"] == "1.0.0"
     assert expected["advisory"] == DECISION_ADVISORY
     assert expected["autonomous_action"] is False
     assert expected["review"]["required"] is True
@@ -103,8 +124,8 @@ def test_openapi_and_mcp_share_the_canonical_decision_contract() -> None:
             0
         ]
     )
-    # The REST document adds only the optional opt-in receipt member (#5263).
-    assert rest_result["properties"].pop("receipt")["type"] == "object"
+    # The 2.0.0 result document requires the receipt on every surface (#5109).
+    assert "receipt" in rest_result["required"]
     mcp_spec = TOOL_REGISTRY.get("openmed_decide")
     mcp_request = deepcopy(request_schema)
     for metadata_key in ("$id", "$schema", "title"):
@@ -160,9 +181,12 @@ def test_question_sets_are_identical_across_python_rest_client_and_mcp() -> None
         )
 
     assert response.status_code == 200
-    assert response.json() == typed_result == mcp_result == expected
-    # Without a declared version, question fields resolve to 1.1.0.
-    assert expected["schema_version"] == "1.1.0"
+    assert _undated(response.json()) == _undated(typed_result) == mcp_result
+    assert mcp_result == expected
+    # Without a declared version, question fields resolve to contract 1.1.0.
+    assert expected["schema_version"] == DECISION_RESULT_SCHEMA_VERSION
+    assert expected["receipt"]["labels"]["schema_version"] == "1.1.0"
+    assert expected["receipt"]["counts"] == {"options": 0, "questions": 3}
     assert [item["question_id"] for item in expected["questions"]] == [
         "priority",
         "flag",
@@ -207,10 +231,11 @@ def test_mcp_transport_validates_and_decides_question_sets() -> None:
     )
 
 
-def test_requests_without_1_1_fields_keep_the_1_0_0_result_on_every_surface() -> None:
+def test_requests_without_1_1_fields_answer_contract_1_0_0_on_every_surface() -> None:
     payload = _payload()
     payload.pop("schema_version")
-    expected = decide(DecisionRequest.from_dict(payload)).to_dict()
+    decided = decide(DecisionRequest.from_dict(payload))
+    expected = decided.to_dict()
     mcp_result = build_mcp_tool_handlers(None)["openmed_decide"](
         mode=payload["mode"],
         input_text=payload["input_text"],
@@ -220,9 +245,12 @@ def test_requests_without_1_1_fields_keep_the_1_0_0_result_on_every_surface() ->
     with TestClient(create_app(), base_url=LOOPBACK_BASE_URL) as client:
         response = client.post("/v1/decisions", json=payload)
 
-    assert response.json() == mcp_result == expected
-    assert expected["schema_version"] == "1.0.0"
-    assert "questions" not in expected
+    assert _undated(response.json()) == mcp_result == expected
+    assert expected["schema_version"] == DECISION_RESULT_SCHEMA_VERSION
+    assert expected["receipt"]["labels"]["schema_version"] == "1.0.0"
+    assert expected["questions"] == []
+    assert decided.schema_version == "1.0.0"
+    assert "questions" not in decided.to_unreceipted_dict()
 
 
 def test_rest_keeps_the_1_0_0_input_bound_unless_raised() -> None:
@@ -254,7 +282,7 @@ def test_rest_rejects_1_0_0_requests_with_1_1_fields_without_echo() -> None:
     assert "Synthetic private wording." not in response.text
 
 
-def test_mcp_decision_tool_is_an_additive_minor_version_of_1_0_0() -> None:
+def test_mcp_decision_tool_input_is_additive_and_output_is_a_new_major() -> None:
     frozen = json.loads(COMPAT_FIXTURE.read_text(encoding="utf-8"))
     current = TOOL_REGISTRY.get("openmed_decide")
     previous_input = deepcopy(frozen["request_schema"])
@@ -266,9 +294,19 @@ def test_mcp_decision_tool_is_an_additive_minor_version_of_1_0_0() -> None:
         input_schema=previous_input,
         output_schema=frozen["result_schema"],
     )
+    last_minor = replace(
+        current,
+        version=DECISION_SCHEMA_VERSION,
+        output_schema=unreceipted_decision_result_schema(),
+    )
 
-    assert current.version == DECISION_SCHEMA_VERSION
+    assert current.version == DECISION_RESULT_SCHEMA_VERSION
     check_tool_registry_compatibility([previous], [current])
+    check_tool_registry_compatibility([last_minor], [current])
+    with pytest.raises(ToolCompatibilityError, match="major version bump"):
+        check_tool_registry_compatibility(
+            [last_minor], [replace(current, version="1.3.0")]
+        )
     assert set(previous_input["properties"]) < set(current.input_schema["properties"])
     assert previous_input["required"] == current.input_schema["required"]
 
@@ -296,11 +334,11 @@ def test_rest_and_mcp_never_silently_drop_media_on_text_only_backend() -> None:
         result = client.post("/v1/decisions", json=payload)
         assert result.status_code == 200
         assert result.json()["state"] == "unsupported"
-        assert result.json()["schema_version"] == "1.2.0"
+        assert result.json()["receipt"]["labels"]["schema_version"] == "1.2.0"
         assert inline["data"] not in result.text
         undeclared = {k: v for k, v in payload.items() if k != "schema_version"}
         resolved = client.post("/v1/decisions", json=undeclared)
-        assert resolved.json()["schema_version"] == "1.2.0"
+        assert resolved.json()["receipt"]["labels"]["schema_version"] == "1.2.0"
         older = client.post(
             "/v1/decisions", json={**payload, "schema_version": "1.1.0"}
         )
@@ -313,3 +351,30 @@ def test_rest_and_mcp_never_silently_drop_media_on_text_only_backend() -> None:
         )
         assert bad.status_code == 400 and "/private/synthetic" not in bad.text
     assert openmed_decide(**payload)["state"] == "unsupported"
+
+
+def test_mcp_signs_decision_receipts_with_a_configured_keyring() -> None:
+    from openmed.core.schemas.policy_receipt import verify_policy_receipt
+    from openmed.service.receipts import receipt_content_digest
+    from openmed.service.signing_keys import SigningKeyring
+
+    secret = b"synthetic-mcp-receipt-key-5109"
+    keyring = SigningKeyring.single(secret, key_id="mcp-decisions")
+    payload = _payload()
+    signed = build_mcp_tool_handlers(None, receipt_signing_keyring=keyring)[
+        "openmed_decide"
+    ](**payload)
+    unsigned = build_mcp_tool_handlers(None)["openmed_decide"](**payload)
+
+    Draft202012Validator(decision_result_schema()).validate(signed)
+    receipt = signed["receipt"]
+    assert verify_policy_receipt(receipt, secret, key_id="mcp-decisions").valid
+    assert receipt["issued_at"].endswith("Z")
+    assert receipt["digests"]["input_text"] == receipt_content_digest(
+        secret, "input_text", payload["input_text"]
+    )
+    assert payload["input_text"] not in json.dumps(receipt)
+    assert {key: value for key, value in signed.items() if key != "receipt"} == {
+        key: value for key, value in unsigned.items() if key != "receipt"
+    }
+    assert unsigned["receipt"]["signature"] is None

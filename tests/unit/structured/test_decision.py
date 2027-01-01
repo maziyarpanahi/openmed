@@ -37,6 +37,7 @@ from openmed.structured.decision import (
     evaluate_decision_calibration,
     load_decision_schema,
     migrate_decision_result,
+    unreceipted_decision_result_schema,
 )
 
 pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
@@ -390,10 +391,16 @@ def test_committed_schemas_match_generators_and_validate_round_trip() -> None:
     assert load_decision_schema("decision_result") == decision_result_schema()
     Draft202012Validator(decision_request_schema()).validate(request.to_dict())
     Draft202012Validator(decision_result_schema()).validate(result.to_dict())
+    Draft202012Validator(unreceipted_decision_result_schema()).validate(
+        result.to_unreceipted_dict()
+    )
+    assert not Draft202012Validator(decision_result_schema()).is_valid(
+        result.to_unreceipted_dict()
+    )
 
 
 def test_same_major_migration_preserves_unknown_fields_without_loss() -> None:
-    payload = decide(_request()).to_dict()
+    payload = decide(_request()).to_unreceipted_dict()
     payload["future_metadata"] = {"synthetic": True}
     migrated = migrate_decision_result(payload, target_version="1.1.0")
 
@@ -408,7 +415,8 @@ def test_1_0_0_compatibility_fixtures_validate_and_decide_exactly_as_before() ->
     frozen_request = Draft202012Validator(frozen["request_schema"])
     frozen_result = Draft202012Validator(frozen["result_schema"])
     current_request = Draft202012Validator(decision_request_schema())
-    current_result = Draft202012Validator(decision_result_schema())
+    current_result = Draft202012Validator(unreceipted_decision_result_schema())
+    receipted = Draft202012Validator(decision_result_schema())
     assert len(frozen["cases"]) >= 10
 
     for case in frozen["cases"]:
@@ -422,10 +430,12 @@ def test_1_0_0_compatibility_fixtures_validate_and_decide_exactly_as_before() ->
             request = DecisionRequest.from_dict(payload)
             assert request.schema_version == "1.0.0"
             assert request.to_dict() == declared
-            result = decide(request).to_dict()
+            decided = decide(request)
+            result = decided.to_unreceipted_dict()
             assert result == case["result"], case["name"]
             frozen_result.validate(result)
             current_result.validate(result)
+            receipted.validate(decided.to_dict())
 
 
 def test_1_1_0_compatibility_fixtures_validate_and_decide_exactly_as_before() -> None:
@@ -433,7 +443,8 @@ def test_1_1_0_compatibility_fixtures_validate_and_decide_exactly_as_before() ->
     frozen_request = Draft202012Validator(frozen["request_schema"])
     frozen_result = Draft202012Validator(frozen["result_schema"])
     current_request = Draft202012Validator(decision_request_schema())
-    current_result = Draft202012Validator(decision_result_schema())
+    current_result = Draft202012Validator(unreceipted_decision_result_schema())
+    receipted = Draft202012Validator(decision_result_schema())
     assert frozen["request_schema"]["$id"].endswith("/1.1.0")
     assert len(frozen["cases"]) >= 8
 
@@ -448,10 +459,12 @@ def test_1_1_0_compatibility_fixtures_validate_and_decide_exactly_as_before() ->
             request = DecisionRequest.from_dict(payload)
             assert request.schema_version == "1.1.0", case["name"]
             assert request.to_dict() == declared
-            result = decide(request).to_dict()
+            decided = decide(request)
+            result = decided.to_unreceipted_dict()
             assert result == case["result"], case["name"]
             frozen_result.validate(result)
             current_result.validate(result)
+            receipted.validate(decided.to_dict())
 
 
 def test_undeclared_requests_resolve_to_the_lowest_carrying_version() -> None:
@@ -517,7 +530,10 @@ def test_media_requests_resolve_to_1_2_0_and_keep_question_fields() -> None:
 
     assert request.schema_version == "1.2.0"
     assert request.contract_version == "1.2.0"
-    assert decide(request).to_dict()["schema_version"] == "1.2.0"
+    result = decide(request)
+    assert result.to_unreceipted_dict()["schema_version"] == "1.2.0"
+    assert result.to_dict()["schema_version"] == "2.0.0"
+    assert result.receipt.labels["schema_version"] == "1.2.0"
 
 
 def test_1_0_0_requests_cannot_use_1_1_fields() -> None:
@@ -648,7 +664,7 @@ def test_migration_moves_1_1_fields_through_1_0_0_without_loss() -> None:
             options=(),
             levels=("Low", "Medium", "High"),
         )
-    ).to_dict()
+    ).to_unreceipted_dict()
 
     downgraded = migrate_decision_result(levelled, target_version="1.0.0")
     Draft202012Validator(frozen["result_schema"]).validate(downgraded)
@@ -662,7 +678,7 @@ def test_migration_moves_1_1_fields_through_1_0_0_without_loss() -> None:
     assert lifted["schema_version"] == "1.2.0"
     assert lifted["questions"] == lifted["level_scores"] == []
     assert lifted["expected_level"] is None
-    Draft202012Validator(decision_result_schema()).validate(lifted)
+    Draft202012Validator(unreceipted_decision_result_schema()).validate(lifted)
     assert migrate_decision_result(lifted, target_version="1.0.0") == legacy
     relabelled = migrate_decision_result(lifted, target_version="1.1.0")
     assert relabelled == {**lifted, "schema_version": "1.1.0"}
@@ -680,7 +696,7 @@ def test_migration_moves_1_1_fields_through_1_0_0_without_loss() -> None:
                 }
             ],
         }
-    ).to_dict()
+    ).to_unreceipted_dict()
     with pytest.raises(DecisionError, match="1.1.0"):
         migrate_decision_result(question_set, target_version="1.0.0")
 

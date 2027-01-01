@@ -345,9 +345,12 @@ export interface FixedOptionDecisionResult {
   review: { required: true; reasons: string[] };
   advisory: string;
   autonomous_action: false;
-  schema_version: DecisionSchemaVersion;
+  /** Result document version: `2.0.0` from a 5.0 service. */
+  schema_version: DecisionSchemaVersion | "2.0.0";
   compatibility_policy: "same_major";
   extensions: JsonObject;
+  /** Value-free policy receipt; every 5.0 service response carries one. */
+  receipt?: JsonObject;
 }
 
 /** One question of an OpenAI-compatible Decisions body.
@@ -428,6 +431,8 @@ export interface OpenAIDecisionsResponse {
   model: string;
   answers: OpenAIDecisionsAnswer[];
   openmed?: OpenAIDecisionsReview;
+  /** Value-free policy receipt; every 5.0 service response carries one. */
+  receipt?: JsonObject;
 }
 
 /** @deprecated Since 4.3. Migrate to the OpenAPI-generated client for 5.0. */

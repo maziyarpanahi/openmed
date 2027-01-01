@@ -226,7 +226,7 @@ canonical JSON Schemas are `openai_decisions_request_schema()` and
 `openmed.structured.decision_interop`, committed as
 `decision_openai_request.schema.json` and
 `decision_openai_response.schema.json`. The OpenAPI request body lists both
-shapes under `oneOf`. The shared exchanges in
+shapes under `oneOf`, and both response shapes require `receipt`. The shared exchanges in
 `tests/fixtures/service/decision-negotiation-v1.json` are replayed by the live
 service and by the Python, TypeScript and Go clients.
 
@@ -599,10 +599,48 @@ and restricted clinical datasets are not bundled. Calibration reports use
 synthetic or operator-provided fixtures and emit aggregate metrics and digests
 without retaining source text.
 
+## Policy receipts
+
+Every decision result carries a value-free
+[policy receipt](policy-receipts.md#policyreceipt) with `receipt_type`
+`decision`. It binds the decision to what produced it and holds no input text,
+options, scores or rationale:
+
+| Receipt member | Content |
+| --- | --- |
+| `decision` | The result `state`. |
+| `reason_codes` | The result `code` and the review reasons. |
+| `policy` | The access-policy namespace and version, and a digest of the access policy `decide()` applied. |
+| `labels` | `mode`, the request contract `schema_version`, `backend_kind`, `backend_id`, `calibration_id` and `calibration_version`. |
+| `digests` | `backend` (canonical backend identity), `calibration_profile`, `license` (the backend's `license_sha256`, when declared) and, on signed service receipts, a keyed `input_text` digest. |
+| `flags` | `access_allowed`, `autonomous_action` and `review_required`. |
+| `counts` | `options`, and `questions` for question sets. |
+
+`DecisionResult.to_dict()` renders result document schema `2.0.0`: the 1.2.0
+members plus the required `receipt`. `decide()` builds an unsigned receipt
+with no `issued_at`, so equal requests give equal results.
+`POST /v1/decisions` adds `issued_at` and, when the service has a receipt
+signing key (`OPENMED_SERVICE_RECEIPT_SIGNING_SECRET` or a keyring file), a
+keyed `input_text` digest and an HMAC-SHA256 signature. The OpenAI-compatible
+shape carries the receipt as a top-level `receipt` member. The MCP
+`openmed_decide` tool returns the 2.0.0 document and signs it when
+`create_mcp_server(receipt_signing_keyring=...)` is given a keyring. Verify a
+signed receipt offline with `verify_policy_receipt(receipt, key)`.
+
+`decision_policy_receipt(result)` builds the receipt for a `DecisionResult`
+or a stored rendering, and `DecisionResult.with_receipt(receipt)` attaches a
+signed one. See the [5.0 migration guide](../migration/4.3-to-5.0.md#decision-receipts)
+for the change from 4.3.
+
 ## Compatibility
 
-The current request and result schema version is `1.2.0` with `same_major`
-compatibility. `1.1.0` added the question fields above. `1.2.0` adds the
+The current request schema version is `1.2.0` with `same_major`
+compatibility. The result document is `2.0.0`, the receipted form of the
+`1.2.0` result (see [policy receipts](#policy-receipts));
+`DecisionResult.to_unreceipted_dict()` and
+`unreceipted_decision_result_schema()` keep the `1.x` result, which the native
+kits produce and the OpenAI-compatible `openmed` member carries.
+`DecisionResult.schema_version` names the request contract version. `1.1.0` added the question fields above. `1.2.0` adds the
 optional `media` field and widens backend license provenance to a bounded
 license expression plus an optional `license_sha256`; that provenance
 describes the backend, so the `1.2.0` documents allow it in results of any
