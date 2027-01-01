@@ -80,6 +80,38 @@ Keep this loopback bind for local use. Before exposing the service on a network,
 configure [authentication](serving/authentication.md), TLS at the ingress or
 reverse proxy, and an exact trusted-host allowlist.
 
+### Service settings
+
+The service loads every setting once, at startup, through
+`openmed.service.settings.ServiceSettings`. It reads the environment, an
+optional JSON settings file named by `OPENMED_SERVICE_SETTINGS_FILE` (the
+environment overrides it, and it must not hold secrets) and the mounted secret
+files named by `*_FILE` settings. Every setting is checked against the
+[environment variable reference](configuration/environment-variables.md):
+an unknown `OPENMED_SERVICE_*` name, a value outside its declared type or
+bounds, two settings that conflict, or an unusable secret file stops startup
+with `ServiceSettingsError`. The error lists setting names and reason codes,
+and suggests the closest declared name for a typo; it never repeats a value or
+a path.
+
+Run `openmed config service-check` to see the same findings without starting
+the service. It never opens configured files. In Python, load the settings
+once and pass them to the app:
+
+```python
+from openmed.service.app import create_app
+from openmed.service.settings import ServiceSettings
+
+settings = ServiceSettings.load()
+app = create_app(settings=settings)
+```
+
+Sections follow the module that owns each setting, so
+`OPENMED_SERVICE_BATCH_MAX_SIZE` is `settings.runtime.batch_max_size` and
+`OPENMED_SERVICE_AUTH_ENABLED` is `settings.auth.enabled`.
+`settings.to_safe_dict()` omits secrets and file paths and keeps only the
+origin of URL settings, so it is safe to log.
+
 ## Experimental multimodal preflight
 
 The single-asset `POST /experimental/multimodal/preflight` route is absent from

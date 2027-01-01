@@ -59,9 +59,9 @@ Library settings that map onto OpenMedConfig fields declared in config.schema.js
 
 ## Service
 
-REST, gRPC and GraphQL service settings read under openmed/service/.
+REST, gRPC and GraphQL service settings, loaded and validated together by openmed.service.settings.ServiceSettings.
 
-150 settings.
+151 settings.
 
 | Variable | Description | Type | Default | Bounds | Secret | Module |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -200,6 +200,7 @@ REST, gRPC and GraphQL service settings read under openmed/service/.
 | `OPENMED_SERVICE_RETRY_MAX_ATTEMPTS` | Attempts per model call, including the first. | integer | `3` | minimum 1 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_SECURITY_PROFILE` | Service security profile. Default: unset follows `OPENMED_PROFILE`: dev, test and fast select dev; anything else selects prod. | string | `prod` | one of `dev`, `prod` | no | `openmed.service.security_profile` |
 | `OPENMED_SERVICE_SERVED_MODELS` | Comma-separated model identifiers network requests may select. Default: unset serves the built-in default models plus the preloaded ones. | list (comma-separated) | unset | - | no | `openmed.service.runtime` |
+| `OPENMED_SERVICE_SETTINGS_FILE` | JSON file mapping service setting names to values; environment variables override it and it must not hold secrets. Default: unset reads settings from the environment and secret files only. | string (path) | unset | - | no | `openmed.service.settings` |
 | `OPENMED_SERVICE_SHADOW_MODEL` | Served candidate model that sampled de-identification requests also run against in memory for local shadow evaluation. Default: unset disables shadow evaluation. | string | unset | - | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_SHADOW_SAMPLE_RATE` | Fraction of successful de-identification requests that also run against the shadow model; 0 disables sampling. | number | `0.0` | minimum 0; maximum 1 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_SHUTDOWN_DRAIN_SECONDS` | Seconds accepted work may finish during graceful shutdown. | number | `30.0` | minimum 0 | no | `openmed.service.runtime` |

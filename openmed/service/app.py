@@ -273,6 +273,7 @@ from .security_profile import (
     evaluate_service_security_profile,
     log_security_profile_report,
 )
+from .settings import ServiceSettings
 from .signing_keys import SigningKey, SigningKeyError, SigningKeyResolver
 from .smart_backend import (
     SMARTBackendConfig,
@@ -1636,6 +1637,7 @@ def _security_profile_invalid_response(
 
 def create_app(
     *,
+    settings: Optional[ServiceSettings] = None,
     max_request_body_bytes: Optional[int] = None,
     experimental_multimodal_preflight: Optional[bool] = None,
     workflow_service: Optional[WorkflowGovernanceService] = None,
@@ -1648,6 +1650,9 @@ def create_app(
     """Create the REST app, optionally enabling single-asset preflight.
 
     Args:
+        settings: Validated service settings. When omitted, load them once
+            with :meth:`ServiceSettings.load`, which reads the environment,
+            the optional settings file and mounted secret files.
         max_request_body_bytes: Override the route-specific body ceiling.
         experimental_multimodal_preflight: Explicit experimental opt-in. When
             omitted, read OPENMED_SERVICE_EXPERIMENTAL_MULTIMODAL_PREFLIGHT;
@@ -1670,7 +1675,15 @@ def create_app(
 
     Returns:
         Configured application, without starting its lifespan or an effect executor.
+
+    Raises:
+        ServiceSettingsError: If a service setting is unknown, invalid or in
+            conflict with another one. The error names settings and reason
+            codes only.
     """
+
+    if settings is None:
+        settings = ServiceSettings.load()
 
     if experimental_multimodal_preflight is None:
         flag = os.getenv(_MULTIMODAL_PREFLIGHT_ENV, "0").strip().lower()
@@ -1682,14 +1695,6 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI):
-        import logging
-
-        from openmed.core.settings_registry import service_setting_findings
-
-        for finding in service_setting_findings(os.environ):
-            logging.getLogger(__name__).warning(
-                "Service setting %s: %s", finding["name"], finding["code"]
-            )
         validate_route_policies(fastapi_app)
         validate_egress_configuration()
         runtime = ServiceRuntime.from_env(
@@ -1759,6 +1764,7 @@ def create_app(
         docs_url=api_docs.docs_url,
         redoc_url=api_docs.redoc_url,
     )
+    app.state.settings = settings
     security_config = parse_service_security_config()
     app.state.security = security_config
     app.state.job_payload_key_provider = job_payload_key_provider

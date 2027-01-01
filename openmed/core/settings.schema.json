@@ -164,7 +164,7 @@
     },
     "service": {
       "title": "Service",
-      "description": "REST, gRPC and GraphQL service settings read under openmed/service/.",
+      "description": "REST, gRPC and GraphQL service settings, loaded and validated together by openmed.service.settings.ServiceSettings.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1274,6 +1274,15 @@
           "x-default-note": "unset serves the built-in default models plus the preloaded ones.",
           "x-secret": false,
           "x-module": "openmed.service.runtime"
+        },
+        "OPENMED_SERVICE_SETTINGS_FILE": {
+          "description": "JSON file mapping service setting names to values; environment variables override it and it must not hold secrets.",
+          "type": ["string", "null"],
+          "default": null,
+          "x-env-format": "path",
+          "x-default-note": "unset reads settings from the environment and secret files only.",
+          "x-secret": false,
+          "x-module": "openmed.service.settings"
         },
         "OPENMED_SERVICE_SHADOW_MODEL": {
           "description": "Served candidate model that sampled de-identification requests also run against in memory for local shadow evaluation.",
