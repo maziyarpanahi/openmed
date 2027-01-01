@@ -11,6 +11,10 @@ from pathlib import Path
 
 LEDGER = Path("docs/migration/5.0-removals.json")
 REMOVAL_RELEASE = "5.0"
+# ``removed`` marks an entry whose symbols 5.0 deleted. Its sources may be gone,
+# so only its fields and migration anchor are checked here; the release gate
+# owns proving that nothing it lists still ships.
+STATUSES = frozenset({"planned", "deprecated", "removed"})
 
 
 def _python_markers(path: Path) -> set[str]:
@@ -184,7 +188,7 @@ def validate(root: Path) -> list[str]:
             issues.append("missing ledger fields")
             continue
         key = row["id"]
-        if key in ids or row["status"] not in {"planned", "deprecated"}:
+        if key in ids or row["status"] not in STATUSES:
             issues.append(f"{key}: duplicate id or invalid status")
         ids.add(key)
         if "since" in row and not (
@@ -200,6 +204,12 @@ def validate(root: Path) -> list[str]:
             issues.append(f"{key}: invalid symbols")
             continue
         for filename, symbols in row["symbols"].items():
+            if row["status"] == "removed":
+                if not isinstance(symbols, list) or not symbols:
+                    issues.append(f"{key}: invalid source or symbols")
+                    continue
+                listed.update((filename, symbol) for symbol in symbols)
+                continue
             path = (root / filename).resolve()
             if (
                 not path.is_relative_to(root)
