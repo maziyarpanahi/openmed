@@ -214,6 +214,38 @@ _TOKEN_PATTERNS: tuple[_TokenPattern, ...] = (
         API_KEY,
         80,
     ),
+    # GitLab personal, project and group access tokens. Routable tokens add a
+    # dot-separated length and checksum.
+    # https://docs.gitlab.com/security/tokens/
+    _token_pattern(
+        r"(?<![A-Za-z0-9_])glpat-[A-Za-z0-9_-]{20,300}"
+        r"(?:\.[0-9a-z]{2}\.[0-9a-z]{9}|\.[0-9a-z]{9})?(?![A-Za-z0-9_])",
+        ACCESS_TOKEN,
+        80,
+    ),
+    # DigitalOcean personal access tokens: 64 hexadecimal characters.
+    # https://docs.digitalocean.com/reference/api/create-personal-access-token/
+    _token_pattern(
+        r"(?<![A-Za-z0-9_])dop_v1_[a-f0-9]{64}(?![A-Za-z0-9_])",
+        ACCESS_TOKEN,
+        80,
+    ),
+    # SendGrid API keys: 69 characters in three dot-separated parts.
+    # https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys
+    _token_pattern(
+        r"(?<![A-Za-z0-9_])SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])",
+        API_KEY,
+        82,
+    ),
+    # Slack incoming webhooks. The path is the credential, so the span covers
+    # the whole URL.
+    # https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks
+    _token_pattern(
+        r"(?<![A-Za-z0-9_])https://hooks\.slack\.com/services/"
+        r"T[A-Z0-9]{8,12}/B[A-Z0-9]{8,12}/[A-Za-z0-9]{24}(?![A-Za-z0-9_])",
+        ACCESS_TOKEN,
+        82,
+    ),
 )
 
 _PRIVATE_KEY_BOUNDARY_PATTERN = re.compile(

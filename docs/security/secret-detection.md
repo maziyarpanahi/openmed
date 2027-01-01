@@ -33,8 +33,9 @@ string passed to the scan.
 ## Covered high-confidence shapes
 
 - `authorization`, `proxy-authorization`, and common API/auth headers;
-- JWT-like values and recognizable GitHub, Slack, Hugging Face, npm, PyPI,
-  Google, Stripe, and cloud access-key prefixes;
+- JWT-like values and recognizable GitHub, GitLab, Slack, Hugging Face, npm,
+  PyPI, Google, Stripe, SendGrid, DigitalOcean, and cloud access-key shapes;
+- Slack incoming-webhook URLs, covered in full because the path is the secret;
 - PEM and PGP private-key blocks; an unmatched `BEGIN` marker fails closed by
   covering the remaining input so truncated key material is not left exposed;
 - parameterized AWS Signature Version 4, Digest, and Signature authorization

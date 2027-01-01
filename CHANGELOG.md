@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Detect GitLab, SendGrid and DigitalOcean tokens and Slack incoming-webhook
+  URLs in the local secret detector (#6096).
+
 ### Fixed
 
 - Detect secret query parameter values in URLs without including adjacent
