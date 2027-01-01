@@ -977,7 +977,9 @@ def test_builtin_registrations_do_not_import_the_owning_packages() -> None:
         "import sys\n"
         "from openmed.core.record_migrations import default_registry\n"
         "registry = default_registry()\n"
-        "assert len(registry.edges()) == 6\n"
+        "assert len(registry.edges()) == 7\n"
+        "assert any(e.schema_id == 'span' and e.from_version == '1' "
+        "and e.to_version == '2' for e in registry.edges())\n"
         "owners = ('openmed.clinical', 'openmed.structured', 'openmed.risk')\n"
         "print(sorted(name for name in sys.modules if name.startswith(owners)))\n"
     )

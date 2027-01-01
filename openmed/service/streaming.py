@@ -627,7 +627,7 @@ async def _iterate_deidentify_ndjson(
             completed=completed and failure_code is None,
             failure_code=failure_code,
             chunks=chunk_index,
-            method="shift_dates" if payload.shift_dates else payload.method,
+            method=payload.method,
             policy=policy_profile,
             language=payload.lang,
             model_name=payload.model_name,

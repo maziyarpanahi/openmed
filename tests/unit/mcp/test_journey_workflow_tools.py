@@ -202,8 +202,18 @@ def test_generated_clients_are_exactly_current() -> None:
         render_typescript_journey_client()
     )
     typescript_index = TYPESCRIPT_INDEX.read_text(encoding="utf-8")
+    # The 4.3 convenience methods were retired in favor of one generated
+    # list operation. Every workflow must still have a public resource type.
+    assert 'export * from "./rest.generated.js"' in typescript_index
+    assert "JOURNEY_WORKFLOW_RESOURCE_TYPES," in typescript_index
+    generated = (TYPESCRIPT_INDEX.parent / "rest.generated.ts").read_text(
+        encoding="utf-8"
+    )
+    assert "async listJourneyResources(" in generated
+    kinds = generated.split("export type JourneyResourceKind =", 1)[1].split(";", 1)[0]
     for definition in JOURNEY_WORKFLOW_DEFINITIONS:
-        assert f"  async {definition.typescript_method}(" in typescript_index
+        assert f'"{definition.resource_type.value}"' in kinds
+        assert f"  async {definition.typescript_method}(" not in typescript_index
 
 
 @pytest.mark.parametrize(

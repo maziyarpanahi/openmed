@@ -683,7 +683,7 @@ class _StreamReceipt:
             completed=True,
             failure_code=None,
             chunks=self.fragments,
-            method="shift_dates" if payload.shift_dates else payload.method,
+            method=payload.method,
             policy=profile,
             language=payload.lang,
             model_name=payload.model_name,

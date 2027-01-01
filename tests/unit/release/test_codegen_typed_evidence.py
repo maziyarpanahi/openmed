@@ -42,6 +42,7 @@ def _schema_dir(tmp_path: Path, edit: Any = None) -> Path:
         document = json.loads(path.read_text(encoding="utf-8"))
         edit(document)
         path.write_text(json.dumps(document, indent=2), encoding="utf-8")
+    shutil.copyfile(target / "span_v1.schema.json", target / "span.schema.json")
     return target
 
 
@@ -66,9 +67,12 @@ def test_span_evidence_is_the_only_typed_evidence_field() -> None:
     ] == [("span", "evidence", (1,))]
 
 
-def test_opting_in_types_the_4x_mapping_node_without_legacy_versions() -> None:
-    typed = contract_schema.load_contract_model(typed_evidence=True)
-    plain = contract_schema.load_contract_model()
+def test_opting_in_types_the_4x_mapping_node_without_legacy_versions(
+    tmp_path: Path,
+) -> None:
+    schema_dir = _schema_dir(tmp_path)
+    typed = contract_schema.load_contract_model(schema_dir, typed_evidence=True)
+    plain = contract_schema.load_contract_model(schema_dir)
 
     evidence = _field(typed, "Span", "evidence")
     assert evidence.required is True
@@ -79,6 +83,21 @@ def test_opting_in_types_the_4x_mapping_node_without_legacy_versions() -> None:
     assert _field(typed, "Relation", "evidence").type.kind == "json_object"
     # The schema digest covers the schemas, not the lowering choice.
     assert typed.digest == plain.digest
+
+
+def test_native_schema_consumes_only_the_known_evidence_definition(
+    tmp_path: Path,
+) -> None:
+    native = contract_schema.load_contract_model(typed_evidence=True)
+    assert _field(native, "Span", "evidence").type.legacy_schema_versions == (1,)
+    assert native.digest != contract_schema.load_contract_model().digest
+    schema_dir = _schema_dir(tmp_path)
+    span = json.loads((SCHEMA_DIR / "span.schema.json").read_text(encoding="utf-8"))
+    span["$defs"]["evidence_ref"]["properties"]["unexpected"] = {"type": "string"}
+    (schema_dir / "span.schema.json").write_text(json.dumps(span), encoding="utf-8")
+    with pytest.raises(contract_schema.ContractSchemaError) as raised:
+        contract_schema.load_contract_model(schema_dir, typed_evidence=True)
+    assert raised.value.code == "evidence_contract_mismatch"
 
 
 def test_opting_in_types_the_5x_array_node_and_keeps_legacy_versions(

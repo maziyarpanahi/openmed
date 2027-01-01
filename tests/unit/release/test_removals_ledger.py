@@ -10,7 +10,7 @@ from scripts.release.render_removals_ledger import PAGE, RENDER_COMMAND, main, r
 def test_committed_ledger():
     root = Path(__file__).resolve().parents[3]
     assert validate(root) == []
-    assert {"E2", "P3", "P5", "G2", "C2", "android-mlx"} <= {
+    assert {"E2", "P3", "P5-deidentify", "P5-decisions", "G2", "C2", "android-mlx"} <= {
         entry["id"] for entry in json.loads((root / LEDGER).read_text())
     }
 

@@ -147,6 +147,8 @@ async def adeidentify(
     max_cache_entries: int = 128,
     budget: Optional[RequestBudget] = None,
     subject_scope_fingerprint: Optional[str] = None,
+    receipt_key: Optional[str | bytes] = None,
+    receipt_key_id: str = "default",
 ) -> DeidentificationResult | "AuditReport":
     """De-identify text without blocking the current event loop."""
     return await _run_sync(
@@ -184,6 +186,8 @@ async def adeidentify(
         max_cache_entries=max_cache_entries,
         budget=budget,
         subject_scope_fingerprint=subject_scope_fingerprint,
+        receipt_key=receipt_key,
+        receipt_key_id=receipt_key_id,
     )
 
 

@@ -505,8 +505,9 @@ def _legacy_version_lines(
     decoded = f"decoded{pascal_case(field.name)}"
     message = f"{field.name} must be {literal}"
     return [
-        f"{indent}guard {decoded} == {literal}",
-        f"{inner}|| (self.{EVIDENCE_NOTE_PROPERTY} != nil && [{versions}].contains({decoded}))",
+        f"{indent}guard",
+        f"{inner}{decoded} == {literal}",
+        f"{inner}{INDENT}|| (self.{EVIDENCE_NOTE_PROPERTY} != nil && [{versions}].contains({decoded}))",
         f"{indent}else {{",
         f"{inner}throw DecodingError.dataCorruptedError(",
         f"{inner}{INDENT}forKey: .{swift},",

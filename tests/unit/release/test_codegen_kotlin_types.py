@@ -67,9 +67,9 @@ def _schemas_with(tmp_path: Path, name: str, edit: Any) -> Path:
     target = tmp_path / "schemas"
     target.mkdir()
     for schema in contract_schema.CORE_SCHEMAS:
-        file_name = contract_schema.schema_file_name(schema)
+        file_name = contract_schema.schema_file_name(schema, typed_evidence=True)
         shutil.copyfile(SCHEMA_DIR / file_name, target / file_name)
-    path = target / contract_schema.schema_file_name(name)
+    path = target / contract_schema.schema_file_name(name, typed_evidence=True)
     document = json.loads(path.read_text(encoding="utf-8"))
     edit(document)
     path.write_text(json.dumps(document, indent=2), encoding="utf-8")
@@ -89,6 +89,7 @@ def _model(schema_dir: Path | None = None) -> Any:
 
 def _span_v2(document: dict[str, Any]) -> None:
     # The 5.0 span schema shape: evidence is an array of EvidenceRef objects.
+    document.pop("$defs", None)
     document["schema_version"] = 2
     document["properties"]["schema_version"]["const"] = 2
     document["properties"]["evidence"] = {
@@ -177,8 +178,7 @@ def test_span_evidence_is_typed_with_a_legacy_decoding_note() -> None:
     assert "evidence_decoding_note" not in span
     # Relation evidence is not span evidence and keeps its schema type.
     assert "    val evidence: JsonObject,\n" in relation
-    # Schema version 1 is current, so no legacy version check is emitted yet.
-    assert "decodedSchemaVersion" not in span
+    assert "decodedSchemaVersion" in span
 
 
 def test_span_v2_schema_keeps_4x_payloads_decodable(tmp_path: Path) -> None:
@@ -212,7 +212,7 @@ def test_constants_are_fixed_and_checked_on_decode() -> None:
     span = _class(source, "OpenMedContractSpan")
     execution = _class(source, "OpenMedContractDataResidencyAttestationExecution")
 
-    assert "val schemaVersion: Int get() = 1" in span
+    assert "val schemaVersion: Int get() = 2" in span
     assert "val schemaVersion: Int," not in span
     assert 'throw contractFailure(TYPE, "schema_version", "constant_mismatch")' in span
     assert "val hostLocal: Boolean get() = true" in execution

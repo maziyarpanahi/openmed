@@ -63,6 +63,7 @@ MIGRATION_RECORDS = {
     "docs/migration/4.2-to-4.3.md",
     "docs/migration/4.3-to-5.0.md",
     "docs/migration/5.0-removals.json",
+    "docs/migration/5.0-removals.md",
 }
 
 
@@ -125,3 +126,4 @@ def test_no_repository_file_references_the_legacy_module():
     assert offenders == []
     # Positive control: the scan reaches the guide that explains the removal.
     assert "docs/migration/4.3-to-5.0.md" in records
+    assert "docs/migration/5.0-removals.md" in records

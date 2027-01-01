@@ -11,7 +11,7 @@ class OpenMedSpanTest {
     fun schemaVersionDefaultsToConstant() {
         val span = OpenMedSpan(0, 5, "Alice", "PERSON", "PERSON", 0.98f)
 
-        assertEquals(1, OpenMedSpan.SCHEMA_VERSION)
+        assertEquals(2, OpenMedSpan.SCHEMA_VERSION)
         assertEquals(OpenMedSpan.SCHEMA_VERSION, span.schemaVersion)
         assertTrue(span.evidence.isEmpty())
     }

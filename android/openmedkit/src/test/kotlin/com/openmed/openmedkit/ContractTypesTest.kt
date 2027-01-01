@@ -66,7 +66,10 @@ class ContractTypesTest {
             records.forEachIndexed { index, record ->
                 // The shared examples are 4.x spans; their mapping reads as [].
                 val expected = if (schema == "span" && record["evidence"] is JsonObject) {
-                    JsonObject(record + ("evidence" to JsonArray(emptyList())))
+                    JsonObject(
+                        record + ("evidence" to JsonArray(emptyList())) +
+                            ("schema_version" to JsonPrimitive(2)),
+                    )
                 } else {
                     record
                 }
@@ -112,7 +115,7 @@ class ContractTypesTest {
                 }
                 val record = JsonObject(
                     linkedMapOf(
-                        "schema_version" to JsonPrimitive(1),
+                        "schema_version" to JsonPrimitive(2),
                         "doc_id" to JsonPrimitive(caseId),
                         "start" to JsonPrimitive(start),
                         "end" to JsonPrimitive(end),
@@ -221,7 +224,7 @@ class ContractTypesTest {
         val cases = listOf(
             "canonical_label" to JsonPrimitive("SYNTHETIC_UNKNOWN_LABEL") to
                 "OpenMedContractSpan.canonical_label: unknown_enum_value",
-            "schema_version" to JsonPrimitive(2) to
+            "schema_version" to JsonPrimitive(3) to
                 "OpenMedContractSpan.schema_version: constant_mismatch",
             "start" to JsonPrimitive("SYNTHETIC-NOT-AN-OFFSET") to
                 "OpenMedContractSpan.start: expected_integer",
@@ -293,8 +296,8 @@ class ContractTypesTest {
         )
         val json = span.toJson()
 
-        assertEquals(1, span.schemaVersion)
-        assertEquals(JsonPrimitive(1), json["schema_version"])
+        assertEquals(2, span.schemaVersion)
+        assertEquals(JsonPrimitive(2), json["schema_version"])
         assertEquals("format_preserve", json.string("action"))
         for (key in listOf("score", "detector", "replacement", "reversible_id", "section")) {
             assertEquals(JsonNull, json[key], key)

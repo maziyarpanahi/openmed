@@ -39,6 +39,7 @@ final class ContractTypesTests: XCTestCase {
                 if schema == "span", record["evidence"] is [String: Any] {
                     // The shared examples are 4.x spans; their mapping reads as [].
                     expected["evidence"] = [Any]()
+                    expected["schema_version"] = 2
                 }
                 XCTAssertEqual(
                     try Self.canonicalJSON(try roundTrip(original)),
@@ -85,7 +86,7 @@ final class ContractTypesTests: XCTestCase {
                     }
                 }
                 let record: [String: Any] = [
-                    "schema_version": 1,
+                    "schema_version": 2,
                     "doc_id": caseID,
                     "start": start,
                     "end": end,
@@ -173,7 +174,7 @@ final class ContractTypesTests: XCTestCase {
         var unknownLabel = try Self.firstExample("span")
         unknownLabel["canonical_label"] = "SYNTHETIC_UNKNOWN_LABEL"
         var wrongVersion = try Self.firstExample("span")
-        wrongVersion["schema_version"] = 2
+        wrongVersion["schema_version"] = 3
         var wrongType = try Self.firstExample("span")
         wrongType["start"] = "SYNTHETIC-NOT-AN-OFFSET"
 
@@ -213,8 +214,8 @@ final class ContractTypesTests: XCTestCase {
             JSONSerialization.jsonObject(with: try JSONEncoder().encode(span)) as? [String: Any]
         )
 
-        XCTAssertEqual(span.schemaVersion, 1)
-        XCTAssertEqual(object["schema_version"] as? Int, 1)
+        XCTAssertEqual(span.schemaVersion, 2)
+        XCTAssertEqual(object["schema_version"] as? Int, 2)
         XCTAssertEqual(object["action"] as? String, "format_preserve")
         for key in ["score", "detector", "replacement", "reversible_id", "section"] {
             XCTAssertTrue(object[key] is NSNull, key)

@@ -88,12 +88,21 @@ def test_other_async_wrappers_delegate_to_their_sync_exports():
         patch.object(openmed, "deidentify", return_value=expected_deidentify) as deid,
         patch.object(openmed, "analyze_text", return_value=expected_analyze) as analyze,
     ):
-        deidentified = asyncio.run(openmed.adeidentify("Synthetic note", method="mask"))
+        deidentified = asyncio.run(
+            openmed.adeidentify(
+                "Synthetic note",
+                method="mask",
+                receipt_key=b"synthetic",
+                receipt_key_id="test-id",
+            )
+        )
         analyzed = asyncio.run(openmed.aanalyze_text("Synthetic note"))
 
     assert deidentified is expected_deidentify
     assert analyzed is expected_analyze
     deid.assert_called_once()
+    assert deid.call_args.kwargs["receipt_key"] == b"synthetic"
+    assert deid.call_args.kwargs["receipt_key_id"] == "test-id"
     analyze.assert_called_once()
 
 

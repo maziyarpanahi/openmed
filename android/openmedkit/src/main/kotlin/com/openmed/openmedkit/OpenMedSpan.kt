@@ -66,7 +66,7 @@ data class OpenMedSpan(
 
     companion object {
         /** On-device span schema version, mirroring Python `CURRENT_SCHEMA_VERSION`. */
-        const val SCHEMA_VERSION: Int = 1
+        const val SCHEMA_VERSION: Int = 2
 
         /**
          * Build an [OpenMedSpan] from an [EntityPrediction]. The canonical

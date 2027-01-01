@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 // Transport behaviour of the generated client against synthetic responses.
 const dist = process.env.OPENMED_WORKFLOW_CLIENT_DIST ?? fileURLToPath(new URL("../dist", import.meta.url));
-const { OpenMedApiError, OpenMedClient } = await import(pathToFileURL(resolve(dist, "index.js")));
+const { JOURNEY_WORKFLOW_RESOURCE_TYPES, OpenMedApiError, OpenMedClient } = await import(pathToFileURL(resolve(dist, "index.js")));
 const openapi = JSON.parse(await readFile(new URL("../../../docs/api/openapi.json", import.meta.url), "utf8"));
 
 const BASE_URL = "http://test.example/base";
@@ -101,6 +101,16 @@ test("query and header parameters are sent only when set", async () => {
   assert.equal(calls[2].init.headers["idempotency-key"], "retry-key-1");
   assert.equal("idempotency-key" in calls[3].init.headers, false);
   assert.equal(calls[4].url, `${BASE_URL}/v1/journey/resources?resource_type=cohort&first=5`);
+});
+
+test("all Journey workflows use the generated list operation", async () => {
+  const { calls, client } = recorder();
+  const workflows = Object.values(JOURNEY_WORKFLOW_RESOURCE_TYPES);
+  assert.deepEqual(workflows, ["journey", "cohort", "dataset", "registry", "measure", "trial_review"]);
+  for (const resource_type of workflows) {
+    await client.listJourneyResources({ resource_type, first: 3 });
+    assert.equal(calls.at(-1).url, BASE_URL + "/v1/journey/resources?resource_type=" + resource_type + "&first=3");
+  }
 });
 
 test("both decision shapes use the one POST /v1/decisions method", async () => {

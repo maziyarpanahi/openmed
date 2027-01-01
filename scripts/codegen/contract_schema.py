@@ -55,14 +55,9 @@ CORE_SCHEMAS: tuple[str, ...] = (
     "provenance",
 )
 
-#: Core schemas whose contract types are generated from a frozen copy rather
-#: than from ``<schema>.schema.json``. 5.0 types span evidence as a list of
-#: ``EvidenceRef`` locators (span schema version 2, #5092), but the generated
-#: web, Swift and Android types and the shared examples in
-#: ``tests/fixtures/contracts/core_contract_examples.json`` keep the 4.x span
-#: (``span_v1.schema.json``) until the native kits adopt typed evidence
-#: (#6007, #6008). Drop the entry, regenerate every emitter and update the
-#: shared examples in the same change.
+#: The web emitter and its shared 4.x examples retain the legacy span wire
+#: format. Swift and Android opt into the typed schema and decode the older
+#: mapping as an empty list with a decoding note.
 PINNED_SCHEMA_FILES: Mapping[str, str] = {"span": "span_v1.schema.json"}
 
 #: Prefix removed from schema titles before emitters add their own prefix.
@@ -263,12 +258,14 @@ class ContractModel:
     digest: str
 
 
-def schema_file_name(schema: str) -> str:
+def schema_file_name(schema: str, *, typed_evidence: bool = False) -> str:
     """Return the file the contract types of a core schema stem are read from.
 
     This is ``<schema>.schema.json`` unless :data:`PINNED_SCHEMA_FILES` pins
     the stem to a frozen copy.
     """
+    if typed_evidence and schema == "span":
+        return "span.schema.json"
     return PINNED_SCHEMA_FILES.get(schema, f"{schema}.schema.json")
 
 
@@ -292,7 +289,7 @@ def load_contract_model(
     """
     documents: dict[str, Mapping[str, Any]] = {}
     for name in CORE_SCHEMAS:
-        path = schema_dir / schema_file_name(name)
+        path = schema_dir / schema_file_name(name, typed_evidence=typed_evidence)
         try:
             document = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -301,6 +298,31 @@ def load_contract_model(
             raise ContractSchemaError("schema_not_json", f"{name}#") from None
         if not isinstance(document, Mapping):
             raise ContractSchemaError("schema_not_object", f"{name}#")
+        if name == "span" and typed_evidence and "$defs" in document:
+            # EvidenceRef has its own native codec. Only consume the exact
+            # inline definition and reference that codec implements.
+            reference = json.loads(
+                (SCHEMA_DIR / "evidence_ref.schema.json").read_text(encoding="utf-8")
+            )
+            contract = {
+                k: v
+                for k, v in reference.items()
+                if k not in _ANNOTATION_KEYWORDS and k != "description"
+            }
+            properties = document.get("properties")
+            evidence = (
+                properties.get("evidence") if isinstance(properties, Mapping) else None
+            )
+            if (
+                document["$defs"] != {"evidence_ref": contract}
+                or not isinstance(evidence, Mapping)
+                or evidence.get("items") != {"$ref": "#/$defs/evidence_ref"}
+                or evidence.get("type") != "array"
+            ):
+                raise ContractSchemaError(
+                    "evidence_contract_mismatch", "span#/properties/evidence"
+                )
+            document = {key: value for key, value in document.items() if key != "$defs"}
         documents[name] = document
 
     enums = tuple(_resolve_named_enum(spec, documents) for spec in NAMED_ENUMS)
