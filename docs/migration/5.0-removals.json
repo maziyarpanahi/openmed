@@ -125,8 +125,8 @@
       ]
     },
     "replacement": "Loopback bind behind an authenticated reverse proxy, or stdio",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#mcp-non-loopback-http-binds"
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#mcp-local-only"
   },
   {
     "id": "mcp-auth-config-alias",

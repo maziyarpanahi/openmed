@@ -61,8 +61,12 @@ export OPENMED_MCP_AUTH_ENABLED=true
 export OPENMED_MCP_RESOURCE_URL=https://mcp.example.test/mcp
 export OPENMED_MCP_AUTHORIZATION_SERVER_URL=https://login.example.test
 export OPENMED_MCP_REQUIRED_SCOPES=mcp:read
-openmed-mcp --transport streamable-http --host 0.0.0.0 --port 8081
+openmed-mcp --transport streamable-http --host 127.0.0.1 --port 8081
 ```
+
+The PHI-capable server refuses any non-loopback bind at startup. Terminate TLS
+and authenticate in a reverse proxy on the same host or network namespace, and
+forward to the loopback listener.
 
 The authorization server must publish RFC 8414 metadata with S256 PKCE
 support. The protected resource must publish RFC 9728 metadata that names the

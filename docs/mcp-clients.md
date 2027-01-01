@@ -1,9 +1,9 @@
 # Connect MCP clients to OpenMed
 
 OpenMed exposes its clinical NLP, PII extraction, and de-identification tools
-through the Model Context Protocol (MCP). Use the `openmed-mcp` command for
-local stdio clients or the Streamable HTTP transport for clients that connect
-to a URL.
+through the Model Context Protocol (MCP). The `openmed-mcp` server handles PHI,
+so it is local only: use stdio, or Streamable HTTP bound to a loopback address
+(`localhost`, `127.0.0.0/8` or `::1`). It refuses any other host at startup.
 
 All examples on this page use synthetic text. Only send real PHI to an OpenMed
 runtime that you operate and trust.
@@ -61,37 +61,21 @@ A command-map client can launch that container directly:
 }
 ```
 
-For a local Streamable HTTP endpoint, override the image's default command.
-The server must listen on all container interfaces, while the published port
-remains limited to host loopback:
+The image exposes no port. It speaks MCP over stdin and stdout only, and
+`openmed-mcp` refuses a listener on any non-loopback interface, so a container
+cannot publish the PHI-capable server. Remote users should call the
+authenticated REST service; code lookups belong on the PHI-free med-codes
+server.
+
+The equivalent Compose service runs the same stdio command with a persistent
+model cache. An MCP client launches it as a child process:
 
 ```bash
-docker run --rm \
-  -p 127.0.0.1:8081:8081 \
-  -v openmed-hf-cache:/root/.cache/huggingface \
-  openmed-mcp:local \
-  --transport streamable-http \
-  --host 0.0.0.0 \
-  --port 8081 \
-  --streamable-http-path /mcp
+docker compose run --rm -T mcp
 ```
 
-The container listener above uses the deprecated non-loopback bind even though
-Docker publishes the port on host loopback. OpenMed 4.3 emits a startup warning.
-For 5.0, use stdio or bind the PHI-capable server to loopback and run an
-authenticated reverse proxy in the same network namespace. Publish only the
-proxy listener.
-
-The equivalent Compose service includes the same loopback port binding, a
-listener health check, and a persistent model cache:
-
-```bash
-docker compose up --build mcp
-```
-
-Connect remote-style local clients to `http://127.0.0.1:8081/mcp`. Set
-`OPENMED_MCP_PORT` before starting Compose to select a different host port;
-the container endpoint remains on port `8081`.
+`-T` disables the TTY so protocol messages pass through stdin and stdout
+unchanged.
 
 ## Local stdio connections
 
@@ -153,10 +137,16 @@ Client field names vary, but the command and argument sequence is the same.
 
 ## Streamable HTTP connections
 
-OpenMed 5.0 will refuse non-loopback binds for the PHI-capable server.
-For remote clients, keep the MCP listener on loopback behind an authenticated
-reverse proxy. A separate PHI-free server for code lookups is planned for
-5.0 and is not part of 4.3.
+The PHI-capable server accepts Streamable HTTP only on a loopback bind:
+`localhost`, an address in `127.0.0.0/8`, or `::1`. Any other `--host` or
+`OPENMED_MCP_HOST` value, including `0.0.0.0`, `::` and DNS names, makes
+`openmed-mcp` exit with a usage error before it binds, and there is no override
+flag. Python code that calls `create_mcp_server(host=...)` gets a
+`ConfigurationError` from `run(transport="streamable-http")` or
+`run(transport="sse")` instead. For remote clients, keep the listener on
+loopback behind an authenticated reverse proxy in the same network namespace,
+or call the authenticated REST service. Code lookups belong on the PHI-free
+med-codes server.
 
 Start a loopback-only server for a local URL-based client:
 
@@ -179,9 +169,10 @@ typically looks like this:
 }
 ```
 
-Hosted-assistant developer connectors use the same URL. They cannot reach a
-loopback address on your workstation; deploy through a private network or an
-authenticated HTTPS gateway instead of exposing the OpenMed process directly.
+Hosted-assistant developer connectors cannot reach a loopback address on your
+workstation, and the PHI-capable server will not listen anywhere else. Connect
+hosted agents to the PHI-free med-codes server for code lookups, and route
+clinical text through the authenticated REST service.
 
 ## Journey workflow tools and generated clients
 
@@ -378,9 +369,10 @@ or medical-device decisions.
 
 ## Remote authentication and protocol headers
 
-The built-in MCP server does not validate API keys or bearer tokens. Never bind
-it to a public interface without a TLS-terminating reverse proxy or gateway
-that authenticates every request. Configure the client to send the gateway's
+The built-in MCP server does not validate API keys or bearer tokens, and it
+refuses to bind a public interface. A TLS-terminating reverse proxy or gateway
+in the same network namespace must authenticate every request before it
+reaches the loopback listener. Configure the client to send the gateway's
 bearer token, for example:
 
 ```json
@@ -434,12 +426,14 @@ The command-line flags can also be configured with environment variables:
 | Variable | Default | Purpose |
 |---|---:|---|
 | `OPENMED_MCP_TRANSPORT` | `stdio` | `stdio` or `streamable-http` |
-| `OPENMED_MCP_HOST` | `127.0.0.1` | HTTP bind address |
-| `OPENMED_MCP_PORT` | `8081` | HTTP port |
+| `OPENMED_MCP_HOST` | `127.0.0.1` | HTTP bind address; loopback only |
+| `OPENMED_MCP_PORT` | `8081` | HTTP port, an integer from 1 to 65535 |
 | `OPENMED_MCP_PATH` | `/mcp` | Streamable HTTP endpoint path |
 
-Command-line flags override these values. Keep `OPENMED_MCP_HOST=127.0.0.1`
-unless an authenticated network boundary is already in place.
+Command-line flags override these values. A non-loopback `OPENMED_MCP_HOST`
+stops HTTP startup, and an invalid `OPENMED_MCP_PORT` stops startup on every
+transport with an error that names the variable. Neither falls back to a
+default.
 
 ## Troubleshooting
 
@@ -449,9 +443,14 @@ unless an authenticated network boundary is already in place.
   protocol messages; avoid wrapper scripts that print banners to stdout.
 - **HTTP client receives 404:** confirm the URL includes the configured
   `--streamable-http-path`, which defaults to `/mcp`.
-- **Remote client cannot connect:** loopback is intentionally local-only. Use a
-  private route or authenticated HTTPS gateway rather than changing the bind
-  address without access controls.
+- **Server exits with a loopback usage error:** `--host` or `OPENMED_MCP_HOST`
+  names a non-loopback address. Bind to `127.0.0.1` behind an authenticated
+  reverse proxy, or use stdio.
+- **Server exits naming `OPENMED_MCP_PORT`:** the variable is not an integer
+  from 1 to 65535. Correct it, unset it, or pass `--port`.
+- **Remote client cannot connect:** loopback is intentionally local-only. Use
+  an authenticated reverse proxy on the same host, the authenticated REST
+  service, or the PHI-free med-codes server for code lookups.
 
 ## Python authorization configuration
 
