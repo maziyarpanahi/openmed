@@ -1,0 +1,50 @@
+name: Reserved issue eligibility
+
+# Issues labelled `contributor-reserved` are kept for people who have never had
+# a pull request merged here. This check fails when someone with merged work
+# opens a pull request that closes one. Maintainers always pass.
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to re-check
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: true
+
+jobs:
+  eligibility:
+    name: Reserved issue eligibility
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+
+    steps:
+      # Only trusted default-branch code runs. The pull request is read as data
+      # through the API and is never checked out or executed.
+      - name: Check out trusted validator
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Check reserved issue eligibility
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: python3 .github/scripts/reserved_issue_gate.py
