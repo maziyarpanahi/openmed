@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `crosswalk_resource_to_conceptmap` to export redistributable grounding
+  crosswalks as deterministic FHIR R4 `ConceptMap` resources using registry
+  system URIs where one exists, refusing unredistributable, UMLS-backed, or
+  restricted-system inputs (#4655).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
