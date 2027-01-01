@@ -66,6 +66,21 @@ opening the input. Use a text codec such as `utf-16` or `latin-1`.
 The input, output, and report paths must all be different. Output is written atomically
 after processing succeeds.
 
+## Check mode
+
+`--check` reports whether the file contains anything the selected policy would
+redact, without writing an output file. Omit the output path and pass `--check`;
+the command prints the same PHI-free counts and offsets and exits `1` when at
+least one span would be redacted, or `0` when the file is clean. Supplying an
+output path together with `--check` is a usage error.
+
+```bash
+openmed redact-files --input support-export.txt --check
+```
+
+Use it in pre-commit hooks or CI jobs that must fail before a redacted copy is
+produced. The input file is never modified.
+
 ## Report fields
 
 The printed summary and the `--report` file hold the same fields. None of them
@@ -77,6 +92,8 @@ contains source text or a file path.
 | `input_format` | string | Same value as `format`. |
 | `documents` | integer | Text units processed: 1 for `text`, or the number of non-blank lines for `lines` and `jsonl`. |
 | `redacted_documents` | integer | Text units whose text changed. |
+| `detectors` | array | Detectors enabled for the run, in order (`pii` and/or `secrets`). |
+| `secret_counts` | object | Count by secret category, without values. |
 | `total_spans` | integer | Number of detected spans, including any omitted from the report. |
 | `per_label_counts` | object | Number of spans for each label. |
 | `offsets` | array | One entry per span, or an empty list when omitted. |
@@ -101,6 +118,8 @@ line is blank:
   "documents": 2,
   "format": "lines",
   "input_format": "lines",
+  "detectors": ["pii", "secrets"],
+  "secret_counts": {},
   "offsets_omitted": false,
   "offsets": [
     {
@@ -223,6 +242,9 @@ is written, to standard error.
 
 | Code | Exit status | Cause | What to do |
 | --- | --- | --- | --- |
+| `check_output_conflict` | 2 | Check mode does not write redacted output. | Omit the output path. |
+| `missing_input` | 2 | Check mode has no input. | Provide a path or standard input. |
+| `conflicting_detectors` | 2 | The detector flags disagree. | Choose `--only pii` or `--only secrets` without a contradictory flag. |
 | `stdin_requires_format` | 2 | Standard input has no explicit format. | Specify `--format text`, `lines` or `jsonl`. |
 | `stdout_json_conflict` | 2 | Redacted content and a JSON summary would share stdout. | Use `--report` with a separate file. |
 | `report_requires_path` | 2 | The report path is `-`. | Supply a report file path. |

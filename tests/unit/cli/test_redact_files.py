@@ -15,6 +15,7 @@ import pytest
 
 from openmed.cli import main_module, redact_files
 from openmed.cli.redact_files import redact_file
+from openmed.core.errors import InferenceError
 from openmed.core.pii import DeidentificationResult, PIIEntity
 
 SYNTHETIC_NAME = "Synthetic Rowan"
@@ -795,7 +796,7 @@ def test_unsafe_labels_are_reported_as_unknown(
         pytest.param(SYNTHETIC_NAME, 22, id="source-text-start"),
     ],
 )
-def test_entities_with_invalid_offsets_are_left_out(
+def test_invalid_offsets_fail_closed_without_writing_files(
     start: object,
     end: object,
     tmp_path: Path,
@@ -804,14 +805,29 @@ def test_entities_with_invalid_offsets_are_left_out(
 ) -> None:
     entity = _entity(start=start, end=end)
 
-    summary = _redact_hostile(tmp_path, monkeypatch, capsys, entity)
+    source, output, report = (
+        tmp_path / name for name in ("input.txt", "output.txt", "report.json")
+    )
+    source.write_text(CALLER_LINE, encoding="utf-8")
 
-    assert summary["offsets"] == []
-    assert summary["per_label_counts"] == {}
-    assert summary["total_spans"] == 0
+    def malformed(text, **kwargs):
+        return SimpleNamespace(original_text=text, pii_entities=[entity])
+
+    with pytest.raises(InferenceError) as error:
+        redact_file(source, output, deidentify_fn=malformed)
+    monkeypatch.setattr("openmed.core.pii.deidentify", malformed)
+    status = main_module.main(
+        ["redact-files", str(source), str(output), "--report", str(report)]
+    )
+    assert status != 0
+    assert not output.exists() and not report.exists()
+    assert source.read_text(encoding="utf-8") == CALLER_LINE
+    captured = capsys.readouterr()
+    for surface in (str(error.value), captured.err, captured.out):
+        assert "Rowan" not in surface and SYNTHETIC_PHONE not in surface
 
 
-def test_non_string_replacement_is_reported_with_zero_length(
+def test_non_string_replacement_falls_back_to_safe_label(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys,
@@ -820,7 +836,10 @@ def test_non_string_replacement_is_reported_with_zero_length(
 
     summary = _redact_hostile(tmp_path, monkeypatch, capsys, entity)
 
-    assert [item["replacement_length"] for item in summary["offsets"]] == [0]
+    assert [item["replacement_length"] for item in summary["offsets"]] == [
+        len("[NAME]")
+    ]
+    assert SYNTHETIC_NAME not in (tmp_path / "output.txt").read_text(encoding="utf-8")
 
 
 def test_offsets_index_original_line_when_detector_strips_whitespace(
@@ -834,7 +853,8 @@ def test_offsets_index_original_line_when_detector_strips_whitespace(
         tmp_path, monkeypatch, capsys, _entity(), line=line, input_format="lines"
     )
 
-    [offset] = summary["offsets"]
+    offset, phone = summary["offsets"]
+    assert line[phone["start"] : phone["end"]] == SYNTHETIC_PHONE
     assert line[offset["start"] : offset["end"]] == SYNTHETIC_NAME
     assert (tmp_path / "output.txt").read_text(encoding="utf-8") == (
         f"  \t{REDACTED_LINE}  \n"
@@ -864,10 +884,21 @@ def _redact_hostile(
 
     def fake_deidentify(text: str, **_kwargs: object) -> SimpleNamespace:
         # Like the real detector, report against the stripped input.
+        entities = [entity]
+        if input_format == "lines":
+            start = text.strip().index(SYNTHETIC_PHONE)
+            entities.append(
+                _entity(
+                    start=start,
+                    end=start + len(SYNTHETIC_PHONE),
+                    label="PHONE",
+                    redacted_text="[PHONE]",
+                )
+            )
         return SimpleNamespace(
             original_text=text.strip(),
             deidentified_text=REDACTED_LINE,
-            pii_entities=[entity],
+            pii_entities=entities,
         )
 
     summary = redact_file(
@@ -896,3 +927,100 @@ def _redact_hostile(
         assert "Rowan" not in surface
         assert SYNTHETIC_PHONE not in surface
     return summary
+
+
+def test_check_mode_reports_spans_and_writes_no_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    input_path = tmp_path / "support-export.txt"
+    input_path.write_text(f"Caller {SYNTHETIC_NAME} used {SYNTHETIC_PHONE}.\n")
+    monkeypatch.setattr("openmed.core.pii.deidentify", _fake_deidentify)
+
+    exit_code = main_module.main(["redact-files", str(input_path), "--check", "--json"])
+
+    captured = capsys.readouterr()
+    envelope = json.loads(captured.out)
+    assert exit_code == 1
+    assert envelope["ok"] is True
+    assert envelope["outcome"] == "check_failed"
+    assert envelope["data"]["total_spans"] == 2
+    assert envelope["data"]["per_label_counts"] == {"NAME": 1, "PHONE": 1}
+    assert SYNTHETIC_NAME not in captured.out
+    assert SYNTHETIC_PHONE not in captured.out
+    assert [path.name for path in tmp_path.iterdir()] == ["support-export.txt"]
+
+
+def test_check_mode_exits_zero_for_clean_text(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    input_path = tmp_path / "clean-note.txt"
+    input_path.write_text("No identifiers in this synthetic note.\n")
+    monkeypatch.setattr("openmed.core.pii.deidentify", _fake_deidentify)
+
+    exit_code = main_module.main(["redact-files", str(input_path), "--check", "--json"])
+
+    captured = capsys.readouterr()
+    envelope = json.loads(captured.out)
+    assert exit_code == 0
+    assert envelope["outcome"] == "completed"
+    assert envelope["data"]["total_spans"] == 0
+    assert [path.name for path in tmp_path.iterdir()] == ["clean-note.txt"]
+
+
+def test_check_mode_text_output_reports_counts_and_stays_value_free(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    input_path = tmp_path / "support-export.txt"
+    input_path.write_text(f"Caller {SYNTHETIC_NAME} used {SYNTHETIC_PHONE}.\n")
+    monkeypatch.setattr("openmed.core.pii.deidentify", _fake_deidentify)
+
+    exit_code = main_module.main(["redact-files", str(input_path), "--check"])
+
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    assert exit_code == 1
+    assert captured.err == ""
+    assert payload["total_spans"] == 2
+    assert payload["per_label_counts"] == {"NAME": 1, "PHONE": 1}
+    assert [item["label"] for item in payload["offsets"]] == ["NAME", "PHONE"]
+    assert SYNTHETIC_NAME not in captured.out
+    assert SYNTHETIC_PHONE not in captured.out
+    assert [path.name for path in tmp_path.iterdir()] == ["support-export.txt"]
+
+
+def test_check_mode_rejects_an_output_path(
+    tmp_path: Path,
+    capsys,
+    subtests,
+) -> None:
+    input_path = tmp_path / "input.txt"
+    output_path = tmp_path / "output.txt"
+    input_path.write_text(SYNTHETIC_NAME, encoding="utf-8")
+    invocations = [
+        ["redact-files", str(input_path), str(output_path), "--check"],
+        [
+            "redact-files",
+            "--input",
+            str(input_path),
+            "--output",
+            str(output_path),
+            "--check",
+        ],
+    ]
+
+    for argv in invocations:
+        with subtests.test(argv=argv):
+            exit_code = main_module.main([*argv, "--json"])
+
+            captured = capsys.readouterr()
+            payload = json.loads(captured.out)
+            assert exit_code == 2
+            assert payload["ok"] is False
+            assert payload["error"]["code"] == "check_output_conflict"
+            assert not output_path.exists()
