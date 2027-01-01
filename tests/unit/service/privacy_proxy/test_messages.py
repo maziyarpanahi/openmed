@@ -226,7 +226,13 @@ def test_non_text_content_blocks_fail_closed(block: dict[str, Any]) -> None:
         response = client.post("/v1/messages", json=_request(messages=messages))
 
     assert response.status_code == 400
-    assert response.json()["error"]["openmed_reason"] == "content_block_unsupported"
+    error = response.json()["error"]
+    assert error["openmed_reason"] == "unsupported_content_part"
+    assert error["details"] == {
+        "reason": "unsupported_content_part",
+        "message_index": 0,
+        "part_type": "document" if block["type"] == "document" else "image",
+    }
     assert SYNTHETIC_NAME not in response.text
     assert transport.calls == []
 

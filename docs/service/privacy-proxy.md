@@ -23,6 +23,62 @@ Send requests using this JSON shape.
 }
 ```
 
+## Supported message content
+
+On the chat routes, the proxy redacts text only. A message's `content` must be a string, `null`
+(for example on an assistant turn that only has `tool_calls`), or a list of
+content parts with these types:
+
+| Role | Accepted part types |
+| --- | --- |
+| `assistant` (exact, lowercase) | `text`, `refusal` |
+| Any other role | `text` |
+
+A `text` part must hold a string `text` and a `refusal` part a string
+`refusal`. Neither may also carry an `image_url`, `input_audio` or `file`
+key.
+
+Any other part refuses the whole request with HTTP 400 and the reason
+`unsupported_content_part`. This includes `image_url`, `input_audio` and
+`file` parts, the Responses API's `input_text` and `output_text`, unknown
+types, and parts that are not objects or have no string `type`. The proxy does
+not strip the part or forward the rest of the request. It checks every message
+before the extractor, the tripwire or the transport runs, so text earlier in
+the request is never redacted or sent when a later part is refused.
+
+```json
+{
+  "error": {
+    "code": "privacy_proxy_invalid_request",
+    "message": "Privacy proxy request failed",
+    "details": {
+      "reason": "unsupported_content_part",
+      "part_type": "image_url",
+      "message_index": 1
+    }
+  }
+}
+```
+
+`message_index` is the zero-based position of the first refused message in
+`messages`. `part_type` is `refusal`, `image_url`, `input_audio` or `file`
+when the part used one of those types. Any other string type is reported as
+`unknown`. A missing or non-string type, a part that is not an object, and a
+`text` or `refusal` part that breaks the rule above are reported as `invalid`.
+The error never contains the part's data or the caller's own `type` value.
+`PrivacyProxy.prepare()` raises `PrivacyProxyRequestError` with the same
+`reason_code`, `part_type` and `message_index`. A `content` value that is
+neither a string, `null` nor a list, such as a single part object, gets
+`message_content_invalid` instead.
+
+This route never forwards an image, audio or file part, even one that was
+redacted beforehand, so clients must remove those parts. To include what a
+file or recording says, send it as text in a `text` part, which the proxy
+redacts like any other text. The message-count and text-length limits and the
+`X-Request-ID` check run first, so a request whose media pushes it over
+`max_text_chars` gets `413 text_length_exceeded` rather than this 400.
+Redacting media through the multimodal pipeline is not part of this route.
+
 Create the app with a local transport. The transport receives a copied request
 mapping whose text leaves contain deterministic `OPENMED_PHI` placeholders;
 the in-memory replacement map is not passed in metadata and is discarded when
@@ -672,8 +728,10 @@ this order, and the first two read headers only:
    counted as they arrive.
 
 After parsing, the proxy checks the message count and the total characters
-across every text value it would redact. Both checks run before the extractor
-or the transport is called. Streaming responses also have a wall-clock bound.
+across every text value it would redact, then the `X-Request-ID` header, then
+the content-part types, before the request body is serialized to derive a
+request ID. All of these run before the extractor or the transport is called.
+Streaming responses also have a wall-clock bound.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
@@ -789,7 +847,7 @@ with the Messages-shaped error as its data, that a Messages stream ends with.
 | 400 | `bad_request` | Untrusted `Host` header (shared service envelope) |
 | 401 / 403 / 429 | `authentication_required`, `invalid_credentials`, `forbidden`, `auth_rate_limited` | Shared service auth envelope |
 | 413 | `request_size_exceeded` | Body over the byte limit (shared operational-limit envelope) |
-| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid`, `tool_arguments_invalid`; also the reasons in [Responses API](#responses-api), [Embeddings](#embeddings), [Decisions](#decisions) and [Messages-shaped requests](#messages-shaped-requests) |
+| 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `message_content_invalid`, `unsupported_content_part`, `model_invalid`, `stream_invalid`, `request_id_invalid`, `tool_arguments_invalid`; also the reasons in [Responses API](#responses-api), [Embeddings](#embeddings), [Decisions](#decisions) and [Messages-shaped requests](#messages-shaped-requests) |
 | 413 | `privacy_proxy_limit_exceeded` | `message_count_exceeded`, `text_length_exceeded` |
 | 400 | `privacy_proxy_redaction_failed` | `redaction_failed`, `outbound_tripwire_detected`, `placeholder_collision` and policy reasons |
 | 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response`; for [remote upstreams](#remote-upstreams) `upstream_redirect_refused`, `upstream_unauthorized`, `upstream_rate_limited`, `upstream_client_error`, `upstream_server_error`, `upstream_unexpected_status`, `upstream_unreachable`, `upstream_invalid_response`, `upstream_response_too_large`, `upstream_request_invalid`, `upstream_api_unsupported`, and the reasons listed under [Messages API upstream](#messages-api-upstream) |
@@ -869,9 +927,12 @@ block types are redacted before the transport is called:
 ]
 ```
 
-An image, document or any other non-text block inside a `tool_result` is
-refused with `content_block_unsupported`, the same reason as a top-level
-media block, before the extractor or transport runs. Tool blocks are not
+The Messages routes reject images, documents and other unsupported parts
+with HTTP 400 and `openmed_reason` set to `unsupported_content_part`. This
+also applies to non-text blocks inside a `tool_result`. The proxy checks
+the entire request before the first extractor or transport call.
+`error.details` gives the zero-based message index and a fixed part type
+such as `image`, `document`, `unknown` or `invalid`. It never echoes part data. Tool blocks are not
 accepted in `system`. A `tool_use` without a non-empty `id` and `name` or an
 object `input` returns `tool_use_invalid`; a `tool_result` without a
 non-empty `tool_use_id`, with a non-boolean `is_error`, or with `content`
@@ -882,7 +943,7 @@ including tool-input text under `type` keys.
 Invalid requests return HTTP 400 with a stable `reason` such as
 `max_tokens_invalid`, `messages_required` or `message_role_invalid`, and no
 request text. Until their redaction rules exist, the route fails closed on
-other non-text content blocks (`content_block_unsupported`), on
+non-text system blocks (`content_block_unsupported`), on
 `"stream": true` (`stream_unsupported`) and on top-level `tools` or
 `tool_choice` (`tools_unsupported`), so a tool schema is never rewritten by
 the detector. The message-count and text-length limits apply here too.
