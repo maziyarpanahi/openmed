@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Define backend-neutral local generative runtime contracts with bounded text
+  generation, closed finish reasons, metadata-only reports, and content-free
+  admission errors (#4986).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
