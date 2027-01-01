@@ -3634,6 +3634,16 @@ def _is_structural_uid(element: Any) -> bool:
     }
 
 
+_REQUIRED_INSTANCE_UIDS = frozenset(
+    {
+        "SOPInstanceUID",
+        "StudyInstanceUID",
+        "SeriesInstanceUID",
+        "MediaStorageSOPInstanceUID",
+    }
+)
+
+
 def _should_remap_uid(element: Any) -> bool:
     return element.VR == "UI" and not _is_structural_uid(element)
 
@@ -3646,9 +3656,22 @@ def _remap_uid_element(element: Any, context: _Context, *, location: str) -> Non
         ps315_action="U",
         location=location,
     )
+    required = _keyword(element) in _REQUIRED_INSTANCE_UIDS
     element.value = _map_dicom_values(
-        element.value, lambda value: _remap_uid(value, context)
+        element.value,
+        lambda value: _remap_uid_value(value, context, required=required),
     )
+
+
+def _remap_uid_value(value: Any, context: _Context, *, required: bool) -> Any:
+    # DICOM allows zero-length Type 2 and Type 3 UIDs. An empty UID identifies
+    # nothing, so it stays empty. The UIDs that identify the instance itself
+    # are Type 1 and still fail closed when blank.
+    if value is None or not str(value).strip():
+        if required:
+            raise DicomDeidentificationError("profile_uid_invalid")
+        return value
+    return _remap_uid(value, context)
 
 
 def _remap_uid(value: Any, context: _Context) -> str:
