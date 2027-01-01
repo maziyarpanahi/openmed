@@ -226,7 +226,7 @@ _AUTHORIZATION_HEADER_PATTERN = re.compile(
     r"(?ix)"
     r"(?<![A-Za-z0-9_-])"
     r"(?:authorization|proxy-authorization|x-api-key|x-auth-token|"
-    r"x-access-token|api-key|api-token|client-secret)"
+    r"x-access-token|api-key|api-token|client-secret)['\"]?"
     r"\s*:\s*"
     r"(?:(?:bearer|basic|token)\s+)?"
     r"(?:\"[^\r\n\"]*\"|'[^\r\n']*'|[^\s,;\]}#]+)"
@@ -234,7 +234,7 @@ _AUTHORIZATION_HEADER_PATTERN = re.compile(
 _PARAMETERIZED_AUTHORIZATION_HEADER_PATTERN = re.compile(
     r"(?imx)"
     r"(?<![A-Za-z0-9_-])"
-    r"(?:authorization|proxy-authorization)"
+    r"(?:authorization|proxy-authorization)['\"]?"
     r"\s*:\s*"
     r"(?P<value>(?:aws4-hmac-sha256|digest|signature)\s+[^\r\n]+)"
 )
@@ -242,7 +242,7 @@ _PARAMETERIZED_AUTHORIZATION_HEADER_PATTERN = re.compile(
 _ENVIRONMENT_ASSIGNMENT_PATTERN = re.compile(
     r"(?ix)"
     r"(?<![A-Za-z0-9_-])"
-    r"[A-Za-z][A-Za-z0-9_-]{0,95}"
+    r"[A-Za-z][A-Za-z0-9_-]{0,95}['\"]?"
     r"\s*[:=]\s*"
     r"(?:\"[^\r\n\"]*\"|'[^\r\n']*'|\[[^\r\n\]]*\]|[^\s,;\]}#]+)"
 )
@@ -460,6 +460,11 @@ def _header_candidate(text: str, match: re.Match[str]) -> _Candidate | None:
     scheme = re.match(r"(?is)(?:bearer|basic|token)\s+", value_text)
     if scheme is not None:
         start += scheme.end()
+    if match.start() > 0 and text[match.start() - 1] in ('"', "'"):
+        closing_quote = text[match.start() - 1]
+        quote_pos = text.find(closing_quote, start, end)
+        if quote_pos != -1:
+            end = quote_pos
     start, end = _trim_value_bounds(text, start, end)
     return _candidate(
         text,
