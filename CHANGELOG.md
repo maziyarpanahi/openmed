@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Keep privacy-proxy placeholders stable across the turns of a chat: with
+  `[conversation_vault]` enabled, requests that send
+  `x-openmed-conversation-id` get one placeholder per identifier for the life
+  of the conversation, and placeholders from earlier turns are restored while
+  other conversations' stay rejected. Values stay sealed with the
+  `EncryptedMappingVault` scheme, conversations expire after an idle TTL or on
+  `DELETE /v1/openmed/conversations/{id}`, and the optional file store needs
+  an operator key and holds no plaintext (#5125).
+- Run the privacy proxy from a container: `Dockerfile.proxy` builds a
+  Torch-free image on a digest-pinned slim Python base with ONNX Runtime,
+  runs as the non-root UID 65532 with `openmed proxy serve` as its entrypoint
+  and a `/health` healthcheck. The docs show a one-command `docker run` that
+  binds the host port to `127.0.0.1` with a read-only root filesystem, and
+  the multi-arch container workflow builds and smoke-tests the image without
+  pushing it (#5173).
+- Run the privacy proxy without writing code: `openmed proxy check --config`
+  validates the file, builds the app without a socket and prints the
+  value-free effective configuration (exit 1 with findings when refused), and
+  `openmed proxy serve --config` serves it with Uvicorn on `127.0.0.1:8787`
+  by default. A non-loopback listener is refused before binding unless
+  authentication is enabled (#5129).
 - `docs/service/privacy-proxy.md` now opens with a quick start around
   `openmed proxy serve` for both OpenAI-shaped and Messages-shaped clients:
   base-URL settings, synthetic requests for each shape, the request

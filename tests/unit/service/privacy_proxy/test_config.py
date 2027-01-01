@@ -101,7 +101,8 @@ def test_every_documented_toml_example_validates(tmp_path: Path) -> None:
     assert blocks, "the privacy-proxy page documents an example config"
     for index, block in enumerate(blocks):
         config = load_privacy_proxy_config(_write(tmp_path, block, f"ex{index}.toml"))
-        assert config.listen.host == DEFAULT_LISTEN_HOST
+        # No example exposes a listener beyond loopback without authentication.
+        assert config.listen.host == DEFAULT_LISTEN_HOST or config.auth_enabled
 
 
 def test_documented_full_example_matches_the_defaults(tmp_path: Path) -> None:

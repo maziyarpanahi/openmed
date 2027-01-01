@@ -15,6 +15,13 @@ screens OpenAI-compatible Decisions requests through
 :mod:`openmed.service.privacy_proxy.decisions`, and ``POST /v1/messages``
 accepts the Messages shape through :mod:`openmed.service.privacy_proxy.messages`.
 
+With a :class:`~openmed.service.privacy_proxy.vault.ConversationVault`, a
+request that sends ``x-openmed-conversation-id`` takes its placeholders from
+that conversation instead: the same identifier keeps one placeholder across
+turns, and placeholders issued in earlier turns of the conversation are
+restored. ``DELETE /v1/openmed/conversations/{conversation_id}`` clears one
+conversation.
+
 The factory applies the shared service inbound controls before a request body
 is parsed: a loopback-only trusted-host allowlist, opt-in API-key or JWT
 authentication, and the operational request-byte bound.  Message count, total
@@ -83,6 +90,7 @@ from ..privacy_gateway import (
     reidentify_placeholders,
     safety_sweep_tripwire,
     sha256_text,
+    validate_gateway_entities,
 )
 from ..receipts import receipt_issued_at, receipt_signing_keyring_from_env
 from ..request_id import is_valid_request_id
@@ -90,8 +98,11 @@ from ..request_limits import BoundedRequestBodyMiddleware
 from ..security_headers import ErrorEnvelopeTrustedHostMiddleware
 from ..signing_keys import SigningKey, SigningKeyError, SigningKeyResolver
 from .inbound import (
+    DEFAULT_MAX_MAPPING_BYTES,
+    DEFAULT_MAX_PLACEHOLDERS,
     InboundPlaceholderRestorer,
     InboundRestorationError,
+    InboundRestorationPolicy,
     InboundRestorationState,
 )
 from .metrics import PrivacyProxyMetrics
@@ -125,6 +136,13 @@ from .settings import (
     privacy_proxy_request_limits_from_env,
     resolve_auth_config,
     resolve_trusted_hosts,
+)
+from .vault import (
+    CONVERSATION_ID_HEADER,
+    CONVERSATION_PATH,
+    ConversationScope,
+    ConversationVault,
+    ConversationVaultError,
 )
 
 if TYPE_CHECKING:
@@ -204,6 +222,9 @@ _INVALID_CONTENT_PART_TYPE = "invalid"
 
 EntityExtractor = Callable[..., Any]
 ChatTransport = Callable[..., Any]
+_PlaceholderAssigner = Callable[[str, str], str]
+# Bytes of restoration mapping allowed per vault entry in a conversation turn.
+_CONVERSATION_MAPPING_BYTES_PER_ENTRY = 1024
 
 
 class PrivacyProxyError(RuntimeError, LegacyRootedError):
@@ -338,6 +359,9 @@ class RedactedChatRequest:
     api: str = CHAT_COMPLETIONS_API
     api: str = "chat.completions"
     thinking_block_count: int = 0
+    restoration_policy: Optional[InboundRestorationPolicy] = field(
+        default=None, repr=False, compare=False
+    )
 
 
 class _IncrementalRestorer:
@@ -468,6 +492,7 @@ class PrivacyProxy:
         resilience: Optional[ResilienceManager] = None,
         receipt_id_factory: Callable[[], str] = new_receipt_id,
         audit_sink: Any = None,
+        conversation_vault: Optional[ConversationVault] = None,
     ) -> None:
         if route_table is not None and transport is not None:
             raise ValueError("privacy proxy takes a transport or a route table")
@@ -499,6 +524,7 @@ class PrivacyProxy:
         self.redaction_model = redaction_model
         self.limits = limits or PrivacyProxyLimits()
         self.receipt_id_factory = receipt_id_factory
+        self.conversation_vault = conversation_vault
 
     @property
     def configured(self) -> bool:
@@ -544,15 +570,30 @@ class PrivacyProxy:
         payload: Mapping[str, Any],
         *,
         request_id_header: Optional[str] = None,
+        conversation_id: Optional[str] = None,
     ) -> RedactedChatRequest:
         """Validate and redact one JSON chat-completion request.
 
+        Args:
+            payload: The decoded chat-completion request.
+            request_id_header: Optional ``x-request-id`` value.
+            conversation_id: Optional ``x-openmed-conversation-id`` value.
+                With a conversation vault, placeholders come from that
+                conversation and the restoration map holds every placeholder
+                issued in it.
+
+        Returns:
+            The redacted request and its in-memory restoration state.
+
         Raises:
-            PrivacyProxyRequestError: If the request is invalid. A refused
-                content part has ``reason_code`` ``unsupported_content_part``
-                and the safe ``part_type`` and ``message_index`` attributes.
-            PrivacyProxyLimitError: If a message or text bound is exceeded.
-            PrivacyProxyRedactionError: If redaction or its tripwire fails.
+            PrivacyProxyRequestError: A refused content part exposes only its
+                safe part type and message index. The request is invalid, the
+                conversation id is malformed, or a conversation id was sent
+                without a conversation vault.
+            PrivacyProxyLimitError: A request bound or the conversation's
+                entry cap is exceeded.
+            PrivacyProxyRedactionError: Redaction or its tripwire failed.
+            PrivacyProxyError: The conversation vault could not be used.
         """
         normalized = _validate_request_payload(payload)
         if self.reasoning_fields == REASONING_FIELDS_DROP:
@@ -577,6 +618,7 @@ class PrivacyProxy:
                 raise PrivacyProxyRequestError(
                     reason_code="tool_definition_contains_identifier"
                 )
+        scope = self._open_conversation(conversation_id)
         placeholder_map: dict[str, str] = {}
         counts: dict[str, int] = {}
 
@@ -587,6 +629,7 @@ class PrivacyProxy:
                 request_id=request_id,
                 placeholder_map=placeholder_map,
                 counts=counts,
+                assign=scope.placeholder if scope is not None else None,
             )
 
         # Redact conversation content only; tool/response-format config is
@@ -602,6 +645,16 @@ class PrivacyProxy:
         for _field in (*_TOOL_CONFIG_FIELDS, *_UNREDACTED_TOP_LEVEL_KEYS):
             if _field in normalized:
                 redacted_payload[_field] = normalized[_field]
+        restoration_policy = None
+        if scope is not None:
+            try:
+                scope.flush()
+                placeholder_map = scope.mapping()
+            except ConversationVaultError as exc:
+                raise _conversation_error(exc) from None
+            restoration_policy = _conversation_restoration_policy(
+                scope.vault.max_entries
+            )
         model = str(normalized.get("model", DEFAULT_MODEL))
         completion_digest = sha256_text(f"{request_id}:{model}")
         return RedactedChatRequest(
@@ -613,6 +666,7 @@ class PrivacyProxy:
             stream=bool(normalized.get("stream", False)),
             placeholder_map=placeholder_map,
             receipt_id=self.receipt_id_factory(),
+            restoration_policy=restoration_policy,
             entity_counts=dict(counts),
         )
 
@@ -682,6 +736,18 @@ class PrivacyProxy:
             )
         except ModelRouteDenied as exc:
             raise PrivacyProxyConfigurationError(reason_code=exc.reason_code) from None
+
+    def _open_conversation(
+        self, conversation_id: Optional[str]
+    ) -> Optional[ConversationScope]:
+        if conversation_id is None:
+            return None
+        if self.conversation_vault is None:
+            raise PrivacyProxyRequestError(reason_code="conversation_vault_disabled")
+        try:
+            return self.conversation_vault.open(conversation_id)
+        except ConversationVaultError as exc:
+            raise _conversation_error(exc) from None
 
     async def call(
         self,
@@ -806,8 +872,11 @@ class PrivacyProxy:
             state = InboundRestorationState(
                 prepared.request_id,
                 prepared.placeholder_map,
+                policy=prepared.restoration_policy,
             )
-            with InboundPlaceholderRestorer(state) as restorer:
+            with InboundPlaceholderRestorer(
+                state, policy=prepared.restoration_policy
+            ) as restorer:
                 restored = restorer.restore(value)
                 if isinstance(value, Mapping) and isinstance(restored, Mapping):
                     restored = _restore_tool_arguments(restored, value, restorer)
@@ -923,8 +992,14 @@ class PrivacyProxy:
         request_id: str,
         placeholder_map: dict[str, str],
         counts: Optional[dict[str, int]] = None,
+        assign: Optional[_PlaceholderAssigner] = None,
     ) -> str:
-        """Redact one text leaf and merge its mapping into this request."""
+        """Redact one text leaf and merge its mapping into this request.
+
+        ``assign`` returns the placeholder for a ``(category, surface)`` pair;
+        conversation turns pass the vault's. Without it, placeholders are
+        derived from the request id and the leaf's JSON path.
+        """
         if not text:
             return text
         safe_path = ".".join(path) or "root"
@@ -941,10 +1016,15 @@ class PrivacyProxy:
             )
             entities = coerce_gateway_entities(detected, text)
             self.policy.enforce(entities)
-            session = redact_text(text, entities, request_id=field_request_id)
+            if assign is None:
+                session = redact_text(text, entities, request_id=field_request_id)
+                redacted_text = session.redacted_text
+                leaf_map = session.placeholder_map
+            else:
+                redacted_text, leaf_map = _assign_placeholders(text, entities, assign)
             residual = _call_detector(
                 self.tripwire_extractor,
-                session.redacted_text,
+                redacted_text,
                 model_name=self.redaction_model,
                 confidence_threshold=0.0,
                 use_smart_merging=True,
@@ -953,7 +1033,7 @@ class PrivacyProxy:
             )
             residual_entities = coerce_gateway_entities(
                 residual,
-                session.redacted_text,
+                redacted_text,
             )
             if residual_entities:
                 raise PrivacyTripwireViolation(
@@ -964,18 +1044,23 @@ class PrivacyProxy:
             raise PrivacyProxyRedactionError(
                 reason_code=getattr(exc, "reason_code", "redaction_failed")
             ) from None
+        except ConversationVaultError as exc:
+            raise _conversation_error(exc) from None
         except Exception:
             raise PrivacyProxyRedactionError() from None
 
-        for placeholder, original in session.placeholder_map.items():
-            if placeholder in placeholder_map:
+        for placeholder, original in leaf_map.items():
+            # A conversation reuses a placeholder for a repeated identifier.
+            if placeholder_map.get(placeholder, original) != original or (
+                assign is None and placeholder in placeholder_map
+            ):
                 raise PrivacyProxyRedactionError(reason_code="placeholder_collision")
             placeholder_map[placeholder] = original
         if counts is not None:
             merged = merge_entity_counts(counts, entity_counts(entities))
             counts.clear()
             counts.update(merged)
-        return session.redacted_text
+        return redacted_text
 
 
 def create_app(
@@ -997,6 +1082,7 @@ def create_app(
     audit_sink: Any = None,
     metrics_enabled: Optional[bool] = None,
     reasoning_fields: str = REASONING_FIELDS_RESTORE,
+    conversation_vault: Optional[ConversationVault] = None,
 ) -> FastAPI:
     """Create an import-safe local privacy-proxy FastAPI application.
 
@@ -1059,6 +1145,10 @@ def create_app(
             ``reasoning`` fields on the chat route. ``"restore"`` (default)
             restores placeholders in them like ``content``; ``"drop"`` removes
             them from responses and from assistant messages in requests.
+        conversation_vault: Opt-in conversation vault. With it, requests
+            that send ``x-openmed-conversation-id`` keep placeholders across
+            turns, and ``DELETE /v1/openmed/conversations/{conversation_id}``
+            is served. Without it, that header is refused.
 
     Returns:
         The configured FastAPI application.
@@ -1094,6 +1184,7 @@ def create_app(
         resilience=resilience,
         audit_sink=audit_sink,
         reasoning_fields=reasoning_fields,
+        conversation_vault=conversation_vault,
     )
     fastapi_app.state.privacy_proxy = proxy
     fastapi_app.state.privacy_proxy_transport = transport
@@ -1221,9 +1312,13 @@ def create_app(
             )
             if active_transport is None and active_proxy.route_table is None:
                 raise PrivacyProxyConfigurationError()
+            conversation_ids = request.headers.getlist(CONVERSATION_ID_HEADER)
+            if len(conversation_ids) > 1:
+                raise PrivacyProxyRequestError(reason_code="conversation_id_invalid")
             prepared = active_proxy.prepare(
                 payload,
                 request_id_header=request.headers.get(_REQUEST_ID_HEADER),
+                conversation_id=conversation_ids[0] if conversation_ids else None,
             )
             if metrics is not None:
                 metrics.record_placeholders(
@@ -1420,6 +1515,24 @@ def create_app(
         name="messages_compatibility",
         include_in_schema=False,
     )
+
+    if conversation_vault is not None:
+
+        async def delete_conversation(conversation_id: str) -> Response:
+            """Clear one conversation's placeholders. Idempotent."""
+            try:
+                conversation_vault.delete(conversation_id)
+            except ConversationVaultError as exc:
+                return _error_response(_conversation_error(exc))
+            return Response(status_code=204)
+
+        fastapi_app.add_api_route(
+            CONVERSATION_PATH,
+            delete_conversation,
+            methods=["DELETE"],
+            name="delete_conversation",
+            status_code=204,
+        )
     return fastapi_app
 
 
@@ -2433,6 +2546,46 @@ def _restore_stream_text(
             raise PrivacyProxyResponseError(reason_code="duplicate_placeholder")
         seen_placeholders.add(token)
     return reidentify_placeholders(text, placeholder_map)
+
+
+def _assign_placeholders(
+    text: str,
+    entities: Sequence[Any],
+    assign: _PlaceholderAssigner,
+) -> tuple[str, dict[str, str]]:
+    """Replace detected spans with placeholders chosen by ``assign``."""
+    pieces: list[str] = []
+    mapping: dict[str, str] = {}
+    cursor = 0
+    for entity in validate_gateway_entities(text, entities):
+        surface = text[entity.start : entity.end]
+        placeholder = assign(entity.category, surface)
+        pieces.append(text[cursor : entity.start])
+        pieces.append(placeholder)
+        mapping[placeholder] = surface
+        cursor = entity.end
+    pieces.append(text[cursor:])
+    return "".join(pieces), mapping
+
+
+def _conversation_restoration_policy(max_entries: int) -> InboundRestorationPolicy:
+    """Return restoration bounds sized for a whole conversation's mapping."""
+    return InboundRestorationPolicy(
+        max_placeholders=max(DEFAULT_MAX_PLACEHOLDERS, max_entries),
+        max_mapping_bytes=max(
+            DEFAULT_MAX_MAPPING_BYTES,
+            max_entries * _CONVERSATION_MAPPING_BYTES_PER_ENTRY,
+        ),
+    )
+
+
+def _conversation_error(exc: ConversationVaultError) -> PrivacyProxyError:
+    """Map a vault refusal onto the proxy's registered error codes."""
+    if exc.reason_code == "conversation_id_invalid":
+        return PrivacyProxyRequestError(reason_code=exc.reason_code)
+    if exc.reason_code == "conversation_vault_full":
+        return PrivacyProxyLimitError(reason_code=exc.reason_code)
+    return PrivacyProxyError(reason_code=exc.reason_code)
 
 
 def _sdk_error_type(api: str, status_code: int) -> str:

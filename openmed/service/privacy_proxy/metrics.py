@@ -76,6 +76,8 @@ REASONS: Final = frozenset(
         "tool_arguments_invalid",
         "tool_definition_contains_identifier",
         "reasoning_effort_invalid",
+        "conversation_id_invalid",
+        "conversation_vault_disabled",
         "transport_failed",
         "transport_not_callable",
         "unknown_placeholder",

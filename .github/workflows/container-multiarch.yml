@@ -6,6 +6,7 @@ on:
       - ".github/workflows/container-multiarch.yml"
       - "deploy/docker/Dockerfile"
       - "Dockerfile"
+      - "Dockerfile.proxy"
       - ".dockerignore"
       - "openmed/**"
       - "pyproject.toml"
@@ -101,6 +102,141 @@ jobs:
           assert len(result.pii_entities) == 2
           print(f"OpenMed {openmed.__version__} synthetic de-identification passed")
           PY
+
+  proxy-smoke:
+    # Builds and smoke-tests the privacy-proxy image. It never pushes:
+    # publishing the proxy image to a registry is a maintainer step.
+    name: Build and smoke privacy proxy (${{ matrix.platform }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(github.event_name == 'pull_request' && '{"include":[{"platform":"linux/amd64","arch":"amd64"}]}' || '{"include":[{"platform":"linux/amd64","arch":"amd64"},{"platform":"linux/arm64","arch":"arm64"}]}') }}
+    env:
+      PROXY_IMAGE: openmed-proxy-smoke:${{ matrix.arch }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build privacy-proxy image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: Dockerfile.proxy
+          platforms: ${{ matrix.platform }}
+          load: true
+          push: false
+          tags: ${{ env.PROXY_IMAGE }}
+          cache-from: type=gha,scope=openmed-proxy-${{ matrix.arch }}
+          cache-to: type=gha,scope=openmed-proxy-${{ matrix.arch }},mode=max
+
+      - name: Check the image runs as non-root without Torch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect --format '{{.Config.User}}' "$PROXY_IMAGE")" = "65532:65532"
+          docker image inspect --format '{{json .Config.Healthcheck}}' "$PROXY_IMAGE" | grep -q '/health'
+          docker run --rm --platform "${{ matrix.platform }}" --entrypoint python "$PROXY_IMAGE" \
+            -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('torch') is not None)"
+
+      - name: Smoke the proxy with a synthetic configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          workdir="$RUNNER_TEMP/proxy-smoke"
+          mkdir -p "$workdir/secrets" "$workdir/exposed"
+          # Obviously fake key, used only inside this job.
+          key="synthetic-ci-proxy-key-0001"
+          key_hash=$(docker run --rm --platform "${{ matrix.platform }}" --entrypoint python \
+            "$PROXY_IMAGE" -c "from openmed.service.auth import hash_api_key; print(hash_api_key('$key'))")
+          printf '[{"id": "smoke", "key_hash": "%s", "scopes": ["pii:write"]}]\n' "$key_hash" \
+            > "$workdir/secrets/proxy-api-keys.json"
+          sudo chown 65532:65532 "$workdir/secrets/proxy-api-keys.json"
+          sudo chmod 0400 "$workdir/secrets/proxy-api-keys.json"
+          cat > "$workdir/proxy.toml" <<'TOML'
+          [listen]
+          host = "0.0.0.0"
+          port = 8787
+
+          [redaction]
+          model = "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1-onnx-android"
+
+          [auth]
+          enabled = true
+          api_keys_file = "secrets/proxy-api-keys.json"
+          TOML
+          printf '[listen]\nhost = "0.0.0.0"\n' > "$workdir/exposed/proxy.toml"
+
+          docker run --rm --platform "${{ matrix.platform }}" --read-only --tmpfs /tmp \
+            -v "$workdir/proxy.toml:/etc/openmed/proxy.toml:ro" \
+            -v "$workdir/secrets:/etc/openmed/secrets:ro" \
+            --entrypoint openmed "$PROXY_IMAGE" \
+            proxy check --config /etc/openmed/proxy.toml --json > check.json
+          python3 - check.json <<'PY'
+          import json
+          import sys
+
+          data = json.loads(open(sys.argv[1], encoding="utf-8").read())["data"]
+          assert data["valid"] is True
+          assert data["auth"]["api_key_count"] == 1
+          assert data["listener"]["loopback"] is False
+          PY
+          if grep -q "$key" check.json; then
+            echo "proxy check output contains the API key" >&2
+            exit 1
+          fi
+
+          # A listener that is not loopback-only without auth is refused.
+          set +e
+          docker run --rm --platform "${{ matrix.platform }}" --read-only --tmpfs /tmp \
+            -v "$workdir/exposed/proxy.toml:/etc/openmed/proxy.toml:ro" \
+            "$PROXY_IMAGE"
+          status=$?
+          set -e
+          test "$status" -eq 2
+
+          docker run -d --name openmed-proxy-smoke --platform "${{ matrix.platform }}" \
+            --read-only --tmpfs /tmp \
+            -p 127.0.0.1:8787:8787 \
+            -v "$workdir/proxy.toml:/etc/openmed/proxy.toml:ro" \
+            -v "$workdir/secrets:/etc/openmed/secrets:ro" \
+            -v openmed-proxy-cache:/home/nonroot/.cache \
+            "$PROXY_IMAGE"
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8787/health > health.json 2>/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          python3 -c "import json; assert json.load(open('health.json')) == {'status': 'ok', 'transport_configured': False}"
+          body='{"messages": [{"role": "user", "content": "hello"}]}'
+          unauthenticated=$(curl -s -o /dev/null -w '%{http_code}' \
+            -H 'content-type: application/json' -d "$body" \
+            http://127.0.0.1:8787/v1/chat/completions)
+          test "$unauthenticated" = "401"
+          # No upstream transport is configured, so completions fail closed.
+          refused=$(curl -s -o refused.json -w '%{http_code}' \
+            -H 'content-type: application/json' -H "x-api-key: $key" -d "$body" \
+            http://127.0.0.1:8787/v1/chat/completions)
+          test "$refused" = "503"
+          grep -q privacy_proxy_not_configured refused.json
+          docker exec openmed-proxy-smoke python -c \
+            "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=3)"
+
+      - name: Remove the smoke container
+        if: always()
+        shell: bash
+        run: |
+          docker logs openmed-proxy-smoke 2>&1 | tail -n 50 || true
+          docker rm -f openmed-proxy-smoke || true
+          docker volume rm openmed-proxy-cache || true
 
   arm-latency:
     name: ARM64 SMS latency budget

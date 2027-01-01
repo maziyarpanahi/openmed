@@ -725,6 +725,10 @@ def build_parser() -> argparse.ArgumentParser:
     from .router_versions import add_router_version_commands
 
     add_router_version_commands(subparsers)
+
+    from .proxy import add_proxy_command
+
+    add_proxy_command(subparsers)
     add_calibrate_command(subparsers)
     add_gates_command(subparsers)
     add_repro_command(subparsers)

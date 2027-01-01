@@ -259,6 +259,10 @@ methods is also accepted, and `stream` is used for streaming requests. The
 `metadata["api"]` value (`chat.completions` or `messages`) tells a shared
 transport which shape it is serving.
 
+Without writing code, describe the proxy in a
+[configuration file](#configuration-file) and start it with
+[`openmed proxy serve`](#command-line).
+
 The module-level `openmed.service.privacy_proxy.app` is import-safe, but has no
 transport configured and therefore rejects completion requests with a
 PHI-free `503` response. It never creates a network client. Inject an
@@ -990,12 +994,12 @@ enabled = false
 | Table | Keys | Notes |
 | --- | --- | --- |
 | `listen` | `host` (`127.0.0.1`), `port` (`8787`), `trusted_hosts` | Omitting `host` binds loopback. `trusted_hosts` replaces `OPENMED_PRIVACY_PROXY_TRUSTED_HOSTS`; `*` is refused. |
-| `api` | `shapes` (`["openai_chat_completions"]`) | `anthropic_messages` names the Messages API routes where the build serves them. |
+| `api` | `shapes` (`["openai_chat_completions"]`) | `anthropic_messages` names the Messages API routes where the build serves them. Routes of shapes left out are removed; a listed shape this build does not serve is refused. |
 | `redaction` | `model`, `confidence_floor` (`0.0`) | The confidence floor is passed to the detector. |
 | `policy` | `name` (`strict`), `min_confidence` (`0.85`), `disallowed_entity_categories` (`[]`) | A span under `min_confidence` or in a disallowed category blocks the request before any transport call. |
 | `limits` | `max_request_bytes`, `max_messages`, `max_text_chars`, `max_stream_seconds` | Same bounds and defaults as the `OPENMED_PRIVACY_PROXY_*` settings above. |
 | `auth` | `enabled` (`false`), `deny_by_default` (`true`), `api_keys_file`, `jwks_file`, `jwt_issuer`, `jwt_audiences` | Present, it replaces the `OPENMED_SERVICE_AUTH_*` settings for the proxy. Enabled auth needs at least one credential file. |
-| `conversation_vault` | `enabled` (`false`), `ttl_seconds` (`3600`), `max_conversations` (`1024`), `max_entries` (`4096`), `store` (`memory`), `path`, `key_file` | Opt-in placeholder stability across conversation turns. `store = "file"` requires `path` and `key_file`. |
+| `conversation_vault` | `enabled` (`false`), `ttl_seconds` (`3600`), `max_conversations` (`1024`), `max_entries` (`4096`), `store` (`memory`), `path`, `key_file` | Opt-in placeholder stability across conversation turns; see [Conversation vault](#conversation-vault). `store = "file"` requires `path` and `key_file`. |
 | `routes` | `table` | Route-table file for the model router. |
 
 A value in the file overrides the matching environment setting, which
@@ -1050,6 +1054,222 @@ path or file content.
 | `auth_credentials_required`, `auth_credentials_empty` | Enabled auth names no credential file, or the files hold no credential. |
 | `credential_file_invalid`, `secret_file_*` | A credential file is not valid JSON or breaks the secret-file rules. |
 | `environment_setting_invalid` | An `OPENMED_*` setting used as the fallback for an omitted key is invalid. |
+| `non_loopback_bind_requires_auth` | `listen.host` is not loopback-only and authentication is off (reported by `openmed proxy`). |
+| `api_shape_unavailable` | A shape in `api.shapes` is not served by this build (reported by `openmed proxy`). |
+| `app_configuration_invalid` | The app refused the resolved settings (reported by `openmed proxy`). |
+
+## Command line
+
+`openmed proxy` runs the proxy from a configuration file. Both commands need
+the `service` extra (`pip install "openmed[service]"`); without it they exit 2
+with `service_extra_missing`.
+
+```bash
+openmed proxy check --config proxy.toml --json
+openmed proxy serve --config proxy.toml
+```
+
+`openmed proxy check` validates the file, reads the credential files and
+builds the app without opening a socket. It prints the value-free effective
+configuration: the listener and whether it is loopback-only, the enabled API
+shapes and served routes, credential counts, path digests, and whether an
+upstream transport is configured. It exits 0 when the proxy can start and 1
+with the findings when it cannot. With `--json` the findings sit in
+`data.findings` and the envelope carries `"outcome": "check_failed"`.
+
+`openmed proxy serve` runs the same checks, then serves the app with Uvicorn
+on `listen.host` and `listen.port` (`127.0.0.1:8787` by default). A refused
+file exits 2 before anything binds. The listener has these safeguards:
+
+- A host that is not loopback-only (`0.0.0.0`, `::`, a routable address or
+  any name other than `localhost`) is refused with
+  `non_loopback_bind_requires_auth` unless authentication is enabled, in the
+  `[auth]` table or through `OPENMED_SERVICE_AUTH_ENABLED` when the file has
+  no `[auth]` table.
+- Access logs use the structured, value-free formatter of the REST launcher,
+  and the `server` header is off.
+- Connection bounds come from `OPENMED_SERVICE_LIMIT_CONCURRENCY`,
+  `OPENMED_SERVICE_TIMEOUT_KEEP_ALIVE` and
+  `OPENMED_SERVICE_TIMEOUT_GRACEFUL_SHUTDOWN`, as for the REST service.
+
+The configuration file does not configure an upstream transport yet, so
+completion requests from `openmed proxy serve` fail closed with
+`503 privacy_proxy_not_configured` and no network call. `GET /health` reports
+`"transport_configured": false`. Use `create_app(transport=...)` with
+`config.create_app_kwargs()` to serve with a local transport today.
+
+Keys that validate but that this build does not act on produce warnings,
+not failures. `check` lists them under `warnings`, and `serve` writes them to
+standard error as `privacy proxy warning <pointer>: <code>`:
+
+| Warning | Meaning |
+| --- | --- |
+| `route_table_not_enforced` | `routes.table` is set, but this build does not route through the model router yet. |
+
+`check` also reports `conversation_vault` with `enabled`, the `store` and the
+number of live conversations and sealed entries.
+
+## Conversation vault
+
+Placeholders are request-scoped by default: the same name gets a new
+placeholder in every turn, so the upstream model cannot tell it is one person,
+and a placeholder it repeats from an earlier turn is rejected as unknown. The
+opt-in conversation vault keeps one placeholder per identifier for the life of
+a conversation:
+
+```toml
+[conversation_vault]
+enabled = true
+ttl_seconds = 3600
+```
+
+A client opts a request in with the `x-openmed-conversation-id` header. The
+id is 1 to 128 characters from `A-Z a-z 0-9 . _ : -` and starts with a letter
+or digit; anything else is refused with `400 conversation_id_invalid`. Use an
+opaque id such as a random UUID, never a patient or account identifier.
+Requests without the header keep request-scoped placeholders. With the vault
+disabled, the header is refused with `400 conversation_vault_disabled`.
+
+Within a conversation:
+
+- The same identifier, matched by its detected category and exact text, gets
+  the same placeholder in every turn.
+- The response restoration map holds every placeholder issued in the
+  conversation, so a placeholder the model repeats from an earlier turn is
+  restored. Placeholders never issued in that conversation, including
+  another conversation's, are still rejected with `unknown_placeholder`.
+- The conversation expires `ttl_seconds` after its last turn. After that, its
+  placeholders are rejected, and a new turn with the same id starts a fresh
+  conversation that never reuses an old placeholder.
+- `DELETE /v1/openmed/conversations/{conversation_id}` clears it at once and
+  answers `204`, whether or not the conversation existed. With
+  authentication enabled it needs the `pii:write` scope, like the completion
+  routes.
+- At `max_entries` identifiers, a turn with a new identifier is refused with
+  `413 conversation_vault_full` before any transport call; known identifiers
+  keep working. At `max_conversations`, the least recently used conversation
+  is dropped.
+
+The vault never stores the conversation id or an identifier in the clear. It
+keys conversations by an HMAC of the id and identifiers by an HMAC of their
+category and text. Original values are sealed with the scheme of
+`EncryptedMappingVault`, an HMAC-SHA256 keystream with an HMAC-SHA256 tag
+over the ciphertext and its conversation and placeholder. They stay sealed in
+memory and are opened only to build one request's restoration map. The memory
+store uses a random per-process key, so a restart forgets every conversation.
+
+The file store keeps conversations across restarts:
+
+```toml
+[conversation_vault]
+enabled = true
+store = "file"
+path = "state/conversation-vault.json"
+key_file = "secrets/conversation-vault.key"
+```
+
+The key file must hold at least 32 bytes, for example the output of
+`python -c "import secrets; print(secrets.token_urlsafe(48))"`. It is read
+with the same secret-file rules as the credential files, so the production
+profile refuses a key file that other users can read. The vault file holds
+only HMAC keys, placeholders, expiry times and sealed values. It is rewritten
+atomically with owner-only permissions when a turn changes it, and expired
+conversations are dropped from it. `openmed proxy check` opens the file and
+checks every sealed entry against the key. A wrong key or a modified file is
+refused with `conversation_vault_integrity` at `/conversation_vault/path`, and
+a short key with `conversation_vault_key_too_short` at
+`/conversation_vault/key_file`. A turn whose vault write fails is refused with
+`502 conversation_vault_write_failed` before any transport call.
+
+## Container image
+
+`Dockerfile.proxy` builds an image that runs `openmed proxy serve`. It sits on
+a digest-pinned `python:3.11-slim` base and installs
+`openmed[onnx-runtime,service]`, so redaction runs on ONNX Runtime on the CPU
+and no Torch is installed. The image runs as the non-root UID/GID `65532`,
+listens on port `8787` and defines a `HEALTHCHECK` against `GET /health`. It
+contains no model weights and no configuration. The registry image is
+published by maintainers; until then, build it from a checkout:
+
+```bash
+docker build -f Dockerfile.proxy -t openmed-proxy:local .
+```
+
+The proxy inside the container must listen on `0.0.0.0` to be reachable
+through the published port. That makes it a non-loopback listener, so the
+configuration must enable authentication or `openmed proxy serve` exits 2
+before binding. Keep `listen.port = 8787`, because the health check probes
+that port, and change the host side of `-p` instead. Because the image has no
+Torch, `redaction.model` must name a model with an ONNX export:
+
+```toml
+[listen]
+host = "0.0.0.0"
+port = 8787
+
+[redaction]
+model = "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1-onnx-android"
+
+[auth]
+enabled = true
+api_keys_file = "secrets/proxy-api-keys.json"
+```
+
+The image sets `OPENMED_PROFILE=prod`, which refuses credential files that
+other users can read. Write `secrets/proxy-api-keys.json` with the hashed key
+and the `pii:write` scope the completion routes need:
+
+```json
+[{"id": "proxy", "key_hash": "sha256:<sha256-hex-digest>", "scopes": ["pii:write"]}]
+```
+
+Then let the container user read it and no one else:
+
+```bash
+sudo chown 65532:65532 secrets/proxy-api-keys.json
+sudo chmod 0400 secrets/proxy-api-keys.json
+```
+
+Run the proxy with one command. The host port binds to `127.0.0.1`, so only
+this machine can reach it. The root filesystem is read-only, `/tmp` is a
+tmpfs, and downloaded models persist in a named cache volume:
+
+```bash
+docker run --rm --read-only --tmpfs /tmp \
+  -p 127.0.0.1:8787:8787 \
+  -v ./proxy.toml:/etc/openmed/proxy.toml:ro \
+  -v ./secrets:/etc/openmed/secrets:ro \
+  -v openmed-proxy-cache:/home/nonroot/.cache \
+  openmed-proxy:local
+```
+
+`api_keys_file` is relative to the configuration file, so
+`secrets/proxy-api-keys.json` resolves to
+`/etc/openmed/secrets/proxy-api-keys.json` inside the container. Check a
+configuration with the same mounts before serving it:
+
+```bash
+docker run --rm --read-only --tmpfs /tmp \
+  -v ./proxy.toml:/etc/openmed/proxy.toml:ro \
+  -v ./secrets:/etc/openmed/secrets:ro \
+  --entrypoint openmed openmed-proxy:local \
+  proxy check --config /etc/openmed/proxy.toml --json
+```
+
+Clients send the API key in the `x-api-key` header to
+`http://127.0.0.1:8787/v1/chat/completions`. The first completion request
+downloads the redaction model into the cache volume. Set `OPENMED_OFFLINE=1`
+with `-e` once the cache is warm to keep the container offline. Exposing the
+port beyond loopback (for example `-p 8787:8787`) is a deployment decision.
+Put the proxy behind TLS and your own network policy first, and list the
+public host names in `listen.trusted_hosts`.
+
+The `Container Multi-Arch` workflow builds the image for `linux/amd64` on
+pull requests, and also for `linux/arm64` on pushes, without pushing it. The
+smoke job checks the user and the absence of Torch. It confirms that an
+exposed listener without auth exits 2, that `/health` answers, that a
+request without a key gets `401`, and that an authenticated request fails
+closed with `503`.
 
 
 ## Metrics
@@ -1572,6 +1792,8 @@ status has already been sent as `200`.
 | `message_content_invalid` | 400 | `privacy_proxy_invalid_request` | Message content is neither text nor a supported list of parts. | Send a supported text shape. |
 | `unsupported_content_part` | 400 | `privacy_proxy_invalid_request` | The proxy cannot redact a media or unknown content part. | Remove unsupported parts before sending the request. |
 | `tool_arguments_invalid` | 400 or 502 | `privacy_proxy_invalid_request` or `privacy_proxy_response_rejected` | A tool call has invalid JSON arguments in a request or response. | Use a string containing valid JSON for the arguments. |
+| `conversation_id_invalid` | 400 | `privacy_proxy_invalid_request` | A conversation header was repeated or malformed. | Send a single valid identifier. |
+| `conversation_vault_disabled` | 400 | `privacy_proxy_invalid_request` | A conversation header was supplied without a configured vault. | Omit the header or configure the vault. |
 | `reasoning_effort_invalid` | 400 | `privacy_proxy_invalid_request` | Reasoning effort is not a short lowercase setting token. | Supply a supported token or omit the field. |
 | `tool_definition_contains_identifier` | 400 | `privacy_proxy_invalid_request` | A tool definition or response schema contains an identifier. | Keep identifying data out of configuration fields. |
 | `receipt_key_unavailable` | 503 | `privacy_proxy_not_configured` | The configured signing key cannot be resolved. | Restore access to the active key before retrying. |
