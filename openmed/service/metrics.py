@@ -115,8 +115,24 @@ _DEFAULT_DURATION_BUCKETS = (
 )
 
 
-def parse_metrics_enabled(raw_value: str | None) -> bool:
-    """Parse the metrics endpoint feature flag."""
+def parse_metrics_enabled(
+    raw_value: str | None,
+    *,
+    env_var: str = METRICS_ENABLED_ENV_VAR,
+) -> bool:
+    """Parse a metrics endpoint feature flag.
+
+    Args:
+        raw_value: The configured value, or ``None`` when unset.
+        env_var: Setting name used in the error message.
+
+    Returns:
+        Whether the endpoint is enabled. Unset or empty values disable it.
+
+    Raises:
+        ValueError: If the value is not a recognized boolean. The message
+            names the setting, never its value.
+    """
     if raw_value is None:
         return False
 
@@ -127,9 +143,7 @@ def parse_metrics_enabled(raw_value: str | None) -> bool:
         return True
     if normalized in _DISABLED_VALUES:
         return False
-    raise ValueError(
-        f"{METRICS_ENABLED_ENV_VAR} must be a boolean value like 'true' or 'false'"
-    )
+    raise ValueError(f"{env_var} must be a boolean value like 'true' or 'false'")
 
 
 def metrics_enabled_from_env() -> bool:
