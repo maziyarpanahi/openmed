@@ -2483,7 +2483,7 @@ def create_app(
                     "application/json": {
                         "schema": {
                             "oneOf": [
-                                decision_result_schema(),
+                                decision_result_schema(allow_not_recorded=False),
                                 _with_required_receipt(
                                     openai_decisions_response_schema()
                                 ),

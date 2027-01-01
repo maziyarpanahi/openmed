@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails when an `announced_breaks` entry, a REST break-allowlist entry or a
   removed ledger entry does not link to a section of it. The removals ledger
   accepts a `removed` status for entries that 5.0 deleted (#5099).
+- The `decision_result` record migrator moves stored 4.x decision results to
+  the receipted 2.0.0 result document with a
+  `{"status": "not_recorded", "receipt_type": "decision"}` marker in place of
+  the receipt and reports the step as lossy; `openmed migrate check` shows it.
+  `openmed.core.schemas.policy_receipt.verify_policy_receipt` reports the
+  marker as `receipt_not_recorded`, never as valid, and
+  `not_recorded_receipt` and `is_not_recorded_receipt` build and recognize it
+  (#5164).
 
 ### Changed
 

@@ -1919,7 +1919,7 @@ def _decision_tool_spec() -> ToolSpec:
         idempotent_hint=True,
         open_world_hint=False,
         parameters=parameters,
-        output_schema=decision_result_schema(),
+        output_schema=decision_result_schema(allow_not_recorded=False),
     )
     for metadata_key in ("$id", "$schema", "title"):
         request_contract.pop(metadata_key, None)

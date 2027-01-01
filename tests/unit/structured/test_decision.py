@@ -407,7 +407,9 @@ def test_same_major_migration_preserves_unknown_fields_without_loss() -> None:
     assert migrated["schema_version"] == "1.1.0"
     assert migrated["extensions"]["future_metadata"] == {"synthetic": True}
     with pytest.raises(DecisionError, match="major"):
-        migrate_decision_result(payload, target_version="2.0.0")
+        migrate_decision_result(payload, target_version="3.0.0")
+    with pytest.raises(DecisionError, match="major"):
+        migrate_decision_result(payload, target_version="2.1.0")
 
 
 def test_1_0_0_compatibility_fixtures_validate_and_decide_exactly_as_before() -> None:

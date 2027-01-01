@@ -12,12 +12,6 @@
       "from_version": "1.1.0",
       "to_version": "1.2.0",
       "reason": "Results have the same fields at 1.1.0 and 1.2.0, and the 1.2.0 schema accepts stored 1.0.0 and 1.1.0 results unchanged. migrate_decision_result already relabels them on request."
-    },
-    {
-      "schema": "decision_result",
-      "from_version": "1.2.0",
-      "to_version": "2.0.0",
-      "reason": "Temporary for #5109: stored 1.x results lack the receipt that the 2.0.0 result document requires, and DecisionResult.to_unreceipted_dict and unreceipted_decision_result_schema still read them. The lossy decision-result migrator that marks them unreceipted (#5164) replaces this exemption."
     }
   ]
 }

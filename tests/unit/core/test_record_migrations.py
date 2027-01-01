@@ -693,6 +693,7 @@ BUILTIN_EDGES = {
     ("clinical_review_packet_mapping", "1", "2"),
     ("decision_result", "1.0.0", "1.1.0"),
     ("decision_result", "1.1.0", "1.2.0"),
+    ("decision_result", "1.2.0", "2.0.0"),
     ("dp_budget_ledger", "unversioned", "openmed.dp_budget_ledger.v1"),
 }
 EXPECTED_BUILTIN_FIELDS = {
@@ -724,6 +725,12 @@ EXPECTED_BUILTIN_FIELDS = {
     },
     "decision_result/1.1.0-to-1.2.0": {
         "added": [],
+        "changed": ["/schema_version"],
+        "dropped": [],
+        "moved": [],
+    },
+    "decision_result/1.2.0-to-2.0.0": {
+        "added": ["/receipt"],
         "changed": ["/schema_version"],
         "dropped": [],
         "moved": [],
@@ -818,11 +825,21 @@ def test_lossy_builtin_edges_are_marked_lossy_and_list_dropped_paths() -> None:
         assert report.lossy is (not edge.lossless)
         if edge.lossless:
             assert report.dropped == ()
+        elif edge.schema_id == "decision_result":
+            # Nothing is dropped; the receipt a 4.x result lacks is marked
+            # not_recorded because none can be issued for a past decision.
+            assert report.dropped == ()
+            assert report.added == ("/receipt",)
         else:
             assert report.dropped
             assert report.steps[0].fields.dropped == report.dropped
-    assert [edge.schema_id for edge in registry.edges() if not edge.lossless] == [
-        "dp_budget_ledger"
+    assert [
+        (edge.schema_id, edge.to_version)
+        for edge in registry.edges()
+        if not edge.lossless
+    ] == [
+        ("decision_result", "2.0.0"),
+        ("dp_budget_ledger", "openmed.dp_budget_ledger.v1"),
     ]
 
 
@@ -839,7 +856,7 @@ def test_builtin_chains_reach_the_current_version_of_every_supported_version() -
     )
     from openmed.risk.budget_migration import BudgetLedgerSnapshot
     from openmed.structured.decision import (
-        DECISION_SCHEMA_VERSION,
+        DECISION_RESULT_SCHEMA_VERSION,
         unreceipted_decision_result_schema,
     )
 
@@ -857,11 +874,12 @@ def test_builtin_chains_reach_the_current_version_of_every_supported_version() -
             tuple(str(item) for item in SUPPORTED_REVIEW_PACKET_SCHEMA_VERSIONS),
         ),
         "decision_result": (
-            DECISION_SCHEMA_VERSION,
-            tuple(
-                unreceipted_decision_result_schema()["properties"]["schema_version"][
+            DECISION_RESULT_SCHEMA_VERSION,
+            (
+                *unreceipted_decision_result_schema()["properties"]["schema_version"][
                     "enum"
-                ]
+                ],
+                DECISION_RESULT_SCHEMA_VERSION,
             ),
         ),
         "dp_budget_ledger": (ledger_version, ("unversioned", ledger_version)),
@@ -937,7 +955,7 @@ def test_builtin_registrations_do_not_import_the_owning_packages() -> None:
         "import sys\n"
         "from openmed.core.record_migrations import default_registry\n"
         "registry = default_registry()\n"
-        "assert len(registry.edges()) == 5\n"
+        "assert len(registry.edges()) == 6\n"
         "owners = ('openmed.clinical', 'openmed.structured', 'openmed.risk')\n"
         "print(sorted(name for name in sys.modules if name.startswith(owners)))\n"
     )

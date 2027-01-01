@@ -1034,7 +1034,7 @@
     "schema_version": "1.2.0"
   },
   "openmed/core/schemas/json/decision_result.schema.json": {
-    "fingerprint": "sha256:3ee1de32df4b9759b9378252a2915938a7224fce925f660c5b4bffd573690ef0",
+    "fingerprint": "sha256:0baacfe398493f0d2e08fab24e7f7adf36c9ace01142d84e53a2ed67a138ff64",
     "properties": [
       "access",
       "advisory",

@@ -538,7 +538,7 @@ def test_openapi_documents_both_request_and_response_shapes() -> None:
     # The OpenMed shape is the 2.0.0 result document; the OpenAI-compatible
     # shape gains only the required receipt member (#5109).
     openmed_variant, openai_variant = deepcopy(responses["oneOf"])
-    assert openmed_variant == decision_result_schema()
+    assert openmed_variant == decision_result_schema(allow_not_recorded=False)
     receipt = openai_variant["properties"].pop("receipt")
     openai_variant["required"].remove("receipt")
     assert receipt["type"] == "object"
