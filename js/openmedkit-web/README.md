@@ -277,6 +277,26 @@ option sets that date for tests. Validators never throw: anything that is not
 a string, or not shaped like the identifier, returns `false`. They perform no
 I/O and log nothing.
 
+### Secret Tokens
+
+`detectSecretTokens()` finds provider tokens and private-key blocks in text, so
+a browser app can catch a pasted credential before the text leaves the device:
+
+```ts
+import { detectSecretTokens } from "openmed";
+
+const token = "hf" + "_" + "A".repeat(20); // synthetic
+detectSecretTokens(`key ${token}`);
+// [{ category: "access_token", start: 4, end: 27 }]
+```
+
+It ports the token shapes and the private-key rule of `openmed/core/secrets.py`
+with the same categories: `access_key`, `access_token`, `api_key` and
+`private_key`. A `BEGIN` marker without its `END` covers the rest of the text.
+Findings hold only the category and UTF-16 offsets, never the matched text. The
+function does not check authorization headers or `NAME=value` assignments, and it
+does not redact; an empty result does not prove that the text holds no secret.
+
 ### Token Offsets
 
 Transformers.js token-classification output carries no character offsets.

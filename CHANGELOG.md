@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `detectSecretTokens()` to the web package. It finds the provider tokens
+  and private-key blocks that the Python secret detector recognizes and returns
+  only their categories and UTF-16 offsets (#6099).
 - Add a secret-token detector to OpenMedKit Swift:
   `OpenMedSecretTokenDetector.detect(in:)` ports the provider token shapes and
   the private-key block rule of `openmed.core.secrets`, and returns
