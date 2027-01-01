@@ -5,17 +5,20 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from openmed.eval.ambient_drafts import (
+    NOTICE,
     REVIEW_SCHEMA_VERSION,
     AmbientDraft,
     AmbientFact,
     evaluate_ambient_drafts,
     import_ambient_reviews,
+    render_ambient_drafts_markdown,
 )
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures/eval/ambient_drafts.json"
@@ -350,3 +353,70 @@ def test_small_review_cells_and_identifier_privacy():
     assert all(r["suppressed"] for r in report["rates"].values())
     assert draft.blinded_case_id not in json.dumps(report)
     assert draft.revision not in json.dumps(report)
+
+
+def table_rows(markdown):
+    rows = {}
+    for line in markdown.splitlines():
+        if line.startswith("| `"):
+            code, *cells = line[2:-2].split(" | ")
+            rows[code.strip("`")] = cells
+    return rows
+
+
+def test_markdown_starts_with_notice_and_keeps_slice_order():
+    report = evaluate_ambient_drafts(repeated(load_case("negation_flip")))
+    markdown = render_ambient_drafts_markdown(report)
+    assert markdown.splitlines()[0] == NOTICE
+    assert list(table_rows(markdown)) == list(report["slices"])
+    overall = table_rows(markdown)["overall"]
+    assert overall[4] == "5/10 (50.00%, 95% CI 23.66% to 76.34%)"
+    assert markdown == render_ambient_drafts_markdown(copy.deepcopy(report))
+
+
+def test_markdown_marks_suppressed_cells_without_counts():
+    report = evaluate_ambient_drafts(repeated(load_case("negation_flip")))
+    rows = table_rows(render_ambient_drafts_markdown(report))
+    seen = set()
+    for code, metrics in report["slices"].items():
+        for cell, text in zip(metrics.values(), rows[code], strict=True):
+            seen.add(cell["suppressed"])
+            if cell["suppressed"]:
+                assert text == "suppressed"
+            else:
+                assert text.startswith(f"{cell['numerator']}/{cell['denominator']} (")
+    assert seen == {True, False}
+    assert rows["class:lab"] == ["suppressed"] * 5
+    single = render_ambient_drafts_markdown(
+        evaluate_ambient_drafts([load_case("clean")])
+    )
+    assert not re.search(r"\d+/\d+", single)
+
+
+def test_markdown_contains_no_identifiers():
+    draft = load_case("clean")
+    markdown = render_ambient_drafts_markdown(evaluate_ambient_drafts(repeated(draft)))
+    assert not re.search(r"[0-9a-f]{64}", markdown)
+    for value in (draft.blinded_case_id, draft.text_digest, draft.truth[0].fact_id):
+        assert value not in markdown
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        ({"schema_version": REVIEW_SCHEMA_VERSION}, "invalid_report_schema"),
+        ({"notice": "Patient Jane Private"}, "invalid_report_schema"),
+        ({"slices": {}}, "invalid_report_schema"),
+        ({"overall": {"numerator": 11}}, "invalid_report_cell"),
+        ({"overall": {"suppressed": True}}, "invalid_report_cell"),
+    ],
+)
+def test_markdown_rejects_other_payloads(change, code):
+    report = evaluate_ambient_drafts(repeated(load_case("negation_flip")))
+    if "overall" in change:
+        report["slices"]["overall"]["negation"].update(change["overall"])
+    else:
+        report.update(change)
+    with pytest.raises(ValueError, match=code) as caught:
+        render_ambient_drafts_markdown(report)
+    assert "Jane" not in str(caught.value)
