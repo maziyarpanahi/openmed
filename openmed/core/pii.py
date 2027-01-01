@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any, Dict, Literal, NoReturn, Optional, Sequen
 
 from ..processing.outputs import EntityPrediction, PredictionResult
 from ..processing.text import validate_pii_input
+from ..utils import deprecation as _deprecation
 from .budget import BudgetClock, RequestBudget, coerce_budget
 from .capabilities import MissingOptionalDependencyError
 from .capabilities import install_hint as _optional_dependency_install_instruction
@@ -703,6 +704,29 @@ def _mutable_prediction_result(result: Any) -> Any:
     )
 
 
+def _restore_stripped_edge_whitespace(result: Any, source_text: str) -> Any:
+    """Return ``result`` with spans relative to ``source_text``.
+
+    ``analyze_text`` strips edge whitespace before inference, so its result text
+    and spans refer to the stripped input. Shift them by the leading whitespace
+    that was removed. Results that already cover ``source_text``, or that come
+    from an analyzer returning some other text, are left unchanged.
+    """
+    if result.text == source_text or result.text != source_text.strip():
+        return result
+
+    leading = len(source_text) - len(source_text.lstrip())
+    entities = [
+        replace(
+            entity,
+            start=None if entity.start is None else entity.start + leading,
+            end=None if entity.end is None else entity.end + leading,
+        )
+        for entity in result.entities
+    ]
+    return _replace_analysis_result(result, text=source_text, entities=entities)
+
+
 def _remap_prepared_pii_result(result: Any, prepared: _PreparedPIIText) -> Any:
     """Map normalized inference spans back to the original input text."""
     normalization = prepared.detection_normalization
@@ -856,6 +880,7 @@ def _extract_india_clinical_via_script_windows(
             **pipeline_kwargs,
         )
         result = _mutable_prediction_result(result)
+        result = _restore_stripped_edge_whitespace(result, window_text)
         routed_results.append(result)
 
         # Tests and custom adapters sometimes return a full-note result even
@@ -1256,6 +1281,7 @@ def _extract_pii_batch(
             if budget_clock is not None:
                 budget_clock.check("extract_pii.batch_item_complete")
             result = _mutable_prediction_result(result)
+            result = _restore_stripped_edge_whitespace(result, item.inference_text)
             results.append(result)
 
     indian_multi_id_enabled = abdm_mode_enabled(
@@ -1355,6 +1381,7 @@ def extract_pii(
     lid_model: Optional["TokenLIDHook"] = None,
     transliterated_name_config: Any = None,
     budget: Optional[RequestBudget] = None,
+    subject_scope_fingerprint: Optional[str] = None,
 ) -> PredictionResult:
     """Extract PII entities from text with intelligent entity merging.
 
@@ -1410,6 +1437,7 @@ def extract_pii(
             Latin-script Indian given/family-name allow/deny bridge.
         cache_results: Whether to cache this result in the in-process LRU
             cache. Cached results may contain PHI, but are never saved to disk.
+        subject_scope_fingerprint: Optional opaque subject digest for targeted cache withdrawal.
         max_cache_entries: Maximum number of cached results.
         budget: Optional per-request wall-time and input-character budget.
             ``None`` means unlimited. Deadline checks are cooperative, and an
@@ -1467,7 +1495,10 @@ def extract_pii(
             params["budget"] = resolved_budget
         cache_key = make_cache_key("extract_pii", params)
         cache = get_result_cache(max_entries=max_cache_entries)
-        final_result = cache.get(cache_key)
+        cache_epoch = cache.withdrawal_epoch
+        final_result = cache.get(
+            cache_key, subject_scope_fingerprint=subject_scope_fingerprint
+        )
         if final_result is not None:
             return final_result
     runtime_kwargs = {}
@@ -1497,7 +1528,12 @@ def extract_pii(
         **runtime_kwargs,
     )[0]
     if cache_results:
-        cache.set(cache_key, final_result)
+        cache.set(
+            cache_key,
+            final_result,
+            subject_scope_fingerprint=subject_scope_fingerprint,
+            expected_epoch=cache_epoch,
+        )
     return final_result
 
 
@@ -2565,6 +2601,9 @@ def _deidentify_batch(
     return results
 
 
+@_deprecation.deprecated_parameter(
+    "shift_dates", since="4.3", remove_in="5.0", replacement='method="shift_dates"'
+)
 def deidentify(
     text: str | bytes | bytearray | memoryview,
     method: DeidentificationMethod = "mask",
@@ -2600,6 +2639,7 @@ def deidentify(
     cache_results: bool = False,
     max_cache_entries: int = 128,
     budget: Optional[RequestBudget] = None,
+    subject_scope_fingerprint: Optional[str] = None,
 ) -> DeidentificationResult | "AuditReport":
     """De-identify text by detecting and redacting PII with intelligent merging.
 
@@ -2704,6 +2744,7 @@ def deidentify(
             Fresh calls use separate private HMAC keys. For stable hashes across
             runs, use a Pipeline with an explicit private hmac_secret.
         cache_results: Whether to cache this result in the in-process LRU cache. Cached results may contain PHI, but are never saved to disk.
+        subject_scope_fingerprint: Optional opaque subject digest for targeted cache withdrawal.
         max_cache_entries: Maximum number of cached results.
         budget: Optional per-request wall-time and input-character budget.
             ``None`` means unlimited. Deadline checks are cooperative, and an
@@ -2778,7 +2819,10 @@ def deidentify(
             params["budget"] = resolved_budget
         cache_key = make_cache_key("deidentify", params)
         cache = get_result_cache(max_entries=max_cache_entries)
-        final_result = cache.get(cache_key)
+        cache_epoch = cache.withdrawal_epoch
+        final_result = cache.get(
+            cache_key, subject_scope_fingerprint=subject_scope_fingerprint
+        )
         if final_result is not None:
             return final_result
     from .pipeline import Pipeline
@@ -2819,7 +2863,9 @@ def deidentify(
         text,
         method=method,
         keep_year=keep_year,
-        shift_dates=shift_dates,
+        # Forward the deprecated alias only when set, so method-only calls
+        # stay free of Pipeline.run's deprecation warning.
+        **({} if shift_dates is None else {"shift_dates": shift_dates}),
         date_shift_days=date_shift_days,
         patient_key=patient_key,
         date_shift_max_days=date_shift_max_days,
@@ -2838,7 +2884,12 @@ def deidentify(
     else:
         final_result = result.deidentification_result
     if cache_results:
-        cache.set(cache_key, final_result)
+        cache.set(
+            cache_key,
+            final_result,
+            subject_scope_fingerprint=subject_scope_fingerprint,
+            expected_epoch=cache_epoch,
+        )
     return final_result
 
 

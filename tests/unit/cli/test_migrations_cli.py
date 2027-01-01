@@ -47,7 +47,7 @@ def test_registry_prints_the_matrix(capsys: pytest.CaptureFixture[str]) -> None:
 
     assert main(["migrations", "registry"]) == 0
     human = capsys.readouterr().out
-    assert "journey_sqlite: v4, restore_required" in human
+    assert "journey_sqlite: v5, restore_required" in human
     assert "findings: none" in human
 
 

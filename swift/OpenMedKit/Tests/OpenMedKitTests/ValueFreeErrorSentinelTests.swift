@@ -722,6 +722,8 @@ final class ValueFreeErrorSentinelTests: XCTestCase {
         add([OpenMedModelCatalogError.resourceMissing, .invalidEncoding, .invalidEntry(line: 2)])
         add([MultimodalNoticeError.invalidNotice, .invalidResult, .reviewerConfirmationRequired])
         add(OpenMedRuntimeError.allCases)
+        try addRawCases(OpenMedClinicianModeError.self)
+        add([OpenMedCrisisRoutingError.invalidTable, .noticeRequired])
         add([
             OpenMedDecisionError.invalidRequest(reason: "request_json_invalid"),
             .unsupportedContract(reason: "schema_major_unsupported"),

@@ -14,6 +14,7 @@ from scripts.android.build_android_catalog import (
     is_permissive_license,
     load_manifest_rows,
 )
+from scripts.manifest import export_intended_use
 from scripts.swift.build_swift_catalog import (
     DEFAULT_OUTPUT,
     SWIFT_CATALOG_FIELDS,
@@ -248,3 +249,21 @@ def test_ci_checks_and_refresh_regenerates_the_swift_catalog() -> None:
     assert '"models.jsonl"' in coherence
     assert "Resources/openmed_model_catalog.jsonl" in coherence
     assert "python scripts/swift/build_swift_catalog.py\n" in refresh
+
+
+def test_bundled_intended_use_matches_the_python_registry() -> None:
+    assert export_intended_use.main(["--check"]) == 0
+
+
+def test_intended_use_check_fails_for_a_stale_or_missing_copy(tmp_path: Path) -> None:
+    copy = tmp_path / "intended_use.json"
+    assert export_intended_use.main(["--output", str(copy)]) == 0
+    assert export_intended_use.main(["--output", str(copy), "--check"]) == 0
+
+    stale = json.loads(copy.read_text(encoding="utf-8"))
+    stale.pop(sorted(stale)[0])
+    copy.write_text(json.dumps(stale, indent=2, sort_keys=True) + "\n", "utf-8")
+    assert export_intended_use.main(["--output", str(copy), "--check"]) == 1
+
+    missing = tmp_path / "missing.json"
+    assert export_intended_use.main(["--output", str(missing), "--check"]) == 1
