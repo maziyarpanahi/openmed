@@ -39,11 +39,22 @@ openmed benchmark list-suites
 openmed benchmark describe n2c2 --json
 openmed benchmark compare baseline.json candidate.json --json
 openmed benchmark compare baseline.json candidate.json --fail-on-regression
+openmed benchmark check-fixtures fixtures.jsonl --json
 ```
 
 The registry supplies task names, category mappings, license metadata and access
 requirements. Public synthetic fixtures do not authorize access to restricted
 real-world corpora. Unnormalized source licenses are reported explicitly.
+
+`openmed benchmark check-fixtures PATH` validates local `.json` and `.jsonl`
+benchmark fixture files offline before scoring, checking for missing text
+(`text_missing`), duplicate fixture IDs (`duplicate_id`), out-of-bounds spans
+(`span_out_of_bounds`), empty or inverted spans (`span_empty_or_inverted`),
+mismatched span text (`span_text_mismatch`), and non-canonical labels that fall
+back to `OTHER` (`label_not_canonical`). Findings report row numbers, fixture
+IDs, span indexes, integer offsets, and codes only—never fixture or span text.
+The command exits 0 when no findings are reported, 1 (`outcome: check_failed`)
+when findings are present, and 2 when the file is unreadable or not valid JSON.
 
 Comparison reports candidate-minus-baseline deltas for recognized aggregate
 leakage, recall and F1 metrics. Lower leakage and higher recall/F1 are better;
