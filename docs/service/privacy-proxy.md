@@ -134,7 +134,7 @@ replacement map.
 | 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid` |
 | 413 | `privacy_proxy_limit_exceeded` | `message_count_exceeded`, `text_length_exceeded` |
 | 400 | `privacy_proxy_redaction_failed` | `redaction_failed`, `outbound_tripwire_detected`, `placeholder_collision` and policy reasons |
-| 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response` |
+| 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response`, `upstream_stream_error` (Messages streams) |
 | 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk` and restoration reasons |
 | 502 | `privacy_proxy_error` | `privacy_proxy_error` (unexpected failure) |
 | 503 | `privacy_proxy_not_configured` | `missing_transport` |
@@ -171,10 +171,9 @@ same way as on the chat route. Transport metadata carries `"api": "messages"`.
 Invalid requests return HTTP 400 with a stable `reason` such as
 `max_tokens_invalid`, `messages_required` or `message_role_invalid`, and no
 request text. Until their redaction rules exist, the route fails closed on
-non-text content blocks (`content_block_unsupported`), on
-`"stream": true` (`stream_unsupported`) and on top-level `tools` or
-`tool_choice` (`tools_unsupported`), so a tool schema is never rewritten by
-the detector. The message-count and text-length limits apply here too.
+non-text content blocks (`content_block_unsupported`) and on top-level
+`tools` or `tool_choice` (`tools_unsupported`), so a tool schema is never
+rewritten by the detector. The message-count and text-length limits apply here too.
 Inbound `x-api-key` and `Authorization` headers are never passed to the
 transport.
 
@@ -214,6 +213,68 @@ request. An unknown placeholder (`unknown_placeholder`), one used twice
 rejects the whole reply with HTTP 502 and no response text. A reply with no
 usable Messages shape or text returns HTTP 502 with
 `invalid_transport_response`.
+
+### Messages streaming
+
+With `"stream": true` the Messages route answers with the Messages
+server-sent event protocol: named `event:` lines followed by one `data:` line
+each, and no `[DONE]` sentinel.
+
+```text
+event: message_start
+data: {"type":"message_start","message":{"id":"msg_0f3c9a1b2d4e5f60718293a4","type":"message","role":"assistant","model":"local-fixture","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Calling Avery Example"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":0}}
+
+event: message_stop
+data: {"type":"message_stop"}
+```
+
+The transport may yield any of these:
+
+- Named server-sent event text from a Messages upstream, split anywhere,
+  including inside a UTF-8 character.
+- Parsed event mappings such as `{"type": "content_block_delta", ...}`.
+- Plain text chunks from a local model. The proxy adds `message_start`, one
+  text block, `message_delta` and `message_stop`.
+- One complete Messages `message`, which is restored and replayed as events.
+
+Each text block has its own buffer. A placeholder split across `text_delta`
+events is held back until it is complete and then restored, so no partial
+placeholder reaches the client. `input_json_delta` fragments of a `tool_use`
+block are held until `content_block_stop`. They are then parsed, their string
+leaves are restored, and the input is sent as one `input_json_delta`. Other
+block types and delta types, and event types the proxy does not know, pass
+through unchanged. `ping` events are forwarded. A stream that ends without
+`message_stop` is closed with the missing `content_block_stop`,
+`message_delta` and `message_stop` events.
+
+A failure ends the stream with one `error` event. The event carries the
+proxy's error code and reason only, never response or upstream text:
+
+```text
+event: error
+data: {"type":"error","error":{"code":"privacy_proxy_transport_failed","message":"Privacy proxy request failed","details":{"reason":"transport_failed"}}}
+```
+
+Stream reasons are `transport_failed` (the transport raised mid-stream),
+`upstream_stream_error` (the upstream sent its own `error` event, whose text is
+dropped), `invalid_stream_chunk` (a malformed or out-of-order event, or
+`tool_use` input that is not a JSON object), `unknown_placeholder`,
+`duplicate_placeholder`, `mangled_placeholder`, `restoration_limit_exceeded`
+(a `tool_use` input longer than 4,194,304 characters) and `stream_duration_exceeded`.
+The response status is already `200` by then, so clients must read the error
+event. Chat-completions streaming is unchanged.
 
 This is a privacy boundary, not a compliance certification or a clinical
 decision system. Use synthetic fixtures in development and validate residual
