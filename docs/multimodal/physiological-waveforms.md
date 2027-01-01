@@ -70,6 +70,11 @@ slots. Counts can overlap. Brief constant runs and artifacts not caught by these
 heuristics can still be unsafe. No repair, filtering, segmentation, rate,
 interval, oxygen saturation, pressure summary or other vital sign is derived.
 
+Python's `ChannelQuality` rejects a self-contradicting report with
+`invalid_quality_report`: `codes` must name exactly the positive counts in the
+order above, counts cannot exceed what `sample_count` allows, `state` is `pass`
+only when `codes` is empty, and any flatline requires `review`.
+
 Every report includes `non_diagnostic` and `reviewer_confirmation_required`.
 The channel and recording expose the full notice separately for application
 presentation. Call `report.require_reviewer_confirmation(confirmed=True)` or

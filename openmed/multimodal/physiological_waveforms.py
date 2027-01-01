@@ -231,6 +231,23 @@ class ChannelQuality:
             for code in self.codes
         ):
             raise WaveformContractError("invalid_quality_report")
+        coded_counts = (
+            ("dropout", self.dropout_count),
+            ("saturation", self.saturation_count),
+            ("flatline", self.flatline_count),
+            ("motion_proxy", self.motion_proxy_count),
+        )
+        if (
+            self.codes != tuple(code for code, count in coded_counts if count)
+            or self.dropout_count > self.sample_count
+            or self.saturation_count > self.sample_count
+            or self.flatline_count > self.sample_count
+            # Motion is counted between adjacent samples.
+            or self.motion_proxy_count > max(self.sample_count - 1, 0)
+            or (self.state is QualityState.PASS) != (not self.codes)
+            or (self.flatline_count and self.state is not QualityState.REVIEW)
+        ):
+            raise WaveformContractError("invalid_quality_report")
 
     def to_dict(self) -> dict[str, object]:
         """Return only kind, counts and controlled codes."""
