@@ -89,6 +89,11 @@ PII-only run with the same result shape.
   segment is reported, and URLs without a password are ignored;
 - secret-looking values assigned to names such as `API_KEY`, `ACCESS_TOKEN`,
   `PASSWORD`, `DATABASE_URL`, `PRIVATE_KEY`, and `CLIENT_SECRET`;
+- home-directory paths such as `/Users/<name>/...`, `/home/<name>/...`, and
+  `C:\Users\<name>\...`. Only the account-name segment is reported, so the
+  rest of the path stays readable; generic or placeholder names such as
+  `user`, `runner`, `shared`, `$USER`, and `%USERNAME%` are ignored, as are
+  host-like segments inside URLs.
 - the same names and headers as quoted keys in JSON, Python dictionaries, and
   YAML, such as `{"api_key": "..."}` and `{"Authorization": "Bearer ..."}`;
 - headers inside a quoted shell argument, such as
