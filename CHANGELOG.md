@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Report BC5CDR chemical and disease mentions as separate `bc5cdr_chem` and
+  `bc5cdr_disease` slices in the biomedical NER suite's `per_corpus` metrics,
+  next to the combined `bc5cdr` slice, so a reproduced BC5CDR-Chem or
+  BC5CDR-Disease F1 can be compared with a published one. Both slices reuse
+  the loaded BC5CDR documents and score only predictions of their own type
+  (#4962).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
