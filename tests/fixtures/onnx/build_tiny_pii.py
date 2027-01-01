@@ -152,7 +152,11 @@ def write_fixture(output_dir: Path = OUTPUT_DIR) -> list[Path]:
 
     output_dir.mkdir(parents=True, exist_ok=True)
     vocab = vocabulary()
-    build_tokenizer(vocab).save(str(output_dir / "tokenizer.json"))
+    (output_dir / "tokenizer.json").write_text(
+        build_tokenizer(vocab).to_str(pretty=True).rstrip("\n") + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     id2label = {str(index): label for index, label in enumerate(LABELS)}
     (output_dir / "config.json").write_text(
         json.dumps(
