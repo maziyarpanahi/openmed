@@ -38,6 +38,7 @@ _CONTEXT_ATTRIBUTES: Final = (
     "is_uncertain",
     "is_historical",
     "is_family",
+    "is_hypothetical",
 )
 _FALSE_VALUES: Final = frozenset({"", "0", "false", "no", "off", "none"})
 _TRUE_VALUES: Final = frozenset({"1", "true", "yes", "on"})
@@ -292,7 +293,13 @@ def _clinical_context(flags: Mapping[str, bool]) -> dict[str, str]:
     return {
         "negation": "negated" if flags["is_negated"] else "affirmed",
         "uncertainty": "uncertain" if flags["is_uncertain"] else "certain",
-        "temporality": "historical" if flags["is_historical"] else "recent",
+        "temporality": (
+            "hypothetical"
+            if flags["is_hypothetical"]
+            else "historical"
+            if flags["is_historical"]
+            else "recent"
+        ),
         "experiencer": "family" if flags["is_family"] else "patient",
     }
 

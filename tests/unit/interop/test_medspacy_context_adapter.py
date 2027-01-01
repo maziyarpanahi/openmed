@@ -75,6 +75,7 @@ def test_fixture_doc_propagates_context_flags_to_canonical_metadata():
         "is_uncertain": False,
         "is_historical": True,
         "is_family": True,
+        "is_hypothetical": False,
     }
 
 
@@ -208,3 +209,81 @@ def test_pipeline_failure_traceback_does_not_echo_source(monkeypatch):
 def test_oversized_default_confidence_is_rejected_cleanly():
     with pytest.raises(ValueError):
         medspacy_context.MedspacyContextAdapterConfig(default_confidence=10**400)
+
+
+def _hypothetical_doc(text: str, surface: str, **flags: bool) -> StubDoc:
+    return StubDoc(text=text, ents=(_span(text, surface, **flags),))
+
+
+def test_hypothetical_flag_maps_to_hypothetical_temporality():
+    text = "If pneumonia recurs, call the clinic."
+    doc = _hypothetical_doc(
+        text,
+        "pneumonia",
+        is_negated=False,
+        is_uncertain=False,
+        is_historical=False,
+        is_family=False,
+        is_hypothetical=True,
+    )
+    out = medspacy_context.to_canonical(doc)[0]
+    assert out.metadata["clinical_context"]["temporality"] == "hypothetical"
+    assert out.metadata["clinical_context"]["uncertainty"] == "certain"
+    assert out.metadata["medspacy_context"]["is_hypothetical"] is True
+
+
+def test_hypothetical_takes_precedence_over_historical():
+    text = "If the patient has a history of pneumonia, review prior imaging."
+    doc = _hypothetical_doc(
+        text,
+        "pneumonia",
+        is_negated=False,
+        is_uncertain=False,
+        is_historical=True,
+        is_family=False,
+        is_hypothetical=True,
+    )
+    out = medspacy_context.to_canonical(doc)[0]
+    assert out.metadata["clinical_context"]["temporality"] == "hypothetical"
+    assert out.metadata["medspacy_context"]["is_hypothetical"] is True
+    assert out.metadata["medspacy_context"]["is_historical"] is True
+
+
+def test_missing_hypothetical_flag_keeps_existing_temporality():
+    text = "Family history of asthma."
+    doc = _hypothetical_doc(text, "asthma", is_historical=True, is_family=True)
+    out = medspacy_context.to_canonical(doc)[0]
+    assert out.metadata["clinical_context"]["temporality"] == "historical"
+    assert out.metadata["medspacy_context"]["is_hypothetical"] is False
+
+
+def test_hypothetical_conversion_is_excluded_from_patient_record():
+    from openmed.clinical.context import ClinicalAssertion
+    from openmed.clinical.grounding.assertion_grounding import assertion_grounding_status
+    from openmed.clinical.record_filter import filter_patient_record
+
+    text = "If pneumonia recurs, call the clinic."
+    doc = _hypothetical_doc(
+        text,
+        "pneumonia",
+        is_negated=False,
+        is_uncertain=False,
+        is_historical=False,
+        is_family=False,
+        is_hypothetical=True,
+    )
+    span = medspacy_context.to_canonical(doc)[0]
+    ctx = span.metadata["clinical_context"]
+    assertion = ClinicalAssertion(
+        temporality=ctx["temporality"],
+        certainty=ctx["uncertainty"],
+        negation=ctx["negation"],
+        experiencer=ctx["experiencer"],
+    )
+    status = assertion_grounding_status(assertion)
+    assert status.status == "hypothetical"
+    assert status.is_active_patient_condition is False
+    included, excluded = filter_patient_record([span], [assertion])
+    assert included == []
+    assert len(excluded) == 1
+    assert excluded[0].exclusion_reason == "hypothetical"
