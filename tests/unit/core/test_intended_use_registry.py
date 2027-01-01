@@ -52,6 +52,7 @@ def test_all_declarations_match_schema_and_aliases():
 @pytest.mark.parametrize(
     ("name", "tier"),
     [
+        ("openmed.redact", "non_clinical"),
         ("openmed.deidentify", "non_clinical"),
         ("openmed.extract_pii", "non_clinical"),
         ("openmed.analyze_text", "assistive_review"),
