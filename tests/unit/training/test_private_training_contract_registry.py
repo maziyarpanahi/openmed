@@ -230,8 +230,10 @@ def test_contract_ids_do_not_collide_with_packaged_schema_ids() -> None:
     }
     registry = default_schema_contract_registry()
 
+    # ``file`` contracts register packaged schemas, so only code catalogs count.
     for contract in registry.contracts():
-        assert not set(contract.ids) & packaged
+        if contract.kind == "code":
+            assert not set(contract.ids) & packaged
 
 
 def test_catalog_schemas_are_record_families_at_their_declared_version() -> None:

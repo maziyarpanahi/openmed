@@ -119,6 +119,109 @@ The resolved settings are kept on `app.state.trusted_hosts`,
 `app.state.operational_limits` and `app.state.auth`. A deployment check can
 read them without sending a request. They hold no raw credentials.
 
+## Configuration file
+
+An operator can describe the proxy in one TOML file, review and diff it, and
+validate it before anything starts. The format is
+`privacy_proxy_config.schema.json` (`$id`
+`https://openmed.life/schemas/privacy_proxy_config.schema.json`), registered
+in the schema contract registry as `privacy_proxy_config`. Every key is
+optional. This file spells out the defaults for a loopback-only proxy:
+
+```toml
+# proxy.toml
+schema_version = 1
+
+[listen]
+host = "127.0.0.1"
+port = 8787
+
+[api]
+shapes = ["openai_chat_completions"]
+
+[redaction]
+model = "OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1"
+confidence_floor = 0.0
+
+[policy]
+name = "strict"
+min_confidence = 0.85
+disallowed_entity_categories = []
+
+[limits]
+max_request_bytes = 16777216
+max_messages = 256
+max_text_chars = 1000000
+max_stream_seconds = 300
+
+[conversation_vault]
+enabled = false
+```
+
+| Table | Keys | Notes |
+| --- | --- | --- |
+| `listen` | `host` (`127.0.0.1`), `port` (`8787`), `trusted_hosts` | Omitting `host` binds loopback. `trusted_hosts` replaces `OPENMED_PRIVACY_PROXY_TRUSTED_HOSTS`; `*` is refused. |
+| `api` | `shapes` (`["openai_chat_completions"]`) | `anthropic_messages` names the Messages API routes where the build serves them. |
+| `redaction` | `model`, `confidence_floor` (`0.0`) | The confidence floor is passed to the detector. |
+| `policy` | `name` (`strict`), `min_confidence` (`0.85`), `disallowed_entity_categories` (`[]`) | A span under `min_confidence` or in a disallowed category blocks the request before any transport call. |
+| `limits` | `max_request_bytes`, `max_messages`, `max_text_chars`, `max_stream_seconds` | Same bounds and defaults as the `OPENMED_PRIVACY_PROXY_*` settings above. |
+| `auth` | `enabled` (`false`), `deny_by_default` (`true`), `api_keys_file`, `jwks_file`, `jwt_issuer`, `jwt_audiences` | Present, it replaces the `OPENMED_SERVICE_AUTH_*` settings for the proxy. Enabled auth needs at least one credential file. |
+| `conversation_vault` | `enabled` (`false`), `ttl_seconds` (`3600`), `max_conversations` (`1024`), `max_entries` (`4096`), `store` (`memory`), `path`, `key_file` | Opt-in placeholder stability across conversation turns. `store = "file"` requires `path` and `key_file`. |
+| `routes` | `table` | Route-table file for the model router. |
+
+A value in the file overrides the matching environment setting, which
+overrides the default. Each value goes through the same validator as its
+environment setting, so the bounds above apply unchanged.
+
+Secrets are accepted only as file references. Credential files such as
+`api_keys_file` hold the same JSON as `OPENMED_SERVICE_AUTH_API_KEYS` and are
+read with the shared secret-file rules: bounded size, UTF-8, and no access
+for other users under the production profile. Relative paths resolve against
+the directory of the configuration file.
+
+```toml
+[auth]
+enabled = true
+api_keys_file = "secrets/proxy-api-keys.json"
+```
+
+A key that names a credential (`api_key`, `token`, `password`, `secret` and
+similar) with an inline value is refused with `inline_secret` at its JSON
+pointer, for example `/auth/api_key`.
+
+Load the file in Python and pass it to `create_app`:
+
+```python
+from openmed.service.privacy_proxy import create_app
+from openmed.service.privacy_proxy.settings import load_privacy_proxy_config
+
+config = load_privacy_proxy_config("proxy.toml")
+app = create_app(transport=local_transport, **config.create_app_kwargs())
+```
+
+`load_privacy_proxy_config` reads at most 1 MiB, parses and validates the
+file and builds the settings. Credential files are opened only by
+`create_app_kwargs()` (or `resolve_auth_config()`). `config.to_dict()` returns
+the value-free effective configuration: file references appear as path
+digests, credentials are never read, and `sources` shows whether each
+environment-backed value came from the file, the environment or the default.
+
+Invalid files raise `PrivacyProxyConfigError`. Its `findings` list a JSON
+pointer and a fixed code for every problem; messages never echo a value, a
+path or file content.
+
+| Code | Meaning |
+| --- | --- |
+| `config_file_unreadable`, `config_file_too_large`, `config_not_utf8`, `invalid_toml` | The file cannot be read or parsed. `invalid_toml` carries the line number. |
+| `unknown_key` | A key the schema does not define, at its own pointer. |
+| `inline_secret` | A credential given as a value instead of a file reference. |
+| `missing_required` | A key required by another key, such as `key_file` for `store = "file"`. |
+| `invalid_type`, `invalid_format`, `invalid_items`, `out_of_range`, `not_allowed`, `non_finite_number`, `invalid_value` | A value of the wrong type, shape or range. |
+| `unsupported_schema_version` | `schema_version` is not `1`. |
+| `auth_credentials_required`, `auth_credentials_empty` | Enabled auth names no credential file, or the files hold no credential. |
+| `credential_file_invalid`, `secret_file_*` | A credential file is not valid JSON or breaks the secret-file rules. |
+| `environment_setting_invalid` | An `OPENMED_*` setting used as the fallback for an omitted key is invalid. |
+
 ## Error codes
 
 Proxy errors share one envelope:
