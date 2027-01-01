@@ -663,6 +663,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The `auth_config=` alias of `openmed.mcp.create_mcp_server`, deprecated in
+  4.3, is removed; passing it raises `TypeError`. Pass
+  `authorization_config=`. See
+  [MCP authorization alias](docs/migration/4.3-to-5.0.md#mcp-auth-config-alias)
+  (#5172).
 - The `openmed.interop.fhir_bulk` compatibility module, deprecated in 4.3, is
   removed; importing it raises `ModuleNotFoundError`. Import the same names
   from `openmed.interop.fhir.bulk`. See
