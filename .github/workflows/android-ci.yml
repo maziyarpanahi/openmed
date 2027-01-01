@@ -40,6 +40,7 @@ on:
       - 'tests/fixtures/parity/error_codes_v1.json'
       - 'tests/fixtures/parity/date_shift_v1.json'
       - 'tests/fixtures/parity/evidence_ref_v1.json'
+      - 'tests/fixtures/parity/deidentification_receipt_v1.json'
       - 'tests/fixtures/parity/identifier_validators_v1.json'
       - 'tests/fixtures/parity/safety_primitives_v1.json'
       - 'tests/fixtures/parity/tokenizer/**'
@@ -89,6 +90,7 @@ on:
       - 'tests/fixtures/parity/error_codes_v1.json'
       - 'tests/fixtures/parity/date_shift_v1.json'
       - 'tests/fixtures/parity/evidence_ref_v1.json'
+      - 'tests/fixtures/parity/deidentification_receipt_v1.json'
       - 'tests/fixtures/parity/identifier_validators_v1.json'
       - 'tests/fixtures/parity/safety_primitives_v1.json'
       - 'tests/fixtures/parity/tokenizer/**'
@@ -231,6 +233,7 @@ jobs:
         --tests '*ErrorCodeParityTest'
         --tests '*DateShiftParityTest'
         --tests '*EvidenceRefParityTest'
+        --tests '*DeidentificationReceiptParityTest'
         --tests '*IdentifierValidatorParityTest'
         --tests '*OpenMedDisclaimerTest'
         --stacktrace

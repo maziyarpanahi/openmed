@@ -323,6 +323,53 @@
       }
     },
     {
+      "id": "deidentification_receipt_v1",
+      "path": "tests/fixtures/parity/deidentification_receipt_v1.json",
+      "sha256": "294eda8b01922b8b298665d0bf6349cbde3935c8c91df54e8246d7edfb09d2d0",
+      "version": 1,
+      "case_groups": [
+        {
+          "key": "policy_cases",
+          "id_field": "id"
+        },
+        {
+          "key": "method_cases",
+          "id_field": "id"
+        },
+        {
+          "key": "verification",
+          "id_field": "id"
+        },
+        {
+          "key": "invalid",
+          "id_field": "id"
+        }
+      ],
+      "companions": [],
+      "runtimes": {
+        "python": {
+          "status": "required",
+          "consumers": [
+            "tests/unit/parity/test_deidentification_receipt_vectors.py"
+          ]
+        },
+        "swift": {
+          "status": "not_applicable",
+          "reason": "OpenMedKit for Swift attaches de-identification receipts in #6009, which adds its consumer."
+        },
+        "kotlin": {
+          "status": "required",
+          "consumers": [
+            "android/openmedkit/src/test/kotlin/com/openmed/openmedkit/parity/DeidentificationReceiptParityTest.kt"
+          ]
+        },
+        "web": {
+          "status": "not_applicable",
+          "reason": "The web kit does not build de-identification receipts on device; it reads the receipts the REST service returns."
+        }
+      }
+    },
+    {
       "id": "document_intake_v1",
       "path": "tests/fixtures/parity/document_intake_v1.json",
       "sha256": "aa65ea79d6a75c45ce43cd2211309e01ed4b6bf05b239db30bebce50ba79f87f",

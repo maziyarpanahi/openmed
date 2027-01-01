@@ -501,6 +501,22 @@ internal enum class ContractGrammar(pattern: String) {
     SCHEMA_ID("[a-z][a-z0-9_.-]{0,127}"),
     MEDIA_TYPE("(?=.{3,127}\\z)[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*"),
     LOCATOR("[a-z][a-z0-9_]{0,31}_[A-Za-z0-9_-]{16,128}"),
+
+    /** A dotted receipt type such as `deidentification`. */
+    RECEIPT_TYPE("(?=.{1,128}\\z)[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*"),
+
+    /** A receipt map key such as `entities.FIRST_NAME`. */
+    RECEIPT_KEY("[a-z][a-z0-9_]{0,63}(?:\\.[A-Za-z0-9_]{1,64}){0,3}"),
+    COUNT_BAND("[a-z0-9][a-z0-9_.+-]{0,63}"),
+    LABEL("[a-z0-9][a-z0-9_.:+-]{0,127}"),
+    VERSION("[A-Za-z0-9][A-Za-z0-9._+-]{0,63}"),
+    TIMESTAMP("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"),
+    KEY_ID("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"),
+    SIGNATURE_VALUE("[0-9a-f]{64}"),
+    REVISION("[0-9a-f]{7,64}"),
+
+    /** A hub-style model id (`org/name`), before it becomes a receipt label. */
+    HUB_MODEL_ID("[A-Za-z0-9][A-Za-z0-9._-]{0,95}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,95})?"),
     ;
 
     private val regex = Regex(pattern)
