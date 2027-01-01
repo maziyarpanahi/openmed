@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 from openmed.compliance.audit_chain import CoreAuditSink
 from openmed.core.offline import OFFLINE_ENV_VAR
 from openmed.core.schemas import PolicyReceipt, verify_policy_receipt
+from openmed.service.auth import APIKeyCredential, ServiceAuthConfig, hash_api_key
 from openmed.service.egress import (
     EGRESS_MODE_ENV_VAR,
     EGRESS_RULES_ENV_VAR,
@@ -258,6 +259,7 @@ def _client(
     tripwire: Any = _no_tripwire,
     audit_sink: Any = None,
     chat_calls: list[str] | None = None,
+    auth_config: ServiceAuthConfig | None = None,
 ) -> TestClient:
     upstream = DecisionsUpstream(
         UPSTREAM_BASE_URL,
@@ -273,6 +275,7 @@ def _client(
 
     return TestClient(
         create_app(
+            auth_config=auth_config,
             route_table=_table(),
             upstreams={"hosted-decider": upstream, "chat-only": chat_only},
             extractor=extractor or _Extractor(),
@@ -298,6 +301,37 @@ def _openmed_logs(caplog: pytest.LogCaptureFixture) -> str:
         for record in caplog.records
         if record.name.startswith("openmed")
     )
+
+
+@pytest.mark.parametrize("route", ["/v1/decisions", "/decisions"])
+def test_decisions_aliases_require_the_same_write_scope(
+    route: str, tmp_path: Path, no_sockets: None
+) -> None:
+    recorder = _Recorder(_answer())
+    auth = ServiceAuthConfig(
+        enabled=True,
+        deny_by_default=False,
+        api_keys=tuple(
+            APIKeyCredential(
+                key_id=name,
+                key_hash=hash_api_key(f"synthetic-{name}-only"),
+                principal=name,
+                scopes=(f"{name}:write",),
+            )
+            for name in ("pii", "decisions")
+        ),
+    )
+    with _client(recorder, tmp_path, auth_config=auth) as client:
+        denied = client.post(
+            route, json=_request(), headers={"x-api-key": "synthetic-pii-only"}
+        )
+        assert denied.status_code == 403
+        assert not recorder.requests
+        allowed = client.post(
+            route, json=_request(), headers={"x-api-key": "synthetic-decisions-only"}
+        )
+        assert allowed.status_code == 200
+        assert len(recorder.requests) == 1
 
 
 def test_upstream_receives_screened_text_with_ordinal_names(
