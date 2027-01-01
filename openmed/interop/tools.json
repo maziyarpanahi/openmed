@@ -164,6 +164,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -368,6 +369,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -884,6 +886,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -2143,6 +2146,7 @@
         "title": "OpenMed Fixed-Option Decision Result",
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.2.0"
     },
@@ -2440,6 +2444,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -3177,6 +3182,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -3369,6 +3375,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -3471,6 +3478,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -3478,7 +3486,7 @@
       "annotations": {
         "destructiveHint": false,
         "idempotentHint": true,
-        "openWorldHint": true,
+        "openWorldHint": false,
         "readOnlyHint": true,
         "title": "Ground Clinical Spans"
       },
@@ -4201,6 +4209,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -4577,6 +4586,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -4690,6 +4700,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_free",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -4753,6 +4764,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_free",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -4782,6 +4794,7 @@
         "required": [],
         "type": "object"
       },
+      "phi_class": "phi_free",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -5315,6 +5328,7 @@
         "title": "OpenMed Read Cohort Result",
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -5845,6 +5859,7 @@
         "title": "OpenMed Read Dataset Snapshot Result",
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -6375,6 +6390,7 @@
         "title": "OpenMed Read Patient Journey Result",
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -6906,6 +6922,7 @@
         "title": "OpenMed Read Measure Results Result",
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -7436,6 +7453,7 @@
         "title": "OpenMed Read Clinical Registry Result",
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -7966,6 +7984,7 @@
         "title": "OpenMed Read Trial Review Result",
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -8137,6 +8156,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -8879,6 +8899,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -9035,6 +9056,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -9163,6 +9185,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_free",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -9446,6 +9469,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -9487,6 +9511,7 @@
         "required": [],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -9684,6 +9709,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -9881,6 +9907,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -10078,6 +10105,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     },
@@ -10275,6 +10303,7 @@
         ],
         "type": "object"
       },
+      "phi_class": "phi_capable",
       "stability": "stable",
       "version": "1.0.0"
     }
