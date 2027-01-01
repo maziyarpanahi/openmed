@@ -104,8 +104,9 @@
   },
   "overrides": {
     "@microsoft/api-extractor": {
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.25"
     },
+    "semver": "7.8.6",
     "esbuild": "0.28.1"
   },
   "engines": {
