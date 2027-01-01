@@ -17,7 +17,7 @@ from typing import Final, Optional
 
 from openmed.guard.operational_limits import OperationalLimits
 
-from ..auth import ServiceAuthConfig, parse_service_auth_config
+from ..auth import DEFAULT_ROUTE_SCOPES, ServiceAuthConfig, parse_service_auth_config
 from ..limits import DEFAULT_MAX_TEXT_LENGTH
 from ..request_limits import _request_limits_from_env
 from ..security_headers import parse_trusted_hosts
@@ -48,8 +48,8 @@ PRIVACY_PROXY_ROUTE_SCOPES: Final[Mapping[tuple[str, str], tuple[str, ...]]] = {
     ("POST", "/responses"): ("pii:write",),
     ("POST", "/v1/embeddings"): ("pii:write",),
     ("POST", "/embeddings"): ("pii:write",),
-    ("POST", "/v1/decisions"): ("pii:write",),
-    ("POST", "/decisions"): ("pii:write",),
+    ("POST", "/v1/decisions"): DEFAULT_ROUTE_SCOPES[("POST", "/v1/decisions")],
+    ("POST", "/decisions"): DEFAULT_ROUTE_SCOPES[("POST", "/v1/decisions")],
 }
 
 

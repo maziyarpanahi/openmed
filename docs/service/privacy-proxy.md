@@ -674,7 +674,8 @@ Authentication reuses the REST service settings and is off unless
 (`OPENMED_SERVICE_AUTH_JWKS` or `OPENMED_SERVICE_AUTH_JWKS_FILE`) work as
 described in [REST authentication](../serving/authentication.md). The
 completion, Responses and embeddings routes require the `pii:write` scope, the same scope
-as `POST /privacy-gateway/complete`. They require credentials even when
+as `POST /privacy-gateway/complete`. Both `POST /v1/decisions` and
+`POST /decisions` require `decisions:write`. They require credentials even when
 `OPENMED_SERVICE_AUTH_DENY_BY_DEFAULT=false`. To use other scopes, pass an
 `auth_config` whose `route_scopes` already lists the routes.
 
