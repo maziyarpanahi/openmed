@@ -106,6 +106,13 @@ def _stream_events(client: TestClient, payload: dict[str, Any]) -> list[dict[str
         return [json.loads(line) for line in response.iter_lines() if line]
 
 
+def _without_receipt(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return the events before the closing receipt, checking there is one."""
+    assert [event["type"] for event in events].count("receipt") == 1
+    assert events[-1]["type"] == "receipt"
+    return events[:-1]
+
+
 @pytest.mark.slow
 @patch("openmed.core.pii.extract_pii", side_effect=_empty_prediction)
 def test_long_stream_matches_single_shot_byte_for_byte(
@@ -123,9 +130,11 @@ def test_long_stream_matches_single_shot_byte_for_byte(
     assert single.status_code == 200
 
     chunk_size = 257
-    events = _stream_events(
-        client,
-        {"text": text, "method": "mask", "chunk_size": chunk_size},
+    events = _without_receipt(
+        _stream_events(
+            client,
+            {"text": text, "method": "mask", "chunk_size": chunk_size},
+        )
     )
     chunks = [event for event in events if event["type"] == "chunk"]
 
@@ -147,7 +156,7 @@ def test_boundary_identifier_is_fully_redacted_and_never_logged(
     caplog.set_level(logging.DEBUG)
     identifier = "jane.patient@example.com"
     text = f"Contact {identifier} before the appointment tomorrow."
-    events = _stream_events(
+    streamed = _stream_events(
         client,
         {
             "text": text,
@@ -155,6 +164,7 @@ def test_boundary_identifier_is_fully_redacted_and_never_logged(
             "chunk_size": len("Contact jane.patient@"),
         },
     )
+    events = _without_receipt(streamed)
     redacted = "".join(
         event["redacted_text"] for event in events if event["type"] == "chunk"
     )
@@ -166,6 +176,7 @@ def test_boundary_identifier_is_fully_redacted_and_never_logged(
     assert events[-1]["type"] == "final"
     assert events[-1]["audit"]["span_count"] == 1
     assert identifier not in json.dumps(events[-1]["audit"])
+    assert identifier not in json.dumps(streamed[-1])
     assert identifier not in caplog.text
 
 
@@ -179,7 +190,7 @@ def test_final_line_preserves_opt_in_single_shot_mapping(
     single = client.post("/pii/deidentify", json=request)
     assert single.status_code == 200
 
-    events = _stream_events(client, {**request, "chunk_size": 7})
+    events = _without_receipt(_stream_events(client, {**request, "chunk_size": 7}))
     final = events[-1]
 
     assert final["type"] == "final"
@@ -266,7 +277,7 @@ def test_stream_timeout_uses_safe_ndjson_error_line(
 
     events = _stream_events(client, {"text": "synthetic input", "chunk_size": 4})
 
-    assert events == [
+    assert _without_receipt(events) == [
         {
             "type": "error",
             "error": {
@@ -276,6 +287,10 @@ def test_stream_timeout_uses_safe_ndjson_error_line(
             },
         }
     ]
+    receipt = events[-1]["receipt"]
+    assert receipt["decision"] == "failed"
+    assert receipt["reason_codes"] == ["timeout"]
+    assert receipt["counts"] == {"chunks": 0, "documents": 0, "entities": 0}
 
 
 SYNTHETIC_STREAM_TEXT = "Synthetic patient Zed Quillborne visited clinic."
@@ -420,7 +435,11 @@ def test_timeout_mid_window_releases_model_after_window_returns(
     assert core.window_returned.is_set()
     assert held["active_requests"] == 1
     assert held["keep_alive_seconds_remaining"] is None
-    assert events == [
+    receipt = events[-1]["receipt"]
+    assert receipt["decision"] == "failed"
+    assert receipt["counts"]["chunks"] == 1
+    assert receipt["counts"]["documents"] == 0
+    assert _without_receipt(events) == [
         {"type": "chunk", "index": 0, "redacted_text": "first window "},
         {
             "type": "error",
@@ -518,8 +537,15 @@ def test_completed_stream_releases_model_immediately(
 
     events = asyncio.run(scenario())
 
-    assert [event["type"] for event in events] == ["chunk", "chunk", "final"]
+    assert [event["type"] for event in events] == [
+        "chunk",
+        "chunk",
+        "final",
+        "receipt",
+    ]
     assert events[1]["redacted_text"] == LATE_FRAGMENT
+    assert events[-1]["receipt"]["decision"] == "completed"
+    assert events[-1]["receipt"]["counts"]["documents"] == 1
     state = _model_state(runtime)
     assert state["active_requests"] == 0
     assert state["keep_alive_seconds_remaining"] is not None
@@ -557,8 +583,9 @@ def test_http_stream_timeout_mid_window_ends_with_one_error_and_releases(
 
     assert core.second_window_started.is_set()
     assert held["active_requests"] == 1
-    assert [event["type"] for event in events] == ["chunk", "error"]
-    assert events[-1]["error"]["code"] == "timeout"
+    assert [event["type"] for event in events] == ["chunk", "error", "receipt"]
+    assert events[-2]["error"]["code"] == "timeout"
+    assert events[-1]["receipt"]["reason_codes"] == ["timeout"]
     assert LATE_FRAGMENT not in json.dumps(events)
     assert state["active_requests"] == 0
     assert state["keep_alive_seconds_remaining"] is not None

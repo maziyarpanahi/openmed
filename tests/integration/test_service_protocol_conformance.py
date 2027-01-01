@@ -1361,10 +1361,12 @@ def test_rest_stream_deadline_reports_one_in_band_timeout(core: CoreSpy) -> None
 
     events, _ = _rest_stream_run(core, deadline=REST_STREAM_DEADLINE, disconnect=False)
 
-    assert [event["type"] for event in events] == ["chunk", "error"]
+    # The closing receipt follows the in-band error and records the failure.
+    assert [event["type"] for event in events] == ["chunk", "error", "receipt"]
     assert events[0]["redacted_text"] == fragments[0]
+    assert events[-1]["receipt"]["decision"] == "failed"
     observed = ObservedOutcome(
-        "rest", 200, events[-1]["error"]["code"], delivery="stream_event"
+        "rest", 200, events[-2]["error"]["code"], delivery="stream_event"
     )
     assert_declared("deadline_exceeded", operation, observed)
     assert_no_sentinel(json.dumps(events))

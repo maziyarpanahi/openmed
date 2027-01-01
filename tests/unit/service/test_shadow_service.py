@@ -16,6 +16,13 @@ CANDIDATE = "synthetic/candidate"
 NOTE = "SYNTHETIC-SHADOW-INPUT"
 
 
+def _without_receipt(body):
+    # Every de-identification body carries a receipt; the shadow run must not
+    # change the rest of it.
+    assert body["receipt"]["receipt_type"] == "deidentification"
+    return {key: value for key, value in body.items() if key != "receipt"}
+
+
 def configure(monkeypatch, rate):
     monkeypatch.setenv("OPENMED_PROFILE", "test")
     monkeypatch.setenv("OPENMED_OFFLINE", "1")
@@ -57,14 +64,18 @@ def test_response_returns_while_candidate_is_blocked(
             response = client.post(
                 "/pii/deidentify", json={"text": NOTE, "model_name": ACTIVE}
             )
-            assert response.status_code == 200 and response.json() == active
+            assert response.status_code == 200
+            assert _without_receipt(response.json()) == active
             if enabled:
                 assert started.wait(5)
                 assert not app.state.shadow_task.done()
                 assert (
-                    client.post(
-                        "/pii/deidentify", json={"text": NOTE, "model_name": ACTIVE}
-                    ).json()
+                    _without_receipt(
+                        client.post(
+                            "/pii/deidentify",
+                            json={"text": NOTE, "model_name": ACTIVE},
+                        ).json()
+                    )
                     == active
                 )
             else:

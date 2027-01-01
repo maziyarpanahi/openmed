@@ -662,7 +662,7 @@ def test_stream_finishing_inside_the_budget_keeps_its_final_event(monkeypatch):
     response = _run_stream_drain(app, stalled, release, release_before_settle=True)
 
     types = [json.loads(line)["type"] for line in response.text.splitlines()]
-    assert types == ["chunk", "chunk", "final"]
+    assert types == ["chunk", "chunk", "final", "receipt"]
     streams = app.state.drain_report.events_for("ndjson_streams")[0]
     assert (streams.completed, streams.cancelled, streams.unfinished) == (1, 0, 0)
 

@@ -128,11 +128,43 @@ caller passes `receipt_key`. See
 
 ## REST responses
 
-`POST /pii/deidentify` and `POST /v1/decisions` return a `receipt` member when
-the request opts in with `Prefer: return=receipt` or `include_receipt=true`.
-OpenMed 5.0 makes it the default. See
-[Policy receipts](../migration.md#policy-receipts) for the opt-in, the signing
-key settings and the deprecation headers on responses that do not opt in.
+Every `POST /pii/deidentify` success body has a `receipt` member: the library
+result receipt re-keyed with the service receipt key and the response time,
+so it matches the Python receipt for the same input apart from `issued_at`,
+the keyed digests and the signature. `Prefer: return=receipt` and
+`include_receipt=true` are accepted and change nothing.
+
+`POST /pii/deidentify/stream` ends with one `receipt` line after the `final`
+line, or after an in-band error line:
+
+```json
+{"type": "receipt", "receipt": {"receipt_type": "deidentification",
+  "decision": "completed", "source_schema": "openmed.deidentification_stream.v1",
+  "counts": {"chunks": 2, "documents": 1, "entities": 1, "entities.PERSON": 1},
+  "digests": {"input_text": "hmac-sha256:...", "output_text": "hmac-sha256:..."},
+  "...": "..."}}
+```
+
+Its counts cover the completed document only. After a `timeout`, `bad_request`
+or `internal_error` line the receipt has `decision: "failed"`, the error code
+as its only reason code, `documents: 0`, no span counts and no output digest.
+The `output_text` digest covers the concatenated `redacted_text` of the chunk
+lines. The transport bounds (event cap, write idle) and a client disconnect
+end the stream without a receipt.
+
+The service signs receipts with HMAC-SHA256 when it has a receipt signing key
+(`OPENMED_SERVICE_RECEIPT_SIGNING_KEYRING_FILE`, or
+`OPENMED_SERVICE_RECEIPT_SIGNING_SECRET` / `..._SECRET_FILE` with an optional
+`OPENMED_SERVICE_RECEIPT_SIGNING_KEY_ID`). Without one the receipt is unsigned
+and has no content digests. A configured key that cannot be read fails the
+request with `internal_error` before the model runs.
+
+`POST /v1/decisions` returns a `receipt` member when the request opts in with
+`Prefer: return=receipt` or `include_receipt=true`. See
+[Policy receipts](../migration.md#policy-receipts) for the opt-in and the
+deprecation headers on decision responses that do not opt in, and the
+[4.x to 5.0 guide](../migration/4.3-to-5.0.md#rest-deidentification-receipts)
+for the de-identification change.
 
 ## Projections
 

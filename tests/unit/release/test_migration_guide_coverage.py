@@ -24,6 +24,7 @@ PLANNED_SECTIONS = {
     "E2": "span-evidence",
     "P3": "audit-chain",
     "P5": "policy-receipts",
+    "P5-deidentify": "rest-deidentification-receipts",
     "G2": "generated-clients",
     "C2": "service-settings",
     "android-mlx": "android-model-acquisition",
