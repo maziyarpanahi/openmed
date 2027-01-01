@@ -221,6 +221,7 @@
     "toExtractPiiOptions",
     "toKitParityResult",
     "toLoadModelOptions",
+    "toPresidioAnalyzerResults",
     "trimSpanWhitespace",
     "utf16ToScalarOffset",
     "utf8ToScalarOffset",
