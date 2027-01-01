@@ -542,7 +542,10 @@ def test_terminal_event_write_failure_skips_delivery_with_a_code(
         raise OSError(errno.ENOSPC, "synthetic disk full")
 
     with monkeypatch.context() as patched:
-        patched.setattr(job_payloads.os, "fsync", disk_full)
+        # Only the payload volume is full. Job metadata still has to sync.
+        payload_os = SimpleNamespace(**vars(job_payloads.os))
+        payload_os.fsync = disk_full
+        patched.setattr(job_payloads, "os", payload_os)
         _run_and_settle(queue, queue._executor.work[0])
 
     record = queue.get(job_id)

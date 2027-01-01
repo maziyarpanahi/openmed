@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import sqlite3
 from dataclasses import replace
@@ -294,6 +295,43 @@ def test_graph_ingest_is_atomic_idempotent_and_restart_safe(tmp_path: Path) -> N
     assert reopened.metadata.get_fact(_fact().fact_id).value == _fact()
     assert reopened.metadata.latest_revision == 1
     reopened.close()
+
+
+@pytest.mark.parametrize("when", ["before", "after", "preexisting", "repair"])
+def test_cancelled_ingest_discards_only_uncommitted_new_blobs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    root = tmp_path / "journey"
+    artifact = _artifact()
+    with LocalJourneyStore(root, encryption=PLAINTEXT_DEV) as store:
+        if when == "preexisting":
+            assert store.artifacts.put_bytes(artifact, CONTENT).created
+        if when == "repair":
+            assert store.metadata.put_artifact(artifact, committed_at=COMMITTED_1).ok
+        commit = store.metadata._commit_before_deadline
+
+        def cancel(deadline):
+            if when == "after":
+                commit(deadline)
+            raise asyncio.CancelledError
+
+        monkeypatch.setattr(store.metadata, "_commit_before_deadline", cancel)
+        with pytest.raises(asyncio.CancelledError):
+            store.ingest_graph(
+                artifact, CONTENT, evidence=(_evidence(),), committed_at=COMMITTED_2
+            )
+
+    with LocalJourneyStore(root, encryption=PLAINTEXT_DEV) as reopened:
+        blob = reopened.artifacts.get_bytes(artifact.content_hash)
+        if when == "before":
+            assert blob.state is StoreState.UNKNOWN
+        else:
+            assert blob.value == CONTENT
+        metadata = reopened.metadata.get_artifact_by_hash(artifact.content_hash)
+        assert metadata.ok is (when in {"after", "repair"})
+        assert reopened.metadata.get_evidence(_evidence().locator_id).ok is (
+            when == "after"
+        )
 
 
 def test_failed_graph_transaction_leaves_no_partial_graph_or_blob(

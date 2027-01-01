@@ -34,6 +34,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import functools
+import hashlib
 import hmac
 import inspect
 import json
@@ -916,11 +917,18 @@ class LocalJobStore:
         self.ttl_seconds = int(ttl_seconds)
         self.clock = clock
         self._lock = _path_lock(path)
+        key = hashlib.sha256(os.fsencode(path.name)).hexdigest()
+        self._publish_prefix = f".openmed-jobs-{key}-"
         self._schema = CURRENT_CONTRACT.durable_schemas[JOB_STORE_COMPONENT]
         self._blocked: Optional[ComponentCompatibility] = None
         self._published_signature: Optional[_FileSignature] = None
         with self._lock:
             records, decisions, migrated = self._load()
+            # This store has one process and a shared per-path writer lock.
+            # Only recover our own incomplete publishes after validating state.
+            for pending in path.parent.glob(f"{self._publish_prefix}*.pending"):
+                if pending != path and not pending.is_symlink() and pending.is_file():
+                    pending.unlink(missing_ok=True)
             self._records: dict[str, dict[str, Any]] = records
             self._decisions: list[dict[str, Any]] = decisions
             if migrated:
@@ -1198,11 +1206,15 @@ class LocalJobStore:
                 "w",
                 encoding="utf-8",
                 dir=str(self.path.parent),
+                prefix=self._publish_prefix,
+                suffix=".pending",
                 delete=False,
             ) as handle:
                 temp_name = handle.name
                 json.dump(payload, handle, ensure_ascii=True, indent=2, sort_keys=True)
                 handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
             os.replace(temp_name, self.path)
             self._published_signature = _file_signature(self.path)
         except BaseException:

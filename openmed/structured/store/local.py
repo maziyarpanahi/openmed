@@ -962,6 +962,7 @@ class SQLiteJourneyStore:
         bound = self.timeouts.operation_deadline(deadline)
         self._lock.acquire(bound)
         wait_failure: StoreWaitError | None = None
+        transaction: SQLiteJourneyTransaction | None = None
         try:
             self._require_open()
             self._arm_sqlite_deadline(bound)
@@ -976,12 +977,17 @@ class SQLiteJourneyStore:
             yield transaction
             if transaction.failed or not transaction.mutated:
                 self._disarm_sqlite_deadline()
+                transaction._discard_staged_blob()
                 self._connection.execute("ROLLBACK")
             else:
                 self._commit_before_deadline(bound)
         except BaseException as exc:
             self._disarm_sqlite_deadline()
             if not self._closed and self._connection.in_transaction:
+                # The writer lock still excludes other ingests. If COMMIT
+                # already ended the transaction the blob may be referenced.
+                if transaction is not None:
+                    transaction._discard_staged_blob()
                 self._connection.execute("ROLLBACK")
             wait_failure = _sqlite_wait_failure(exc)
             if wait_failure is None:
@@ -1813,6 +1819,13 @@ class SQLiteJourneyTransaction:
         self.revision = revision
         self.failed = False
         self.mutated = False
+        self._staged_blob: tuple[LocalArtifactStore, str] | None = None
+
+    def _discard_staged_blob(self) -> None:
+        if self._staged_blob is not None:
+            artifacts, content_hash = self._staged_blob
+            self._staged_blob = None
+            artifacts.discard_if_created(content_hash)
 
     def put_artifact(self, artifact: ClinicalArtifact) -> StoreResult[ClinicalArtifact]:
         """Persist artifact metadata idempotently."""
@@ -2406,14 +2419,22 @@ class LocalJourneyStore:
         locators = tuple(evidence)
         fact_records = tuple(facts)
         conflict_records = tuple(conflicts)
-        blob = self.artifacts.put_bytes(artifact, content)
-        if not blob.ok:
-            return StoreResult.outcome(blob.state, blob.code or "artifact_write_failed")
-
         failure: StoreResult[Any] | None = None
         created_metadata = False
         try:
             with self.metadata.transaction(committed_at=committed_at) as transaction:
+                # Serialize staging and rollback across connections. A repaired
+                # blob with pre-existing metadata must survive a later abort.
+                referenced = transaction._exists(
+                    "artifacts", "content_hash", artifact.content_hash
+                )
+                blob = self.artifacts.put_bytes(artifact, content)
+                if not blob.ok:
+                    return StoreResult.outcome(
+                        blob.state, blob.code or "artifact_write_failed"
+                    )
+                if blob.created and not referenced:
+                    transaction._staged_blob = (self.artifacts, artifact.content_hash)
                 artifact_result = transaction.put_artifact(artifact)
                 if not artifact_result.ok:
                     failure = artifact_result
@@ -2454,8 +2475,6 @@ class LocalJourneyStore:
             failure = StoreResult.outcome(StoreState.FAILURE, "transaction_failed")
 
         if failure is not None:
-            if blob.created:
-                self.artifacts.discard_if_created(artifact.content_hash)
             return StoreResult.outcome(
                 failure.state, failure.code or "transaction_failed"
             )

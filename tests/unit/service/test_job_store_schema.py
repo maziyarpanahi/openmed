@@ -20,6 +20,25 @@ _RECORD = {
 }
 
 
+def test_restart_only_cleans_this_stores_unpublished_files(tmp_path: Path) -> None:
+    store = jobs.LocalJobStore(tmp_path / "jobs.json")
+    sibling = jobs.LocalJobStore(tmp_path / "other.json")
+    abandoned = tmp_path / f"{store._publish_prefix}abc12345.pending"
+    other = tmp_path / f"{sibling._publish_prefix}abc12345.pending"
+    unrelated = tmp_path / "tmpabc12345"
+    for path in (abandoned, other, unrelated):
+        path.write_text("synthetic", encoding="utf-8")
+    directory = tmp_path / f"{store._publish_prefix}dir12345.pending"
+    directory.mkdir()
+    link = tmp_path / f"{store._publish_prefix}lnk12345.pending"
+    link.symlink_to(unrelated)
+    jobs.LocalJobStore(store.path)
+    assert not abandoned.exists()
+    assert link.is_symlink() and directory.is_dir()
+    assert other.read_text(encoding="utf-8") == "synthetic"
+    assert unrelated.read_text(encoding="utf-8") == "synthetic"
+
+
 def test_previous_release_layout_is_read_and_rewritten_explicitly(
     tmp_path: Path,
 ) -> None:
