@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -13,6 +15,97 @@ from openmed.core.pii import DeidentificationResult, PIIEntity
 
 SYNTHETIC_NAME = "Synthetic Rowan"
 SYNTHETIC_PHONE = "555-0107"
+
+
+def test_standard_streams_write_only_redacted_text(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("openmed.core.pii.deidentify", _fake_deidentify)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(SYNTHETIC_NAME))
+    assert main_module.main(["redact", "-", "-", "--format", "text"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == "[NAME]"
+    assert captured.err == ""
+    assert not list(tmp_path.iterdir())
+
+
+def test_binary_streams_preserve_encoding_and_lines(
+    tmp_path, monkeypatch, capsysbinary
+):
+    report = tmp_path / "report.json"
+    monkeypatch.setattr("openmed.core.pii.deidentify", _fake_deidentify)
+    data = f"é {SYNTHETIC_PHONE}\r\n\n{SYNTHETIC_NAME}".encode("latin-1")
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
+    args = [
+        "redact",
+        "--input",
+        "-",
+        "--output",
+        "-",
+        "--format",
+        "lines",
+        "--encoding",
+        "latin-1",
+        "--report",
+        str(report),
+    ]
+    assert main_module.main(args) == 0
+    captured = capsysbinary.readouterr()
+    assert captured.out == "é [PHONE]\r\n\n[NAME]".encode("latin-1")
+    assert captured.err == b""
+    payload = report.read_text(encoding="utf-8")
+    assert json.loads(payload)["total_spans"] == 2
+    assert SYNTHETIC_NAME not in payload and SYNTHETIC_PHONE not in payload
+
+
+def test_standard_input_and_output_independently(tmp_path, monkeypatch, capsys):
+    target = tmp_path / "redacted.txt"
+    monkeypatch.setattr(sys, "stdin", io.StringIO(SYNTHETIC_PHONE))
+    monkeypatch.setattr("openmed.core.pii.deidentify", _fake_deidentify)
+    assert main_module.main(["redact", "-", str(target), "--format", "text"]) == 0
+    assert target.read_text() == "[PHONE]"
+    assert json.loads(capsys.readouterr().out)["total_spans"] == 1
+    assert main_module.main(["redact-files", str(target), "-"]) == 0
+    assert capsys.readouterr().out == "[PHONE]"
+
+
+@pytest.mark.parametrize(
+    "options, code",
+    [
+        ([], "stdin_requires_format"),
+        (["--format", "auto"], "stdin_requires_format"),
+        (["--format", "text", "--json"], "stdout_json_conflict"),
+        (["--format", "text", "--report", "-"], "report_requires_path"),
+    ],
+)
+def test_stream_usage_errors_precede_io(options, code, tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    source = io.StringIO(SYNTHETIC_NAME)
+    monkeypatch.setattr(sys, "stdin", source)
+    assert main_module.main(["redact", "-", "-", *options]) == 2
+    captured = capsys.readouterr()
+    assert source.tell() == 0
+    assert SYNTHETIC_NAME not in captured.out + captured.err
+    if "--json" in options:
+        assert json.loads(captured.out)["error"]["code"] == code
+    else:
+        assert not captured.out and captured.err
+    assert not list(tmp_path.iterdir())
+
+
+def test_stream_failure_does_not_publish_partial_output(monkeypatch, capsys):
+    def fail_on_second_line(text, **kwargs):
+        if SYNTHETIC_PHONE in text:
+            raise RuntimeError(text)
+        return _fake_deidentify(text, **kwargs)
+
+    monkeypatch.setattr("openmed.core.pii.deidentify", fail_on_second_line)
+    monkeypatch.setattr(
+        sys, "stdin", io.StringIO(f"{SYNTHETIC_NAME}\n{SYNTHETIC_PHONE}")
+    )
+    assert main_module.main(["redact", "-", "-", "--format", "lines"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert SYNTHETIC_PHONE not in captured.err
 
 
 def test_current_deidentification_methods_are_accepted(subtests) -> None:

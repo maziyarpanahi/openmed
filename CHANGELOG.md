@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Save the resolved Android SDK configuration as portable JSON and compare
   configurations by their six public values (#6114).
+- Use `-` for standard input or output in `openmed redact-files`. Choose
+  an explicit input format and use `--report` for a separate summary (#5191).
 
 ### Changed
 
