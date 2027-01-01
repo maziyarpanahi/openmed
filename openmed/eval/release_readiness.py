@@ -564,7 +564,7 @@ def _catalog_metadata_changes(previous: bytes, current: bytes) -> dict[str, list
     if before.keys() != after.keys():
         raise ValueError("model inventory changed")
     metadata: dict[str, list[str]] = {}
-    allowed = {"languages", "script_coverage"}
+    allowed = {"languages", "script_coverage", *_INTENDED_USE_KEYS}
     for model_id, row in before.items():
         updated = after[model_id]
         if _canonical_json(
@@ -606,11 +606,38 @@ def _catalog_metadata_changes(previous: bytes, current: bytes) -> dict[str, list
                     not in {"supported", "unsupported", "unclaimed"}
                 ):
                     raise ValueError("script metrics changed")
+        if changed & _INTENDED_USE_KEYS:
+            _check_intended_use_backfill(row, updated)
         if changed:
             metadata[model_id] = sorted(changed)
     if not metadata:
         raise ValueError("unexplained model evidence rewrite")
     return metadata
+
+
+_INTENDED_USE_KEYS = frozenset({"capability", "regulatory_tier"})
+
+
+def _check_intended_use_backfill(
+    row: Mapping[str, Any], updated: Mapping[str, Any]
+) -> None:
+    """Allow a first intended-use declaration, never a reclassification.
+
+    An SDK release may record what an unchanged model is for: a registered
+    capability code and the regulatory tier that code declares. Changing a
+    classification a row already carries is a model-governance decision and
+    needs the signed model gates instead.
+    """
+
+    from openmed.core.intended_use import load_intended_use_registry
+
+    if any(row.get(key) is not None for key in _INTENDED_USE_KEYS):
+        raise ValueError("intended-use classification changed")
+    capability, tier = updated.get("capability"), updated.get("regulatory_tier")
+    declarations = load_intended_use_registry().declarations
+    declaration = declarations.get(capability) if isinstance(capability, str) else None
+    if declaration is None or tier != declaration.regulatory_tier.value:
+        raise ValueError("unregistered or inconsistent intended-use declaration")
 
 
 def _summary_policy_added(previous: bytes, current: bytes) -> bool:
