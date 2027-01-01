@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scripts/release/openapi_release_diff.py` compares `docs/api/openapi.json`
+  with the newest `v4.3.*` tag and fails on removed paths, operations,
+  parameters and response fields, newly required request fields, and narrowed
+  request types or enumerations that lack an entry in
+  `scripts/release/openapi_break_allowlist.json`, and on entries that match no
+  break. Reports list each break's code, operation and JSON pointer without
+  document values, and the SDK release-candidate workflow runs the diff,
+  skipping with a notice until a 4.3 tag exists (#6002).
 - Add `detectSecretTokens()` to the web package. It finds the provider tokens
   and private-key blocks that the Python secret detector recognizes and returns
   only their categories and UTF-16 offsets (#6099).
@@ -277,6 +285,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `openmed.multimodal.deidentify_dicom_headers` no longer remaps UIDs with a
+  salt published in the source. `DicomHeaderDeidPolicy.uid_salt` defaults to
+  `None` and falls back to the new `OPENMED_DICOM_UID_SALT` project secret,
+  then to a random per-run salt whose replacement UIDs are consistent within
+  that run only. Salts shorter than 16 bytes raise `DicomDeidentificationError`
+  (`uid_salt_too_short`), and results and audit reports carry
+  `uid_consistency` and a keyed `uid_salt_fingerprint`, never the salt. Code
+  that de-identifies a study file by file must now supply one project secret
+  to keep UIDs linked; see the 5.0 migration guide (#6005).
 - OpenMedKit Swift attaches a value-free `OpenMedPolicyReceipt` to every
   `DeidentificationResult` and `PolicyDeidentificationResult` (`receipt`, also
   written to the result JSON): policy name, version and digest, span counts by
