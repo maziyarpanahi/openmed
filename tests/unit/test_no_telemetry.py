@@ -99,6 +99,10 @@ ALLOWED_NETWORK_MODULES: dict[str, str] = {
     "service/openhim_mediator.py": (
         "opt-in OpenHIM mediator registration/heartbeat (user-configured)"
     ),
+    "service/privacy_proxy/messages_upstream.py": (
+        "opt-in operator-configured Messages API upstream; every call needs an "
+        "egress-policy decision, sends redacted bodies only, pinned client"
+    ),
     "service/security.py": ("opt-in remote MCP/OAuth metadata and token validation"),
     "service/smart_backend.py": "opt-in smart-backend routing (user-configured)",
     "service/webhooks.py": "opt-in user-configured webhooks",

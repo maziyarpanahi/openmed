@@ -192,11 +192,13 @@ with the Messages-shaped error as its data, that a Messages stream ends with.
 | 400 | `privacy_proxy_invalid_request` | `invalid_json`, `messages_required`, `invalid_message`, `message_role_required`, `message_content_required`, `model_invalid`, `stream_invalid`, `request_id_invalid` |
 | 413 | `privacy_proxy_limit_exceeded` | `message_count_exceeded`, `text_length_exceeded` |
 | 400 | `privacy_proxy_redaction_failed` | `redaction_failed`, `outbound_tripwire_detected`, `placeholder_collision` and policy reasons |
-| 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response` |
+| 502 | `privacy_proxy_transport_failed` | `transport_failed`, `transport_not_callable`, `invalid_transport_response`, and the Messages upstream reasons listed under [Messages API upstream](#messages-api-upstream) |
 | 502 | `privacy_proxy_response_rejected` | `response_rejected`, `duplicate_placeholder`, `mangled_placeholder`, `invalid_stream_chunk` and restoration reasons |
 | 502 | `privacy_proxy_error` | `privacy_proxy_error` (unexpected failure) |
-| 503 | `privacy_proxy_not_configured` | `missing_transport` |
+| 503 | `privacy_proxy_not_configured` | `missing_transport`, `upstream_credential_unavailable` |
+| 503 | `privacy_proxy_upstream_denied` | `egress_denied` (egress policy refused the upstream call) |
 | 504 or stream event | `privacy_proxy_timeout` | `stream_duration_exceeded` |
+| 504 | `privacy_proxy_upstream_timeout` | `upstream_timeout` |
 
 These checks cover inbound requests only. The transport you inject still
 decides where redacted payloads go.
@@ -280,6 +282,78 @@ transport.
 A transport may return a Messages-shaped mapping, which is restored and
 returned as-is, or plain text, which is wrapped in a minimal `message`
 response with one text block.
+
+## Messages API upstream
+
+`MessagesUpstream` in `openmed.service.privacy_proxy.messages_upstream` is a
+transport that sends the redacted Messages request to a Messages API
+endpoint. It is opt-in: the proxy never builds one on its own, and it has no
+default endpoint.
+
+```python
+from openmed.service.privacy_proxy import create_app
+from openmed.service.privacy_proxy.messages_upstream import MessagesUpstream
+
+upstream = MessagesUpstream(
+    "https://llm.example.org",
+    credential_file="/run/secrets/messages_api_key",
+    anthropic_version="2023-06-01",
+)
+app = create_app(transport=upstream)
+```
+
+The base URL is the one Messages API clients use, without `/v1`; requests go
+to `<base_url>/v1/messages`. Each call runs in this order:
+
+1. The service egress policy decides the call first, with purpose
+   `privacy_gateway`, data class `deidentified_text` and credential class
+   `header`. A denial returns HTTP 503 with code
+   `privacy_proxy_upstream_denied` and reason `egress_denied`. No request is
+   built, the key file is not read and no connection is opened.
+2. The API key is read from the mounted secret file on every call, so a
+   rotated key needs no restart, and sent as `x-api-key`. The
+   `anthropic-version` header is the one pinned on the upstream. The client's
+   own key, version and other headers are never forwarded.
+3. The redacted body is serialized unchanged and checked against the rule's
+   byte budget.
+4. The request goes through the egress client, which connects only to checked
+   addresses, ignores proxy environment settings and never follows redirects.
+
+The egress policy needs a rule for the endpoint that allows credentials, for
+example:
+
+```json
+[{"purposes": ["privacy_gateway"], "destination": "https://llm.example.org",
+  "allow_credentials": true}]
+```
+
+See [Service egress policy](../serving/egress-policy.md) for modes and rule
+fields. Pin the version your requests are written for: newer API versions
+can reject fields older ones accepted (for example, `2026-10-21` rejects
+`temperature`, `top_p` and `top_k`).
+
+A streamed response is read as named server-sent events (`message_start`,
+`content_block_start`, `content_block_delta`, `content_block_stop`,
+`message_delta`, `message_stop`, `ping`). Each event is handed on as soon as
+it is complete, as its decoded object, so the proxy's restorer sees events in
+upstream order. An upstream `error` event ends the stream with
+`upstream_stream_error`; its text is not forwarded. The Messages route itself
+does not accept `"stream": true` yet.
+
+Upstream failures return HTTP 502 with code `privacy_proxy_transport_failed`
+and one of these reasons: `upstream_redirect_refused`,
+`upstream_unauthorized` (401 or 403), `upstream_rate_limited` (429),
+`upstream_client_error`, `upstream_server_error` (5xx, including 529),
+`upstream_unreachable`, `upstream_invalid_response`,
+`upstream_response_too_large`, `upstream_stream_error`,
+`upstream_request_invalid`, `upstream_api_unsupported` (a chat-completions
+request sent to this upstream) or `upstream_failed`. Missing or unsafe key
+files return 503 `privacy_proxy_not_configured` with
+`upstream_credential_unavailable`; timeouts return 504
+`privacy_proxy_upstream_timeout`. Upstream error bodies are never read or
+forwarded, since they can echo request text. Errors and logs carry reason
+codes and a SHA-256 digest of the base URL only; the HTTP client's own
+request logs are suppressed during upstream calls.
 
 This is a privacy boundary, not a compliance certification or a clinical
 decision system. Use synthetic fixtures in development and validate residual
