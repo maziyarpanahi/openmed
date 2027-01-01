@@ -41,4 +41,11 @@ def test_privacy_proxy_echo_is_deterministic():
     first = example.run_echo_example()
     second = example.run_echo_example()
 
+    # The receipt binds the same payload but is issued anew for each call.
+    ids = []
+    for output in (first, second):
+        receipt = output["client_received"]["openmed_receipt"]
+        assert receipt.pop("issued_at").endswith("Z")
+        ids.append(receipt["labels"].pop("receipt_id"))
+    assert all(ids) and ids[0] != ids[1]
     assert first == second

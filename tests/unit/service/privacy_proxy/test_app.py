@@ -76,7 +76,7 @@ def _tool_call_request(arguments: Any) -> dict[str, Any]:
             {
                 "type": "function",
                 "function": {
-                    "name": SYNTHETIC_PHONE,
+                    "name": "lookup_record",
                     "parameters": {"type": "object"},
                 },
             }
@@ -118,6 +118,18 @@ def test_chat_completion_redacts_payload_before_transport_and_restores_response(
     assert SYNTHETIC_NAME not in forwarded
     assert SYNTHETIC_PHONE not in forwarded
     assert "OPENMED_PHI" in forwarded
+
+
+def test_identifier_in_tool_config_name_is_refused_before_transport():
+    calls = []
+    request = _tool_call_request("{}")
+    request["tools"][0]["function"]["name"] = SYNTHETIC_PHONE
+    with _client(lambda payload, **kw: calls.append(payload)) as client:
+        response = client.post("/v1/chat/completions", json=request)
+    assert response.status_code == 400
+    assert "tool_definition_contains_identifier" in response.text
+    assert SYNTHETIC_PHONE not in response.text
+    assert calls == []
 
 
 def test_tool_call_arguments_are_redacted_as_json_with_identifiers_intact():
@@ -170,7 +182,7 @@ def test_tool_call_arguments_are_redacted_as_json_with_identifiers_intact():
     assert forwarded_call["id"] == SYNTHETIC_NAME
     assert forwarded_call["function"]["name"] == SYNTHETIC_PHONE
     assert forwarded["messages"][1]["tool_call_id"] == SYNTHETIC_PHONE
-    assert forwarded["tools"][0]["function"]["name"] == SYNTHETIC_PHONE
+    assert forwarded["tools"][0]["function"]["name"] == "lookup_record"
     assert forwarded_arguments.keys() == original_arguments.keys()
     assert forwarded_arguments["name"] != QUOTED_NAME
     assert forwarded_arguments["phone"] != SYNTHETIC_PHONE
@@ -485,6 +497,9 @@ def test_streaming_tool_call_arguments_flush_before_the_finish_chunk():
         ]
 
     events, _ = _tool_call_stream(chunks)
+    receipt = events.pop()
+    assert receipt["choices"] == []
+    assert receipt["openmed_receipt"]["labels"]["receipt_id"]
     finishes = [i for i, e in enumerate(events) if e["choices"][0].get("finish_reason")]
 
     assert finishes == [len(events) - 1]
@@ -861,7 +876,6 @@ def test_identifier_in_tool_definition_is_rejected_closed():
     )
     assert seen_payloads == []
     assert SYNTHETIC_NAME not in response.text
-
 
 
 def test_identifier_in_functions_definition_is_rejected_closed():

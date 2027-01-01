@@ -16,8 +16,12 @@ FIXTURE_ROOT = Path(__file__).resolve().parents[3] / "fixtures/privacy_proxy"
 )
 def test_proxy_fixture_is_synthetic_and_secret_free(path):
     fixture = load_fixture(path.stem)
-    assert fixture["synthetic"] is True
     assert detect_secrets(json.dumps(fixture)) == []
+    if path.stem in {"models_openai", "models_anthropic"}:
+        # Exact response bodies have no request-fixture metadata.
+        assert [model["id"] for model in fixture["data"]] == ["openmed-local"]
+        return
+    assert fixture["synthetic"] is True
     assert "request" in fixture or "chunks" in fixture
 
 
@@ -28,6 +32,8 @@ def test_fixture_inventory_and_protocol_shapes():
         "tool_exchange",
         "image_part",
         "split_placeholder",
+        "models_openai",
+        "models_anthropic",
     }
     assert len(load_fixture("multipart_text")["request"]["messages"][0]["content"]) == 2
     messages = load_fixture("tool_exchange")["request"]["messages"]

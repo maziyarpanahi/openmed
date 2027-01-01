@@ -87,7 +87,10 @@ def _assert_split_is_invisible(
     assert data.count("[DONE]") == 1
     assert data[-1] == "[DONE]"
 
-    choices = [json.loads(item)["choices"][0] for item in data[:-1]]
+    receipt = json.loads(data[-2])
+    assert receipt["choices"] == []
+    assert receipt["openmed_receipt"]["labels"]["receipt_id"]
+    choices = [json.loads(item)["choices"][0] for item in data[:-2]]
     contents = [choice["delta"].get("content", "") for choice in choices]
     assert not any(PLACEHOLDER_PREFIX in content for content in contents)
     assert "".join(contents) == expected

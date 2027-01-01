@@ -74,6 +74,7 @@ REASONS: Final = frozenset(
         "stream_invalid",
         "text_length_exceeded",
         "tool_arguments_invalid",
+        "tool_definition_contains_identifier",
         "transport_failed",
         "transport_not_callable",
         "unknown_placeholder",

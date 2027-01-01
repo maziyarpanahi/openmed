@@ -1297,6 +1297,11 @@ status has already been sent as `200`.
 | `messages_required` | 400 | `privacy_proxy_invalid_request` | `messages` is missing, not a list, or empty. | Send at least one message. |
 | `invalid_message` | 400 | `privacy_proxy_invalid_request` | An item in `messages` is not an object. | Send each message as an object. |
 | `message_role_required` | 400 | `privacy_proxy_invalid_request` | A message has a missing or blank `role`. | Set `role` on every message. |
+| `message_content_invalid` | 400 | `privacy_proxy_invalid_request` | Message content is neither text nor a supported list of parts. | Send a supported text shape. |
+| `unsupported_content_part` | 400 | `privacy_proxy_invalid_request` | The proxy cannot redact a media or unknown content part. | Remove unsupported parts before sending the request. |
+| `tool_arguments_invalid` | 400 or 502 | `privacy_proxy_invalid_request` or `privacy_proxy_response_rejected` | A tool call has invalid JSON arguments in a request or response. | Use a string containing valid JSON for the arguments. |
+| `tool_definition_contains_identifier` | 400 | `privacy_proxy_invalid_request` | A tool definition or response schema contains an identifier. | Keep identifying data out of configuration fields. |
+| `receipt_key_unavailable` | 503 | `privacy_proxy_not_configured` | The configured signing key cannot be resolved. | Restore access to the active key before retrying. |
 | `message_content_required` | 400 | `privacy_proxy_invalid_request` | A message has no `content`, `tool_calls` or `function_call`. | Add content to the message. |
 | `model_invalid` | 400 | `privacy_proxy_invalid_request` | `model` is not a non-empty string. | Send a model name or omit the field. |
 | `stream_invalid` | 400 | `privacy_proxy_invalid_request` | `stream` is not a boolean. | Send `true` or `false`. |
