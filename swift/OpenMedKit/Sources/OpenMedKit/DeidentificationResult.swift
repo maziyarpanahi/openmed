@@ -8,9 +8,15 @@ public enum DeidentificationMethod: String, Codable, Equatable, Sendable {
 
 /// De-identification output encoded with the Python `DeidentificationResult.to_dict()`
 /// schema: snake_case top-level keys and `pii_entities` records containing
-/// `text`, `label`, `entity_type`, `start`, `end`, `confidence`, and `action`.
-/// Entity offsets use half-open Unicode scalar coordinates and are normalized
-/// to extended-grapheme boundaries when the result is initialized.
+/// `text`, `label`, `entity_type`, `start`, `end`, `confidence`, `action` and
+/// `evidence`. Entity offsets use half-open Unicode scalar coordinates and are
+/// normalized to extended-grapheme boundaries when the result is initialized.
+///
+/// Each record's `evidence` is a list of ``OpenMedEvidenceRef`` locators: the
+/// initializer attaches one `text_span` locator for the record's range, keyed
+/// with a per-process key so the digest never reveals the covered text. A
+/// stored 4.x result whose `evidence` is a free-form mapping decodes with an
+/// empty list.
 public struct DeidentificationResult: Codable, Equatable, Sendable {
     /// A single PII entity record in the Python-compatible export schema.
     public struct PIIEntityRecord: Codable, Equatable, Sendable {
@@ -21,7 +27,11 @@ public struct DeidentificationResult: Codable, Equatable, Sendable {
         public let end: Int
         public let confidence: Float
         public let action: String
+        /// `EvidenceRef` locators for this record; see ``DeidentificationResult``.
+        public let evidence: [OpenMedEvidenceRef]
 
+        /// Creates a record without evidence; ``DeidentificationResult``
+        /// attaches the text locator when it normalizes the record.
         public init(
             text: String,
             label: String,
@@ -31,6 +41,28 @@ public struct DeidentificationResult: Codable, Equatable, Sendable {
             confidence: Float,
             action: String
         ) {
+            self.init(
+                text: text,
+                label: label,
+                entityType: entityType,
+                start: start,
+                end: end,
+                confidence: confidence,
+                action: action,
+                evidence: []
+            )
+        }
+
+        private init(
+            text: String,
+            label: String,
+            entityType: String?,
+            start: Int,
+            end: Int,
+            confidence: Float,
+            action: String,
+            evidence: [OpenMedEvidenceRef]
+        ) {
             self.text = text
             self.label = label
             self.entityType = entityType ?? label
@@ -38,6 +70,7 @@ public struct DeidentificationResult: Codable, Equatable, Sendable {
             self.end = end
             self.confidence = confidence
             self.action = action
+            self.evidence = evidence
         }
 
         public init(entity: EntityPrediction, action: String) {
@@ -71,7 +104,12 @@ public struct DeidentificationResult: Codable, Equatable, Sendable {
                 start: snapped.start,
                 end: snapped.end,
                 confidence: confidence,
-                action: action
+                action: action,
+                evidence: OpenMedEvidenceRef.processTextLocator(
+                    in: source,
+                    start: snapped.start,
+                    end: snapped.end
+                ).map { [$0] } ?? []
             )
         }
 
@@ -83,6 +121,22 @@ public struct DeidentificationResult: Codable, Equatable, Sendable {
             case end
             case confidence
             case action
+            case evidence
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.text = try container.decode(String.self, forKey: .text)
+            self.label = try container.decode(String.self, forKey: .label)
+            self.entityType = try container.decode(String.self, forKey: .entityType)
+            self.start = try container.decode(Int.self, forKey: .start)
+            self.end = try container.decode(Int.self, forKey: .end)
+            self.confidence = try container.decode(Float.self, forKey: .confidence)
+            self.action = try container.decode(String.self, forKey: .action)
+            // Results written before 5.0 have no evidence or a free-form mapping.
+            self.evidence =
+                container.contains(.evidence)
+                ? try OpenMedEvidenceRef.decodeContractEvidence(from: container, forKey: .evidence).refs : []
         }
     }
 
