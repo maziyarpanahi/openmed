@@ -3,7 +3,7 @@
   "name": "io.github.maziyarpanahi/openmed-med-codes",
   "title": "OpenMed med-codes",
   "description": "PHI-free medical code lookup, validation and hierarchy. Takes codes and short terms only.",
-  "version": "4.3.0",
+  "version": "5.0.0",
   "repository": {
     "url": "https://github.com/maziyarpanahi/openmed",
     "source": "github"
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "openmed",
-      "version": "4.3.0",
+      "version": "5.0.0",
       "transport": {
         "type": "stdio"
       },
@@ -38,7 +38,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "openmed",
-      "version": "4.3.0",
+      "version": "5.0.0",
       "transport": {
         "type": "streamable-http",
         "url": "http://localhost:{--port}/mcp"
@@ -71,7 +71,7 @@
   "_meta": {
     "io.modelcontextprotocol.registry/publisher-provided": {
       "console_script": "openmed-med-codes",
-      "install": "pip install \"openmed[mcp]==4.3.0\"",
+      "install": "pip install \"openmed[mcp]==5.0.0\"",
       "data_class": "phi_free",
       "tools": [
         {

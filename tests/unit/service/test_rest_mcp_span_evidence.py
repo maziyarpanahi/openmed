@@ -139,7 +139,8 @@ def test_stream_route_documents_final_event_spans() -> None:
     assert event["properties"]["spans"]["items"] == {
         "$ref": "#/components/schemas/OpenMedSpan"
     }
-    assert event["properties"]["type"]["enum"] == ["chunk", "final", "error"]
+    assert event["properties"]["type"]["enum"] == ["chunk", "final", "error", "receipt"]
+    assert "receipt_type" in event["properties"]["receipt"]["required"]
 
 
 @patch("openmed.core.pii.extract_pii", side_effect=_marker_prediction)
@@ -153,7 +154,11 @@ def test_stream_final_event_spans_carry_value_free_locators(
         assert response.status_code == 200
         events = [json.loads(line) for line in response.iter_lines() if line]
 
-    final = events[-1]
+    assert [event["type"] for event in events[-2:]] == ["final", "receipt"]
+    assert sum(event["type"] == "receipt" for event in events) == 1
+    assert "receipt" in events[-1]
+    assert SYNTHETIC_MARKER not in json.dumps(events[-1])
+    final = events[-2]
     assert final["type"] == "final"
     assert len(final["spans"]) == 1
     span = final["spans"][0]

@@ -3,7 +3,7 @@
   "name": "io.github.maziyarpanahi/openmed-mcp",
   "title": "OpenMed (local)",
   "description": "Local clinical NLP and de-identification tools for patient text. Runs on your machine over stdio.",
-  "version": "4.3.0",
+  "version": "5.0.0",
   "repository": {
     "url": "https://github.com/maziyarpanahi/openmed",
     "source": "github"
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "openmed",
-      "version": "4.3.0",
+      "version": "5.0.0",
       "transport": {
         "type": "stdio"
       },
@@ -49,7 +49,7 @@
   "_meta": {
     "io.modelcontextprotocol.registry/publisher-provided": {
       "console_script": "openmed-mcp",
-      "install": "pip install \"openmed[mcp]==4.3.0\"",
+      "install": "pip install \"openmed[mcp]==5.0.0\"",
       "data_class": "phi_capable",
       "tools": [
         "openmed_analyze_text",

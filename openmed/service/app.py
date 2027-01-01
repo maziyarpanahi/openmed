@@ -205,6 +205,7 @@ from .privacy_gateway import (
 )
 from .privacy_gateway_routing import GATEWAY_TASK, resolve_privacy_gateway_route
 from .receipts import (
+    RECEIPT_EVENT_TYPE,
     RECEIPT_MEMBER,
     RECEIPT_PREFERENCE,
     RECEIPT_QUERY_PARAMETER,
@@ -554,11 +555,18 @@ def _deidentify_stream_event_schema() -> Dict[str, Any]:
             "One NDJSON line. `chunk` events carry redacted text; the `final` "
             "event carries the audit record and the canonical spans, whose "
             "`evidence` is a list of `EvidenceRef` locators (offsets and "
-            "digests, never text); an `error` event ends a failed stream."
+            "digests, never text). A `receipt` event follows the `final` event "
+            "or an in-band `error`. Cancelled streams have no receipt."
         ),
         "required": ["type"],
         "properties": {
-            "type": {"type": "string", "enum": ["chunk", "final", "error"]},
+            "type": {
+                "type": "string",
+                "enum": ["chunk", "final", "error", RECEIPT_EVENT_TYPE],
+            },
+            RECEIPT_MEMBER: _policy_receipt_schema_ref(
+                "Policy receipt on the terminal receipt event."
+            ),
             "index": {"type": "integer", "minimum": 0},
             "redacted_text": {"type": "string"},
             "audit": {"type": "object"},
