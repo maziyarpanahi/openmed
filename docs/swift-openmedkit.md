@@ -1131,6 +1131,10 @@ public final class OpenMed {
 
 `extractPII(...)` now follows the Python PII path more closely by applying span repair plus semantic-unit merging for fragmented dates, SSNs, phone numbers, emails, and similar PII spans.
 
+Model labels may use BIO or BIOES prefixes (`B-`, `I-`, `E-`, `S-`). Tokens of
+one entity are grouped, and the returned label has no prefix: `B-PERSON`,
+`E-PERSON` gives one `PERSON` entity.
+
 ### `OpenMedTokenizerPin` and `OpenMedTokenizerError`
 
 ```swift

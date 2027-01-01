@@ -1,6 +1,6 @@
 import Foundation
 
-/// Decodes BIO-tagged token predictions into grouped entity spans.
+/// Decodes BIO- and BIOES-tagged token predictions into grouped entity spans.
 ///
 /// All public span offsets are half-open Unicode scalar (code point) offsets.
 /// They are independent of UTF-8 and UTF-16 storage, and emitted entity
@@ -859,6 +859,12 @@ public enum PostProcessing {
 
     /// Decode a sequence of per-token predictions into grouped entities.
     ///
+    /// Labels may carry a BIO or BIOES boundary prefix, which is removed from the
+    /// returned entity label. `B-` and `S-` start a new entity. `I-` and `E-`
+    /// continue an open entity of the same type, or start one if there is none.
+    /// `E-` and `S-` also end the entity. `O` ends an open entity and starts none.
+    /// Any other label without a prefix always starts a new entity.
+    ///
     /// - Parameters:
     ///   - tokens: Per-token predictions (excluding special tokens like [CLS], [SEP]).
     ///   - text: The original input text.
@@ -876,51 +882,36 @@ public enum PostProcessing {
         var currentEnd: Int = 0
         var currentScores: [Float] = []
 
+        func closeCurrentEntity() {
+            guard let label = currentLabel else { return }
+            entities.append(
+                makeEntity(
+                    label: label,
+                    start: currentStart,
+                    end: currentEnd,
+                    scores: currentScores,
+                    text: text,
+                    strategy: strategy
+                ))
+            currentLabel = nil
+            currentScores = []
+        }
+
         for token in tokens {
             let label = token.label
             guard label != "O" else {
-                if let curLabel = currentLabel {
-                    entities.append(
-                        makeEntity(
-                            label: curLabel,
-                            start: currentStart,
-                            end: currentEnd,
-                            scores: currentScores,
-                            text: text,
-                            strategy: strategy
-                        ))
-                    currentLabel = nil
-                    currentScores = []
-                }
+                closeCurrentEntity()
                 continue
             }
 
-            let entityType: String
-            let isBeginning: Bool
-            if label.hasPrefix("B-") {
-                entityType = String(label.dropFirst(2))
-                isBeginning = true
-            } else if label.hasPrefix("I-") {
-                entityType = String(label.dropFirst(2))
-                isBeginning = false
-            } else {
-                entityType = label
-                isBeginning = true
-            }
+            let prefix = label.prefix(2)
+            let isPrefixed = ["B-", "I-", "E-", "S-"].contains(prefix)
+            let entityType = isPrefixed ? String(label.dropFirst(2)) : label
+            let isBeginning = !isPrefixed || prefix == "B-" || prefix == "S-"
+            let isEnd = prefix == "E-" || prefix == "S-"
 
             if isBeginning || currentLabel == nil || currentLabel != entityType {
-                if let curLabel = currentLabel {
-                    entities.append(
-                        makeEntity(
-                            label: curLabel,
-                            start: currentStart,
-                            end: currentEnd,
-                            scores: currentScores,
-                            text: text,
-                            strategy: strategy
-                        ))
-                }
-
+                closeCurrentEntity()
                 currentLabel = entityType
                 currentStart = token.startOffset
                 currentEnd = token.endOffset
@@ -929,20 +920,13 @@ public enum PostProcessing {
                 currentEnd = token.endOffset
                 currentScores.append(token.score)
             }
+
+            if isEnd {
+                closeCurrentEntity()
+            }
         }
 
-        if let curLabel = currentLabel {
-            entities.append(
-                makeEntity(
-                    label: curLabel,
-                    start: currentStart,
-                    end: currentEnd,
-                    scores: currentScores,
-                    text: text,
-                    strategy: strategy
-                ))
-        }
-
+        closeCurrentEntity()
         return repairEntitySpans(entities, text: text)
     }
 
