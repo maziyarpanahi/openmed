@@ -973,6 +973,7 @@ classification:
     - compliance/governance/consent-withdrawal.md
     - demo/browser-egress.md
     - evaluation/private-candidate-quant-gate.md
+    - evaluation/generative-quant-span-recall.md
     - evaluation/sealed-federated-evaluation.md
     - evaluation/cross-site-drift.md
     - evaluation/private-model-promotion.md

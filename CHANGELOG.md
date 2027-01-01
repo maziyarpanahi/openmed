@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `openmed.eval.generative_quant_delta.evaluate_generative_span_recall_delta`
+  gates a quantized generative variant, such as a 4-bit or 2-bit Maple build,
+  on per-label G1 and G2 span-recall loss against its reference on the same
+  synthetic documents. It reads offsets and labels only, reports unmapped and
+  ungated labels instead of dropping them, applies the existing int8 and int4
+  limits plus a new `INT2_RECALL_DELTA_LIMIT` that is no looser than int4, and
+  fails closed on unknown formats or mismatched document sets (#4994).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
