@@ -20,8 +20,8 @@ Android-native ONNX/TFLite types:
 
 Use these catalog APIs, or the
 [format-aware artifact acquisition](#format-aware-artifact-acquisition) contract,
-for Android-runnable artifacts. Android never runs MLX artifacts: the MLX-named
-`OpenMedModelStore` members are deprecated and keep only source compatibility.
+for Android-runnable artifacts. Android never runs MLX artifacts, and 5.0
+removed the MLX-named `OpenMedModelStore` members.
 See [Migrating from the MLX-named store](#migrating-from-the-mlx-named-store).
 
 ## List available models
@@ -310,11 +310,11 @@ file contents.
 ### Migrating from the MLX-named store
 
 The Android `OpenMedModelStore` scaffold mirrored Swift's MLX symbol names but
-never downloaded anything. Its MLX-named members are now `@Deprecated` with IDE
-replacements, and the store gains format-aware entry points that delegate to
+never downloaded anything. 4.x deprecated those members; 5.0 removes them. The
+store keeps only the format-aware entry points, which delegate to
 `ArtifactAcquisition`:
 
-| Deprecated member | Replacement |
+| Removed in 5.0 | Replacement |
 | --- | --- |
 | `OpenMedModelStore.downloadMLXModel(repoID, revision, cacheDirectory)` | `OpenMedModelStore.acquireArtifact(request, cacheDirectory)` |
 | `OpenMedModelStore.cachedMLXModelDirectory(repoID, revision, cacheDirectory)` | `OpenMedModelStore.cachedArtifact(ref, cacheDirectory)?.directory` |
@@ -322,12 +322,12 @@ replacements, and the store gains format-aware entry points that delegate to
 | `OpenMedModelStore.mlxModelCacheState(repoID, revision, cacheDirectory)` | `OpenMedModelStore.artifactCacheState(ref, cacheDirectory)` |
 | `OpenMedMLXModelCacheState` | `ArtifactCacheState` |
 
-Removal is scheduled for 5.0. The deprecated members compile with warnings in
-4.x. `downloadMLXModel` still returns a directory that already carries the
-legacy ready marker and otherwise throws `UnsupportedOperationException`.
-Legacy scaffold directories that would resolve outside the cache root,
-including through a symlink, now raise `IllegalArgumentException`, and the
-state queries report them as `missing`.
+Name the format and runtime in an `ArtifactRef`. An MLX or Core ML reference
+is Apple-only: `acquireArtifact` returns `ArtifactAcquisitionResult.Unsupported`
+with reason `format_not_android_runnable` before it reads the cache or the
+network. The legacy `.openmed-artifact-ready` scaffold directories are no
+longer read; acquire an ONNX or TFLite artifact instead. The Swift
+`OpenMedModelStore` keeps its MLX members because Apple platforms run MLX.
 
 ## Task packs
 
@@ -706,8 +706,8 @@ files.
 
 `ReceiptVerifier` checks an `AuditReport` that Python signed with
 `AuditReport.sign()`, using only JDK and Android platform crypto. The kit never
-signs. The caller supplies the HMAC key, for example from the Android
-Keystore, and remains responsible for it:
+signs audit reports. The caller supplies the HMAC key, for example from the
+Android Keystore, and remains responsible for it:
 
 ```kotlin
 when (val result = ReceiptVerifier.verify(reportJson, key)) {
@@ -735,6 +735,79 @@ member order by Unicode code point, ASCII escaping and Python float formatting
 throws `IllegalArgumentException`; neither results nor errors contain the key.
 `ReceiptVerificationParityTest` replays the shared vectors in
 `tests/fixtures/parity/receipt_verification_v1.json`.
+
+## Policy receipts on de-identification results
+
+Every de-identification result carries a value-free policy receipt:
+`PolicyDeidentificationResult.receipt` from the policy `DeidentifyEngine` and
+`DeidentifyResult.receipt` from `deid.DeidentifyEngine`. The receipt
+(`com.openmed.openmedkit.receipt.PolicyReceipt`) is the Kotlin form of Python's
+`PolicyReceipt`. It records the policy name, version and digest (policy path)
+or the method (span path when the call names one method), span counts by
+portable canonical label and by action, and `mapping_returned = false`. It
+never holds text, replacements or identifiers.
+
+By default the receipt is unsigned and has no content digests. To tie results
+to a key and a model, build the engine with receipt options. The kit never
+supplies or stores a key beyond the options' own copy, and it never reads a
+clock: `issuedAt` is yours to set.
+
+```kotlin
+val options = ReceiptOptions(
+    key = receiptKey,                 // host-held HMAC key bytes
+    keyId = "device-2026",
+    modelId = "OpenMed/Synthetic-PII-Test-v1", // stored as the label openmed:synthetic-pii-test-v1
+    modelDigest = modelDigest,       // a sha256: digest of the model artifact you verified
+    issuedAt = "2026-01-02T03:04:05Z",
+)
+val engine = DeidentifyEngine().withReceiptOptions(options)
+val result = engine.deidentify(note, entities, PolicyProfiles.load("hipaa_safe_harbor"))
+val receiptJson = result.receipt.canonicalJson() // RFC 8785 bytes, as Python's to_json() writes them
+
+val outcome = ReceiptVerifier.verifyPolicyReceipt(receiptJson, receiptKey, keyId = "device-2026")
+check(outcome.isValid) // reason: verified, receipt_unsigned, signature_mismatch, ...
+```
+
+With a key, the receipt also records keyed `input_text` and `output_text`
+digests and an HMAC-SHA256 signature over its unsigned canonical bytes, which
+Python's `verify_policy_receipt` accepts too. A path-like or malformed model id
+becomes the label `local`; a malformed model format or revision is dropped.
+To use receipt options with `OpenMedKit` or `OpenMedRuntime`, pass the
+configured engine as `deidentifyEngine` from your `OpenMedSessionFactory`.
+
+`PolicyReceipt.fromJson` accepts and refuses exactly what Python's
+`PolicyReceipt.from_json()` does; a refusal is a `PolicyReceiptException`
+whose `reason` and `field` carry Python's codes and never an input value.
+`ReceiptVerifier.verify` keeps verifying audit reports unchanged.
+`DeidentificationReceiptParityTest` replays the shared vectors in
+`tests/fixtures/parity/deidentification_receipt_v1.json`. See
+[Policy receipts](migration/4.3-to-5.0.md#policy-receipts-android) for the 5.0
+changes.
+
+## Span evidence locators
+
+Spans say where they came from with value-free `EvidenceRef` locators
+(`com.openmed.openmedkit.evidence`), the Kotlin form of Python's `EvidenceRef`.
+`OpenMedSpan.fromEntityPrediction`, the policy `DeidentifyEngine` (each
+`DeidentifiedSpanAction`) and `deid.DeidentifyEngine` (each applied span)
+attach one `text_span` locator per non-empty span. Its range is in Unicode
+scalar offsets and its digest is an HMAC-SHA256 of the covered text under a
+per-process key, so it never holds or reveals the text and only compares within
+one process. Build stable locators with your own key:
+
+```kotlin
+val locator = EvidenceRef.textSpanCovering(surface = covered, start = 8, end = 12, key = projectKey)
+val json = locator.canonicalJson() // RFC 8785 bytes, as Python's to_json() writes them
+val parsed = EvidenceRef.fromJson(json)
+```
+
+`EvidenceRef.fromJson` accepts and refuses exactly what Python's
+`EvidenceRef.from_json()` does. A refusal is an `EvidenceRefException` whose
+`reason` and `field` carry Python's codes and whose message never contains an
+input value. `EvidenceRefParityTest` replays the shared vectors in
+`tests/fixtures/parity/evidence_ref_v1.json`. See
+[Span evidence](migration/4.3-to-5.0.md#span-evidence-android) for the 5.0
+changes.
 
 ## Patient-keyed date-shift offsets
 

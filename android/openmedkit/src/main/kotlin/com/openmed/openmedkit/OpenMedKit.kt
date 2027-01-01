@@ -498,32 +498,14 @@ class OpenMed(
 }
 
 /**
- * Legacy MLX cache state. Scheduled for removal in 5.0.
- */
-@Deprecated(
-    "Scheduled for removal in 5.0. Use the format-aware ArtifactCacheState.",
-    ReplaceWith("ArtifactCacheState", "com.openmed.openmedkit.artifact.ArtifactCacheState"),
-    level = DeprecationLevel.WARNING,
-)
-enum class OpenMedMLXModelCacheState {
-    missing,
-    partial,
-    ready,
-}
-
-/**
- * Public Android counterpart to Swift OpenMedModelStore.
+ * Android model store: format-aware artifact acquisition and cache lookups.
  *
  * Android resolves ONNX or TFLite artifacts for the configured backend through
- * [acquireArtifact]. The MLX-named members remain only for source compatibility:
- * they never download, and Android never runs MLX artifacts.
+ * [acquireArtifact]. MLX and Core ML artifacts are Apple-only: the Swift
+ * `OpenMedModelStore` keeps its MLX members, and Android refuses those formats
+ * as incompatible.
  */
 object OpenMedModelStore {
-    private const val READY_MARKER_FILE_NAME = ".openmed-artifact-ready"
-    private const val MLX_UNSUPPORTED =
-        "Android does not run MLX artifacts; use OpenMedModelStore.acquireArtifact " +
-            "with an ONNX or TFLite ArtifactRef"
-
     /**
      * Acquire a format-aware artifact into [cacheDirectory].
      *
@@ -548,112 +530,6 @@ object OpenMedModelStore {
     @JvmStatic
     fun artifactCacheState(ref: ArtifactRef, cacheDirectory: File): ArtifactCacheState =
         ArtifactAcquisition(ModelCache(cacheDirectory)).cacheState(ref)
-
-    /** Legacy cache lookup. Scheduled for removal in 5.0; use [acquireArtifact]. */
-    @JvmStatic
-    @Suppress("DEPRECATION")
-    @Deprecated(
-        "Scheduled for removal in 5.0. " + MLX_UNSUPPORTED,
-        ReplaceWith("OpenMedModelStore.acquireArtifact(request, cacheDirectory)"),
-        level = DeprecationLevel.WARNING,
-    )
-    fun downloadMLXModel(
-        repoID: String,
-        revision: String = "main",
-        cacheDirectory: File? = null,
-    ): File {
-        val modelDirectory = cachedMLXModelDirectory(repoID, revision, cacheDirectory)
-        if (isMLXModelCached(repoID, revision, cacheDirectory)) {
-            return modelDirectory
-        }
-        throw UnsupportedOperationException(MLX_UNSUPPORTED)
-    }
-
-    /**
-     * Legacy scaffold directory for `repoID` and `revision`. Scheduled for removal in 5.0.
-     *
-     * @throws IllegalArgumentException when the resolved directory would leave
-     *   the cache root, including through a symlinked component.
-     */
-    @JvmStatic
-    @Deprecated(
-        "Scheduled for removal in 5.0. " + MLX_UNSUPPORTED,
-        ReplaceWith("OpenMedModelStore.cachedArtifact(ref, cacheDirectory)?.directory"),
-        level = DeprecationLevel.WARNING,
-    )
-    fun cachedMLXModelDirectory(
-        repoID: String,
-        revision: String = "main",
-        cacheDirectory: File? = null,
-    ): File {
-        val cacheRoot = cacheDirectory ?: File(
-            System.getProperty("java.io.tmpdir"),
-            "openmedkit-models",
-        )
-        val modelDirectory = File(
-            File(cacheRoot, repoID.sanitizedPathComponent()),
-            revision.sanitizedPathComponent(),
-        )
-        val canonicalRoot = cacheRoot.canonicalFile.path + File.separator
-        require(modelDirectory.canonicalFile.path.startsWith(canonicalRoot)) {
-            "model cache path escapes the cache directory"
-        }
-        return modelDirectory
-    }
-
-    /** Legacy ready-marker check. Scheduled for removal in 5.0; use [artifactCacheState]. */
-    @JvmStatic
-    @Suppress("DEPRECATION")
-    @Deprecated(
-        "Scheduled for removal in 5.0. " + MLX_UNSUPPORTED,
-        ReplaceWith(
-            "OpenMedModelStore.artifactCacheState(ref, cacheDirectory) == ArtifactCacheState.READY",
-            "com.openmed.openmedkit.artifact.ArtifactCacheState",
-        ),
-        level = DeprecationLevel.WARNING,
-    )
-    fun isMLXModelCached(
-        repoID: String,
-        revision: String = "main",
-        cacheDirectory: File? = null,
-    ): Boolean {
-        return mlxModelCacheState(
-            repoID,
-            revision,
-            cacheDirectory,
-        ) == OpenMedMLXModelCacheState.ready
-    }
-
-    /** Legacy scaffold state. Scheduled for removal in 5.0; use [artifactCacheState]. */
-    @JvmStatic
-    @Suppress("DEPRECATION")
-    @Deprecated(
-        "Scheduled for removal in 5.0. " + MLX_UNSUPPORTED,
-        ReplaceWith("OpenMedModelStore.artifactCacheState(ref, cacheDirectory)"),
-        level = DeprecationLevel.WARNING,
-    )
-    fun mlxModelCacheState(
-        repoID: String,
-        revision: String = "main",
-        cacheDirectory: File? = null,
-    ): OpenMedMLXModelCacheState {
-        val modelDirectory = try {
-            cachedMLXModelDirectory(repoID, revision, cacheDirectory)
-        } catch (_: IllegalArgumentException) {
-            return OpenMedMLXModelCacheState.missing
-        }
-        if (!modelDirectory.exists()) {
-            return OpenMedMLXModelCacheState.missing
-        }
-        if (File(modelDirectory, READY_MARKER_FILE_NAME).isFile) {
-            return OpenMedMLXModelCacheState.ready
-        }
-        return if (modelDirectory.listFiles().isNullOrEmpty()) {
-            OpenMedMLXModelCacheState.missing
-        } else {
-            OpenMedMLXModelCacheState.partial
-        }
-    }
 }
 
 private object LocalPiiRecognizer {
@@ -755,10 +631,3 @@ private fun String.normalizedLabelToken(): String =
         .removePrefix("S-")
         .lowercase()
         .filter { it.isLetterOrDigit() }
-
-private fun String.sanitizedPathComponent(): String {
-    val sanitized = replace(Regex("""[^A-Za-z0-9._-]+"""), "_").trim('_')
-    // "." and ".." survive the character filter but would leave the cache root.
-    return sanitized.takeUnless { it.isEmpty() || it.all { character -> character == '.' } }
-        ?: "default"
-}

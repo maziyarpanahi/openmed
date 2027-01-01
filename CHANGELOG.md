@@ -277,6 +277,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Every Android de-identification result carries a value-free policy receipt:
+  `PolicyDeidentificationResult` and `deid.DeidentifyResult` gain a `receipt`
+  (`com.openmed.openmedkit.receipt.PolicyReceipt`) with the policy name,
+  version and digest or the method, span counts by canonical label and action,
+  optional model and bundle digests, and, with a caller-supplied key set
+  through `DeidentifyEngine.withReceiptOptions`, keyed input and output digests
+  and an HMAC-SHA256 signature that `ReceiptVerifier.verifyPolicyReceipt` and
+  Python's `verify_policy_receipt` accept. Shared vectors in
+  `tests/fixtures/parity/deidentification_receipt_v1.json` (#6010).
+- The Android kit types span evidence as `EvidenceRef` locators:
+  `OpenMedContractSpan.evidence` is `List<EvidenceRef>` instead of a
+  `JsonObject`, `OpenMedSpan`, `deid.OpenMedSpan` and `DeidentifiedSpanAction`
+  gain an `evidence` list, the de-identification paths attach one keyed
+  `text_span` locator per span, and a stored 4.x span still decodes with an
+  empty list and a `LEGACY_MAPPING` decoding note. Shared vectors in
+  `tests/fixtures/parity/evidence_ref_v1.json` (#6008).
 - Return `x-privacy-proxy: local`, and `x-request-id` when a stable id can be
   derived, on error responses from the privacy-proxy completion routes (#6097).
 - Declare the PHI class of each MCP tool in the registry. Only local,
@@ -335,6 +351,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The Android `OpenMedModelStore` drops the MLX-named helpers that 4.x
+  deprecated (`downloadMLXModel`, `cachedMLXModelDirectory`,
+  `isMLXModelCached`, `mlxModelCacheState`) and the `OpenMedMLXModelCacheState`
+  enum. Use `acquireArtifact`, `cachedArtifact` and `artifactCacheState` with
+  an `ArtifactRef`; MLX and Core ML references resolve as unsupported with
+  `format_not_android_runnable`. The Swift MLX APIs are unchanged (#5116).
 - `openmed.compliance.HashChainAuditLog`, deprecated in 4.3, is removed. Use
   `CoreAuditSink(AuditChain())`. Its `append` now returns the core
   `AuditEventEntry` and its genesis hash follows the core chain (#5093).

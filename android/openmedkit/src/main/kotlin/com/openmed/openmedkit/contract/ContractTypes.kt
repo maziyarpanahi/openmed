@@ -5,6 +5,8 @@
 
 package com.openmed.openmedkit.contract
 
+import com.openmed.openmedkit.evidence.EvidenceDecodingNote
+import com.openmed.openmedkit.evidence.EvidenceRef
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -210,12 +212,15 @@ data class OpenMedContractSpan(
     /** JSON Schema: minimum 0; maximum 1. */
     val score: Double?,
     val detector: String?,
-    val evidence: JsonObject,
+    /** `EvidenceRef` locators. A 4.x free-form evidence mapping decodes as an empty list and sets [evidenceDecodingNote]. */
+    val evidence: List<EvidenceRef>,
     val action: OpenMedContractSpanAction,
     val replacement: String?,
     val reversibleId: String?,
     val section: String?,
     val metadata: JsonObject,
+    /** Set when [evidence] was decoded from a 4.x free-form mapping; never encoded. */
+    val evidenceDecodingNote: EvidenceDecodingNote? = null,
 ) {
     /** Always `1`. */
     val schemaVersion: Int get() = 1
@@ -234,7 +239,7 @@ data class OpenMedContractSpan(
         fields["regulatory_tags"] = JsonArray(regulatoryTags.map { item -> JsonPrimitive(item) })
         fields["score"] = score?.let { JsonPrimitive(it) } ?: JsonNull
         fields["detector"] = detector?.let { JsonPrimitive(it) } ?: JsonNull
-        fields["evidence"] = evidence
+        fields["evidence"] = JsonArray(evidence.map { ref -> ref.toJson() })
         fields["action"] = JsonPrimitive(action.value)
         fields["replacement"] = replacement?.let { JsonPrimitive(it) } ?: JsonNull
         fields["reversible_id"] = reversibleId?.let { JsonPrimitive(it) } ?: JsonNull
@@ -256,6 +261,7 @@ data class OpenMedContractSpan(
             if (contractInt(contractRequire(json, TYPE, "schema_version"), TYPE, "schema_version") != 1) {
                 throw contractFailure(TYPE, "schema_version", "constant_mismatch")
             }
+            val evidence = EvidenceRef.decodeContractEvidence(contractRequire(json, TYPE, "evidence"), TYPE, "evidence")
             return OpenMedContractSpan(
                 docId = contractString(contractRequire(json, TYPE, "doc_id"), TYPE, "doc_id"),
                 start = contractInt(contractRequire(json, TYPE, "start"), TYPE, "start"),
@@ -269,13 +275,14 @@ data class OpenMedContractSpan(
                 regulatoryTags = contractArray(contractRequire(json, TYPE, "regulatory_tags"), TYPE, "regulatory_tags").map { item -> contractString(item, TYPE, "regulatory_tags") },
                 score = contractRequire(json, TYPE, "score").let { if (it is JsonNull) null else contractDouble(it, TYPE, "score") },
                 detector = contractRequire(json, TYPE, "detector").let { if (it is JsonNull) null else contractString(it, TYPE, "detector") },
-                evidence = contractObject(contractRequire(json, TYPE, "evidence"), TYPE, "evidence"),
+                evidence = evidence.refs,
                 action = OpenMedContractSpanAction.fromValue(contractString(contractRequire(json, TYPE, "action"), TYPE, "action"))
                     ?: throw contractFailure(TYPE, "action", "unknown_enum_value"),
                 replacement = contractRequire(json, TYPE, "replacement").let { if (it is JsonNull) null else contractString(it, TYPE, "replacement") },
                 reversibleId = contractRequire(json, TYPE, "reversible_id").let { if (it is JsonNull) null else contractString(it, TYPE, "reversible_id") },
                 section = contractRequire(json, TYPE, "section").let { if (it is JsonNull) null else contractString(it, TYPE, "section") },
                 metadata = contractObject(contractRequire(json, TYPE, "metadata"), TYPE, "metadata"),
+                evidenceDecodingNote = evidence.note,
             )
         }
 
