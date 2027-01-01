@@ -3,6 +3,8 @@
 import warnings
 from types import SimpleNamespace
 
+import pytest
+
 import openmed
 from openmed.processing.outputs import EntityPrediction, PredictionResult
 from openmed.utils.deprecation import SHIFT_DATES_NOTICE
@@ -50,9 +52,10 @@ def test_mcp_notice_only_for_explicit_boolean(monkeypatch):
         },
     )
     for flag in (True, False):
-        result = openmed_deidentify(
-            "sample", shift_dates=flag, runtime_provider=lambda: runtime
-        )
+        with pytest.warns(DeprecationWarning, match="openmed_deidentify"):
+            result = openmed_deidentify(
+                "sample", shift_dates=flag, runtime_provider=lambda: runtime
+            )
         assert result["metadata"] == {
             "kept": True,
             "deprecation_notice": SHIFT_DATES_NOTICE,
