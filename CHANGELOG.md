@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The gRPC `Deidentify` and `StreamDeidentify` RPCs return a value-free
+  `PolicyReceipt` message, a new `openmed.proto` message that mirrors the
+  receipt JSON envelope: `DeidentifyResponse.receipt` on every response and
+  `DeidentifyStreamResponse.receipt` on the final stream message only. It
+  matches the REST receipt for the same input and is signed with the same
+  receipt key settings; `create_grpc_server` and `OpenMedGrpcServicer` accept
+  `receipt_signing_keyring`, and `policy_receipt_to_dict` converts the message
+  back for `verify_policy_receipt`. A configured key that cannot be read fails
+  both RPCs with `INTERNAL` before any model work (#5165).
 - `openmed migrate` converts stored 4.x spans with the lossless `span 1 -> 2`
   rule (`openmed.core.schemas.span.migrate_span_v1`): evidence keys move to
   `metadata["detection"]`, `evidence` becomes an `EvidenceRef` list led by the
@@ -403,6 +412,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The MCP tools `openmed_deidentify` and `openmed_extract_pii` move to version
+  `2.0.0` and return a required, value-free `receipt` member: the
+  de-identification result receipt, and a new `pii_extraction` receipt from
+  `build_pii_extraction_receipt` with the model, language and span counts by
+  canonical label. `openmed/interop/tools.json` carries the new contracts; the
+  receipts are unsigned because the MCP server holds no receipt key (#5111).
+- `POST /pii/deidentify` returns a `receipt` member on every success: the
+  library result receipt re-keyed with the service receipt key, so its
+  `source_schema` is now `openmed.deidentification_result.v1`.
+  `POST /pii/deidentify/stream` ends with one `receipt` line after the `final`
+  line or after an in-band error line, counting completed documents only. An
+  unreadable receipt signing key now fails every de-identification request
+  before inference (#5108).
+- `openmed.core.pii.DeidentificationResult` carries a value-free policy receipt
+  in `receipt`, and `to_dict()` returns it under `receipt`, for every
+  de-identification method, `Pipeline.run` and batch runs. The receipt records
+  the policy id, version and digest, the method, language, model and detectors,
+  and span counts by canonical label; `deidentify()` and `Pipeline` accept
+  `receipt_key` and `receipt_key_id` to sign it and add keyed content digests,
+  and it stays attached with a null signature otherwise (#5107).
 - REST, MCP and the web kit carry span evidence as `EvidenceRef` locators. The
   OpenAPI document gains `OpenMedSpan` and `EvidenceRef` components and
   documents the `/pii/deidentify/stream` NDJSON events. MCP `detect` spans
@@ -598,6 +627,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The receipt-free `POST /pii/deidentify` body and its `Deprecation`, `Link`
+  and `Vary: Prefer` headers. `Prefer: return=receipt` and
+  `include_receipt=true` are accepted as no-ops (removals ledger
+  `P5-deidentify`, #5108).
 - The service environment helpers deprecated in 4.3:
   `request_limits_from_env`, `request_body_read_limits_from_env` and
   `server_connection_limits_from_env` in `openmed.service.request_limits`,

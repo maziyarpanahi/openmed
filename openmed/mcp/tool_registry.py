@@ -1111,6 +1111,29 @@ def _array(items: Mapping[str, Any]) -> JsonSchema:
     return {"type": "array", "items": dict(items)}
 
 
+def _policy_receipt_schema(description: str) -> JsonSchema:
+    """Return the bundled policy receipt schema with local refs inlined."""
+
+    schema = load_schema("policy_receipt")
+    definitions = schema.pop("$defs", {})
+    for metadata_key in ("$id", "$schema", "schema_version", "title"):
+        schema.pop(metadata_key, None)
+
+    def inline(node: Any) -> Any:
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/$defs/"):
+                return inline(deepcopy(definitions[ref[len("#/$defs/") :]]))
+            return {key: inline(value) for key, value in node.items()}
+        if isinstance(node, list):
+            return [inline(item) for item in node]
+        return node
+
+    inlined = inline(schema)
+    inlined["description"] = description
+    return inlined
+
+
 def _openmed_span_schema() -> JsonSchema:
     """Return the canonical span schema for a nested tool contract."""
 
@@ -1241,6 +1264,17 @@ _PREDICTION_OUTPUT = _object(
         "metadata",
     ),
 )
+_PII_EXTRACTION_OUTPUT = _object(
+    properties={
+        **_PREDICTION_OUTPUT["properties"],
+        "receipt": _policy_receipt_schema(
+            "Value-free policy receipt (receipt_type pii_extraction): model, "
+            "language and span counts by canonical label, never text or scores. "
+            "Unsigned (signature null): the MCP server holds no receipt key."
+        ),
+    },
+    required=(*_PREDICTION_OUTPUT["required"], "receipt"),
+)
 _PII_ENTITY_OUTPUT = _object(
     properties={
         **_ENTITY_OUTPUT["properties"],
@@ -1282,6 +1316,11 @@ _DEIDENTIFY_OUTPUT = _object(
         "metadata": _object(),
         "audit_report": _nullable("object"),
         "mapping": _object(additional=_schema("string")),
+        "receipt": _policy_receipt_schema(
+            "Value-free policy receipt of the de-identification result: policy, "
+            "method, model, detectors and span counts by canonical label, never "
+            "text. Unsigned (signature null): the MCP server holds no receipt key."
+        ),
     },
     required=(
         "original_text",
@@ -1292,6 +1331,7 @@ _DEIDENTIFY_OUTPUT = _object(
         "num_entities_redacted",
         "metadata",
         "audit_report",
+        "receipt",
     ),
 )
 _MODEL_INFO_OUTPUT = _object(
@@ -1810,12 +1850,12 @@ def _tool_spec(
         input_schema=input_schema(parameters),
         output_schema=output_schema,
         parameters=parameters,
+        version=version,
         read_only_hint=read_only_hint,
         destructive_hint=destructive_hint,
         idempotent_hint=idempotent_hint,
         open_world_hint=network_egress,
         phi_class=phi_class,
-        version=version,
     )
 
 
@@ -2076,7 +2116,9 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
             _NORMALIZE_ACCENTS_PARAMETER,
             _KEEP_ALIVE_PARAMETER,
         ),
-        output_schema=_PREDICTION_OUTPUT,
+        output_schema=_PII_EXTRACTION_OUTPUT,
+        # 2.0.0: results carry a required policy receipt (#5111).
+        version="2.0.0",
     ),
     _tool_spec(
         name="openmed_deidentify",
@@ -2107,6 +2149,8 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
             _KEEP_ALIVE_PARAMETER,
         ),
         output_schema=_DEIDENTIFY_OUTPUT,
+        # 2.0.0: results carry a required policy receipt (#5111).
+        version="2.0.0",
     ),
     _tool_spec(
         name="openmed_list_models",

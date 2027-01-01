@@ -582,13 +582,18 @@ def test_event_cap_ends_stream_with_one_value_free_event(
 
 
 @pytest.mark.parametrize(
-    ("path", "event_count"),
-    [(EXTRACT_PATH, _CHUNK_COUNT + 1), (DEIDENTIFY_PATH, _CHUNK_COUNT + 1)],
+    ("path", "event_count", "last"),
+    [
+        (EXTRACT_PATH, _CHUNK_COUNT + 1, "final"),
+        # The de-identification stream closes with its receipt line.
+        (DEIDENTIFY_PATH, _CHUNK_COUNT + 2, "receipt"),
+    ],
 )
 def test_stream_that_fits_the_event_cap_is_unchanged(
     monkeypatch: pytest.MonkeyPatch,
     path: str,
     event_count: int,
+    last: str,
 ) -> None:
     monkeypatch.setattr(openmed, "extract_pii", _Classifier())
     monkeypatch.setattr(
@@ -602,7 +607,7 @@ def test_stream_that_fits_the_event_cap_is_unchanged(
             events = [json.loads(line) for line in response.iter_lines() if line]
 
     assert len(events) == event_count
-    assert events[-1]["type"] == "final"
+    assert events[-1]["type"] == last
     assert all(event["type"] != "error" for event in events)
 
 

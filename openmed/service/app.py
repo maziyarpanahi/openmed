@@ -393,46 +393,6 @@ _IDEMPOTENT_JOB_RESPONSES: Dict[int | str, Dict[str, Any]] = {
     },
 }
 _DECISION_PATH = "/v1/decisions"
-# Timestamp of the public P5 migration announcement in issue 5263.
-_RECEIPT_DEPRECATION = "@1794069192"
-_RECEIPT_MIGRATION_LINK = (
-    '<https://openmed.life/docs/migration/#policy-receipts>; rel="deprecation"'
-)
-_RECEIPT_NOTICE_HEADERS = {
-    "Deprecation": {
-        "description": (
-            "Announcement date for the legacy receipt-free representation. "
-            "Sent only when the request did not opt in to a receipt."
-        ),
-        "schema": {"type": "string"},
-        "example": _RECEIPT_DEPRECATION,
-    },
-    "Link": {
-        "description": (
-            "Migration guide for the receipt-free representation. Sent only "
-            "when the request did not opt in to a receipt."
-        ),
-        "schema": {"type": "string"},
-        "example": _RECEIPT_MIGRATION_LINK,
-    },
-    "Preference-Applied": {
-        "description": (
-            "`return=receipt` when the request sent `Prefer: return=receipt` "
-            "and the response carries a `receipt` member."
-        ),
-        "schema": {"type": "string"},
-        "example": RECEIPT_PREFERENCE,
-    },
-    "Vary": {
-        "description": "Always includes `Prefer`: the body depends on it.",
-        "schema": {"type": "string"},
-        "example": "Prefer",
-    },
-}
-_RECEIPT_REQUEST_DESCRIPTION = (
-    "Opt in to the OpenMed 5.0 response shape: add a `receipt` member holding a "
-    "policy receipt. Equivalent to the request header `Prefer: return=receipt`."
-)
 _DECISION_RECEIPT_HEADERS = {
     "Preference-Applied": {
         "description": (
@@ -444,41 +404,54 @@ _DECISION_RECEIPT_HEADERS = {
         "example": RECEIPT_PREFERENCE,
     },
 }
+_DEIDENTIFY_RECEIPT_HEADERS = {
+    "Preference-Applied": {
+        "description": (
+            "`return=receipt` when the request sent `Prefer: return=receipt`. "
+            "Every response carries a `receipt` member; the preference is "
+            "accepted for 4.3 clients and changes nothing."
+        ),
+        "schema": {"type": "string"},
+        "example": RECEIPT_PREFERENCE,
+    },
+}
+_DEIDENTIFY_RECEIPT_QUERY_DESCRIPTION = (
+    "Accepted for 4.3 clients and ignored: every de-identification response "
+    "carries a `receipt` member."
+)
 
 
-def _response_receipt_requested(
+def _deidentify_receipt_preference(
     request: Request,
     response: Response,
     include_receipt: bool = Query(
         False,
         alias=RECEIPT_QUERY_PARAMETER,
-        description=_RECEIPT_REQUEST_DESCRIPTION,
+        description=_DEIDENTIFY_RECEIPT_QUERY_DESCRIPTION,
+        deprecated=True,
     ),
-) -> bool:
-    """Resolve the receipt opt-in and set the matching response headers.
+) -> None:
+    """Accept the 4.3 receipt opt-in on the de-identification routes.
 
-    A request opts in with ``Prefer: return=receipt`` or
-    ``include_receipt=true``. Other successful responses keep the 4.x body and
-    announce the receipt-free representation with ``Deprecation`` and
-    ``Link``. Every response varies on ``Prefer``.
+    Every de-identification response carries a receipt, so
+    ``Prefer: return=receipt`` and ``include_receipt=true`` change nothing. An
+    explicit preference is still acknowledged with ``Preference-Applied``.
     """
-    preferred = prefers_receipt(request.headers.getlist("prefer"))
-    response.headers.append("Vary", "Prefer")
-    if preferred:
+    del include_receipt
+    if prefers_receipt(request.headers.getlist("prefer")):
         response.headers["Preference-Applied"] = RECEIPT_PREFERENCE
-    if preferred or include_receipt:
-        return True
-    response.headers["Deprecation"] = _RECEIPT_DEPRECATION
-    response.headers.append("Link", _RECEIPT_MIGRATION_LINK)
-    return False
 
 
 def _with_deidentification_receipt(
-    app_state: Any,
+    signing_key: Optional[SigningKey],
     payload: Any,
     body: Mapping[str, Any],
 ) -> Dict[str, Any]:
-    """Return a copy of a de-identification body with its policy receipt."""
+    """Return a copy of a de-identification body with its policy receipt.
+
+    The library result receipt in the body is re-keyed with the service
+    receipt key and the response time.
+    """
     from openmed.core.policy import canonical_policy_name
 
     method = body.get("method")
@@ -488,7 +461,7 @@ def _with_deidentification_receipt(
         method=method if isinstance(method, str) else str(payload.method),
         policy=canonical_policy_name(payload.policy) if payload.policy else None,
         issued_at=receipt_issued_at(time.time()),
-        signing_key=_receipt_signing_key(app_state),
+        signing_key=signing_key,
     )
     # The body may be shared with coalesced requests and the shadow
     # comparison, so it is copied rather than changed in place.
@@ -523,17 +496,24 @@ def _set_decision_receipt_headers(request: Request, response: Response) -> None:
 
 
 def _deidentify_response_schema() -> Dict[str, Any]:
-    """OpenAPI schema of the de-identification body and its optional receipt."""
+    """OpenAPI schema of the de-identification body and its receipt."""
     return {
         "type": "object",
         "description": (
-            "De-identification result. The `receipt` member is present only "
-            "when the request opted in with `Prefer: return=receipt` or "
-            "`include_receipt=true`; it becomes part of every response in 5.0."
+            "De-identification result with its value-free policy receipt in `receipt`."
         ),
         "properties": {
-            RECEIPT_MEMBER: _policy_receipt_schema_ref(),
+            RECEIPT_MEMBER: _policy_receipt_schema_ref(
+                description=(
+                    "Policy receipt (platform contract item P1) for this "
+                    "de-identification: policy, method, model, detectors and "
+                    "span counts by canonical label, never text. Signed with "
+                    "HMAC-SHA256 when the service has a receipt signing key; "
+                    "otherwise `signature` is null."
+                )
+            ),
         },
+        "required": [RECEIPT_MEMBER],
         "additionalProperties": True,
     }
 
@@ -608,7 +588,7 @@ def _install_span_schema_components(app: FastAPI) -> None:
     app.openapi = openapi  # type: ignore[method-assign]
 
 
-def _policy_receipt_schema_ref() -> Dict[str, Any]:
+def _policy_receipt_schema_ref(description: Optional[str] = None) -> Dict[str, Any]:
     """Inline the bundled policy receipt schema for the OpenAPI document."""
     from openmed.core.schemas.span import load_schema
 
@@ -628,19 +608,12 @@ def _policy_receipt_schema_ref() -> Dict[str, Any]:
         return node
 
     schema = inline(schema)
-    schema["description"] = (
+    schema["description"] = description or (
         "Policy receipt (platform contract item P1), present only when the "
         "request opted in. Signed with HMAC-SHA256 when the service has a "
         "receipt signing key; otherwise `signature` is null."
     )
     return schema
-
-
-def _with_optional_receipt(schema: Mapping[str, Any]) -> Dict[str, Any]:
-    """Return ``schema`` with the optional opt-in ``receipt`` member."""
-    document = copy.deepcopy(dict(schema))
-    document.setdefault("properties", {})[RECEIPT_MEMBER] = _policy_receipt_schema_ref()
-    return document
 
 
 def _with_required_receipt(
@@ -2996,7 +2969,7 @@ def create_app(
 
     @app.post(
         "/pii/deidentify",
-        responses={200: {"headers": _RECEIPT_NOTICE_HEADERS}},
+        responses={200: {"headers": _DEIDENTIFY_RECEIPT_HEADERS}},
         openapi_extra={
             "responses": {
                 "200": {
@@ -3014,13 +2987,16 @@ def create_app(
         request: Request,
         background_tasks: BackgroundTasks,
         response: Response,
-        receipt_requested: bool = Depends(_response_receipt_requested),
+        _receipt_preference: None = Depends(_deidentify_receipt_preference),
     ) -> Dict[str, Any]:
         if payload.shift_dates is not None:
             response.headers["OpenMed-Deprecation"] = _deprecation.SHIFT_DATES_NOTICE
         set_access_log_model_name(request, payload.model_name)
         runtime = _get_service_runtime(request)
         priority = _request_priority(request)
+        # Resolve the receipt key before inference so an unavailable keyring
+        # fails the request without running the model.
+        receipt_key = _receipt_signing_key(request.app.state)
 
         async def _operation() -> Dict[str, Any]:
             def _model_operation() -> Dict[str, Any]:
@@ -3068,9 +3044,7 @@ def create_app(
                 payload,
                 active,
             )
-        if receipt_requested:
-            return _with_deidentification_receipt(request.app.state, payload, active)
-        return active
+        return _with_deidentification_receipt(receipt_key, payload, active)
 
     @app.post(
         "/pii/deidentify/stream",
@@ -3092,7 +3066,11 @@ def create_app(
     ) -> StreamingResponse:
         set_access_log_model_name(request, payload.model_name)
         runtime = _get_service_runtime(request)
-        events = deidentify_ndjson_stream(payload, runtime)
+        events = deidentify_ndjson_stream(
+            payload,
+            runtime,
+            receipt_signing_key=_receipt_signing_key(request.app.state),
+        )
         controls = NDJSONStreamControls.for_request(request.scope, runtime)
         response = controls.response(
             _drain_aware_stream(request, events, retain=controls.retain)
@@ -4216,6 +4194,8 @@ def _pii_deidentify_payload(
             policy=policy_name,
         )
 
+        # The library receipt stays in the body; the route re-keys it with the
+        # service receipt key before responding.
         response = _result_to_dict(result)
         set_current_span_attributes(result_summary_attributes(response))
         should_emit_mapping = payload.keep_mapping or bool(

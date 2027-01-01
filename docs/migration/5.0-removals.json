@@ -49,7 +49,7 @@
     "remove_in": "5.0"
   },
   {
-    "id": "P5",
+    "id": "P5-deidentify",
     "surfaces": [
       "rest"
     ],
@@ -58,9 +58,9 @@
         "POST /pii/deidentify"
       ]
     },
-    "replacement": "Policy receipts attached to de-identification responses (opt in with Prefer: return=receipt)",
-    "status": "deprecated",
-    "migration_anchor": "docs/migration.md#policy-receipts",
+    "replacement": "Every de-identification response carries a policy receipt; Prefer: return=receipt and include_receipt are accepted as no-ops",
+    "status": "removed",
+    "migration_anchor": "docs/migration/4.3-to-5.0.md#rest-deidentification-receipts",
     "since": "4.3",
     "remove_in": "5.0"
   },

@@ -1,8 +1,4 @@
-"""Policy receipts on REST responses and the receipt-free shape announcement (P5).
-
-De-identification receipts stay opt-in with the 4.3 announcement. Every
-decision response carries a receipt since 5.0 (#5109).
-"""
+"""Required policy receipts on both REST response shapes."""
 
 import importlib
 import json
@@ -74,22 +70,15 @@ def _signed_client():
     return _client(receipt_signing_keyring=SigningKeyring.single(SECRET, key_id=KEY_ID))
 
 
-def _assert_legacy_notice(response):
-    assert response.headers["deprecation"].startswith("@")
-    assert int(response.headers["deprecation"][1:]) > 0
-    assert '#policy-receipts>; rel="deprecation"' in response.headers["link"]
-    assert "preference-applied" not in response.headers
-    assert "Prefer" in response.headers["vary"]
-
-
-def test_receipt_notice_on_legacy_successes_only():
+def test_every_success_is_receipted_without_a_legacy_notice():
     with _client() as client:
         body = _payload()
         decision = client.post("/v1/decisions", json=body)
         pii = client.post("/pii/deidentify", json={"text": SOURCE_TEXT})
         assert decision.status_code == pii.status_code == 200
-        assert pii.json() == DEIDENTIFIED
-        _assert_legacy_notice(pii)
+        assert "receipt" in pii.json()
+        assert "deprecation" not in pii.headers
+        assert {k: v for k, v in pii.json().items() if k != "receipt"} == DEIDENTIFIED
         assert "deprecation" not in client.get("/health").headers
         assert "deprecation" not in client.post("/pii/deidentify", json={}).headers
 
@@ -115,7 +104,7 @@ def test_prefer_header_adds_a_verified_deidentification_receipt():
     assert response.status_code == 200
     assert response.headers["preference-applied"] == "return=receipt"
     assert "deprecation" not in response.headers
-    assert "Prefer" in response.headers["vary"]
+    assert "Prefer" not in response.headers.get("vary", "")
     body = response.json()
     receipt = body.pop("receipt")
     assert body == DEIDENTIFIED
@@ -285,14 +274,18 @@ def test_unavailable_signing_key_fails_closed_without_detail():
 
     with _client(receipt_signing_keyring=BrokenResolver()) as client:
         response = client.post(
-            "/pii/deidentify", json={"text": SOURCE_TEXT}, params={"include_receipt": 1}
+            "/v1/decisions", json=_payload(), params={"include_receipt": 1}
         )
-        legacy = client.post("/pii/deidentify", json={"text": SOURCE_TEXT})
+        legacy = client.post("/v1/decisions", json=_payload())
+        deidentify = client.post("/pii/deidentify", json={"text": SOURCE_TEXT})
 
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "internal_error"
-    assert SOURCE_TEXT not in response.text
-    assert legacy.status_code == 200
+    assert legacy.status_code == 500
+    # Every de-identification response needs a receipt, so it fails closed too.
+    assert deidentify.status_code == 500
+    assert deidentify.json()["error"]["code"] == "internal_error"
+    assert SOURCE_TEXT not in deidentify.text
 
 
 @pytest.mark.parametrize(
@@ -329,24 +322,19 @@ def test_openapi_documents_the_required_decision_receipt():
         assert "$ref" not in json.dumps(receipt)
 
 
-def test_openapi_documents_the_opt_in_and_the_optional_member():
-    spec = create_app().openapi()
-    for path in ("/pii/deidentify",):
-        operation = spec["paths"][path]["post"]
-        parameters = {item["name"]: item for item in operation["parameters"]}
-        flag = parameters["include_receipt"]
-        assert flag["in"] == "query"
-        assert flag["required"] is False
-        assert flag["schema"]["type"] == "boolean"
-        ok = operation["responses"]["200"]
-        assert {"Deprecation", "Link", "Preference-Applied", "Vary"} <= set(
-            ok["headers"]
-        )
-        schema = ok["content"]["application/json"]["schema"]
-        shapes = schema.get("oneOf", [schema])
-        for shape in shapes:
-            receipt = shape["properties"]["receipt"]
-            assert receipt["type"] == "object"
-            assert "signature" in receipt["required"]
-            assert "receipt" not in shape.get("required", [])
-            assert "$ref" not in json.dumps(receipt)
+def test_openapi_documents_required_deidentification_receipt():
+    operation = create_app().openapi()["paths"]["/pii/deidentify"]["post"]
+    parameters = {item["name"]: item for item in operation["parameters"]}
+    flag = parameters["include_receipt"]
+    assert flag["in"] == "query"
+    assert flag["deprecated"] is True
+    assert flag["required"] is False
+    assert flag["schema"]["type"] == "boolean"
+    ok = operation["responses"]["200"]
+    assert set(ok["headers"]) == {"Preference-Applied"}
+    shape = ok["content"]["application/json"]["schema"]
+    receipt = shape["properties"]["receipt"]
+    assert receipt["type"] == "object"
+    assert "signature" in receipt["required"]
+    assert "receipt" in shape["required"]
+    assert "$ref" not in json.dumps(receipt)

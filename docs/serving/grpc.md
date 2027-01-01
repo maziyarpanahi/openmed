@@ -40,6 +40,8 @@ The `OpenMedService` exposes:
 
 Response messages include typed entity records and the canonical `OpenMedSpan`
 message shape for callers that consume schema-versioned span contracts.
+`DeidentifyResponse` and the final `DeidentifyStreamResponse` also carry a
+value-free `PolicyReceipt`; see [Policy receipts](#policy-receipts).
 
 `GetCapabilities` takes an empty request and returns a `CapabilitiesResponse`
 whose fields mirror the descriptor JSON. Its `digest` equals the digest that
@@ -404,6 +406,41 @@ request = openmed_pb2.DeidentifyStreamRequest(
 for event in stub.StreamDeidentify(request):
     if event.redacted_text:
         print(event.redacted_text, end="")
+    if event.final:
+        receipt = event.receipt
+```
+
+## Policy Receipts {#policy-receipts}
+
+`Deidentify` sets `DeidentifyResponse.receipt` on every response, and
+`StreamDeidentify` sets `DeidentifyStreamResponse.receipt` once, on the final
+message. Earlier stream messages leave it unset. A stream that fails ends with
+a gRPC status and carries no receipt, because no message can follow the
+status.
+
+The `PolicyReceipt` message mirrors the canonical
+[policy receipt](../api/policy-receipts.md) JSON envelope member for member.
+An unset optional or message field is the JSON `null`. The server builds the
+receipt exactly as REST does for the same input, so the receipts from
+`Deidentify` and `POST /pii/deidentify` match apart from `issued_at` and the
+signature. A receipt holds codes, counts, labels, flags and digests, never
+text, replacements, identifiers or scores.
+
+Receipts are signed with the key the REST service uses, read from the
+`OPENMED_SERVICE_RECEIPT_SIGNING_*` settings, or from the
+`receipt_signing_keyring` argument of `create_grpc_server`. Without a key the
+receipt is unsigned and has no keyed digests. If a key is configured but
+cannot be read, both RPCs fail with `INTERNAL` and the `internal_error`
+reason before any model work. To verify a receipt, convert it back to the
+JSON envelope:
+
+```python
+from openmed.core.schemas import verify_policy_receipt
+from openmed.service.grpc_server import policy_receipt_to_dict
+
+receipt = policy_receipt_to_dict(response.receipt)
+result = verify_policy_receipt(receipt, receipt_secret, key_id="receipts-2026")
+assert result.valid, result.reason_code
 ```
 
 ## Regeneration Gate
