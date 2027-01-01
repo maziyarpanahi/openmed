@@ -212,6 +212,10 @@ from .receipts import (
     receipt_signing_keyring_from_env,
     sign_decision_receipt,
 )
+from .receipts import (
+    # Keep the 4.3 import path available for existing service clients.
+    decision_receipt as decision_receipt,
+)
 from .replica_state import (
     ASYNC_JOBS,
     AUTH_FAILURE_LIMITER,

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 from openmed.core.config import get_config
+from openmed.core.errors import LegacyRootedError
 from openmed.core.offline import network_blocked_if_offline
 from openmed.core.pii_i18n import DEFAULT_PII_MODELS
 from openmed.core.policy import canonical_policy_name
@@ -54,7 +55,7 @@ _FORMAT_ALIASES = {
 _SAFE_LABEL = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 
 
-class UnknownEncodingError(ValueError):
+class UnknownEncodingError(ValueError, LegacyRootedError):
     """Raised when the requested text encoding has no registered codec."""
 
 
