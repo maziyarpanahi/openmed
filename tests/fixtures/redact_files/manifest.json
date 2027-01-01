@@ -1,0 +1,121 @@
+[
+  {
+    "name": "lf",
+    "format": "lines",
+    "input": "lf.input.txt",
+    "expected": "lf.expected.txt",
+    "documents": 3,
+    "redacted_documents": 2,
+    "lines": [
+      1,
+      3
+    ]
+  },
+  {
+    "name": "crlf",
+    "format": "lines",
+    "input": "crlf.input.txt",
+    "expected": "crlf.expected.txt",
+    "documents": 3,
+    "redacted_documents": 2,
+    "lines": [
+      1,
+      3
+    ]
+  },
+  {
+    "name": "lone_cr",
+    "format": "lines",
+    "input": "lone_cr.input.txt",
+    "expected": "lone_cr.expected.txt",
+    "documents": 3,
+    "redacted_documents": 2,
+    "lines": [
+      1,
+      3
+    ]
+  },
+  {
+    "name": "mixed_endings",
+    "format": "lines",
+    "input": "mixed_endings.input.txt",
+    "expected": "mixed_endings.expected.txt",
+    "documents": 4,
+    "redacted_documents": 3,
+    "lines": [
+      1,
+      2,
+      3
+    ]
+  },
+  {
+    "name": "no_final_newline",
+    "format": "lines",
+    "input": "no_final_newline.input.txt",
+    "expected": "no_final_newline.expected.txt",
+    "documents": 2,
+    "redacted_documents": 1,
+    "lines": [
+      2
+    ]
+  },
+  {
+    "name": "whitespace_only_lines",
+    "format": "lines",
+    "input": "whitespace_only_lines.input.txt",
+    "expected": "whitespace_only_lines.expected.txt",
+    "documents": 2,
+    "redacted_documents": 2,
+    "lines": [
+      1,
+      5
+    ]
+  },
+  {
+    "name": "byte_order_mark",
+    "format": "lines",
+    "input": "byte_order_mark.input.txt",
+    "expected": "byte_order_mark.expected.txt",
+    "documents": 2,
+    "redacted_documents": 2,
+    "lines": [
+      1,
+      2
+    ]
+  },
+  {
+    "name": "non_ascii",
+    "format": "lines",
+    "input": "non_ascii.input.txt",
+    "expected": "non_ascii.expected.txt",
+    "documents": 3,
+    "redacted_documents": 2,
+    "lines": [
+      1,
+      2
+    ]
+  },
+  {
+    "name": "jsonl_blank_line",
+    "format": "jsonl",
+    "input": "jsonl_blank_line.input.jsonl",
+    "expected": "jsonl_blank_line.expected.jsonl",
+    "documents": 3,
+    "redacted_documents": 2,
+    "lines": [
+      1,
+      4
+    ]
+  },
+  {
+    "name": "text_document",
+    "format": "text",
+    "input": "text_document.input.txt",
+    "expected": "text_document.expected.txt",
+    "documents": 1,
+    "redacted_documents": 1,
+    "lines": [
+      1
+    ]
+  }
+]

@@ -12,10 +12,12 @@ repos:
     rev: v6.0.0
     hooks:
       - id: trailing-whitespace
+        exclude: ^tests/fixtures/redact_files/
       - id: end-of-file-fixer
         # Kotlin binary-compatibility-validator dumps end with a blank line,
-        # and `apiCheck` compares them line by line.
-        exclude: ^android/.*/api/.*\.api$
+        # and `apiCheck` compares them line by line. The redact_files fixtures
+        # test exact line endings.
+        exclude: ^(android/.*/api/.*\.api$|tests/fixtures/redact_files/)
       - id: check-yaml
         exclude: ^mkdocs\.yml$
       - id: check-added-large-files
@@ -26,6 +28,7 @@ repos:
       - id: debug-statements
       - id: mixed-line-ending
         args: ['--fix=lf']
+        exclude: ^tests/fixtures/redact_files/
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.15.22

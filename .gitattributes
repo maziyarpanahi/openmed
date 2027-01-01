@@ -1,2 +1,5 @@
 # Preserve the bytes of digest-pinned assets and reproducible artifacts on every OS.
 * text=auto eol=lf
+# Line endings are the test data in these fixtures.
+tests/fixtures/redact_files/*.input.* -text
+tests/fixtures/redact_files/*.expected.* -text
