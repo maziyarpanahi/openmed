@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
+import hashlib
+import hmac
 import json
 import math
 import os
 import re
+import secrets
 import tempfile
 from collections import Counter
 from dataclasses import dataclass
@@ -210,6 +214,42 @@ def add_redact_files_command(subparsers: argparse._SubParsersAction) -> None:
         default=None,
         help="Optional Faker locale for replacement methods.",
     )
+    parser.add_argument(
+        "--recursive",
+        "-r",
+        action="store_true",
+        help=(
+            "Treat the input as a directory and redact every text file under it "
+            "into --output-dir, mirroring relative paths."
+        ),
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        help="Output directory for --recursive. Must be outside the input directory.",
+    )
+    parser.add_argument(
+        "--include",
+        action="append",
+        default=None,
+        metavar="GLOB",
+        help="With --recursive, only redact files whose relative path matches.",
+    )
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        default=None,
+        metavar="GLOB",
+        help="With --recursive, skip files whose relative path matches.",
+    )
+    parser.add_argument(
+        "--report-paths",
+        action="store_true",
+        help=(
+            "With --recursive, include plain relative paths in the report. "
+            "By default entries are keyed by opaque digests."
+        ),
+    )
     sweep_group = parser.add_mutually_exclusive_group()
     sweep_group.add_argument(
         "--use-safety-sweep",
@@ -233,6 +273,16 @@ def run_from_args(args: argparse.Namespace, *, config: Any | None = None) -> int
         from .main import _load_and_apply_config
 
         config = _load_and_apply_config(args)
+
+    if getattr(args, "recursive", False):
+        return _run_recursive(args, config)
+    if _recursive_only_options(args):
+        raise CliError(
+            "--output-dir, --include, --exclude and --report-paths require "
+            "--recursive.",
+            code="recursive_required",
+            exit_code=EXIT_USAGE,
+        )
 
     input_path, output_path = _resolve_paths(args)
     report_path = getattr(args, "report", None)
@@ -541,6 +591,291 @@ def _redact_unit(
     return redacted, offsets
 
 
+_BINARY_SNIFF_BYTES = 8192
+_TREE_REPORT_VERSION = 1
+
+
+def _recursive_only_options(args: argparse.Namespace) -> bool:
+    return bool(
+        getattr(args, "output_dir", None) is not None
+        or getattr(args, "include", None)
+        or getattr(args, "exclude", None)
+        or getattr(args, "report_paths", False)
+    )
+
+
+@dataclass
+class TreeRedactionResult:
+    """PHI-free outcome of a directory redaction run."""
+
+    output_dir: Path
+    totals: dict[str, int]
+    files: dict[str, dict[str, Any]]
+    paths_included: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the report without source values.
+
+        Entries are keyed by salted path digests unless plain relative paths
+        were requested.
+        """
+        return {
+            "recursive": True,
+            "report_version": _TREE_REPORT_VERSION,
+            "paths_included": self.paths_included,
+            "totals": dict(sorted(self.totals.items())),
+            "files": {key: self.files[key] for key in sorted(self.files)},
+        }
+
+
+def redact_tree(
+    input_dir: str | Path,
+    output_dir: str | Path,
+    *,
+    include: list[str] | None = None,
+    exclude: list[str] | None = None,
+    report_paths: bool = False,
+    deidentify_fn: Callable[..., Any] | None = None,
+    **redact_options: Any,
+) -> TreeRedactionResult:
+    """Redact every text file under a directory into a mirrored output tree.
+
+    Binary files (a NUL byte in the first block) and symlinks whose target
+    leaves the input root are skipped and counted. Symlinked directories are
+    never followed. ``redact_options`` are forwarded to :func:`redact_file`.
+
+    Args:
+        input_dir: Directory to read.
+        output_dir: Directory to write; must be outside ``input_dir`` and must
+            not contain it.
+        include: Optional globs matched against the POSIX relative path (or the
+            file name when the glob has no ``/``). Empty means everything.
+        exclude: Optional globs with the same matching; exclusion wins.
+        report_paths: Key report entries by plain relative path instead of a
+            salted digest.
+        deidentify_fn: Optional injected de-identification callable.
+        **redact_options: Extra keyword arguments for :func:`redact_file`.
+
+    Returns:
+        A :class:`TreeRedactionResult` with no source text or file names unless
+        ``report_paths`` is true.
+
+    Raises:
+        ValueError: If the directories are invalid or overlap.
+    """
+    root = Path(input_dir)
+    out_root = Path(output_dir)
+    if not root.is_dir():
+        raise ValueError("input must be a directory")
+    root_resolved = root.resolve()
+    out_resolved = out_root.resolve()
+    if out_resolved == root_resolved or _is_within(out_resolved, root_resolved):
+        raise ValueError("output directory must be outside the input directory")
+    if _is_within(root_resolved, out_resolved):
+        raise ValueError("input directory must be outside the output directory")
+
+    include = list(include or [])
+    exclude = list(exclude or [])
+    salt = secrets.token_bytes(16)
+    totals: Counter[str] = Counter()
+    files: dict[str, dict[str, Any]] = {}
+
+    def key_for(relative: str) -> str:
+        if report_paths:
+            return relative
+        return hmac.new(salt, relative.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+
+    def record(relative: str, entry: dict[str, Any]) -> None:
+        if report_paths:
+            entry = {"path": relative, **entry}
+        files[key_for(relative)] = entry
+
+    out_root.mkdir(parents=True, exist_ok=True)
+    for current, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames.sort()
+        current_path = Path(current)
+        for name in list(dirnames):
+            candidate = current_path / name
+            if candidate.is_symlink():
+                dirnames.remove(name)
+                relative = candidate.relative_to(root).as_posix()
+                if _symlink_leaves_root(candidate, root_resolved):
+                    totals["skipped_symlink_outside_root"] += 1
+                    record(relative, {"status": "skipped_symlink_outside_root"})
+                else:
+                    totals["skipped_symlink_directory"] += 1
+                    record(relative, {"status": "skipped_symlink_directory"})
+        for name in sorted(filenames):
+            source = current_path / name
+            relative = source.relative_to(root).as_posix()
+            if not _glob_selected(relative, include, exclude):
+                totals["skipped_by_glob"] += 1
+                continue
+            if source.is_symlink() and _symlink_leaves_root(source, root_resolved):
+                totals["skipped_symlink_outside_root"] += 1
+                record(relative, {"status": "skipped_symlink_outside_root"})
+                continue
+            if not source.is_file():
+                totals["skipped_not_regular"] += 1
+                continue
+            try:
+                with source.open("rb") as handle:
+                    binary = b"\0" in handle.read(_BINARY_SNIFF_BYTES)
+            except OSError:
+                totals["errors"] += 1
+                record(relative, {"status": "error", "code": "file_error"})
+                continue
+            if binary:
+                totals["skipped_binary"] += 1
+                record(relative, {"status": "skipped_binary"})
+                continue
+            target = out_root / Path(relative)
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                result = redact_file(
+                    source,
+                    target,
+                    deidentify_fn=deidentify_fn,
+                    **redact_options,
+                )
+            except UnicodeError:
+                code = "encoding_error"
+            except OSError:
+                code = "file_error"
+            except ValueError:
+                code = "invalid_argument"
+            except Exception:
+                code = "redaction_failed"
+            else:
+                totals["processed"] += 1
+                totals["total_spans"] += result.summary.total_spans
+                record(relative, {"status": "redacted", **result.summary.to_dict()})
+                continue
+            totals["errors"] += 1
+            record(relative, {"status": "error", "code": code})
+
+    for name in (
+        "processed",
+        "errors",
+        "skipped_binary",
+        "skipped_symlink_outside_root",
+        "skipped_symlink_directory",
+        "skipped_by_glob",
+        "skipped_not_regular",
+        "total_spans",
+    ):
+        totals.setdefault(name, 0)
+    return TreeRedactionResult(
+        output_dir=out_root,
+        totals=dict(totals),
+        files=files,
+        paths_included=report_paths,
+    )
+
+
+def _is_within(path: Path, parent: Path) -> bool:
+    try:
+        path.relative_to(parent)
+    except ValueError:
+        return False
+    return True
+
+
+def _symlink_leaves_root(path: Path, root_resolved: Path) -> bool:
+    try:
+        return not _is_within(path.resolve(), root_resolved)
+    except (OSError, RuntimeError):
+        return True
+
+
+def _glob_selected(relative: str, include: list[str], exclude: list[str]) -> bool:
+    def matches(patterns: list[str]) -> bool:
+        base = relative.rsplit("/", 1)[-1]
+        return any(
+            fnmatch.fnmatchcase(base if "/" not in pattern else relative, pattern)
+            for pattern in patterns
+        )
+
+    if exclude and matches(exclude):
+        return False
+    return not include or matches(include)
+
+
+def _run_recursive(args: argparse.Namespace, config: Any) -> int:
+    positional = getattr(args, "input_path", None)
+    option = getattr(args, "input_option", getattr(args, "input", None))
+    if positional is not None and option is not None:
+        raise CliError(
+            "Specify the input directory once, either positionally or with --input.",
+            code="duplicate_input",
+            exit_code=EXIT_USAGE,
+        )
+    input_dir = option or positional
+    output_dir = getattr(args, "output_dir", None)
+    if input_dir is None or output_dir is None:
+        raise CliError(
+            "--recursive requires an input directory and --output-dir.",
+            code="missing_paths",
+            exit_code=EXIT_USAGE,
+        )
+    if (
+        getattr(args, "output_path", None) is not None
+        or getattr(args, "output_option", None) is not None
+    ):
+        raise CliError(
+            "--recursive writes to --output-dir; do not pass an output file.",
+            code="invalid_argument",
+            exit_code=EXIT_USAGE,
+        )
+    try:
+        result = redact_tree(
+            input_dir,
+            output_dir,
+            include=getattr(args, "include", None),
+            exclude=getattr(args, "exclude", None),
+            report_paths=getattr(args, "report_paths", False),
+            format=getattr(args, "input_format", getattr(args, "format", "auto")),
+            encoding=getattr(args, "encoding", "utf-8"),
+            policy=getattr(args, "policy", "hipaa_safe_harbor"),
+            lang=getattr(args, "lang", getattr(args, "language", "en")),
+            method=getattr(args, "method", "mask"),
+            model_name=getattr(args, "model_name", DEFAULT_PII_MODEL),
+            confidence_threshold=getattr(args, "confidence_threshold", 0.7),
+            keep_year=getattr(args, "keep_year", False),
+            seed=getattr(args, "seed", 0),
+            locale=getattr(args, "locale", None),
+            use_safety_sweep=getattr(args, "use_safety_sweep", True),
+            config=config,
+        )
+    except ValueError:
+        raise CliError(
+            "The input and output directories are invalid or overlap.",
+            code="invalid_directories",
+            exit_code=EXIT_USAGE,
+        ) from None
+    except OSError:
+        raise CliError(
+            "Directory redaction could not read or write the requested paths.",
+            code="file_error",
+            exit_code=EXIT_ERROR,
+        ) from None
+
+    payload = result.to_dict()
+    report_path = getattr(args, "report", None)
+    if report_path is not None:
+        try:
+            _write_report(report_path, payload)
+        except OSError:
+            raise CliError(
+                "The redaction report could not be written.",
+                code="report_error",
+                exit_code=EXIT_ERROR,
+            ) from None
+    human = json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False)
+    outcome = "check_failed" if result.totals.get("errors") else "completed"
+    return emit(args, payload, human=human, outcome=outcome)
+
+
 def _resolve_paths(args: argparse.Namespace) -> tuple[Path, Path]:
     """Resolve positional and option path spellings without echoing values."""
     positional_input = getattr(args, "input_path", None)
@@ -686,8 +1021,10 @@ __all__ = [
     "FileRedactionResult",
     "FileRedactionSummary",
     "RedactionOffset",
+    "TreeRedactionResult",
     "REDACTION_METHODS",
     "add_redact_files_command",
     "redact_file",
+    "redact_tree",
     "run_from_args",
 ]
