@@ -1,6 +1,6 @@
 # Makefile for openmed package management
 
-.PHONY: help build publish release clean install lock-check lint type-check format format-check lint-swift format-swift quality test test-multimodal sbom grpc-proto grpc-proto-check brand-check docs-serve docs-build docs-stage docs-browser-test docs-deploy
+.PHONY: help build publish release clean install lock-check lint type-check format format-check lint-swift format-swift quality test test-multimodal sbom grpc-proto grpc-proto-check contract-types contract-types-check brand-check docs-serve docs-build docs-stage docs-browser-test docs-deploy ort-browser-lane
 
 UV ?= uv
 
@@ -70,13 +70,25 @@ sbom: ## Generate a CycloneDX 1.6 SBOM (sbom.cdx.json) for the runtime dependenc
 	uv sync --frozen
 	uv run --no-project --with 'cyclonedx-bom>=4.6,<7' python scripts/security/generate_sbom.py
 
-grpc-proto: ## Regenerate committed gRPC protobuf stubs
+grpc-proto: ## Regenerate the OpenMedSpan proto block and committed gRPC stubs
 	@echo "🔁 Generating gRPC protobuf stubs..."
+	uv run --extra dev python scripts/codegen/span_proto.py
 	uv run --extra dev python scripts/generate_grpc_stubs.py
 
-grpc-proto-check: ## Verify committed gRPC protobuf stubs are current
+grpc-proto-check: ## Verify the OpenMedSpan proto block and gRPC stubs are current
 	@echo "🔎 Checking gRPC protobuf stubs..."
+	uv run --extra dev python scripts/codegen/span_proto.py --check
 	uv run --extra dev python scripts/generate_grpc_stubs.py --check
+
+contract-types: ## Regenerate contract types from the core JSON Schemas
+	@for emitter in scripts/codegen/emit_*_types.py; do \
+		$(UV) run --no-project python "$$emitter" || exit 1; \
+	done
+
+contract-types-check: ## Verify contract types match the core JSON Schemas
+	@for emitter in scripts/codegen/emit_*_types.py; do \
+		$(UV) run --no-project python "$$emitter" --check || exit 1; \
+	done
 
 docs-serve: ## Run the MkDocs dev server with live reload
 	@echo "📚 Serving docs at http://127.0.0.1:8008 ..."
@@ -101,6 +113,15 @@ docs-browser-test: docs-stage ## Run the pinned Chromium, Firefox, and WebKit br
 	npm exec --prefix tests/browser/brand -- playwright install chromium firefox webkit
 	@echo "🧭 Running the cross-browser Pages matrix..."
 	npm --prefix tests/browser/brand test
+
+ort-browser-lane: ## Run exported token-classification graphs on ONNX Runtime Web
+	$(UV) run --extra dev --extra onnx --frozen python -m openmed.onnx.browser_lane prepare
+	npm ci --prefix js/openmedkit-web
+	npm --prefix js/openmedkit-web run build
+	npm ci --prefix tests/browser/ort-lane
+	npm exec --prefix tests/browser/ort-lane -- playwright install chromium
+	npm --prefix tests/browser/ort-lane test
+	$(UV) run --extra dev --frozen python -m openmed.onnx.browser_lane check
 
 docs-deploy: docs-stage ## Publish marketing site + docs bundle to GitHub Pages (gh-pages branch)
 	@echo "🚀 Deploying documentation to GitHub Pages..."

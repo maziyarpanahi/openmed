@@ -72,6 +72,10 @@ ALLOWED_NETWORK_MODULES: dict[str, str] = {
     ),
     "deploy/journey.py": "explicit operator-configured worker/model readiness probes",
     "eval/datasets/drugprot.py": "opt-in evaluation dataset download",
+    "eval/sealed_federated_client.py": (
+        "in-process socket guard that refuses and counts egress during a sealed "
+        "site evaluation; opens no connection"
+    ),
     "eval/suites/shield.py": "opt-in evaluation dataset/rows fetch",
     "interop/fhir_server.py": "opt-in user-configured FHIR server HTTP client",
     "interop/openmrs.py": "opt-in facility-local OpenMRS HTTP client",
@@ -84,17 +88,17 @@ ALLOWED_NETWORK_MODULES: dict[str, str] = {
     ),
     "service/bulk_data.py": "opt-in user-configured FHIR Bulk endpoints",
     "service/client.py": "opt-in REST service HTTP client",
+    "service/egress.py": (
+        "fail-closed egress policy: pinned clients only for allowlisted, "
+        "policy-authorized service destinations"
+    ),
     "service/workflow_client.py": (
         "explicit bounded workflow calls over the caller-configured REST client; "
         "no background polling, automatic mutation retries or telemetry"
     ),
-    "service/backends/remote_inference.py": (
-        "opt-in user-configured KServe V2 remote inference"
-    ),
     "service/openhim_mediator.py": (
         "opt-in OpenHIM mediator registration/heartbeat (user-configured)"
     ),
-    "service/privacy_gateway.py": "opt-in privacy-gateway forwarding (user-configured)",
     "service/security.py": ("opt-in remote MCP/OAuth metadata and token validation"),
     "service/smart_backend.py": "opt-in smart-backend routing (user-configured)",
     "service/webhooks.py": "opt-in user-configured webhooks",
@@ -547,5 +551,5 @@ def test_representative_deidentify_path_opens_no_socket(monkeypatch):
         loader=loader,
         use_smart_merging=False,
     )
-    assert deid_result.deidentified_text == "Patient [NAME] called [PHONE]."
+    assert deid_result.deidentified_text == "Patient [PERSON] called [PHONE]."
     assert blocked_attempts == []

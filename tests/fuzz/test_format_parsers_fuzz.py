@@ -670,7 +670,7 @@ def test_governance_json_inventory_covers_every_public_parser() -> None:
                 + "."
                 + ".".join(path.relative_to(root).with_suffix("").parts)
             )
-            for node in ast.walk(ast.parse(path.read_text())):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if not isinstance(node, ast.ClassDef) or node.name.startswith("_"):
                     continue
                 if any(

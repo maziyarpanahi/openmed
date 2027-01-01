@@ -33,20 +33,33 @@ OpenMed keeps package-size and core-import budgets in
    python scripts/release/check_import_budget.py
    ```
 
-The committed wheel baseline is 7,848,985 bytes. Its maximum is 8,633,884
+The committed wheel baseline is 10,570,019 bytes. Its maximum is 11,627,021
 bytes, which provides 10% headroom. A fresh `import openmed` must remain at or
 below 300,000 cumulative microseconds on `ubuntu-latest`, and it must not load
 `jieba`, `opencc`, `pypinyin`, or `indicnlp`.
 
 The baseline records `master` commit
-`ac3b2df82fa547a395d6b24722e556d32b2b6c2e`. The
-[Ubuntu CI build](https://github.com/maziyarpanahi/openmed/actions/runs/40999415395/job/123886537270)
-and a clean archived macOS rebuild both measured 7,848,985 bytes. The local
-wheel has SHA-256
-`c6aac5686e941ebcd5ea6c563c807e9f9bcc27473dfe8e1d8e87efa61c38b166`.
+`c2fb96e5b71d8a24c4d4e14c701b67b2cbb5b6d9`, the v4.2.0 line. A clean archived
+rebuild with Hatchling 1.33.0 measured 10,570,019 bytes, 1,995 wheel members,
+SHA-256 `f9aa793fcd0ee328736f695d6682baa050f38cc569b84f4ac6c77d4fdb293bbf`.
 The refresh PR's build job independently rebuilds the frozen base on
 `ubuntu-latest` and requires its measured size to equal the proposed baseline;
 the local reproduction is not a substitute for that hosted check.
+
+The v4.1 and v4.2 releases grew the wheel 8.9% over the v4.0.0 baseline, so
+the v4.3 integration wheel, 10,703,078 bytes (2,032 members), measured 27,512
+bytes over the old maximum. It is 1.3% above this baseline. The growth is
+first-party Python source plus the bundled intended-use registry and other
+JSON schemas, with no model weights, fixtures or build caches. The headroom
+stays at 10%.
+
+The v4.0.0 baseline, 9,705,060 bytes, recorded `master` commit
+`5b79cae5df6bc22b0fcdc799be480ee4ffc23c57`.
+
+The previous baseline, 8,687,399 bytes, recorded `master` commit
+`174fd485c1539119d6dccebdca9a9526a0f0e7e1` with 12% headroom. Before it,
+7,848,985 bytes recorded `master` commit
+`ac3b2df82fa547a395d6b24722e556d32b2b6c2e`.
 
 The prior baseline, `a88fe2feb699fd1945d053859998e54e00237825`, rebuilds with
 its documented Hatchling 1.32.4 at 7,036,059 bytes and 1,495 wheel members.
@@ -63,6 +76,24 @@ The JSON size report records the wheel size plus total site-packages bytes for
 `openmed`, `openmed[zh]`, and `openmed[indic]`. Each language profile includes
 its byte delta from the core installation. CI uploads this report beside the
 wheel and source distribution in the `dist-packages` artifact.
+
+## Distribution metadata
+
+After building, check that the wheel's `METADATA` and the sdist's `PKG-INFO`
+match `pyproject.toml`, then run twine's strict check:
+
+```bash
+python scripts/release/check_dist_metadata.py --dist-dir dist
+uvx --from 'twine==7.0.0' twine check --strict dist/*
+```
+
+The script compares `Requires-Python`, the `Programming Language :: Python`
+classifiers, the PEP 639 `License-Expression` and the `License-File` entries
+with `[project]`, and confirms every listed license file ships in each
+artifact. `license` must be an SPDX expression string and `license-files` a
+list of literal paths. Failures print one issue code per line (for example
+`wheel: license_expression_mismatch`) and exit 1. The CI build job runs both
+commands right after `uv build`.
 
 ## Bumping a budget
 
@@ -105,6 +136,55 @@ and `2` when no safe decision can be produced. It does not publish, promote,
 download, or mutate release inputs. See
 `docs/release/v3.0-journey-release-gate.md` for the complete manifest,
 performance, licensing, exception, signing, and verification contracts.
+
+## V4.0 OpenMedKit release packet
+
+The portable-kit gate (planned as v3.5, folded into v4.0) binds one candidate
+commit to the kit artifacts, the frozen support matrix, the device
+qualification report, bundle, parity, license and threat-model digests,
+test-lane results and moved P1/P2 items, then writes a signed value-free
+packet with the Journey gate's canonicalization and HMAC signing. Set
+`OPENMED_KIT_RELEASE_KEY` from a secret manager or pass `--signing-key-file`.
+
+```bash
+python scripts/release/kit_release_gate.py \
+  --manifest kit-release-manifest.json \
+  --output kit-release-packet.json
+python scripts/release/kit_release_gate.py \
+  --verify kit-release-packet.json --require-ready
+```
+
+A build returns `0` only for `READY`, `1` for a signed `NOT_READY` packet and
+`2` when no safe decision can be produced; `--verify` returns `0` only for a
+valid packet. Neither mode tags, publishes or promotes. See
+`docs/release/v4.0-kit-release-gate.md` for evidence kinds and reason codes.
+
+## V4.0 secure-service release packet
+
+The service gate (planned as v3.4, folded into v4.0) binds one candidate
+commit to the security-profile report, no-egress attestation, recovery-drill
+report, migration rehearsal matrix, protocol map, synthetic fixtures, the
+controlled failure-code inventory, the P0 status and the service threat
+model. It fails while any P0 in `openmed/eval/data/service_release_p0.json`
+is open, moved or missing evidence. Set `OPENMED_SERVICE_RELEASE_KEY` from a
+secret manager or pass `--signing-key-file`.
+
+```bash
+python scripts/release/service_recovery_drill.py --output drill.json
+python scripts/release/service_release_gate.py \
+  --write-failure-codes failure-codes.json --candidate "$(git rev-parse HEAD)"
+python scripts/release/service_release_gate.py \
+  --manifest service-release-manifest.json \
+  --output service-release-packet.json
+python scripts/release/service_release_gate.py \
+  --verify service-release-packet.json --require-ready
+```
+
+A build returns `0` only for `READY`, `1` for a signed `NOT_READY` packet and
+`2` when no safe decision can be produced; `--verify` returns `0` only for a
+valid packet. Nothing is tagged, published or deployed. See
+`docs/release/v4.0-service-release-gate.md` for evidence kinds and reason
+codes.
 
 ## Retraining recipe proposals
 

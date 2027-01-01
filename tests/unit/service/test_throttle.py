@@ -21,6 +21,11 @@ LOOPBACK_BASE_URL = "http://127.0.0.1"
 # Bounds the wait for a model worker thread to start. A loaded runner can
 # stall thread scheduling for most of a second; passing runs return at once.
 _WORKER_START_WAIT_SECONDS = 5
+# Bounds waits on the event loop itself: a request reaching the batch queue,
+# a response after its worker is released, and in-flight work draining. Passing
+# runs return within milliseconds, but a loaded shared runner can pause the loop
+# for seconds, so this only stops a test that is genuinely stuck.
+_LOOP_HANG_GUARD_SECONDS = 30
 # One token per 100 s, so a slow runner cannot refill a one-token bucket
 # between back-to-back requests.
 _SLOW_REFILL_RATE_LIMIT_RPS = "0.01"
@@ -44,6 +49,9 @@ _SERVICE_ENV_VARS = (
     "OPENMED_SERVICE_RATE_LIMIT_BURST",
     "OPENMED_SERVICE_RATE_LIMIT_MAX_CONCURRENCY",
     "OPENMED_SERVICE_THROTTLE_KEY",
+    "OPENMED_SERVICE_TRUSTED_PROXIES",
+    "OPENMED_SERVICE_TRUSTED_PROXY_HOPS",
+    "OPENMED_SERVICE_THROTTLE_MAX_TRACKED_KEYS",
     "OPENMED_SERVICE_CONCURRENCY_WAIT_SECONDS",
     "OPENMED_SERVICE_COALESCING_ENABLED",
     "OPENMED_SERVICE_METRICS_ENABLED",
@@ -319,7 +327,7 @@ async def _wait_for_work_to_finish(app) -> None:
         while app.state.inflight or _orphaned_work(app):
             await asyncio.sleep(0.01)
 
-    await asyncio.wait_for(wait(), 2)
+    await asyncio.wait_for(wait(), _LOOP_HANG_GUARD_SECONDS)
 
 
 def _advance_loop_clock(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
@@ -543,7 +551,7 @@ def test_parallel_graphql_resolvers_obey_model_concurrency_bound(
                     _assert_error_payload(busy, 503, "service_busy")
                 finally:
                     release.set()
-                    response = await asyncio.wait_for(request, 2)
+                    response = await asyncio.wait_for(request, _LOOP_HANG_GUARD_SECONDS)
                     await _wait_for_work_to_finish(app)
                 assert response.status_code == 200
                 if limit == 1:
@@ -595,9 +603,12 @@ def test_abandoned_queued_batch_does_not_start_model_work(
 
                     async def wait_for_queue():
                         while not sum((await batcher.queue_depths()).values()):
+                            # A request that finishes before it is queued would
+                            # otherwise spin until the guard; show its response.
+                            assert not request.done(), request.result()
                             await asyncio.sleep(0)
 
-                    await asyncio.wait_for(wait_for_queue(), 2)
+                    await asyncio.wait_for(wait_for_queue(), _LOOP_HANG_GUARD_SECONDS)
                     request.cancel()
                     with pytest.raises(asyncio.CancelledError):
                         await request
@@ -667,3 +678,26 @@ def test_parallel_graphql_fields_reuse_capacity_after_worker_completion(
 
     asyncio.run(scenario())
     assert state == {"active": 0, "peak": 1, "calls": 2}
+
+
+def test_cancelled_gate_wait_propagates_and_holds_no_permit() -> None:
+    from openmed.service.throttle import ConcurrencyGate
+
+    async def scenario() -> tuple[str, int]:
+        gate = ConcurrencyGate(max_concurrency=1, wait_seconds=0.5)
+        holder = await gate.acquire()
+        assert holder is not None
+
+        waiter = asyncio.create_task(gate.acquire())
+        await asyncio.sleep(0)
+        # Free the slot so the waiter's acquire completes in the same step
+        # that delivers the cancellation.
+        holder.release()
+        waiter.cancel()
+        (result,) = await asyncio.gather(waiter, return_exceptions=True)
+        return type(result).__name__, gate.tracked_key_count
+
+    outcome, tracked = asyncio.run(scenario())
+
+    assert outcome == "CancelledError"
+    assert tracked == 0

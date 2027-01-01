@@ -1,5 +1,14 @@
 # Brand system changelog
 
+## 2026-12-06 — SDK 4.1 review
+
+- Rechecked the language routes, PII labels, runtime configuration, license
+  boundaries and public compliance wording against the repository. The six
+  claims awaiting an approved inventory or benchmark still have no public
+  value. Their next review is January 6.
+- Reviewed the seven existing website exceptions and renewed them through
+  January 6. External observations retain their original evidence dates.
+
 ## 2026-10-30 — Offline governance review
 
 - Rechecked repository-derived language routes, entity vocabulary, local/runtime

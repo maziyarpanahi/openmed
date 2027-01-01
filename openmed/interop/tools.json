@@ -622,6 +622,8 @@
                       "type": "string"
                     },
                     "evidence": {
+                      "deprecated": true,
+                      "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
                       "type": "object"
                     },
                     "metadata": {
@@ -1088,6 +1090,25 @@
           },
           {
             "if": {
+              "properties": {
+                "schema_version": {
+                  "const": "1.1.0"
+                }
+              },
+              "required": [
+                "schema_version"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "media"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
               "not": {
                 "required": [
                   "max_input_chars"
@@ -1401,10 +1422,11 @@
             "type": "array"
           },
           "schema_version": {
-            "description": "Omitted, it resolves to 1.1.0 when a 1.1.0 field is present and to 1.0.0 otherwise.",
+            "description": "Omitted, it resolves to the lowest version carrying every field present: 1.2.0 with media, 1.1.0 with another extension field and 1.0.0 otherwise.",
             "enum": [
               "1.0.0",
-              "1.1.0"
+              "1.1.0",
+              "1.2.0"
             ],
             "type": "string"
           },
@@ -1423,7 +1445,7 @@
       },
       "name": "openmed_decide",
       "output_schema": {
-        "$id": "https://openmed.dev/schemas/decision-result/1.1.0",
+        "$id": "https://openmed.dev/schemas/decision-result/1.2.0",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "allOf": [
@@ -2068,7 +2090,8 @@
           "schema_version": {
             "enum": [
               "1.0.0",
-              "1.1.0"
+              "1.1.0",
+              "1.2.0"
             ],
             "type": "string"
           },
@@ -2121,7 +2144,7 @@
         "type": "object"
       },
       "stability": "stable",
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "annotations": {
@@ -2681,6 +2704,8 @@
                   "type": "string"
                 },
                 "evidence": {
+                  "deprecated": true,
+                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
                   "type": "object"
                 },
                 "metadata": {
@@ -3049,6 +3074,8 @@
                   "type": "string"
                 },
                 "evidence": {
+                  "deprecated": true,
+                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
                   "type": "object"
                 },
                 "metadata": {
@@ -3688,6 +3715,8 @@
                   "type": "string"
                 },
                 "evidence": {
+                  "deprecated": true,
+                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
                   "type": "object"
                 },
                 "metadata": {
@@ -4070,6 +4099,8 @@
                   "type": "string"
                 },
                 "evidence": {
+                  "deprecated": true,
+                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
                   "type": "object"
                 },
                 "metadata": {
@@ -8380,6 +8411,8 @@
                   "type": "string"
                 },
                 "evidence": {
+                  "deprecated": true,
+                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
                   "type": "object"
                 },
                 "metadata": {
@@ -8744,6 +8777,8 @@
                   "type": "string"
                 },
                 "evidence": {
+                  "deprecated": true,
+                  "description": "Typed evidence goes in the refs member, an array of EvidenceRef objects (evidence_ref.schema.json). Other keys are free-form evidence, deprecated in 4.3 and still readable and writable throughout 4.x. In 5.0 this field becomes the array of EvidenceRef objects.",
                   "type": "object"
                 },
                 "metadata": {

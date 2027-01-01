@@ -1,0 +1,157 @@
+{
+  "abort": null,
+  "checks": {
+    "aggregate_matches_synthetic_sum": true,
+    "commitment_verified": true,
+    "receipts_verified": true
+  },
+  "counts": {
+    "answered": 6,
+    "contributors": 7,
+    "enrolled": 9,
+    "excluded": 1,
+    "masking_roster": 8,
+    "recovered": 1,
+    "sharing_roster": 9,
+    "submitted": 7
+  },
+  "digests": {
+    "aggregate": "sha256:916d97680204c1560906a10f5bf72cdb9b6661f36a72743b4817da2a5fe61372",
+    "commitment": "sha256:4729c2357c85ad3198465c879df24bf22b83c739f9046c265171d8e35d7e3c41",
+    "masking_roster": "sha256:696e31346425b4cb67fce72af61d4ff0d3874e768db46c5b8910a73bf88ee74e",
+    "merkle_root": "sha256:ba08d2d951cc23b2f83a5f7b6e97d6b3f1afe0b4c1c46a0c1d1f372e84afeb38",
+    "sharing_roster": "sha256:1da276f1445c22b5da6f8bab79ca0adcb434762937fc371df677430c229c3f66",
+    "unmask_request": "sha256:bd5247c5a9461546659cbe0ac23fd56a87181734e820cef80dd1dd407e8211cc"
+  },
+  "lifecycle": [
+    "planned",
+    "preflight",
+    "collecting",
+    "aggregating",
+    "evaluating"
+  ],
+  "manifest_digest": "sha256:df6b2ddb6b4b6bd38a55db16ceef71c1ba32a928d40cc2388b20e944be36901b",
+  "outcome": "released",
+  "parameters_digest": "sha256:6f4c21ae7e931881f1522dac59839c0055fd6f55f5b59bc7dcdf20cefcf59c37",
+  "participants": [
+    {
+      "enrolled": true,
+      "in_aggregate": true,
+      "in_masking_roster": true,
+      "in_sharing_roster": true,
+      "index": 0,
+      "recovered": false,
+      "submitted": true
+    },
+    {
+      "enrolled": true,
+      "in_aggregate": false,
+      "in_masking_roster": false,
+      "in_sharing_roster": true,
+      "index": 1,
+      "recovered": false,
+      "submitted": false
+    },
+    {
+      "enrolled": true,
+      "in_aggregate": true,
+      "in_masking_roster": true,
+      "in_sharing_roster": true,
+      "index": 2,
+      "recovered": false,
+      "submitted": true
+    },
+    {
+      "enrolled": true,
+      "in_aggregate": false,
+      "in_masking_roster": true,
+      "in_sharing_roster": true,
+      "index": 3,
+      "recovered": true,
+      "submitted": false
+    },
+    {
+      "enrolled": true,
+      "in_aggregate": true,
+      "in_masking_roster": true,
+      "in_sharing_roster": true,
+      "index": 4,
+      "recovered": false,
+      "submitted": true
+    },
+    {
+      "enrolled": true,
+      "in_aggregate": true,
+      "in_masking_roster": true,
+      "in_sharing_roster": true,
+      "index": 5,
+      "recovered": false,
+      "submitted": true
+    },
+    {
+      "enrolled": true,
+      "in_aggregate": true,
+      "in_masking_roster": true,
+      "in_sharing_roster": true,
+      "index": 6,
+      "recovered": false,
+      "submitted": true
+    },
+    {
+      "enrolled": true,
+      "in_aggregate": true,
+      "in_masking_roster": true,
+      "in_sharing_roster": true,
+      "index": 7,
+      "recovered": false,
+      "submitted": true
+    },
+    {
+      "enrolled": true,
+      "in_aggregate": true,
+      "in_masking_roster": true,
+      "in_sharing_roster": true,
+      "index": 8,
+      "recovered": false,
+      "submitted": true
+    }
+  ],
+  "privacy_charge": {
+    "delta": 1e-06,
+    "epsilon": 8.0
+  },
+  "rejections": [
+    {
+      "code": "duplicate_message",
+      "count": 1
+    }
+  ],
+  "scenario": {
+    "dropout_recovery": true,
+    "failures": [
+      {
+        "failure": "before_sharing",
+        "index": 1
+      },
+      {
+        "failure": "before_submission",
+        "index": 3
+      },
+      {
+        "failure": "before_unmasking",
+        "index": 5
+      },
+      {
+        "failure": "duplicate_submission",
+        "index": 7
+      }
+    ],
+    "modulus_bits": 32,
+    "participant_count": 9,
+    "schema_version": "openmed.training.federated.replay_scenario.v1",
+    "threshold": null,
+    "update_bound": 1000
+  },
+  "schema_version": "openmed.training.federated.round_transcript.v1",
+  "seed_digest": "sha256:bad1ef5f99b7872981698ff7ebc8e2630eb5ac9ae0694bc33d98986b4eb71081"
+}
