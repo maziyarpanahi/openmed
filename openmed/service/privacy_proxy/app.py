@@ -103,8 +103,6 @@ _MESSAGES_ERROR_TYPES = {
 _REQUEST_ID_HEADER = "x-request-id"
 _PLACEHOLDER_PREFIX = "<<OPENMED_PHI_"
 _PLACEHOLDER_PATTERN = re.compile(r"<<OPENMED_PHI_[A-Z0-9_]+_[0-9A-F]{8}_[0-9]{6,}>>")
-_UNREDACTED_KEYS = frozenset({"model", "role", "type"})
-_TOOL_CONTAINER_KEYS = frozenset({"tools", "tool_calls"})
 _DONE = object()
 
 EntityExtractor = Callable[..., Any]
@@ -835,17 +833,16 @@ def _enforce_request_limits(
     # Count the same string leaves that ``_walk_json_strings`` redacts, without
     # recursion so deeply nested payloads cannot exhaust the stack here.
     total = 0
-    pending: list[Any] = [payload]
+    pending: list[tuple[Any, tuple[str | int, ...]]] = [(payload, ())]
     while pending:
-        value = pending.pop()
+        value, path = pending.pop()
         if isinstance(value, Mapping):
-            pending.extend(
-                child
-                for key, child in value.items()
-                if str(key) not in _UNREDACTED_KEYS
-            )
+            for key, child in value.items():
+                child_path = (*path, str(key))
+                if not (isinstance(child, str) and _is_protocol_field(child_path)):
+                    pending.append((child, child_path))
         elif isinstance(value, list):
-            pending.extend(value)
+            pending.extend((child, (*path, index)) for index, child in enumerate(value))
         elif isinstance(value, str):
             total += len(value)
             if total > limits.max_text_chars:
@@ -872,7 +869,7 @@ def _canonical_json(value: Any) -> str:
 def _walk_json_strings(
     value: Any,
     redact: Callable[[str, tuple[str, ...]], str],
-    path: tuple[str, ...] = (),
+    path: tuple[str | int, ...] = (),
     *,
     inside_tool_arguments: bool = False,
 ) -> Any:
@@ -881,9 +878,14 @@ def _walk_json_strings(
         for key, child in value.items():
             key_text = str(key)
             child_path = (*path, key_text)
-            if not inside_tool_arguments and key_text in _UNREDACTED_KEYS:
-                result[key_text] = child
-            elif not inside_tool_arguments and _is_tool_identifier_path(child_path):
+            if (
+                not inside_tool_arguments
+                and isinstance(child, str)
+                and (
+                    _is_protocol_field(child_path)
+                    or _is_tool_identifier_path(child_path)
+                )
+            ):
                 result[key_text] = child
             elif not inside_tool_arguments and _is_tool_argument_path(child_path):
                 result[key_text] = _redact_tool_arguments(
@@ -904,45 +906,63 @@ def _walk_json_strings(
             _walk_json_strings(
                 child,
                 redact,
-                (*path, str(index)),
+                (*path, index),
                 inside_tool_arguments=inside_tool_arguments,
             )
             for index, child in enumerate(value)
         ]
     if isinstance(value, str):
-        return redact(value, path)
+        return redact(value, tuple(map(str, path)))
     return value
 
 
-def _is_tool_identifier_path(path: tuple[str, ...]) -> bool:
-    if not path:
-        return False
-    field = path[-1]
-    if field == "tool_call_id":
-        return True
-    if field == "id":
-        return "tool_calls" in path[:-1]
-    if field != "name" or len(path) < 2:
-        return False
-    if path[-2] == "function_call":
-        return True
-    return path[-2] == "function" and any(
-        segment in _TOOL_CONTAINER_KEYS for segment in path[:-2]
-    )
+def _is_protocol_field(path: tuple[str | int, ...]) -> bool:
+    match path:
+        case ("model",) | ("messages", int(), "role"):
+            return True
+        case ("messages", int(), "content" | "tool_calls", int(), "type"):
+            return True
+        case ("tools", int(), "type"):
+            return True
+        case _:
+            return False
 
 
-def _is_tool_argument_path(path: tuple[str, ...]) -> bool:
-    if len(path) < 2 or path[-1] != "arguments":
-        return False
-    if path[-2] == "function_call":
-        return True
-    return path[-2] == "function" and "tool_calls" in path[:-2]
+def _is_tool_identifier_path(path: tuple[str | int, ...]) -> bool:
+    """Only protocol positions can bypass redaction, never arbitrary subtrees."""
+    match path:
+        case ("tools", int(), "function", "name"):
+            return True
+        case ("messages", int(), "tool_call_id"):
+            return True
+        case ("messages", int(), "tool_calls", int(), "id"):
+            return True
+        case ("messages", int(), "tool_calls", int(), "function", "name"):
+            return True
+        case ("messages", int(), "function_call", "name"):
+            return True
+        case _:
+            return False
+
+
+def _is_tool_argument_path(path: tuple[str | int, ...]) -> bool:
+    match path:
+        case ("messages", int(), *parts) | ("choices", int(), "message", *parts):
+            match parts:
+                case ("function_call", "arguments") | (
+                    "tool_calls",
+                    int(),
+                    "function",
+                    "arguments",
+                ):
+                    return True
+    return False
 
 
 def _redact_tool_arguments(
     value: Any,
     redact: Callable[[str, tuple[str, ...]], str],
-    path: tuple[str, ...],
+    path: tuple[str | int, ...],
 ) -> str:
     parsed = _parse_tool_arguments(value, response=False)
     redacted = _walk_json_strings(
