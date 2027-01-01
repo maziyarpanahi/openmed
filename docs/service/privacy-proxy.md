@@ -35,8 +35,8 @@ content parts with these types:
 | Any other role | `text` |
 
 A `text` part must hold a string `text` and a `refusal` part a string
-`refusal`. Neither may also carry an `image_url`, `input_audio` or `file`
-key.
+`refusal`. Both reject media fields such as `image_url`, `input_audio`,
+`file`, `image`, `document` and `source`.
 
 Any other part refuses the whole request with HTTP 400 and the reason
 `unsupported_content_part`. This includes `image_url`, `input_audio` and
@@ -50,6 +50,9 @@ the request is never redacted or sent when a later part is refused.
 {
   "error": {
     "code": "privacy_proxy_invalid_request",
+    "type": "invalid_request_error",
+    "param": null,
+    "openmed_reason": "unsupported_content_part",
     "message": "Privacy proxy request failed",
     "details": {
       "reason": "unsupported_content_part",
@@ -61,8 +64,8 @@ the request is never redacted or sent when a later part is refused.
 ```
 
 `message_index` is the zero-based position of the first refused message in
-`messages`. `part_type` is `refusal`, `image_url`, `input_audio` or `file`
-when the part used one of those types. Any other string type is reported as
+`messages`. `part_type` can be `refusal`, `image_url`, `input_audio`, `file`,
+`image` or `document`. Other unsupported string types are reported as
 `unknown`. A missing or non-string type, a part that is not an object, and a
 `text` or `refusal` part that breaks the rule above are reported as `invalid`.
 The error never contains the part's data or the caller's own `type` value.
@@ -932,8 +935,8 @@ with HTTP 400 and `openmed_reason` set to `unsupported_content_part`. This
 also applies to non-text blocks inside a `tool_result`. The proxy checks
 the entire request before the first extractor or transport call.
 `error.details` gives the zero-based message index and a fixed part type
-such as `image`, `document`, `unknown` or `invalid`. It never echoes part data. Tool blocks are not
-accepted in `system`. A `tool_use` without a non-empty `id` and `name` or an
+such as `image`, `document`, `unknown` or `invalid`. It never echoes part data.
+The `system` field accepts text only. A `tool_use` without a non-empty `id` and `name` or an
 object `input` returns `tool_use_invalid`; a `tool_result` without a
 non-empty `tool_use_id`, with a non-boolean `is_error`, or with `content`
 that is neither a string nor a list returns `tool_result_invalid`. The
