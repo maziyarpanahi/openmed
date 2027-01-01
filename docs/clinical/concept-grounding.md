@@ -42,6 +42,29 @@ offline operation, pre-stage normalized vocabulary artifacts and use
 `local_only=True`. A download is attempted only when local-only mode is off and
 a source has an expected SHA-256; checksum-free downloads are refused.
 
+## Compare codes in a local hierarchy
+
+Register an `Icd10cmLoader` or `HPOVocabularyLoader` with a local release.
+The registry holds one loader per system URI. If you pass `version` to
+`subsumes`, it must match the release label you supplied to the loader.
+
+```python
+from openmed.clinical.grounding import Icd10cmLoader, register_loader
+from openmed.clinical.terminology.subsumption import subsumes
+
+loader = Icd10cmLoader("tabular.tsv", version="fixture")
+register_loader(loader)
+result = subsumes(loader.system_uri, "A00", "A00.1", version="fixture")
+parameters = result.to_parameters()
+```
+
+For a fixture where `A00` is the parent of `A00.1`, the result is `subsumes`.
+Reversing the codes gives `subsumed-by`. The same concept gives `equivalent`,
+and two codes where neither is an ancestor of the other give `not-subsumed`.
+`to_parameters()` returns the FHIR R4 Parameters resource with the outcome in
+`valueCode`. Unknown codes raise `CodeNotFoundError`. An unavailable hierarchy
+or a version mismatch raises `HierarchyUnavailableError`.
+
 ## Load a local RxNorm release
 
 RxNorm is freely redistributable, but its release files are not bundled with
