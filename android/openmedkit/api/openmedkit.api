@@ -453,13 +453,17 @@ public final class com/openmed/openmedkit/OpenMedSdkConfig {
 	public static final field DEFAULT Lcom/openmed/openmedkit/OpenMedSdkConfig;
 	public static final field VERSION I
 	public synthetic fun <init> (DZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
 	public final fun getConfidenceThreshold ()D
 	public final fun getLocalOnly ()Z
 	public final fun getModelId ()Ljava/lang/String;
 	public final fun getModelRevision ()Ljava/lang/String;
 	public final fun getOnnxVariant ()Ljava/lang/String;
 	public final fun getPolicyProfile ()Ljava/lang/String;
+	public fun hashCode ()I
 	public static final fun parse (Ljava/lang/String;)Lcom/openmed/openmedkit/OpenMedSdkConfig;
+	public final fun toJson ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
 	public static final fun validate (Ljava/lang/String;)Ljava/util/List;
 }
 

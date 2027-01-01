@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 
 /**
  * Portable SDK configuration, version 1 (`sdk_config.schema.json`): the same six
@@ -31,6 +32,37 @@ class OpenMedSdkConfig private constructor(
     val onnxVariant: String,
     val policyProfile: String,
 ) {
+    /** Writes all resolved fields in schema order, including explicit nulls. */
+    fun toJson(): String = buildJsonObject {
+        put("confidence_threshold", JsonPrimitive(confidenceThreshold))
+        put("local_only", JsonPrimitive(localOnly))
+        put("model_id", JsonPrimitive(modelId))
+        put("model_revision", JsonPrimitive(modelRevision))
+        put("onnx_variant", JsonPrimitive(onnxVariant))
+        put("policy_profile", JsonPrimitive(policyProfile))
+    }.toString()
+
+    override fun equals(other: Any?): Boolean = other is OpenMedSdkConfig &&
+        confidenceThreshold.compareTo(other.confidenceThreshold) == 0 &&
+        localOnly == other.localOnly &&
+        modelId == other.modelId &&
+        modelRevision == other.modelRevision &&
+        onnxVariant == other.onnxVariant &&
+        policyProfile == other.policyProfile
+
+    override fun hashCode(): Int {
+        var result = confidenceThreshold.hashCode()
+        result = 31 * result + localOnly.hashCode()
+        result = 31 * result + modelId.hashCode()
+        result = 31 * result + modelRevision.hashCode()
+        result = 31 * result + onnxVariant.hashCode()
+        return 31 * result + policyProfile.hashCode()
+    }
+
+    override fun toString(): String = "OpenMedSdkConfig(confidenceThreshold=$confidenceThreshold, " +
+        "localOnly=$localOnly, modelId=$modelId, modelRevision=$modelRevision, " +
+        "onnxVariant=$onnxVariant, policyProfile=$policyProfile)"
+
     companion object {
         /** Configuration schema version this type reads. */
         const val VERSION: Int = 1
