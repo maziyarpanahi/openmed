@@ -4004,6 +4004,9 @@ def _pii_deidentify_payload(
         )
 
         response = _result_to_dict(result)
+        # The route owns the REST receipt: it is added only on opt-in, signed
+        # with the service receipt key.
+        response.pop(RECEIPT_MEMBER, None)
         set_current_span_attributes(result_summary_attributes(response))
         should_emit_mapping = payload.keep_mapping or bool(
             policy_profile is not None and policy_profile.keep_mapping

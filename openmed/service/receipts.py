@@ -31,13 +31,14 @@ scores.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
 from typing import Any, Final, Optional
 
+from openmed.core.deidentification_receipt import (
+    receipt_content_digest as core_receipt_content_digest,
+)
 from openmed.core.labels import CANONICAL_LABELS
 from openmed.core.schemas.policy_receipt import PolicyReceipt, ReceiptPolicy
 
@@ -62,9 +63,6 @@ DECISION_RECEIPT_TYPE: Final = "decision"
 DECISION_SOURCE_SCHEMA: Final = "openmed.decision_result"
 RECEIPT_COMPLETED: Final = "completed"
 
-# Domain separation for keyed content digests: the signing key never MACs
-# content directly, so a content digest can never equal a receipt signature.
-_CONTENT_DIGEST_CONTEXT: Final = b"openmed.policy_receipt.content_digest.v1"
 _TOKEN_RE: Final = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _LABEL_RE: Final = re.compile(r"[a-z0-9][a-z0-9_.:+-]{0,127}")
 _POLICY_ID_RE: Final = re.compile(r"[a-z][a-z0-9_.-]{0,127}")
@@ -128,7 +126,9 @@ def receipt_content_digest(secret: bytes, name: str, content: str) -> str:
     with ``HMAC-SHA256(secret, "openmed.policy_receipt.content_digest.v1" +
     0x00 + name)``. A holder of the receipt key recomputes it to check that a
     receipt belongs to a given input or output; without the key the digest
-    reveals nothing about the text.
+    reveals nothing about the text. The library computes the same digest for
+    de-identification results
+    (:func:`openmed.core.deidentification_receipt.receipt_content_digest`).
 
     Args:
         secret: The receipt signing secret.
@@ -139,13 +139,7 @@ def receipt_content_digest(secret: bytes, name: str, content: str) -> str:
         The ``hmac-sha256:<hex>`` digest.
     """
 
-    key = hmac.new(
-        secret,
-        _CONTENT_DIGEST_CONTEXT + b"\x00" + name.encode("ascii"),
-        hashlib.sha256,
-    ).digest()
-    value = hmac.new(key, content.encode("utf-8"), hashlib.sha256).hexdigest()
-    return f"hmac-sha256:{value}"
+    return core_receipt_content_digest(secret, name, content)
 
 
 def receipt_issued_at(now: float) -> str:

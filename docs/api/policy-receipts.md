@@ -117,6 +117,15 @@ Key rotation and revocation are the caller's policy: resolve the key from the
 receipt's `key_id` with your own key store before calling
 `verify_policy_receipt`.
 
+## De-identification results
+
+Every `DeidentificationResult` returned by `deidentify()`, a `Pipeline` or a
+batch run carries a `PolicyReceipt` in `receipt` (`to_dict()["receipt"]`). It
+records the policy id, version and digest, the method, language, model and
+detectors, and span counts by canonical label, and it is signed when the
+caller passes `receipt_key`. See
+[De-identification API](deidentification.md#policy-receipt).
+
 ## REST responses
 
 `POST /pii/deidentify` and `POST /v1/decisions` return a `receipt` member when
@@ -162,7 +171,7 @@ adding parallel envelopes:
 - Private-learning receipts project onto the envelope and release-gate and
   round evidence cite artifacts through digest-kind `EvidenceRef` values
   (#5309, #5310, #5311).
-- De-identification results, the REST de-identification routes and the
-  privacy gateway return a `PolicyReceipt` (#5107, #5108, #5110).
+- De-identification results carry a `PolicyReceipt` (#5107); the REST
+  de-identification routes and the privacy gateway return one (#5108, #5110).
 - `OpenMedSpan.evidence` becomes a list of `EvidenceRef` locators, with
   further located kinds (#5261, #5092, #5100).
