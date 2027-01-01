@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add an offline ValueSet validate-code example that checks a member, a
+  non-member and an excluded code against a synthetic ValueSet, and shows the
+  `annotate`, `drop` and `downgrade` CodeableConcept policies, with a smoke
+  test (#4657).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
