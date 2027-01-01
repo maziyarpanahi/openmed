@@ -19,6 +19,7 @@ nav:
       - Migrate from 4.0 to 4.1: migration/4.0-to-4.1.md
       - Migrate from 4.1 to 4.2: migration/4.1-to-4.2.md
       - Migrate from 4.2 to 4.3: migration/4.2-to-4.3.md
+      - Planned 5.0 Removals: migration/5.0-removals.md
       - OpenMed 2.5.0 Release Notes: release/v2.5.0.md
       - OpenMed 2.2.0 Release Notes: release/v2.2.0.md
       - OpenMed 2.2 Tested Standards Matrix: release/v2.2-standards-matrix.md

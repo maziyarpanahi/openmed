@@ -166,10 +166,13 @@ promoting the new version.
 
 ## Planned 5.0 changes
 
-The [removals ledger](migration/5.0-removals.json) tracks the warning status and
-replacement for each planned change. Run
+The [planned 5.0 removals](migration/5.0-removals.md) table lists the warning
+status and replacement for each planned change. It is rendered from the
+[removals ledger](migration/5.0-removals.json). Run
 `python scripts/release/check_removals_ledger.py` from the repository root to
-check the entries against source.
+check the entries against source, and
+`python scripts/release/render_removals_ledger.py` to update the table after
+changing the ledger.
 
 ### Typed span evidence
 
