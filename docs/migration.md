@@ -292,6 +292,10 @@ legacy module warns in 4.3 and is scheduled for removal in 5.0.
 from openmed.interop.fhir.bulk import deidentify_ndjson
 ```
 
+OpenMed 5.0 removes the legacy module; see
+[FHIR Bulk import path](migration/4.3-to-5.0.md#fhir-bulk-import-path) in the
+5.0 guide.
+
 
 ### Date shift boolean alias
 
