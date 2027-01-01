@@ -2050,6 +2050,15 @@ def create_app(
             request.scope["openmed.preflight_reason_codes"] = reasons
             return Response(content=report.to_json(), media_type="application/json")
 
+    async def _dispatch_safely(request: Request, call_next) -> Response:
+        # Starlette re-raises unhandled exceptions after sending its 500.
+        # Contain failures before response start so ASGI servers never receive
+        # a traceback with request data. Cancellation remains a BaseException.
+        try:
+            return await call_next(request)
+        except Exception as exc:
+            return await _unhandled_exception_handler(request, exc)
+
     @app.middleware("http")
     async def _readiness_middleware(request: Request, call_next):
         if _security_profile_blocks(request):
@@ -2065,7 +2074,7 @@ def create_app(
                 return _shutting_down_response(_drain_retry_after(state))
             state.inflight = getattr(state, "inflight", 0) + 1
             try:
-                return await call_next(request)
+                return await _dispatch_safely(request, call_next)
             finally:
 
                 def release_inflight() -> None:
@@ -2076,7 +2085,7 @@ def create_app(
                     release_inflight()
                 else:
                     work.on_finished(release_inflight)
-        return await call_next(request)
+        return await _dispatch_safely(request, call_next)
 
     if app.state.metrics is not None:
 

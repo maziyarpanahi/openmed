@@ -1431,14 +1431,6 @@ def test_rest_stream_releases_its_lease_after_deadline_or_disconnect(
 # --- Observability sentinel sweep -------------------------------------------
 
 
-_REST_SERVER_ERROR_RERAISE = (
-    "Starlette's ServerErrorMiddleware re-raises an unhandled exception after "
-    "the REST 500 envelope is sent, so the ASGI server logs the exception "
-    "message and traceback. gRPC aborts and GraphQL masks the same failure."
-)
-
-
-@pytest.mark.xfail(strict=True, raises=RuntimeError, reason=_REST_SERVER_ERROR_RERAISE)
 def test_rest_unhandled_errors_stay_inside_the_application(core: CoreSpy) -> None:
     operation = PROTOCOL_MAP.operation("analyze")
     core.failure = FAILURE_CASES["internal_error"].core_failure
@@ -1451,6 +1443,9 @@ def test_rest_unhandled_errors_stay_inside_the_application(core: CoreSpy) -> Non
         )
 
     assert response.status_code == 500
+    assert response.json()["error"]["code"] == "internal_error"
+    assert response.json()["error"]["message"] == "Internal server error"
+    assert response.json()["error"]["details"] is None
 
 
 def test_logs_traces_metrics_and_errors_never_carry_sentinels(
