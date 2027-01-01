@@ -2494,7 +2494,47 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print the OpenMed package version and exit.",
     )
+    parser.add_argument(
+        "--list-tools",
+        action="store_true",
+        help="List the registered tools with their hints and exit without starting a server.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Print machine-readable JSON when used with --list-tools.",
+    )
     return parser
+
+
+def _list_registered_tools(*, as_json: bool) -> int:
+    tools = [
+        {
+            "name": spec.name,
+            "title": spec.title,
+            "version": spec.version,
+            "hints": {
+                "readOnlyHint": spec.read_only_hint,
+                "destructiveHint": spec.destructive_hint,
+                "idempotentHint": spec.idempotent_hint,
+                "openWorldHint": spec.open_world_hint,
+            },
+        }
+        for spec in TOOL_REGISTRY.latest_specs()
+    ]
+    if as_json:
+        print(json.dumps({"tools": tools}, indent=2, sort_keys=True))
+    else:
+        for tool in tools:
+            hints = tool["hints"]
+            print(
+                f"{tool['name']}\t{tool['title']}\t{tool['version']}\t"
+                f"readOnlyHint={str(hints['readOnlyHint']).lower()} "
+                f"destructiveHint={str(hints['destructiveHint']).lower()} "
+                f"idempotentHint={str(hints['idempotentHint']).lower()} "
+                f"openWorldHint={str(hints['openWorldHint']).lower()}"
+            )
+    return 0
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -2504,6 +2544,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.version:
         print(openmed.__version__)
         return 0
+
+    if args.list_tools:
+        return _list_registered_tools(as_json=args.json)
 
     transport = args.transport
     if transport == "http":
