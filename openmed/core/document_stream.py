@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ..processing.sentences import segment_text
+from ..utils import deprecation as _deprecation
 from .pii import DeidentificationMethod, PIIEntity
 from .pipeline import Pipeline
 from .schemas.span import OpenMedSpan

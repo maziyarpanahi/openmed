@@ -19,6 +19,7 @@ from openmed.core.capabilities import capability_descriptor
 from openmed.core.labels import CANONICAL_LABELS, policy_label_for
 from openmed.core.policy import PolicyProfile, load_policy
 from openmed.risk import risk_report
+from openmed.utils import deprecation as _deprecation
 
 from .admission import (
     AUTH_SCOPE_KEY,

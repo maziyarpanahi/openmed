@@ -25,6 +25,8 @@ from typing import (
     cast,
 )
 
+from .utils import deprecation as _deprecation
+
 if TYPE_CHECKING:
     from .core import ModelLoader, OpenMedConfig
     from .core.audit import AuditReport

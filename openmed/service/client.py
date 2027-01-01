@@ -17,6 +17,7 @@ from openmed.structured.decision import (
     decision_request_schema,
 )
 from openmed.structured.decision_interop import openai_decisions_request_schema
+from openmed.utils import deprecation as _deprecation
 
 from .governed_workflows import WorkflowReference, WorkflowView
 from .journey_client_generated import (

@@ -21,6 +21,7 @@ from typing import (
 )
 
 from openmed.compliance.data_use import DataUseAction, DataUsePolicy, DataUseTag
+from openmed.utils import deprecation as _deprecation
 from openmed.utils.profiling import Timer
 
 from .budget import RequestBudget, coerce_budget
@@ -1402,6 +1403,7 @@ class Pipeline:
                 lang=route.lang,
                 locale=locale,
                 normalize_accents=self.normalize_accents,
+                preserve_whitespace=self.preserve_whitespace,
                 loader=self.loader,
                 abdm=self._indian_multi_id_enabled_for(
                     lang=route.lang,

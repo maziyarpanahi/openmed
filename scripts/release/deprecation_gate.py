@@ -4,7 +4,8 @@ A removed or narrowed Python symbol is announced when a stable release of the
 previous major either decorated it with ``@deprecated(remove_in=...)`` or warned
 through one of the ``openmed.utils.deprecation`` helpers:
 
-* ``deprecated_parameter`` for a removed parameter,
+* ``deprecated_parameter`` for a removed parameter, and on a class or its
+  ``__init__`` also for the attribute that stores that constructor field,
 * ``deprecated_attribute`` for a removed class attribute alias,
 * ``deprecated_module`` for every name of a removed module.
 
@@ -144,6 +145,28 @@ class _Release:
         return symbol.module, symbol.qualname
 
 
+def _constructor_field_announced(
+    release: _Release, module: str, qualname: str, target: tuple
+) -> bool:
+    """Accept a deprecated constructor parameter for the attribute it stores.
+
+    A dataclass field, or an attribute ``__init__`` stores under the parameter's
+    name, is the same contract as the parameter. The release must have warned
+    about that parameter with ``deprecated_parameter`` on the class or on its
+    ``__init__``.
+    """
+    owner, attribute = qualname.rsplit(".", 1)
+    symbol = release.surface.get(f"{module}.{owner}")
+    if symbol is None or symbol.kind != "class":
+        return False
+    return any(
+        release.announced(
+            module, f"{owner}{suffix}.{attribute}", "deprecated_parameter", target
+        )
+        for suffix in ("", ".__init__")
+    )
+
+
 def _helper_announced(release: _Release, change: api.Change, target: tuple) -> bool:
     symbol = release.surface.get(change.symbol)
     if symbol is None:
@@ -152,8 +175,12 @@ def _helper_announced(release: _Release, change: api.Change, target: tuple) -> b
         return True
     module, qualname = release.definition(symbol)
     if change.change in {"removed", "renamed"}:
-        return "." in qualname and release.announced(
-            module, qualname, "deprecated_attribute", target
+        if "." not in qualname:
+            return False
+        if release.announced(module, qualname, "deprecated_attribute", target):
+            return True
+        return change.change == "removed" and _constructor_field_announced(
+            release, module, qualname, target
         )
     if change.change != "signature-narrowed" or not change.details:
         return False

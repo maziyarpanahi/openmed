@@ -13,6 +13,8 @@ from functools import wraps
 from pathlib import Path
 from typing import Any
 
+from ..utils import deprecation as _deprecation
+
 Deidentifier = Callable[..., Any]
 Reidentifier = Callable[[str, Mapping[str, str]], str]
 TextModelCall = Callable[..., str]

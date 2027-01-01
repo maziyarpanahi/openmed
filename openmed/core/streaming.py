@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Optional
 
+from ..utils import deprecation as _deprecation
 from .pii import DeidentificationMethod
 from .pipeline import DEFAULT_HASH_SECRET, STAGE_NAMES, Pipeline
 from .schemas.span import OpenMedSpan
