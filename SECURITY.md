@@ -126,7 +126,14 @@ release. Reproduce on a supported released version before reporting.
 |---|---|
 | Latest released minor | Security fixes |
 | 4.3 LTS | From the first stable 4.3 release through February 2028, security and recall-backstop fixes |
+| 6.2 LTS (planned) | From the first stable 6.2 release through June 2028, security and recall-backstop fixes |
 | Older releases outside their support window | Upgrade first |
+
+The planned 6.2 LTS maintenance branch is `release/v6.2`. Its support
+window does not start before the first stable 6.2 release. Only security
+defects and fixes that restore a previously met recall backstop qualify
+for backport; new features and changes to public API or defaults do not.
+Python 3.11 users remain on 4.3 LTS within its support window.
 
 ## Response targets
 
