@@ -27,6 +27,7 @@ from .app import (
     PrivacyProxyLimitError,
     PrivacyProxyRequestError,
     RedactedChatRequest,
+    _check_content_part,
     _enforce_request_limits,
     _error_payload,
     _transport_content,
@@ -44,6 +45,8 @@ _TOOL_FIELDS = ("tools", "tool_choice")
 _TEXT_BLOCK = "text"
 _TOOL_USE_BLOCK = "tool_use"
 _TOOL_RESULT_BLOCK = "tool_result"
+_MESSAGE_TYPES = frozenset({_TEXT_BLOCK, _TOOL_USE_BLOCK, _TOOL_RESULT_BLOCK})
+_RESULT_TYPES = frozenset({_TEXT_BLOCK})
 # Identifiers that link a tool result to its call; forwarded byte for byte.
 _TOOL_USE_VERBATIM = frozenset({"type", "id", "name"})
 _TOOL_RESULT_VERBATIM = frozenset({"type", "tool_use_id", "is_error"})
@@ -73,14 +76,14 @@ def validate_messages_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     messages = payload.get("messages")
     if not isinstance(messages, list) or not messages:
         raise PrivacyProxyRequestError(reason_code="messages_required")
-    for message in messages:
+    for index, message in enumerate(messages):
         if not isinstance(message, Mapping):
             raise PrivacyProxyRequestError(reason_code="invalid_message")
         if message.get("role") not in _ROLES:
             raise PrivacyProxyRequestError(reason_code="message_role_invalid")
         if "content" not in message:
             raise PrivacyProxyRequestError(reason_code="message_content_required")
-        _validate_content(message["content"], allow_tools=True)
+        _validate_content(message["content"], message_index=index)
 
     if "system" in payload:
         _validate_content(payload["system"], field="system")
@@ -164,7 +167,7 @@ def messages_stream_error_event(exc: PrivacyProxyError) -> bytes:
 
 
 def _validate_content(
-    content: Any, *, field: str = "content", allow_tools: bool = False
+    content: Any, *, field: str = "content", message_index: int | None = None
 ) -> None:
     if isinstance(content, str):
         return
@@ -174,12 +177,14 @@ def _validate_content(
         if not isinstance(block, Mapping) or not isinstance(block.get("type"), str):
             raise PrivacyProxyRequestError(reason_code="content_block_invalid")
         block_type = block["type"]
+        if message_index is not None:
+            _check_content_part(block, _MESSAGE_TYPES, message_index)
         if block_type == _TEXT_BLOCK:
             _validate_text_block(block)
-        elif allow_tools and block_type == _TOOL_USE_BLOCK:
+        elif message_index is not None and block_type == _TOOL_USE_BLOCK:
             _validate_tool_use_block(block)
-        elif allow_tools and block_type == _TOOL_RESULT_BLOCK:
-            _validate_tool_result_block(block)
+        elif message_index is not None and block_type == _TOOL_RESULT_BLOCK:
+            _validate_tool_result_block(block, message_index)
         else:
             raise PrivacyProxyRequestError(reason_code="content_block_unsupported")
 
@@ -198,7 +203,7 @@ def _validate_tool_use_block(block: Mapping[str, Any]) -> None:
         raise PrivacyProxyRequestError(reason_code="tool_use_invalid")
 
 
-def _validate_tool_result_block(block: Mapping[str, Any]) -> None:
+def _validate_tool_result_block(block: Mapping[str, Any], message_index: int) -> None:
     if not _non_empty_string(block.get("tool_use_id")):
         raise PrivacyProxyRequestError(reason_code="tool_result_invalid")
     if "is_error" in block and not isinstance(block["is_error"], bool):
@@ -211,10 +216,7 @@ def _validate_tool_result_block(block: Mapping[str, Any]) -> None:
     for item in content:
         if not isinstance(item, Mapping) or not isinstance(item.get("type"), str):
             raise PrivacyProxyRequestError(reason_code="content_block_invalid")
-        if item["type"] != _TEXT_BLOCK:
-            # Images, documents and other media inside a tool result share the
-            # unsupported-content refusal until a media redaction rule exists.
-            raise PrivacyProxyRequestError(reason_code="content_block_unsupported")
+        _check_content_part(item, _RESULT_TYPES, message_index)
         _validate_text_block(item)
 
 

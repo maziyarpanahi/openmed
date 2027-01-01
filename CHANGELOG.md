@@ -41,6 +41,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments without breaking JSON. Invalid arguments fail closed with
   `tool_arguments_invalid` (#5121).
 
+### Security
+
+- **Breaking:** reject unsupported media in chat and Messages requests
+  before redaction or transport, including media nested in tool results.
+  HTTP 400 reports `unsupported_content_part` with a safe type and message
+  index. Send text in place of attachments (#5097).
+
 ## [4.3.0] - 2026-12-22
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

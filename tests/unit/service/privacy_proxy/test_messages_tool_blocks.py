@@ -278,7 +278,11 @@ def test_non_text_tool_result_content_is_refused(media: dict[str, Any]) -> None:
         )
 
     assert response.status_code == 400
-    assert response.json()["error"]["openmed_reason"] == "content_block_unsupported"
+    error = response.json()["error"]
+    assert error["openmed_reason"] == "unsupported_content_part"
+    assert error["details"]["part_type"] == (
+        "unknown" if media["type"] == "search_result" else media["type"]
+    )
     for sentinel in SENTINELS:
         assert sentinel not in response.text
     assert transport.payloads == []
@@ -349,7 +353,7 @@ def test_non_text_tool_result_content_is_refused(media: dict[str, Any]) -> None:
                 "tool_use_id": TOOL_USE_ID,
                 "content": [_tool_use({})],
             },
-            "content_block_unsupported",
+            "unsupported_content_part",
         ),
     ],
     ids=[
