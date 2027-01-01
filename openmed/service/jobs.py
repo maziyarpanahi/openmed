@@ -59,6 +59,9 @@ import openmed
 from openmed.clinical.journey_contracts import canonical_digest
 from openmed.compliance.withdrawal import ParticipantPlan
 from openmed.core.audit import stable_hash
+
+# Preserve 4.3 import paths while the service reads validated settings.
+from openmed.core.config import PROFILE_ENV_VAR as PROFILE_ENV_VAR
 from openmed.core.errors import LegacyRootedError
 from openmed.core.key_provider import EncryptionError, KeyProvider
 

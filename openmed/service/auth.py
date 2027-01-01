@@ -25,7 +25,16 @@ from .runtime import (
     TrustedProxyConfig,
     parse_service_trusted_proxy_config,
 )
+
+# Preserve 4.3 import paths while the service reads validated settings.
+from .runtime import (
+    SERVICE_THROTTLE_MAX_TRACKED_KEYS_ENV_VAR as SERVICE_THROTTLE_MAX_TRACKED_KEYS_ENV_VAR,
+)
+from .runtime import (
+    parse_service_throttle_max_tracked_keys as parse_service_throttle_max_tracked_keys,
+)
 from .secret_files import is_production_profile, resolve_secret
+from .secret_files import read_secret_setting as read_secret_setting
 from .security_profile import (
     SECURITY_PROFILE_ENV_VAR,
     ResolvedSecurityProfile,

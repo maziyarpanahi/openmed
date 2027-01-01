@@ -97,6 +97,9 @@ from .bulk_data import (
     FHIRBulkJobManager,
     bulk_job_bounds_from_settings,
 )
+
+# Preserve 4.3 import paths while the service reads validated settings.
+from .bulk_data import bulk_job_bounds_from_env as bulk_job_bounds_from_env
 from .coalesce import RequestCoalescer, coalescing_key
 from .compatibility import (
     CURRENT_CONTRACT,
@@ -145,6 +148,7 @@ from .jobs import (
     job_response_payload,
     jobs_store_path_from_settings,
 )
+from .jobs import parse_jobs_store_path as parse_jobs_store_path
 from .journey_access import (
     JourneyAccessContextProvider,
     JourneyAccessGate,
@@ -172,6 +176,7 @@ from .metrics import (
     PrometheusMetricsRegistry,
     metrics_enabled_from_settings,
 )
+from .metrics import metrics_enabled_from_env as metrics_enabled_from_env
 from .model_router.bindings import RoutedTransport
 from .model_router.evidence import with_route_section
 from .model_router.routes import RouteSurface, request_task

@@ -12,13 +12,45 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, AsyncGenerator, Callable, Dict, Optional, Tuple
 
+from openmed.core.config import PROFILE_ENV_VAR as PROFILE_ENV_VAR
 from openmed.core.config import OpenMedConfig
 from openmed.core.errors import LegacyRootedError
 from openmed.core.models import ModelLoader
 from openmed.core.offline import is_local_only
 from openmed.mlx.lm import PagedKVCacheConfig
+from openmed.utils.validation import validate_batch_size as validate_batch_size
 from openmed.utils.validation import validate_model_name
 
+# Preserve 4.3 import paths while the service reads validated settings.
+from .admission import (
+    ADMISSION_MAX_CONCURRENCY_ENV_VAR as ADMISSION_MAX_CONCURRENCY_ENV_VAR,
+)
+from .admission import ADMISSION_MAX_QUEUE_ENV_VAR as ADMISSION_MAX_QUEUE_ENV_VAR
+from .admission import (
+    ADMISSION_NAMESPACE_CLAIM_ENV_VAR as ADMISSION_NAMESPACE_CLAIM_ENV_VAR,
+)
+from .admission import (
+    ADMISSION_NAMESPACE_MAX_CONCURRENCY_ENV_VAR as ADMISSION_NAMESPACE_MAX_CONCURRENCY_ENV_VAR,
+)
+from .admission import (
+    ADMISSION_NAMESPACE_MAX_QUEUE_ENV_VAR as ADMISSION_NAMESPACE_MAX_QUEUE_ENV_VAR,
+)
+from .admission import (
+    ADMISSION_PRINCIPAL_MAX_CONCURRENCY_ENV_VAR as ADMISSION_PRINCIPAL_MAX_CONCURRENCY_ENV_VAR,
+)
+from .admission import (
+    ADMISSION_PRINCIPAL_MAX_QUEUE_ENV_VAR as ADMISSION_PRINCIPAL_MAX_QUEUE_ENV_VAR,
+)
+from .admission import (
+    ADMISSION_QUEUE_TIMEOUT_ENV_VAR as ADMISSION_QUEUE_TIMEOUT_ENV_VAR,
+)
+from .admission import ADMISSION_RETRY_AFTER_ENV_VAR as ADMISSION_RETRY_AFTER_ENV_VAR
+from .admission import (
+    DEFAULT_ADMISSION_QUEUE_TIMEOUT_SECONDS as DEFAULT_ADMISSION_QUEUE_TIMEOUT_SECONDS,
+)
+from .admission import (
+    DEFAULT_ADMISSION_RETRY_AFTER_SECONDS as DEFAULT_ADMISSION_RETRY_AFTER_SECONDS,
+)
 from .admission import (
     AdmissionConfig,
     AdmissionController,
@@ -45,6 +77,16 @@ from .warm_pool import (
     DEFAULT_MEMORY_ADMISSION_WAIT_SECONDS,
     DEFAULT_MODEL_FOOTPRINT_BYTES,
     WarmPool,
+)
+from .warm_pool import (
+    parse_default_model_footprint_bytes as parse_default_model_footprint_bytes,
+)
+from .warm_pool import parse_max_resident_models as parse_max_resident_models
+from .warm_pool import (
+    parse_memory_admission_wait_seconds as parse_memory_admission_wait_seconds,
+)
+from .warm_pool import (
+    parse_model_memory_budget_bytes as parse_model_memory_budget_bytes,
 )
 
 _LOGGER = logging.getLogger(__name__)
