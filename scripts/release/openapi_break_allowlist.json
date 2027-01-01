@@ -1,3 +1,11 @@
 {
-  "breaks": []
+  "breaks": [
+    {
+      "id": "decisions-receipt-default",
+      "operation": "POST /v1/decisions",
+      "pointer": "/paths/~1v1~1decisions/post/parameters/query/include_receipt",
+      "issue": 5109,
+      "migration_anchor": "docs/migration/4.3-to-5.0.md#decision-receipts"
+    }
+  ]
 }
