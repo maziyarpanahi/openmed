@@ -86,6 +86,34 @@ contains a comma. These forms also preserve spaces and Unicode exactly. They
 can be combined with their comma-separated counterparts, and duplicate names
 are removed before the policy canonicalizes them deterministically.
 
+## Threat models
+
+Published disclosure-control thresholds are defined against three attacker
+models. OpenMed reports numeric fields that map to them; it does not name the
+attacker in the output.
+
+- **Prosecutor risk** — the attacker targets one specific person who is known
+  or believed to be in the release and wants to confirm or learn that person's
+  attributes. This is the worst case for a single unit. Use
+  `max_sample_identity_risk` from `openmed.risk.release.ReleaseAssessment`. With
+  an explicit reference population, use `max_exact_linkage_risk` from the
+  population assessment.
+- **Journalist risk** — the attacker has no specific target and tries to single
+  out any one person in the release. Use `mean_sample_identity_risk` for the
+  expected per-unit figure, and `mean_exact_linkage_risk` when a reference
+  population is supplied.
+- **Marketer risk** — the attacker wants to link records to other data for
+  commercial use and cares about how many records can be linked across a
+  release. Use `mean_sample_identity_risk` and `mean_exact_linkage_risk` for
+  the expected rate, and `population_singleton_rate` for the share of units
+  unique in the reference population.
+
+A public release should lead with **maximum risk**, not the mean. The maximum
+covers prosecutor risk and bounds the worst case for journalist and marketer
+attackers, so a release that looks acceptable on average can still expose one
+person. Report the mean and singletons as supporting figures; do not use them
+to replace the maximum in an approval decision.
+
 ## Privacy models and exact semantics
 
 OpenMed does not choose a universal regulatory threshold. The caller must set
