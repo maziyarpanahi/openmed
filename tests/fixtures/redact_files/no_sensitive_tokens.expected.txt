@@ -1,0 +1,2 @@
+synthetic line one
+synthetic line two
