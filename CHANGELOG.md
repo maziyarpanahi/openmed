@@ -294,6 +294,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `openmed redact` and `redact-files` now redact secrets as well as PII by
+  default through `openmed.redact`, add `--secrets/--no-secrets` and
+  `--only {pii,secrets}`, and report `secret_counts` by category, `detectors`
+  and a per-offset `source`. `--only secrets` loads no model, and `--only pii`
+  keeps the 4.x output (#5155).
 - Tracing, metrics, access logs, request limits, async jobs, bulk data and the
   CORS and trusted-host allowlists are built from the validated settings, and
   `tracing.py`, `metrics.py`, `logging.py`, `limits.py`, `request_limits.py`,
