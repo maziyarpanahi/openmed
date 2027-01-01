@@ -607,6 +607,40 @@ distribution. With `OPENMED_SERVICE_REPLICA_MODE=multi`, the job routes return
 disabled or explicitly accepted; see
 [Replica-local state](../deploy/autoscaling.md#replica-local-state-and-safe-topologies).
 
+### Job store backend contract
+
+Python integrations constructing `openmed.service.jobs.DeidentifyJobQueue`
+can supply a structural `JobStore` implementation. The default
+`DeidentifyJobQueue.from_env()` still creates the same `LocalJobStore` with
+the existing path, retention and single-process constraints. This interface
+does not enable a shared backend or multi-replica operation.
+
+A backend implements the metadata operations `create`, `get`, `records`,
+`find_idempotent`, `decisions`, `update`, `update_if` and
+`cleanup_expired`, the `ttl_seconds` property, the value-free
+`schema_observation` probe and a reentrant `exclusive` context for
+compound withdrawals. An atomic duplicate idempotency-scope create raises
+`JobStoreIdempotencyConflict` containing a detached existing metadata snapshot;
+the queue retains its existing replay or conflict behavior.
+
+The queue's durable transitions use a single `update_if` commit: status,
+revision and lease-epoch guards are evaluated on the latest record, then the
+mutation, updated timestamp, incremented state version and any decision
+receipts commit together. A refused or failed mutation changes nothing.
+Lease claims, renewal and release, checkpoints and terminal webhook intent
+all use this same fence. Records are returned as snapshots; decision receipts
+are returned oldest first and terminal or quarantined metadata expires at
+its normal deadline. Raw submitted text and redacted output remain outside
+this metadata contract, in the separate payload lifecycle.
+
+New backends can join the parametrized conformance suite in
+`tests/unit/service/test_job_store_conformance.py` by providing two
+independent store handles to the same isolated metadata state and an injected
+clock. The file backend and an in-memory test double run the same
+idempotency, version fence, receipt ordering, expiry and queue lifecycle
+cases. Passing these tests does not in itself qualify a production backend
+for shared-replica operation.
+
 ## Progress Checkpoints
 
 Each progress checkpoint rewrites the whole local store, so the service limits
