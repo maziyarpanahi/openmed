@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add opt-in Prometheus metrics to the local privacy proxy. With
+  `OPENMED_PRIVACY_PROXY_METRICS_ENABLED=true`, `GET /metrics` exports
+  `openmed_proxy_requests_total{api_shape,outcome,reason}` and
+  `openmed_proxy_placeholders_total{direction}`. Every label value comes from
+  a closed list, unknown reason codes are exported as `other`, and no label
+  carries request ids, model names, hashes or text (#5130).
 - Serve the privacy-proxy model list at `GET /v1/models`, returning the declared ids in the OpenAI list shape and the Anthropic Messages list shape when the request carries an `anthropic-version` header, with `OPENMED_PRIVACY_PROXY_MODELS` and no transport or model call (#5174).
 - Detect passwords embedded in connection-string URLs as a `url_credential`
   category in the local secret detector, reporting only the password segment

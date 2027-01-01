@@ -756,7 +756,8 @@ Streaming responses also have a wall-clock bound.
 
 `create_app` also takes `trusted_hosts`, `operational_limits` (an
 `OperationalLimits`), `limits` (a `PrivacyProxyLimits`) and `auth_config` (a
-`ServiceAuthConfig`). An argument overrides its setting. An invalid setting
+`ServiceAuthConfig`) and `metrics_enabled` (see [Metrics](#metrics)). An
+argument overrides its setting. An invalid setting
 stops app creation with an error that names the setting but never echoes its
 value.
 
@@ -892,6 +893,39 @@ path or file content.
 | `auth_credentials_required`, `auth_credentials_empty` | Enabled auth names no credential file, or the files hold no credential. |
 | `credential_file_invalid`, `secret_file_*` | A credential file is not valid JSON or breaks the secret-file rules. |
 | `environment_setting_invalid` | An `OPENMED_*` setting used as the fallback for an omitted key is invalid. |
+
+
+## Metrics
+
+The proxy can export Prometheus counters at `GET /metrics`. The route is
+absent unless `OPENMED_PRIVACY_PROXY_METRICS_ENABLED=true` or
+`create_app(metrics_enabled=True)`. Like the REST service's `/metrics`, it
+needs no credentials when authentication is on, and the trusted-host check
+still applies.
+
+| Metric | Labels | Counts |
+| --- | --- | --- |
+| `openmed_proxy_requests_total` | `api_shape`, `outcome`, `reason` | Finished completion requests |
+| `openmed_proxy_placeholders_total` | `direction` | Placeholders inserted into outbound requests (`outbound`) or restored in responses (`inbound`) |
+
+Every label value comes from a closed list:
+
+- `api_shape`: `chat_completions` or `chat_completions_stream`.
+- `outcome`: `redacted` for a request that completed, `refused` for a 4xx
+  error, `failed` for a 5xx error or stream error event.
+- `reason`: `none` for a completed request, otherwise the error envelope's
+  reason code from the table below. A streaming client that disconnects
+  early is counted as `failed` with `client_disconnected`. A code outside the
+  list is exported as `other`.
+
+Labels never carry request ids, model names, hashes, placeholders or message
+text. Requests rejected by the trusted-host, authentication or byte-limit
+checks never reach the proxy routes, so they are not counted here.
+
+```bash
+OPENMED_PRIVACY_PROXY_METRICS_ENABLED=true uvicorn my_proxy:app --host 127.0.0.1 --port 8081
+curl -s http://127.0.0.1:8081/metrics
+```
 
 ## Error codes
 

@@ -33,6 +33,9 @@ Errors on a client-SDK route use the error shape that SDK parses: the OpenAI
 shape on the chat-completions, Responses, embeddings and Decisions routes and
 the Messages shape on ``/v1/messages``.  Both carry the OpenMed reason under
 ``openmed_reason``, keep the status code, and never include request text.
+
+An opt-in ``/metrics`` route exports request outcomes and placeholder counts
+with closed-vocabulary labels only; it is absent unless enabled.
 """
 
 from __future__ import annotations
@@ -55,7 +58,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Optional, cast
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -63,6 +66,7 @@ from openmed.core.errors import LegacyRootedError
 from openmed.guard.operational_limits import OperationalLimits
 
 from ..auth import ServiceAuth, ServiceAuthConfig
+from ..metrics import PROMETHEUS_CONTENT_TYPE
 from ..model_router.bindings import ModelRouteDenied, RoutedTransport
 from ..model_router.evidence import RouteEvidence
 from ..model_router.providers import ApiShape
@@ -90,6 +94,7 @@ from .inbound import (
     InboundRestorationError,
     InboundRestorationState,
 )
+from .metrics import PrivacyProxyMetrics
 from .models import DEFAULT_MODEL, resolve_models
 from .outbound import (
     _TEXT_CONTENT_TYPES,
@@ -116,6 +121,7 @@ from .routing import (
 from .settings import (
     PrivacyProxyLimits,
     privacy_proxy_limits_from_env,
+    privacy_proxy_metrics_enabled_from_env,
     privacy_proxy_request_limits_from_env,
     resolve_auth_config,
     resolve_trusted_hosts,
@@ -752,7 +758,19 @@ class PrivacyProxy:
             PrivacyProxyResponseError: If a chunk cannot be restored.
             PrivacyProxyTimeoutError: If the stream bound passes.
         """
-        state = _StreamState(prepared)
+        async for event in self._stream_state_events(
+            response, _StreamState(prepared), signing_key=signing_key
+        ):
+            yield event
+
+    async def _stream_state_events(
+        self,
+        response: Any,
+        state: _StreamState,
+        *,
+        signing_key: Optional[SigningKey] = None,
+    ) -> AsyncIterable[dict[str, Any] | object]:
+        prepared = state.prepared
         try:
             async for item in _bounded_items(
                 _iterate_response(response),
@@ -877,6 +895,7 @@ def create_app(
     resilience: Optional[ResilienceManager] = None,
     receipt_signing_keyring: Optional[SigningKeyResolver] = None,
     audit_sink: Any = None,
+    metrics_enabled: Optional[bool] = None,
 ) -> FastAPI:
     """Create an import-safe local privacy-proxy FastAPI application.
 
@@ -932,6 +951,9 @@ def create_app(
         audit_sink: Optional audit chain or sink that receives one
             value-free ``model_route.decision`` event per routing decision,
             including denials. Each receipt then names the event's entry hash.
+        metrics_enabled: Serve value-free Prometheus counters at
+            ``GET /metrics``. Defaults to
+            ``OPENMED_PRIVACY_PROXY_METRICS_ENABLED`` or off.
 
     Returns:
         The configured FastAPI application.
@@ -976,6 +998,11 @@ def create_app(
     fastapi_app.state.trusted_hosts = hosts
     fastapi_app.state.operational_limits = request_limits
     fastapi_app.state.auth = auth
+    if metrics_enabled is None:
+        metrics_enabled = privacy_proxy_metrics_enabled_from_env()
+    fastapi_app.state.privacy_proxy_metrics = (
+        PrivacyProxyMetrics() if metrics_enabled else None
+    )
 
     # Starlette runs the last-added middleware first, so the order below is
     # trusted host, then authentication, then the buffered body bound.  The
@@ -1055,9 +1082,28 @@ def create_app(
             ],
         }
 
+    if fastapi_app.state.privacy_proxy_metrics is not None:
+
+        @fastapi_app.get("/metrics", include_in_schema=False)
+        async def metrics(request: Request) -> Response:
+            """Return proxy counters in the Prometheus text format."""
+            registry: PrivacyProxyMetrics = request.app.state.privacy_proxy_metrics
+            return Response(
+                content=registry.render(),
+                media_type=PROMETHEUS_CONTENT_TYPE,
+            )
+
     async def chat_completions(request: Request) -> Any:
+        metrics: Optional[PrivacyProxyMetrics] = getattr(
+            request.app.state,
+            "privacy_proxy_metrics",
+            None,
+        )
+        api_shape = "chat_completions"
         try:
             payload = await _read_json_payload(request)
+            if payload.get("stream") is True:
+                api_shape = "chat_completions_stream"
             active_proxy: PrivacyProxy = request.app.state.privacy_proxy
             active_transport = getattr(
                 request.app.state,
@@ -1070,6 +1116,11 @@ def create_app(
                 payload,
                 request_id_header=request.headers.get(_REQUEST_ID_HEADER),
             )
+            if metrics is not None:
+                metrics.record_placeholders(
+                    direction="outbound",
+                    count=len(prepared.placeholder_map),
+                )
             # Resolve the receipt key before any transport call, so an
             # unusable keyring fails closed without sending the request.
             signing_key = _receipt_signing_key(request.app.state)
@@ -1082,7 +1133,9 @@ def create_app(
             result = await active_proxy.call(prepared, routed=routed)
             if prepared.stream:
                 return StreamingResponse(
-                    _stream_body(active_proxy, result, prepared, signing_key),
+                    _stream_body(
+                        active_proxy, result, prepared, signing_key, metrics=metrics
+                    ),
                     media_type="text/event-stream",
                     headers={
                         "cache-control": "no-cache",
@@ -1096,6 +1149,12 @@ def create_app(
                 prepared,
                 signing_key=signing_key,
             )
+            if metrics is not None:
+                metrics.record_placeholders(
+                    direction="inbound",
+                    count=_count_placeholders(result),
+                )
+                metrics.record_request(api_shape=api_shape, outcome="redacted")
             return JSONResponse(
                 response,
                 headers={
@@ -1105,8 +1164,10 @@ def create_app(
                 },
             )
         except PrivacyProxyError as exc:
+            _record_error(metrics, api_shape, exc)
             return _error_response(exc)
         except Exception:
+            _record_error(metrics, api_shape, PrivacyProxyError())
             return _error_response(PrivacyProxyError())
 
     fastapi_app.add_api_route(
@@ -1350,13 +1411,15 @@ async def _stream_body(
     response: Any,
     prepared: RedactedChatRequest,
     signing_key: Optional[SigningKey] = None,
+    *,
+    metrics: Optional[PrivacyProxyMetrics] = None,
 ) -> AsyncIterable[bytes]:
     """Encode restored response chunks as server-sent events."""
+    state = _StreamState(prepared)
+    recorded = False
     try:
-        async for event in proxy.stream_events(
-            response,
-            prepared,
-            signing_key=signing_key,
+        async for event in proxy._stream_state_events(
+            response, state, signing_key=signing_key
         ):
             if event is _DONE:
                 yield b"data: [DONE]\n\n"
@@ -1364,9 +1427,63 @@ async def _stream_body(
                 yield f"data: {json.dumps(event, separators=(',', ':'))}\n\n".encode(
                     "utf-8"
                 )
+        if metrics is not None:
+            metrics.record_placeholders(
+                direction="inbound",
+                count=len(state.seen_placeholders),
+            )
+            metrics.record_request(
+                api_shape="chat_completions_stream",
+                outcome="redacted",
+            )
+        recorded = True
     except PrivacyProxyError as exc:
+        _record_error(metrics, "chat_completions_stream", exc)
+        recorded = True
         error = _error_payload(exc)
         yield f"data: {json.dumps(error, separators=(',', ':'))}\n\n".encode("utf-8")
+    finally:
+        # A client that disconnects mid-stream closes this generator early.
+        if not recorded and metrics is not None:
+            metrics.record_request(
+                api_shape="chat_completions_stream",
+                outcome="failed",
+                reason="client_disconnected",
+            )
+
+
+def _record_error(
+    metrics: Optional[PrivacyProxyMetrics],
+    api_shape: str,
+    exc: PrivacyProxyError,
+) -> None:
+    """Count a refused (4xx) or failed (5xx) request by its reason code."""
+    if metrics is None:
+        return
+    metrics.record_request(
+        api_shape=api_shape,
+        outcome="refused" if exc.status_code < 500 else "failed",
+        reason=exc.reason_code,
+    )
+
+
+def _count_placeholders(value: Any) -> int:
+    """Count placeholder tokens in a transport response without recursion."""
+    if isinstance(value, PrivacyGatewayTransportResponse):
+        value = value.text
+    total = 0
+    pending: list[Any] = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, bytes):
+            item = item.decode("utf-8", errors="replace")
+        if isinstance(item, str):
+            total += len(_PLACEHOLDER_PATTERN.findall(item))
+        elif isinstance(item, Mapping):
+            pending.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            pending.extend(item)
+    return total
 
 
 def _validate_request_payload(payload: Mapping[str, Any]) -> dict[str, Any]:

@@ -3696,7 +3696,7 @@
     "schema_version": "1.0.0"
   },
   "openmed/core/settings.schema.json": {
-    "fingerprint": "sha256:db8b0c14156ac578627bdc12f51bcea928dbb05df50c235a734409f5eaf6f3fd",
+    "fingerprint": "sha256:c5f483dd684db848b76002d990b48a198804bc2fbbe562f583816aeff44db785",
     "properties": [
       "core",
       "eval_datasets",

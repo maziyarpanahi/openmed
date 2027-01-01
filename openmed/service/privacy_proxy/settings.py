@@ -44,6 +44,7 @@ from ..auth import (
     parse_service_auth_config,
 )
 from ..limits import DEFAULT_MAX_TEXT_LENGTH
+from ..metrics import parse_metrics_enabled
 from ..privacy_gateway import (
     DEFAULT_PRIVACY_GATEWAY_MIN_CONFIDENCE,
     DEFAULT_PRIVACY_GATEWAY_POLICY,
@@ -69,6 +70,7 @@ PRIVACY_PROXY_MAX_TEXT_CHARS_ENV_VAR: Final = "OPENMED_PRIVACY_PROXY_MAX_TEXT_CH
 PRIVACY_PROXY_MAX_STREAM_SECONDS_ENV_VAR: Final = (
     "OPENMED_PRIVACY_PROXY_MAX_STREAM_SECONDS"
 )
+PRIVACY_PROXY_METRICS_ENABLED_ENV_VAR: Final = "OPENMED_PRIVACY_PROXY_METRICS_ENABLED"
 
 DEFAULT_MAX_MESSAGES: Final = 256
 DEFAULT_MAX_TEXT_CHARS: Final = DEFAULT_MAX_TEXT_LENGTH
@@ -161,6 +163,23 @@ def privacy_proxy_limits_from_env() -> PrivacyProxyLimits:
 def privacy_proxy_request_limits_from_env() -> OperationalLimits:
     """Load the proxy request-byte limit through the shared service parser."""
     return _request_limits_from_env(PRIVACY_PROXY_MAX_REQUEST_BYTES_ENV_VAR)
+
+
+def privacy_proxy_metrics_enabled_from_env() -> bool:
+    """Return whether the proxy's Prometheus ``/metrics`` route is enabled.
+
+    Returns:
+        ``True`` only when ``OPENMED_PRIVACY_PROXY_METRICS_ENABLED`` holds a
+        true boolean value. Unset or empty keeps metrics off.
+
+    Raises:
+        ValueError: If the value is not a recognized boolean. The message
+            names the setting, never its value.
+    """
+    return parse_metrics_enabled(
+        os.getenv(PRIVACY_PROXY_METRICS_ENABLED_ENV_VAR),
+        env_var=PRIVACY_PROXY_METRICS_ENABLED_ENV_VAR,
+    )
 
 
 def resolve_trusted_hosts(hosts: Optional[Sequence[str]] = None) -> tuple[str, ...]:
@@ -1086,6 +1105,7 @@ __all__ = [
     "PRIVACY_PROXY_MAX_REQUEST_BYTES_ENV_VAR",
     "PRIVACY_PROXY_MAX_STREAM_SECONDS_ENV_VAR",
     "PRIVACY_PROXY_MAX_TEXT_CHARS_ENV_VAR",
+    "PRIVACY_PROXY_METRICS_ENABLED_ENV_VAR",
     "PRIVACY_PROXY_ROUTE_SCOPES",
     "PRIVACY_PROXY_TRUSTED_HOSTS_ENV_VAR",
     "PrivacyProxyAuthSettings",
@@ -1098,6 +1118,7 @@ __all__ = [
     "load_privacy_proxy_config_schema",
     "parse_privacy_proxy_config",
     "privacy_proxy_limits_from_env",
+    "privacy_proxy_metrics_enabled_from_env",
     "privacy_proxy_request_limits_from_env",
     "resolve_auth_config",
     "resolve_trusted_hosts",
