@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import math
-import os
 import re
 import threading
 from typing import Any, Mapping
 
 from .operational import OperationalEvent
+from .settings import ServiceSettings, parse_setting_value
 
 METRICS_ENABLED_ENV_VAR = "OPENMED_SERVICE_METRICS_ENABLED"
 PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
@@ -94,8 +94,6 @@ DRAIN_PARTICIPANT_TOTAL_NAME = "openmed_service_drain_participant_total"
 DRAIN_UNFINISHED_NAME = "openmed_service_drain_unfinished"
 _DRAIN_LABEL_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
 
-_ENABLED_VALUES = {"1", "true", "yes", "on", "enabled"}
-_DISABLED_VALUES = {"0", "false", "no", "off", "disabled"}
 _DEFAULT_DURATION_BUCKETS = (
     0.005,
     0.01,
@@ -115,40 +113,45 @@ _DEFAULT_DURATION_BUCKETS = (
 )
 
 
-def parse_metrics_enabled(
-    raw_value: str | None,
-    *,
-    env_var: str = METRICS_ENABLED_ENV_VAR,
-) -> bool:
-    """Parse a metrics endpoint feature flag.
+def parse_metrics_enabled(raw_value: str | None) -> bool:
+    """Parse the metrics endpoint feature flag as the settings loader does.
 
     Args:
-        raw_value: The configured value, or ``None`` when unset.
-        env_var: Setting name used in the error message.
+        raw_value: Raw ``OPENMED_SERVICE_METRICS_ENABLED`` text, or ``None``
+            when unset. Unset or blank means disabled.
 
     Returns:
-        Whether the endpoint is enabled. Unset or empty values disable it.
+        Whether the ``/metrics`` endpoint is enabled.
 
     Raises:
-        ValueError: If the value is not a recognized boolean. The message
-            names the setting, never its value.
+        ServiceSettingsError: If the value is not a boolean. The error names
+            the setting, never the value.
     """
-    if raw_value is None:
-        return False
+    return bool(parse_setting_value(METRICS_ENABLED_ENV_VAR, raw_value))
 
-    normalized = raw_value.strip().lower()
-    if not normalized:
-        return False
-    if normalized in _ENABLED_VALUES:
-        return True
-    if normalized in _DISABLED_VALUES:
-        return False
-    raise ValueError(f"{env_var} must be a boolean value like 'true' or 'false'")
+
+def metrics_enabled_from_settings(settings: ServiceSettings) -> bool:
+    """Return whether loaded settings enable the Prometheus metrics endpoint.
+
+    Args:
+        settings: Validated service settings.
+
+    Returns:
+        The ``OPENMED_SERVICE_METRICS_ENABLED`` value; ``False`` by default.
+    """
+    return bool(settings.value(METRICS_ENABLED_ENV_VAR))
 
 
 def metrics_enabled_from_env() -> bool:
-    """Return whether the optional Prometheus metrics endpoint is enabled."""
-    return parse_metrics_enabled(os.getenv(METRICS_ENABLED_ENV_VAR))
+    """Load the service settings and return whether metrics are enabled.
+
+    Returns:
+        :func:`metrics_enabled_from_settings` of ``ServiceSettings.load()``.
+
+    Raises:
+        ServiceSettingsError: If any service setting is invalid.
+    """
+    return metrics_enabled_from_settings(ServiceSettings.load())
 
 
 class PrometheusMetricsRegistry:

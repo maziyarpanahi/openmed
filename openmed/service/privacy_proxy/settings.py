@@ -176,10 +176,12 @@ def privacy_proxy_metrics_enabled_from_env() -> bool:
         ValueError: If the value is not a recognized boolean. The message
             names the setting, never its value.
     """
-    return parse_metrics_enabled(
-        os.getenv(PRIVACY_PROXY_METRICS_ENABLED_ENV_VAR),
-        env_var=PRIVACY_PROXY_METRICS_ENABLED_ENV_VAR,
-    )
+    try:
+        return parse_metrics_enabled(os.getenv(PRIVACY_PROXY_METRICS_ENABLED_ENV_VAR))
+    except ValueError:
+        raise ValueError(
+            f"{PRIVACY_PROXY_METRICS_ENABLED_ENV_VAR} must be a boolean value"
+        ) from None
 
 
 def resolve_trusted_hosts(hosts: Optional[Sequence[str]] = None) -> tuple[str, ...]:

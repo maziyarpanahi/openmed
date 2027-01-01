@@ -95,7 +95,7 @@ from .bulk_data import (
     BulkStoragePolicy,
     FHIRBulkJobConfig,
     FHIRBulkJobManager,
-    bulk_job_bounds_from_env,
+    bulk_job_bounds_from_settings,
 )
 from .coalesce import RequestCoalescer, coalescing_key
 from .compatibility import (
@@ -143,7 +143,7 @@ from .jobs import (
     JobDigestPolicy,
     JobStoreSchemaError,
     job_response_payload,
-    parse_jobs_store_path,
+    jobs_store_path_from_settings,
 )
 from .journey_access import (
     JourneyAccessContextProvider,
@@ -160,10 +160,9 @@ from .journey_resources import (
 from .limits import get_max_text_length
 from .logging import (
     CorrelationIdMiddleware,
-    _service_log_config_from_env,
     current_request_id,
     request_scope_path,
-    service_log_config_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
+    service_log_config_from_settings,
     set_access_log_brief,
     set_access_log_grounding,
     set_access_log_model_name,
@@ -171,7 +170,7 @@ from .logging import (
 from .metrics import (
     PROMETHEUS_CONTENT_TYPE,
     PrometheusMetricsRegistry,
-    metrics_enabled_from_env,
+    metrics_enabled_from_settings,
 )
 from .model_router.bindings import RoutedTransport
 from .model_router.evidence import with_route_section
@@ -233,11 +232,9 @@ from .request_limits import (
     REQUEST_BODY_TIMEOUT,
     REQUEST_SIZE_INVALID,
     BoundedRequestBodyMiddleware,
-    _request_body_read_limits_from_env,
-    _request_limits_from_env,
     connection_rejection_count,
-    request_body_read_limits_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
-    request_limits_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
+    request_body_read_limits_from_settings,
+    request_limits_from_settings,
 )
 from .request_signing import install_request_signing
 from .resilience import CircuitBreakerOpenError, circuit_breaker_details
@@ -283,6 +280,7 @@ from .security_profile import (
     evaluate_service_security_profile,
     log_security_profile_report,
 )
+from .settings import ServiceSettings
 from .signing_keys import SigningKey, SigningKeyError, SigningKeyResolver
 from .smart_backend import (
     SMARTBackendConfig,
@@ -306,10 +304,9 @@ from .throttle import (
 )
 from .tracing import (
     OpenTelemetryMiddleware,
-    _service_tracing_from_env,
     operational_trace_attributes,
     result_summary_attributes,
-    service_tracing_from_env,  # noqa: F401 - 4.2 path, removed in 5.0
+    service_tracing_from_settings,
     set_current_span_attributes,
     trace_service_stage,
 )
@@ -607,7 +604,6 @@ def _receipt_signing_key(app_state: Any) -> Optional[SigningKey]:
 
 
 _MULTIMODAL_PREFLIGHT_PATH = "/experimental/multimodal/preflight"
-_MULTIMODAL_PREFLIGHT_ENV = "OPENMED_SERVICE_EXPERIMENTAL_MULTIMODAL_PREFLIGHT"
 _MANIFEST_HEADER = "X-OpenMed-Manifest"
 _MAX_MANIFEST_HEADER_BYTES = 8192
 _SYSTEM_ONE_PATH = "/v1/systemone"
@@ -1072,8 +1068,9 @@ def _attach_runtime(app: FastAPI, runtime: ServiceRuntime) -> None:
         if existing_job_queue is not None:
             existing_job_queue.shutdown()
         try:
-            app.state.job_queue = DeidentifyJobQueue.from_env(
+            app.state.job_queue = DeidentifyJobQueue.from_settings(
                 runtime,
+                _app_settings(app),
                 key_provider=getattr(app.state, "job_payload_key_provider", None),
                 digests=getattr(app.state, "job_digests", None),
             )
@@ -1125,11 +1122,21 @@ def _get_service_runtime(request: Request) -> ServiceRuntime:
     """Return the initialized service runtime."""
     runtime = getattr(request.app.state, "runtime", None)
     if runtime is None:
-        runtime = ServiceRuntime.from_env(
-            metrics=getattr(request.app.state, "metrics", None)
+        runtime = ServiceRuntime.from_settings(
+            _app_settings(request.app),
+            metrics=getattr(request.app.state, "metrics", None),
         )
         _attach_runtime(request.app, runtime)
     return runtime
+
+
+def _app_settings(app: FastAPI) -> ServiceSettings:
+    """Return the settings the app was created with."""
+    settings = getattr(app.state, "settings", None)
+    if settings is None:
+        settings = ServiceSettings.load()
+        app.state.settings = settings
+    return settings
 
 
 def _replica_state_policy(app: FastAPI) -> ReplicaStatePolicy:
@@ -1158,10 +1165,14 @@ def replica_state_report(app: FastAPI) -> ReplicaStateReport:
     """
     runtime = getattr(app.state, "runtime", None)
     throttle = (
-        runtime.throttle if runtime is not None else parse_service_throttle_config()
+        runtime.throttle
+        if runtime is not None
+        else parse_service_throttle_config(_app_settings(app))
     )
     coalescing = (
-        runtime.coalescing if runtime is not None else parse_service_coalescing_config()
+        runtime.coalescing
+        if runtime is not None
+        else parse_service_coalescing_config(_app_settings(app))
     )
     auth = getattr(app.state, "auth", None)
     auth_config = getattr(auth, "config", None)
@@ -1328,8 +1339,9 @@ def _get_job_queue(request: Request) -> DeidentifyJobQueue:
     queue = getattr(request.app.state, "job_queue", None)
     if queue is None:
         runtime = _get_service_runtime(request)
-        queue = DeidentifyJobQueue.from_env(
+        queue = DeidentifyJobQueue.from_settings(
             runtime,
+            _app_settings(request.app),
             key_provider=getattr(request.app.state, "job_payload_key_provider", None),
             digests=getattr(request.app.state, "job_digests", None),
         )
@@ -1444,9 +1456,7 @@ def _create_compatibility_gate(
             # Async jobs are off on this replica, so no job store is shared.
             return SchemaObservation.absent()
         # No queue yet, for example because the store was refused on open.
-        return job_store_observation(
-            parse_jobs_store_path(os.getenv(SERVICE_JOBS_STORE_ENV_VAR))
-        )
+        return job_store_observation(jobs_store_path_from_settings(_app_settings(app)))
 
     return CompatibilityGate(
         local_descriptor(runtime),
@@ -1720,6 +1730,7 @@ def _security_profile_invalid_response(
 
 def create_app(
     *,
+    settings: Optional[ServiceSettings] = None,
     max_request_body_bytes: Optional[int] = None,
     experimental_multimodal_preflight: Optional[bool] = None,
     workflow_service: Optional[WorkflowGovernanceService] = None,
@@ -1732,6 +1743,9 @@ def create_app(
     """Create the REST app, optionally enabling single-asset preflight.
 
     Args:
+        settings: Validated service settings. When omitted, load them once
+            with :meth:`ServiceSettings.load`, which reads the environment,
+            the optional settings file and mounted secret files.
         max_request_body_bytes: Override the route-specific body ceiling.
         experimental_multimodal_preflight: Explicit experimental opt-in. When
             omitted, read OPENMED_SERVICE_EXPERIMENTAL_MULTIMODAL_PREFLIGHT;
@@ -1754,30 +1768,30 @@ def create_app(
 
     Returns:
         Configured application, without starting its lifespan or an effect executor.
+
+    Raises:
+        ServiceSettingsError: If a service setting is unknown, invalid or in
+            conflict with another one. The error names settings and reason
+            codes only.
     """
 
+    if settings is None:
+        settings = ServiceSettings.load()
+
     if experimental_multimodal_preflight is None:
-        flag = os.getenv(_MULTIMODAL_PREFLIGHT_ENV, "0").strip().lower()
-        if flag not in {"", "0", "false", "1", "true"}:
-            raise ValueError("Experimental multimodal preflight flag is invalid")
-        experimental_multimodal_preflight = flag in {"1", "true"}
+        experimental_multimodal_preflight = (
+            settings.app.experimental_multimodal_preflight
+        )
 
     openhim_settings = OpenHIMMediatorSettings.from_env()
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI):
-        import logging
-
-        from openmed.core.settings_registry import service_setting_findings
-
-        for finding in service_setting_findings(os.environ):
-            logging.getLogger(__name__).warning(
-                "Service setting %s: %s", finding["name"], finding["code"]
-            )
         validate_route_policies(fastapi_app)
         validate_egress_configuration()
-        runtime = ServiceRuntime.from_env(
-            metrics=getattr(fastapi_app.state, "metrics", None)
+        runtime = ServiceRuntime.from_settings(
+            fastapi_app.state.settings,
+            metrics=getattr(fastapi_app.state, "metrics", None),
         )
         _attach_runtime(fastapi_app, runtime)
         fastapi_app.state.compatibility = _create_compatibility_gate(
@@ -1833,7 +1847,7 @@ def create_app(
                 mtls.stop_reload_watcher()
             fastapi_app.state.drain_report = await coordinator.drain()
 
-    api_docs = parse_api_docs_config()
+    api_docs = parse_api_docs_config(settings)
     app = FastAPI(
         title="OpenMed REST API",
         version=openmed.__version__,
@@ -1843,12 +1857,13 @@ def create_app(
         docs_url=api_docs.docs_url,
         redoc_url=api_docs.redoc_url,
     )
-    security_config = parse_service_security_config()
+    app.state.settings = settings
+    security_config = parse_service_security_config(settings)
     app.state.security = security_config
     app.state.job_payload_key_provider = job_payload_key_provider
-    app.state.bulk_storage = BulkStoragePolicy.from_env()
-    app.state.bulk_job_bounds = bulk_job_bounds_from_env()
-    auth_config = parse_service_auth_config()
+    app.state.bulk_storage = BulkStoragePolicy.from_settings(settings)
+    app.state.bulk_job_bounds = bulk_job_bounds_from_settings(settings)
+    auth_config = parse_service_auth_config(settings)
     if api_docs.public:
         auth_config = replace(
             auth_config,
@@ -1856,18 +1871,20 @@ def create_app(
         )
     app.state.auth = ServiceAuth(auth_config, error_response=_error_response)
     app.state.mtls = ServiceMTLS(
-        parse_service_mtls_config(),
+        parse_service_mtls_config(settings),
         error_response=_error_response,
     )
     app.state.job_ownership = JobOwnershipPolicy.from_env(
         authentication_enabled=app.state.auth.enabled or app.state.mtls.enabled
     )
     # One deployment key serves owner, span, document and webhook URL digests.
-    app.state.job_digests = JobDigestPolicy.from_env(key=app.state.job_ownership.key)
-    app.state.metrics = (
-        PrometheusMetricsRegistry() if metrics_enabled_from_env() else None
+    app.state.job_digests = JobDigestPolicy.from_settings(
+        settings, key=app.state.job_ownership.key
     )
-    app.state.tracing = _service_tracing_from_env()
+    app.state.metrics = (
+        PrometheusMetricsRegistry() if metrics_enabled_from_settings(settings) else None
+    )
+    app.state.tracing = service_tracing_from_settings(settings)
     install_response_headers(app)
     app.state.openhim_settings = openhim_settings
     app.state.openhim_deidentifier = None
@@ -1876,12 +1893,12 @@ def create_app(
     app.state.journey_access = JourneyAccessGate.from_env(
         provider=journey_access_context_provider
     )
-    app.state.operational_limits = _request_limits_from_env()
-    app.state.request_body_read_limits = _request_body_read_limits_from_env()
+    app.state.operational_limits = request_limits_from_settings(settings)
+    app.state.request_body_read_limits = request_body_read_limits_from_settings(
+        settings
+    )
     app.state.replica_state = ReplicaStatePolicy.from_env()
-    app.state.system_one_enabled = os.getenv(
-        "OPENMED_SERVICE_SYSTEM_ONE", ""
-    ).strip().lower() in {"true", "1", "yes"}
+    app.state.system_one_enabled = settings.app.system_one
     app.state.system_one_audit_key = os.urandom(32)
     app.state.receipt_signing = (
         receipt_signing_keyring
@@ -3508,7 +3525,7 @@ def create_app(
         int(max_request_body_bytes)
         if max_request_body_bytes is not None
         else (
-            get_max_text_length() * _REQUEST_BODY_ENCODING_MULTIPLIER
+            get_max_text_length(settings) * _REQUEST_BODY_ENCODING_MULTIPLIER
             + _REQUEST_BODY_OVERHEAD_BYTES
         )
     )
@@ -3534,7 +3551,7 @@ def create_app(
     )
     app.add_middleware(
         CorrelationIdMiddleware,
-        log_config=_service_log_config_from_env(),
+        log_config=service_log_config_from_settings(settings),
         minimal_log_paths=(_MULTIMODAL_PREFLIGHT_PATH,),
     )
     app.add_middleware(

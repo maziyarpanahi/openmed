@@ -59,9 +59,9 @@ Library settings that map onto OpenMedConfig fields declared in config.schema.js
 
 ## Service
 
-REST, gRPC and GraphQL service settings read under openmed/service/.
+REST, gRPC and GraphQL service settings, loaded and validated together by openmed.service.settings.ServiceSettings.
 
-150 settings.
+151 settings.
 
 | Variable | Description | Type | Default | Bounds | Secret | Module |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -79,7 +79,7 @@ REST, gRPC and GraphQL service settings read under openmed/service/.
 | `OPENMED_SERVICE_AUTH_DENY_BY_DEFAULT` | Require authentication on routes that have no explicit scope policy. | boolean | `true` | - | no | `openmed.service.auth` |
 | `OPENMED_SERVICE_AUTH_ENABLED` | Enable API-key and JWT authentication for the REST and gRPC service. | boolean | `false` | - | no | `openmed.service.auth` |
 | `OPENMED_SERVICE_AUTH_FAILURE_RATE_LIMIT_BURST` | Burst capacity of the failed-authentication rate limiter. | integer | `10` | minimum 0 | no | `openmed.service.auth` |
-| `OPENMED_SERVICE_AUTH_FAILURE_RATE_LIMIT_KEY` | Client identity that keys failed-authentication buckets (aliases process, xff, client and remote are accepted). | string | `x-forwarded-for` | one of `global`, `x-forwarded-for`, `peer` | no | `openmed.service.auth` |
+| `OPENMED_SERVICE_AUTH_FAILURE_RATE_LIMIT_KEY` | Client identity that keys failed-authentication buckets. | string | `x-forwarded-for` | one of `global`, `x-forwarded-for`, `peer` | no | `openmed.service.auth` |
 | `OPENMED_SERVICE_AUTH_FAILURE_RATE_LIMIT_RPS` | Refill rate of the failed-authentication rate limiter, per second. | number | `5.0` | minimum 0 | no | `openmed.service.auth` |
 | `OPENMED_SERVICE_AUTH_JWKS` | Inline JSON Web Key Set used to verify bearer JWTs. | array or object (JSON) | secret, no default | - | yes | `openmed.service.auth` |
 | `OPENMED_SERVICE_AUTH_JWKS_FILE` | File holding the JSON Web Key Set used to verify bearer JWTs. | string (path) | unset | - | no | `openmed.service.auth` |
@@ -200,6 +200,7 @@ REST, gRPC and GraphQL service settings read under openmed/service/.
 | `OPENMED_SERVICE_RETRY_MAX_ATTEMPTS` | Attempts per model call, including the first. | integer | `3` | minimum 1 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_SECURITY_PROFILE` | Service security profile. Default: unset follows `OPENMED_PROFILE`: dev, test and fast select dev; anything else selects prod. | string | `prod` | one of `dev`, `prod` | no | `openmed.service.security_profile` |
 | `OPENMED_SERVICE_SERVED_MODELS` | Comma-separated model identifiers network requests may select. Default: unset serves the built-in default models plus the preloaded ones. | list (comma-separated) | unset | - | no | `openmed.service.runtime` |
+| `OPENMED_SERVICE_SETTINGS_FILE` | JSON file mapping service setting names to values; environment variables override it and it must not hold secrets. Default: unset reads settings from the environment and secret files only. | string (path) | unset | - | no | `openmed.service.settings` |
 | `OPENMED_SERVICE_SHADOW_MODEL` | Served candidate model that sampled de-identification requests also run against in memory for local shadow evaluation. Default: unset disables shadow evaluation. | string | unset | - | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_SHADOW_SAMPLE_RATE` | Fraction of successful de-identification requests that also run against the shadow model; 0 disables sampling. | number | `0.0` | minimum 0; maximum 1 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_SHUTDOWN_DRAIN_SECONDS` | Seconds accepted work may finish during graceful shutdown. | number | `30.0` | minimum 0 | no | `openmed.service.runtime` |
@@ -207,7 +208,7 @@ REST, gRPC and GraphQL service settings read under openmed/service/.
 | `OPENMED_SERVICE_STREAM_MAX_EVENTS` | Largest number of NDJSON events one stream may emit. | integer | `100000` | minimum 1; maximum 10,000,000 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_STREAM_WRITE_IDLE_SECONDS` | Seconds one NDJSON stream write may stay blocked on the client. | number | `30.0` | above 0 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_SYSTEM_ONE` | Enable the opt-in POST /v1/systemone privacy route. | boolean | `false` | - | no | `openmed.service.app` |
-| `OPENMED_SERVICE_THROTTLE_KEY` | Client identity that keys throttle buckets (aliases process, xff, client and remote are accepted). | string | `global` | one of `global`, `x-forwarded-for`, `peer` | no | `openmed.service.runtime` |
+| `OPENMED_SERVICE_THROTTLE_KEY` | Client identity that keys throttle buckets. | string | `global` | one of `global`, `x-forwarded-for`, `peer` | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_THROTTLE_MAX_TRACKED_KEYS` | Per-limiter bound on tracked client identities. | integer | `10000` | minimum 1 | no | `openmed.service.runtime` |
 | `OPENMED_SERVICE_TIMEOUT_GRACEFUL_SHUTDOWN` | Seconds shutdown waits for open connections before cancelling. | integer | `30` | minimum 1; maximum 3600 | no | `openmed.service.request_limits` |
 | `OPENMED_SERVICE_TIMEOUT_KEEP_ALIVE` | Seconds an idle HTTP keep-alive connection stays open. | integer | `5` | minimum 1; maximum 3600 | no | `openmed.service.request_limits` |
@@ -385,6 +386,39 @@ Signing keys and thresholds for release, evaluation and audit evidence. Keys are
 | `OPENMED_RELATION_SCORECARD_KEY` | Key that signs relation-extraction scorecards. | string | secret, no default | - | yes | `openmed.eval.harness` |
 | `OPENMED_RELEASE_GATE_KEY` | Key that signs release-gate reports; unset uses a local development key that is not secret. | string | secret, no default | - | yes | `openmed.eval.release_gates` |
 | `OPENMED_SERVICE_RELEASE_KEY` | HMAC key, at least 32 bytes, that signs service release packets. | string | secret, no default | - | yes | `openmed.eval.service_release` |
+
+## Service settings sections
+
+`openmed.service.settings.ServiceSettings` loads the settings above that the
+service owns and groups them by owning module. Each line names a section, its
+module and its fields: `OPENMED_SERVICE_OTLP_ENDPOINT` is
+`settings.tracing.otlp_endpoint`. See
+[Service settings](../rest-service.md#service-settings).
+
+- `settings.admission` (`openmed.service.admission`): `max_concurrency`, `max_queue`, `namespace_claim`, `namespace_max_concurrency`, `namespace_max_queue`, `principal_max_concurrency`, `principal_max_queue`, `queue_timeout_seconds`, `retry_after_seconds`
+- `settings.app` (`openmed.service.app`): `experimental_multimodal_preflight`, `system_one`
+- `settings.auth` (`openmed.service.auth`): `api_keys`, `api_keys_file`, `deny_by_default`, `enabled`, `failure_rate_limit_burst`, `failure_rate_limit_key`, `failure_rate_limit_rps`, `jwks`, `jwks_file`, `jwt_audience`, `jwt_issuer`, `jwt_leeway_seconds`, `jwt_max_lifetime_seconds`, `openapi_enabled`, `route_scopes`
+- `settings.bulk_data` (`openmed.service.bulk_data`): `bulk_input_roots`, `bulk_job_ttl_seconds`, `bulk_max_retained_jobs`, `bulk_max_running_jobs`, `bulk_output_root`
+- `settings.graphql_limits` (`openmed.service.graphql_limits`): `graphql_deadline_seconds`, `graphql_max_aliases`, `graphql_max_depth`, `graphql_max_document_bytes`, `graphql_max_fragments`, `graphql_max_nesting`, `graphql_max_nodes`, `graphql_max_operations`, `graphql_max_selected_fields`, `graphql_max_tokens`, `graphql_max_variable_bytes`, `graphql_max_variable_depth`, `graphql_max_variables`
+- `settings.idempotency` (`openmed.service.idempotency`): `max_keys`, `ttl_seconds`
+- `settings.jobs` (`openmed.service.jobs`): `lease_seconds`, `max_attempts`, `max_documents`, `max_pending`, `max_queued_bytes`, `payload_dir`, `payload_mode`, `payload_retention_seconds`, `reconcile_seconds`, `retry_base_seconds`, `retry_max_seconds`, `store_path`, `ttl_seconds`, `workers`
+- `settings.journey_access` (`openmed.service.journey_access`): `journey_grants`, `journey_grants_file`
+- `settings.keyed_digest` (`openmed.service.keyed_digest`): `digest_key`, `digest_key_file`, `digest_key_id`
+- `settings.limits` (`openmed.service.limits`): `max_text_length`
+- `settings.logging` (`openmed.service.logging`): `log_format`, `log_level`
+- `settings.metrics` (`openmed.service.metrics`): `enabled`
+- `settings.mtls` (`openmed.service.mtls`): `ca_bundle`, `client_cert_header`, `crl_fail_closed`, `crl_files`, `crl_grace_seconds`, `enabled`, `principals`, `reload_interval_seconds`, `trust_overlap_seconds`, `trusted_proxies`
+- `settings.privacy_gateway` (`openmed.service.privacy_gateway`): `endpoint`
+- `settings.receipts` (`openmed.service.receipts`): `receipt_signing_key_id`, `receipt_signing_keyring_file`, `receipt_signing_secret`, `receipt_signing_secret_file`
+- `settings.replica_state` (`openmed.service.replica_state`): `replica_accept_local_state`, `replica_disable_local_state`, `replica_mode`
+- `settings.request_limits` (`openmed.service.request_limits`): `limit_concurrency`, `max_request_bytes`, `request_body_grace_seconds`, `request_body_min_bytes_per_second`, `request_body_timeout_seconds`, `timeout_graceful_shutdown`, `timeout_keep_alive`
+- `settings.request_signing` (`openmed.service.request_signing`): `max_skew_seconds`, `nonce_cache_size`, `routes`, `secret_file`
+- `settings.runtime` (`openmed.service.runtime`): `batch_high_watermark`, `batch_low_watermark`, `batch_max_queue_size`, `batch_max_queue_wait_ms`, `batch_max_size`, `batch_max_wait_ms`, `batching_enabled`, `circuit_breaker_failure_threshold`, `circuit_breaker_recovery_timeout_seconds`, `coalescing_enabled`, `concurrency_wait_seconds`, `default_model_footprint_bytes`, `keep_alive`, `max_resident_models`, `mlx_paged_kv_cache_budget`, `mlx_paged_kv_cache_bytes_per_token`, `mlx_paged_kv_cache_chunk_tokens`, `mlx_paged_kv_cache_page_tokens`, `mlx_paged_kv_cache_window_tokens`, `model_admission_wait_seconds`, `model_memory_budget_bytes`, `preload_models`, `rate_limit_burst`, `rate_limit_max_concurrency`, `rate_limit_rps`, `resilience_enabled`, `retry_backoff_initial_seconds`, `retry_backoff_jitter_seconds`, `retry_backoff_max_seconds`, `retry_backoff_multiplier`, `retry_max_attempts`, `served_models`, `shadow_model`, `shadow_sample_rate`, `shutdown_drain_seconds`, `shutdown_release_seconds`, `stream_max_events`, `stream_write_idle_seconds`, `throttle_key`, `throttle_max_tracked_keys`, `trusted_proxies`, `trusted_proxy_hops`
+- `settings.security` (`openmed.service.security`): `mcp_allow_insecure_localhost`, `mcp_auth_enabled`, `mcp_authorization_server_url`, `mcp_required_scopes`, `mcp_resource_url`, `mcp_state_change_scopes`
+- `settings.security_headers` (`openmed.service.security_headers`): `cors_origins`, `trusted_hosts`
+- `settings.security_profile` (`openmed.service.security_profile`): `listen_host`, `listen_tls`, `security_profile`
+- `settings.settings` (`openmed.service.settings`): `file`
+- `settings.tracing` (`openmed.service.tracing`): `enabled`, `otlp_endpoint`, `otlp_headers`, `otlp_headers_file`, `otlp_timeout_seconds`
 
 ## Identifiers that are not settings
 

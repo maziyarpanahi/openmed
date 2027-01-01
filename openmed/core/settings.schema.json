@@ -164,7 +164,7 @@
     },
     "service": {
       "title": "Service",
-      "description": "REST, gRPC and GraphQL service settings read under openmed/service/.",
+      "description": "REST, gRPC and GraphQL service settings, loaded and validated together by openmed.service.settings.ServiceSettings.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -279,7 +279,7 @@
           "x-module": "openmed.service.auth"
         },
         "OPENMED_SERVICE_AUTH_FAILURE_RATE_LIMIT_KEY": {
-          "description": "Client identity that keys failed-authentication buckets (aliases process, xff, client and remote are accepted).",
+          "description": "Client identity that keys failed-authentication buckets.",
           "type": "string",
           "enum": ["global", "x-forwarded-for", "peer"],
           "default": "x-forwarded-for",
@@ -1275,6 +1275,15 @@
           "x-secret": false,
           "x-module": "openmed.service.runtime"
         },
+        "OPENMED_SERVICE_SETTINGS_FILE": {
+          "description": "JSON file mapping service setting names to values; environment variables override it and it must not hold secrets.",
+          "type": ["string", "null"],
+          "default": null,
+          "x-env-format": "path",
+          "x-default-note": "unset reads settings from the environment and secret files only.",
+          "x-secret": false,
+          "x-module": "openmed.service.settings"
+        },
         "OPENMED_SERVICE_SHADOW_MODEL": {
           "description": "Served candidate model that sampled de-identification requests also run against in memory for local shadow evaluation.",
           "type": ["string", "null"],
@@ -1333,7 +1342,7 @@
           "x-module": "openmed.service.app"
         },
         "OPENMED_SERVICE_THROTTLE_KEY": {
-          "description": "Client identity that keys throttle buckets (aliases process, xff, client and remote are accepted).",
+          "description": "Client identity that keys throttle buckets.",
           "type": "string",
           "enum": ["global", "x-forwarded-for", "peer"],
           "default": "global",

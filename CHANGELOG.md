@@ -285,6 +285,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Tracing, metrics, access logs, request limits, async jobs, bulk data and the
+  CORS and trusted-host allowlists are built from the validated settings, and
+  `tracing.py`, `metrics.py`, `logging.py`, `limits.py`, `request_limits.py`,
+  `jobs.py`, `bulk_data.py` and `security_headers.py` no longer read the
+  environment. New `*_from_settings` builders sit beside the existing
+  `*_from_env` wrappers, which now load every service setting. The loader
+  rejects OTLP header entries that are not `key=value` and a bulk running
+  ceiling above the retained cap, matches enumerated values
+  case-insensitively, and the environment-variable reference lists every
+  `ServiceSettings` section (#5168).
+- Service authentication, mutual TLS, live API docs and the remote MCP gateway
+  are built from the validated settings: `parse_service_auth_config`,
+  `parse_service_mtls_config` and `parse_api_docs_config` take an optional
+  `settings` argument, `MCPAuthorizationConfig.from_settings(settings)` is new,
+  and `auth.py`, `mtls.py` and `security.py` no longer read the environment.
+  The loader owns the six `OPENMED_MCP_*` gateway settings and fails at load
+  when authentication is enabled without an API-key, JWKS or mTLS source, when
+  mTLS is enabled without a CA bundle, or when a forwarded client-certificate
+  header has no trusted proxies. `OPENMED_SERVICE_AUTH_FAILURE_RATE_LIMIT_KEY`
+  no longer accepts the 4.x aliases (#5115).
+- The service runtime is built from the validated settings:
+  `ServiceRuntime.from_settings(settings)` is new, `ServiceRuntime.from_env()`
+  wraps it over `ServiceSettings.load()`, and `create_app` passes its settings
+  to the runtime instead of reading the environment again at startup. The
+  `parse_service_*_config()` builders take an optional `settings` argument, and
+  the runtime value parsers use the loader's parser, so their errors are the
+  loader's value-free `ServiceSettingsError`. Policy generation documents no
+  longer accept the 4.x `throttle_key` aliases (#5114).
+- `openmed.service.app.create_app` loads and validates every service setting
+  once through the new `openmed.service.settings.ServiceSettings` loader, which
+  reads the environment, an optional `OPENMED_SERVICE_SETTINGS_FILE` JSON file
+  and mounted secret files. An unknown `OPENMED_SERVICE_*` name, an invalid
+  value or conflicting settings now stop startup with a value-free
+  `ServiceSettingsError` that names each setting, its reason code and the
+  closest declared name, instead of the 4.3 startup warning.
+  `openmed config service-check` runs the same checks offline and also reports
+  conflicts and suggestions (#5095).
 - `openmed.multimodal.deidentify_dicom_headers` no longer remaps UIDs with a
   salt published in the source. `DicomHeaderDeidPolicy.uid_salt` defaults to
   `None` and falls back to the new `OPENMED_DICOM_UID_SALT` project secret,
@@ -383,6 +420,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The service environment helpers deprecated in 4.3:
+  `request_limits_from_env`, `request_body_read_limits_from_env` and
+  `server_connection_limits_from_env` in `openmed.service.request_limits`,
+  `service_log_config_from_env` in `openmed.service.logging`, and
+  `service_trace_config_from_env` and `service_tracing_from_env` in
+  `openmed.service.tracing`, plus the 4.2 import paths
+  `openmed.service.app.request_limits_from_env`,
+  `request_body_read_limits_from_env`, `service_log_config_from_env` and
+  `service_tracing_from_env`. Use the matching `*_from_settings` builders
+  (#5168).
 - The Android `OpenMedModelStore` drops the MLX-named helpers that 4.x
   deprecated (`downloadMLXModel`, `cachedMLXModelDirectory`,
   `isMLXModelCached`, `mlxModelCacheState`) and the `OpenMedMLXModelCacheState`

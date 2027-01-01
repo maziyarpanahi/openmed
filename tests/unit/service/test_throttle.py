@@ -122,7 +122,7 @@ def test_service_throttle_config_reads_env(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("OPENMED_SERVICE_RATE_LIMIT_BURST", "4")
     monkeypatch.setenv("OPENMED_SERVICE_RATE_LIMIT_MAX_CONCURRENCY", "3")
     monkeypatch.setenv("OPENMED_SERVICE_CONCURRENCY_WAIT_SECONDS", "0.125")
-    monkeypatch.setenv("OPENMED_SERVICE_THROTTLE_KEY", "xff")
+    monkeypatch.setenv("OPENMED_SERVICE_THROTTLE_KEY", "x-forwarded-for")
 
     config = service_runtime.parse_service_throttle_config()
 

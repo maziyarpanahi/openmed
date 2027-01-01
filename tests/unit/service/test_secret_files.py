@@ -23,6 +23,7 @@ from openmed.service.secret_files import (
     read_secret_file,
     read_secret_setting,
 )
+from openmed.service.settings import ServiceSettingsError
 
 ROOT = Path(__file__).resolve().parents[3]
 SETTING = "OPENMED_TEST_CREDENTIAL"
@@ -46,6 +47,10 @@ def _secret(tmp_path: Path, content: bytes | str, *, mode: int = 0o600) -> Path:
     path.write_bytes(content)
     path.chmod(mode)
     return path
+
+
+def _issues(error: ServiceSettingsError) -> list[tuple[str, str]]:
+    return [(issue.name, issue.code) for issue in error.issues]
 
 
 def _assert_value_free(error: BaseException, *fragments: object) -> None:
@@ -391,10 +396,12 @@ def test_api_keys_inline_and_file_conflict(
     monkeypatch.setenv("OPENMED_SERVICE_AUTH_API_KEYS", _api_keys_json("other"))
     monkeypatch.setenv("OPENMED_SERVICE_AUTH_API_KEYS_FILE", str(path))
 
-    with pytest.raises(SecretSourceError) as raised:
+    with pytest.raises(ServiceSettingsError) as raised:
         auth.parse_service_auth_config()
 
-    assert raised.value.code == "secret_source_conflict"
+    assert _issues(raised.value) == [
+        ("OPENMED_SERVICE_AUTH_API_KEYS_FILE", "secret_source_conflict")
+    ]
     _assert_value_free(raised.value, path, auth.hash_api_key("other"))
 
 
@@ -426,11 +433,12 @@ def test_jwks_inline_and_file_conflict(
         "OPENMED_SERVICE_AUTH_JWKS_FILE", str(_secret(tmp_path, _jwks_json()))
     )
 
-    with pytest.raises(SecretSourceError) as raised:
+    with pytest.raises(ServiceSettingsError) as raised:
         auth.parse_service_auth_config()
 
-    assert raised.value.setting == "OPENMED_SERVICE_AUTH_JWKS_FILE"
-    assert raised.value.code == "secret_source_conflict"
+    assert _issues(raised.value) == [
+        ("OPENMED_SERVICE_AUTH_JWKS_FILE", "secret_source_conflict")
+    ]
 
 
 @POSIX_ONLY
@@ -444,10 +452,12 @@ def test_jwks_file_permissions_are_checked_in_production(
     monkeypatch.setenv("OPENMED_SERVICE_AUTH_ENABLED", "true")
     monkeypatch.setenv("OPENMED_SERVICE_AUTH_JWKS_FILE", str(path))
 
-    with pytest.raises(SecretSourceError) as raised:
+    with pytest.raises(ServiceSettingsError) as raised:
         auth.parse_service_auth_config()
 
-    assert raised.value.code == "secret_file_permissions_too_open"
+    assert _issues(raised.value) == [
+        ("OPENMED_SERVICE_AUTH_JWKS_FILE", "secret_file_permissions_too_open")
+    ]
     _assert_value_free(raised.value, path, "c3ludGg")
 
 
@@ -502,7 +512,7 @@ def test_otlp_headers_load_from_file(
     path = _secret(tmp_path, "Authorization=Bearer-synthetic,X-Scope=clinic-a\n")
     monkeypatch.setenv("OPENMED_SERVICE_OTLP_HEADERS_FILE", str(path))
 
-    config = tracing.service_trace_config_from_env()
+    config = tracing.service_trace_config_from_settings()
 
     assert dict(config.otlp_headers) == {
         "Authorization": "Bearer-synthetic",
@@ -517,10 +527,27 @@ def test_otlp_headers_inline_and_file_conflict(
     monkeypatch.setenv("OPENMED_SERVICE_OTLP_HEADERS", "X-Other=1")
     monkeypatch.setenv("OPENMED_SERVICE_OTLP_HEADERS_FILE", str(path))
 
-    with pytest.raises(SecretSourceError) as raised:
-        tracing.service_trace_config_from_env()
+    with pytest.raises(ServiceSettingsError) as raised:
+        tracing.service_trace_config_from_settings()
 
-    assert raised.value.code == "secret_source_conflict"
+    assert _issues(raised.value) == [
+        ("OPENMED_SERVICE_OTLP_HEADERS_FILE", "secret_source_conflict")
+    ]
+    _assert_value_free(raised.value, path, "Bearer-synthetic")
+
+
+def test_otlp_headers_file_entries_must_be_key_value_pairs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _secret(tmp_path, "Bearer-synthetic-without-key")
+    monkeypatch.setenv("OPENMED_SERVICE_OTLP_HEADERS_FILE", str(path))
+
+    with pytest.raises(ServiceSettingsError) as raised:
+        tracing.service_trace_config_from_settings()
+
+    assert _issues(raised.value) == [
+        ("OPENMED_SERVICE_OTLP_HEADERS_FILE", "invalid_value")
+    ]
     _assert_value_free(raised.value, path, "Bearer-synthetic")
 
 

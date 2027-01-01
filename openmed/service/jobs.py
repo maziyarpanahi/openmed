@@ -59,7 +59,6 @@ import openmed
 from openmed.clinical.journey_contracts import canonical_digest
 from openmed.compliance.withdrawal import ParticipantPlan
 from openmed.core.audit import stable_hash
-from openmed.core.config import PROFILE_ENV_VAR
 from openmed.core.errors import LegacyRootedError
 from openmed.core.key_provider import EncryptionError, KeyProvider
 
@@ -151,12 +150,15 @@ from .job_recovery import (
 from .keyed_digest import (
     DEVELOPMENT_PROFILES,
     KEYED_DIGEST_ALGORITHM,
+    SERVICE_DIGEST_KEY_ENV_VAR,
+    SERVICE_DIGEST_KEY_ID_ENV_VAR,
     ServiceDigestKey,
     encode_digest_fields,
     resolve_service_digest_key,
 )
 from .runtime import ServiceRuntime
 from .schemas import DeidentifyJobDocument, DeidentifyJobRequest, JobWebhookRequest
+from .settings import ServiceSettings, plain_value
 from .signing import new_delivery_id, normalize_delivery_id
 from .webhooks import (
     DEFAULT_WEBHOOK_DRAIN_SECONDS,
@@ -385,38 +387,39 @@ def parse_jobs_lease_seconds(raw_value: Optional[str]) -> int:
     )
 
 
-def parse_jobs_retry_policy(
-    environ: Optional[Mapping[str, str]] = None,
-) -> RetryPolicy:
-    """Parse the async job retry budget and backoff from the environment.
+def jobs_retry_policy_from_settings(settings: ServiceSettings) -> RetryPolicy:
+    """Build the async job retry budget and backoff from validated settings.
 
     Args:
-        environ: Mapping to read; defaults to :data:`os.environ`.
+        settings: Loaded service settings.
 
     Returns:
         The retry policy.
+    """
+    return RetryPolicy(
+        max_attempts=settings.value(SERVICE_JOBS_MAX_ATTEMPTS_ENV_VAR),
+        base_delay_seconds=settings.value(SERVICE_JOBS_RETRY_BASE_ENV_VAR),
+        max_delay_seconds=settings.value(SERVICE_JOBS_RETRY_MAX_ENV_VAR),
+    )
+
+
+def parse_jobs_retry_policy(
+    environ: Optional[Mapping[str, str]] = None,
+) -> RetryPolicy:
+    """Load service settings and build the async job retry policy from them.
+
+    Args:
+        environ: Settings mapping to load; defaults to the process
+            environment.
+
+    Returns:
+        :func:`jobs_retry_policy_from_settings` of the loaded settings.
 
     Raises:
-        ValueError: If a value is not an integer in range.
+        ServiceSettingsError: If a service setting is invalid. The error
+            names the setting, never the value.
     """
-    env = os.environ if environ is None else environ
-    return RetryPolicy(
-        max_attempts=_parse_positive_int(
-            env.get(SERVICE_JOBS_MAX_ATTEMPTS_ENV_VAR),
-            env_var=SERVICE_JOBS_MAX_ATTEMPTS_ENV_VAR,
-            default=DEFAULT_MAX_ATTEMPTS,
-        ),
-        base_delay_seconds=_parse_non_negative_int(
-            env.get(SERVICE_JOBS_RETRY_BASE_ENV_VAR),
-            env_var=SERVICE_JOBS_RETRY_BASE_ENV_VAR,
-            default=DEFAULT_RETRY_BASE_SECONDS,
-        ),
-        max_delay_seconds=_parse_non_negative_int(
-            env.get(SERVICE_JOBS_RETRY_MAX_ENV_VAR),
-            env_var=SERVICE_JOBS_RETRY_MAX_ENV_VAR,
-            default=DEFAULT_RETRY_MAX_SECONDS,
-        ),
-    )
+    return jobs_retry_policy_from_settings(ServiceSettings.load(environ))
 
 
 def parse_jobs_reconcile_seconds(raw_value: Optional[str]) -> Optional[float]:
@@ -484,11 +487,12 @@ def parse_jobs_payload_retention_seconds(raw_value: Optional[str]) -> int:
     )
 
 
-def job_payload_store_from_env(
+def job_payload_store_from_settings(
+    settings: ServiceSettings,
     *,
     key_provider: Optional[KeyProvider] = None,
 ) -> JobPayloadStore:
-    """Build the async job payload store from service environment variables.
+    """Build the async job payload store from validated settings.
 
     Durable retention is opt-in. Without a mode or key provider, payloads stay
     in memory only. ``OPENMED_SERVICE_JOBS_PAYLOAD_MODE=encrypted`` (or passing
@@ -496,6 +500,7 @@ def job_payload_store_from_env(
     caller-supplied key provider.
 
     Args:
+        settings: Loaded service settings.
         key_provider: Caller-owned key provider for encrypted retention.
 
     Returns:
@@ -503,14 +508,12 @@ def job_payload_store_from_env(
 
     Raises:
         ValueError: If encrypted retention is requested without a key
-            provider, or an environment value is invalid.
+            provider.
     """
-    mode = parse_jobs_payload_mode(os.getenv(SERVICE_JOBS_PAYLOAD_MODE_ENV_VAR))
+    mode = settings.value(SERVICE_JOBS_PAYLOAD_MODE_ENV_VAR)
     if mode is None:
         mode = PAYLOAD_MODE_MEMORY if key_provider is None else PAYLOAD_MODE_ENCRYPTED
-    retention = parse_jobs_payload_retention_seconds(
-        os.getenv(SERVICE_JOBS_PAYLOAD_RETENTION_ENV_VAR)
-    )
+    retention = settings.value(SERVICE_JOBS_PAYLOAD_RETENTION_ENV_VAR)
     if mode == PAYLOAD_MODE_MEMORY:
         return MemoryJobPayloadStore(max_retention_seconds=retention)
     if key_provider is None:
@@ -519,9 +522,31 @@ def job_payload_store_from_env(
             "key provider"
         )
     return EncryptedJobPayloadStore(
-        parse_jobs_payload_dir(os.getenv(SERVICE_JOBS_PAYLOAD_DIR_ENV_VAR)),
+        Path(settings.value(SERVICE_JOBS_PAYLOAD_DIR_ENV_VAR)).expanduser(),
         key_provider=key_provider,
         max_retention_seconds=retention,
+    )
+
+
+def job_payload_store_from_env(
+    *,
+    key_provider: Optional[KeyProvider] = None,
+) -> JobPayloadStore:
+    """Load service settings and build the async job payload store from them.
+
+    Args:
+        key_provider: Caller-owned key provider for encrypted retention.
+
+    Returns:
+        :func:`job_payload_store_from_settings` of ``ServiceSettings.load()``.
+
+    Raises:
+        ServiceSettingsError: If a service setting is invalid.
+        ValueError: If encrypted retention is requested without a key
+            provider.
+    """
+    return job_payload_store_from_settings(
+        ServiceSettings.load(), key_provider=key_provider
     )
 
 
@@ -563,13 +588,46 @@ def parse_job_admission_limits(
     )
 
 
-def job_admission_limits_from_env() -> JobAdmissionLimits:
-    """Return async job submission ceilings from the environment."""
-    return parse_job_admission_limits(
-        max_pending=os.getenv(SERVICE_JOBS_MAX_PENDING_ENV_VAR),
-        max_queued_bytes=os.getenv(SERVICE_JOBS_MAX_QUEUED_BYTES_ENV_VAR),
-        max_documents=os.getenv(SERVICE_JOBS_MAX_DOCUMENTS_ENV_VAR),
+def job_admission_limits_from_settings(
+    settings: ServiceSettings,
+) -> JobAdmissionLimits:
+    """Return async job submission ceilings from validated settings.
+
+    Args:
+        settings: Loaded service settings.
+
+    Returns:
+        Admission limits from ``OPENMED_SERVICE_JOBS_MAX_PENDING``,
+        ``OPENMED_SERVICE_JOBS_MAX_QUEUED_BYTES`` and
+        ``OPENMED_SERVICE_JOBS_MAX_DOCUMENTS``.
+    """
+    return JobAdmissionLimits(
+        max_pending_jobs=settings.value(SERVICE_JOBS_MAX_PENDING_ENV_VAR),
+        max_queued_text_bytes=settings.value(SERVICE_JOBS_MAX_QUEUED_BYTES_ENV_VAR),
+        max_documents_per_job=settings.value(SERVICE_JOBS_MAX_DOCUMENTS_ENV_VAR),
     )
+
+
+def job_admission_limits_from_env() -> JobAdmissionLimits:
+    """Load service settings and return the async job submission ceilings.
+
+    Raises:
+        ServiceSettingsError: If a service setting is invalid. The error
+            names the setting, never the value.
+    """
+    return job_admission_limits_from_settings(ServiceSettings.load())
+
+
+def jobs_store_path_from_settings(settings: ServiceSettings) -> Path:
+    """Return the async job metadata store path from validated settings.
+
+    Args:
+        settings: Loaded service settings.
+
+    Returns:
+        ``OPENMED_SERVICE_JOBS_STORE_PATH`` with ``~`` expanded.
+    """
+    return Path(settings.value(SERVICE_JOBS_STORE_ENV_VAR)).expanduser()
 
 
 def _copy_record(record: dict[str, Any]) -> dict[str, Any]:
@@ -630,19 +688,21 @@ class JobDigestPolicy:
         return cls(key=key)
 
     @classmethod
-    def from_env(
+    def from_settings(
         cls,
+        settings: ServiceSettings,
         *,
         key: Optional[ServiceDigestKey] = None,
-        environ: Optional[Mapping[str, str]] = None,
     ) -> "JobDigestPolicy":
-        """Build the policy from service environment settings.
+        """Build the policy from validated service settings.
 
         Args:
+            settings: Loaded service settings; their profile decides whether
+                a per-process key may emit digests.
             key: Already-resolved service digest key, such as the job
                 ownership key, so one deployment key serves every digest.
-                When omitted it is resolved from ``OPENMED_SERVICE_DIGEST_KEY``.
-            environ: Environment mapping; defaults to the process environment.
+                When omitted it comes from ``OPENMED_SERVICE_DIGEST_KEY`` (or
+                its ``*_FILE`` secret) and ``OPENMED_SERVICE_DIGEST_KEY_ID``.
 
         Returns:
             The configured digest policy.
@@ -650,15 +710,50 @@ class JobDigestPolicy:
         Raises:
             DigestKeyError: If a configured digest key is invalid.
         """
-        env = os.environ if environ is None else environ
-        profile = (env.get(PROFILE_ENV_VAR) or "prod").strip()
+        profile = (settings.profile or "prod").strip()
         if key is None:
+            configured = {
+                SERVICE_DIGEST_KEY_ENV_VAR: plain_value(
+                    settings.secret(SERVICE_DIGEST_KEY_ENV_VAR)
+                ),
+                SERVICE_DIGEST_KEY_ID_ENV_VAR: settings.value(
+                    SERVICE_DIGEST_KEY_ID_ENV_VAR
+                ),
+            }
             key = resolve_service_digest_key(
                 profile=profile,
                 required=False,
-                environ=env,
+                environ={
+                    name: value
+                    for name, value in configured.items()
+                    if value is not None
+                },
             )
         return cls.for_key(key, profile=profile)
+
+    @classmethod
+    def from_env(
+        cls,
+        *,
+        key: Optional[ServiceDigestKey] = None,
+        environ: Optional[Mapping[str, str]] = None,
+    ) -> "JobDigestPolicy":
+        """Load service settings and build the policy from them.
+
+        Args:
+            key: Already-resolved service digest key; see
+                :meth:`from_settings`.
+            environ: Settings mapping to load; defaults to the process
+                environment.
+
+        Returns:
+            :meth:`from_settings` of the loaded settings.
+
+        Raises:
+            ServiceSettingsError: If a service setting is invalid.
+            DigestKeyError: If a configured digest key is invalid.
+        """
+        return cls.from_settings(ServiceSettings.load(environ), key=key)
 
     @property
     def keyed(self) -> bool:
@@ -1335,6 +1430,54 @@ class DeidentifyJobQueue:
             self._ensure_ticker()
 
     @classmethod
+    def from_settings(
+        cls,
+        runtime: ServiceRuntime,
+        settings: ServiceSettings,
+        *,
+        key_provider: Optional[KeyProvider] = None,
+        digests: Optional[JobDigestPolicy] = None,
+    ) -> "DeidentifyJobQueue":
+        """Create a queue from validated service settings.
+
+        Args:
+            runtime: Service runtime used to run model requests.
+            settings: Loaded service settings.
+            key_provider: Optional caller-owned key provider that enables
+                encrypted payload retention, and with it restart-safe resume.
+            digests: Keyed digest policy shared with the rest of the service;
+                built from ``settings`` when omitted.
+
+        Returns:
+            A configured job queue.
+        """
+        store = LocalJobStore(
+            jobs_store_path_from_settings(settings),
+            ttl_seconds=settings.value(SERVICE_JOBS_TTL_ENV_VAR),
+        )
+        return cls(
+            runtime,
+            store=store,
+            max_workers=settings.value(SERVICE_JOBS_WORKERS_ENV_VAR),
+            payload_store=job_payload_store_from_settings(
+                settings, key_provider=key_provider
+            ),
+            digests=(
+                JobDigestPolicy.from_settings(settings) if digests is None else digests
+            ),
+            admission=JobAdmission(
+                job_admission_limits_from_settings(settings),
+                metrics=getattr(runtime, "metrics", None),
+            ),
+            retry_policy=jobs_retry_policy_from_settings(settings),
+            lease_seconds=settings.value(SERVICE_JOBS_LEASE_ENV_VAR),
+            # ``0`` turns the background reconcile pass off.
+            reconcile_interval_seconds=(
+                settings.value(SERVICE_JOBS_RECONCILE_ENV_VAR) or None
+            ),
+        )
+
+    @classmethod
     def from_env(
         cls,
         runtime: ServiceRuntime,
@@ -1342,39 +1485,25 @@ class DeidentifyJobQueue:
         key_provider: Optional[KeyProvider] = None,
         digests: Optional[JobDigestPolicy] = None,
     ) -> "DeidentifyJobQueue":
-        """Create a queue from service environment variables.
+        """Load service settings and create a queue from them.
 
         Args:
             runtime: Service runtime used to run model requests.
             key_provider: Optional caller-owned key provider that enables
                 encrypted payload retention, and with it restart-safe resume.
-            digests: Keyed digest policy shared with the rest of the service;
-                resolved from the environment when omitted.
+            digests: Keyed digest policy shared with the rest of the service.
 
         Returns:
-            A configured job queue.
+            :meth:`from_settings` of ``ServiceSettings.load()``.
+
+        Raises:
+            ServiceSettingsError: If a service setting is invalid.
         """
-        store = LocalJobStore(
-            parse_jobs_store_path(os.getenv(SERVICE_JOBS_STORE_ENV_VAR)),
-            ttl_seconds=parse_jobs_ttl_seconds(os.getenv(SERVICE_JOBS_TTL_ENV_VAR)),
-        )
-        return cls(
+        return cls.from_settings(
             runtime,
-            store=store,
-            max_workers=parse_jobs_workers(os.getenv(SERVICE_JOBS_WORKERS_ENV_VAR)),
-            payload_store=job_payload_store_from_env(key_provider=key_provider),
+            ServiceSettings.load(),
+            key_provider=key_provider,
             digests=digests,
-            admission=JobAdmission(
-                job_admission_limits_from_env(),
-                metrics=getattr(runtime, "metrics", None),
-            ),
-            retry_policy=parse_jobs_retry_policy(),
-            lease_seconds=parse_jobs_lease_seconds(
-                os.getenv(SERVICE_JOBS_LEASE_ENV_VAR)
-            ),
-            reconcile_interval_seconds=parse_jobs_reconcile_seconds(
-                os.getenv(SERVICE_JOBS_RECONCILE_ENV_VAR)
-            ),
         )
 
     # Submission -------------------------------------------------------

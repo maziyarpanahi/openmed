@@ -80,6 +80,55 @@ Keep this loopback bind for local use. Before exposing the service on a network,
 configure [authentication](serving/authentication.md), TLS at the ingress or
 reverse proxy, and an exact trusted-host allowlist.
 
+### Service settings
+
+The service loads every setting once, at startup, through
+`openmed.service.settings.ServiceSettings`. It reads the environment, an
+optional JSON settings file named by `OPENMED_SERVICE_SETTINGS_FILE` (the
+environment overrides it, and it must not hold secrets) and the mounted secret
+files named by `*_FILE` settings. Every setting is checked against the
+[environment variable reference](configuration/environment-variables.md):
+an unknown `OPENMED_SERVICE_*` name, a value outside its declared type or
+bounds, two settings that conflict, or an unusable secret file stops startup
+with `ServiceSettingsError`. The error lists setting names and reason codes,
+and suggests the closest declared name for a typo; it never repeats a value or
+a path.
+
+Run `openmed config service-check` to see the same findings without starting
+the service. It never opens configured files. In Python, load the settings
+once and pass them to the app:
+
+```python
+from openmed.service.app import create_app
+from openmed.service.settings import ServiceSettings
+
+settings = ServiceSettings.load()
+app = create_app(settings=settings)
+```
+
+Sections follow the module that owns each setting, so
+`OPENMED_SERVICE_BATCH_MAX_SIZE` is `settings.runtime.batch_max_size` and
+`OPENMED_SERVICE_AUTH_ENABLED` is `settings.auth.enabled`. The
+[environment variable reference](configuration/environment-variables.md#service-settings-sections)
+lists every section and its fields.
+`settings.to_safe_dict()` omits secrets and file paths and keeps only the
+origin of URL settings, so it is safe to log.
+
+The app builds its model runtime (batching, coalescing, throttling, admission,
+resilience, shutdown and stream bounds) from these settings when it starts, so
+changing the environment after `create_app()` has no effect on that app. Use
+`ServiceRuntime.from_settings(settings)` to build the same runtime yourself.
+Authentication, mutual TLS and the live API docs come from the same snapshot,
+and the loader refuses `OPENMED_SERVICE_AUTH_ENABLED=true` without an API-key,
+JWKS or mTLS source, and `OPENMED_SERVICE_MTLS_ENABLED=true` without a CA
+bundle. Tracing, the `/metrics` flag, access logs, request-body and connection
+bounds, async jobs, bulk data roots and the CORS and trusted-host allowlists
+come from it too, through builders such as
+`service_tracing_from_settings(settings)` and
+`request_limits_from_settings(settings)`; the reference launcher
+(`python -m openmed.service.logging`) validates every setting before it starts
+the server.
+
 ## Experimental multimodal preflight
 
 The single-asset `POST /experimental/multimodal/preflight` route is absent from
