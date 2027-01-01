@@ -71,6 +71,8 @@ _ID_SEMVER_RE = re.compile(r"/((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$"
 #: Member of a stored 4.x span's ``evidence`` object that held typed evidence
 #: references. In 5.0 the ``evidence`` field itself is that list.
 EVIDENCE_REFS_KEY = "refs"
+#: Legacy identifier for clients interpreting warning records from 4.3.
+FREE_FORM_EVIDENCE_WARNING_CODE = "span_evidence_free_form"
 #: ``OpenMedSpan.metadata`` member that holds how a detector found a span.
 DETECTION_METADATA_KEY: Final = "detection"
 #: 4.x ``evidence`` keys that described how a detector found a span. 5.0 keeps
@@ -969,6 +971,7 @@ __all__ = [
     "CURRENT_SCHEMA_VERSION",
     "DETECTION_EVIDENCE_KEYS",
     "DETECTION_METADATA_KEY",
+    "FREE_FORM_EVIDENCE_WARNING_CODE",
     "EVIDENCE_REFS_KEY",
     "PACKAGED_SCHEMA_ROOT",
     "PACKAGED_SCHEMA_SUFFIX",
