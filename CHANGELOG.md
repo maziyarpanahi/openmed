@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Support named, cited hardware cost scenarios in benchmark reports with a
+  profile digest and explicit historical-price and amortization assumptions
+  (#4933). Existing inline hardware models retain their report fingerprints.
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

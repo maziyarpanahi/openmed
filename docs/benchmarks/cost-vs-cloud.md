@@ -47,6 +47,22 @@ openmed benchmark cost \
   --output-dir reports/cost
 ```
 
+As an alternative to `--hardware`, select a dated bundled scenario with
+`--hardware-profile mac-mini-m4-2024-launch` or
+`--hardware-profile raspberry-pi-5-4gb-2023-launch`. A selected profile
+supplies the hardware costs even when the performance report has an embedded
+model; the two command-line options are mutually exclusive. The report
+includes the profile name, canonical digest, cited inputs, capture date and
+explicit assumptions. The digest is also bound into the input fingerprint.
+Existing inline hardware models keep their original report representation.
+
+Profiles are historical launch-price scenarios, not current quotes. Their
+power inputs are published maximum/peak references, not measured inference
+draw; active-hour lifetime is an amortization assumption. Electricity uses
+a dated US residential average. Re-verify the citations and substitute
+measured workload power, actual purchase cost and local electricity prices
+before using the report for a purchasing decision.
+
 The command writes `cost-vs-cloud.json` and `cost-vs-cloud.md` atomically. Every
 normalized semantic input contributes to the report's SHA-256 fingerprint;
 unknown fields and raw text do not. Local model paths are replaced by stable

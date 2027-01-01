@@ -20,6 +20,8 @@ from urllib.parse import urlparse
 COST_REPORT_SCHEMA_VERSION = 1
 CLOUD_PRICE_SCHEMA_VERSION = 1
 DEFAULT_CLOUD_PRICE_RESOURCE = "data/cloud_prices.json"
+_DEFAULT_HARDWARE_PROFILE_RESOURCE = "data/hardware_profiles.json"
+_HARDWARE_PROFILE_SCHEMA_VERSION = 1
 MILLION_CHARACTERS = 1_000_000
 _MAX_HARDWARE_COST_USD = 1_000_000_000.0
 _MAX_INPUT_BYTES = 4 * 1024 * 1024
@@ -221,10 +223,62 @@ class CostVsCloudReport:
         return output
 
 
+@dataclass(frozen=True)
+class _HardwareProfile:
+    name: str
+    digest: str
+    record_json: str
+
+    def record(self) -> dict[str, Any]:
+        return json.loads(self.record_json)
+
+
+@dataclass(frozen=True)
+class _ProfileCostReport(CostVsCloudReport):
+    profile: _HardwareProfile
+
+    def to_dict(self) -> dict[str, Any]:
+        payload = super().to_dict()
+        payload["hardware_profile"] = {
+            **self.profile.record(),
+            "digest": self.profile.digest,
+        }
+        return payload
+
+    def to_markdown(self) -> str:
+        record = self.profile.record()
+        lines = [
+            super().to_markdown(),
+            "## Hardware scenario",
+            "",
+            f"Profile: `{_markdown_cell(self.profile.name)}`",
+            f"Digest: `{self.profile.digest}`",
+            "",
+            _markdown_cell(record["assumptions"]),
+            "",
+        ]
+        for label, field in (
+            ("Historical purchase price", "source_url"),
+            ("Power reference", "power_source_url"),
+            ("Electricity reference", "electricity_source_url"),
+        ):
+            lines.append(f"- {label}: [source](<{_markdown_url(record[field])}>)")
+        lines.extend(
+            [
+                f"- Captured: {record['captured_at']}",
+                f"- Purchase price effective date: {record['source_effective_at']}",
+                "",
+            ]
+        )
+        return "\n".join(lines)
+
+
 def cost_vs_cloud_report(
     perf_report: Mapping[str, Any] | Any,
     cloud_prices: Mapping[str, Any],
-    hardware_cost_model: Mapping[str, Any],
+    hardware_cost_model: Mapping[str, Any] | None = None,
+    *,
+    hardware_profile: str | None = None,
 ) -> CostVsCloudReport:
     """Compare measured local throughput with cited paid cloud-price tiers.
 
@@ -236,6 +290,8 @@ def cost_vs_cloud_report(
             normalized paid tiers.
         hardware_cost_model: Purchase price, useful life, power draw, and
             electricity price used for the local amortization model.
+        hardware_profile: Name of a cited bundled scenario, instead of an
+            inline hardware cost model.
 
     Returns:
         Deterministic aggregate cost comparison.
@@ -247,7 +303,14 @@ def cost_vs_cloud_report(
 
     perf = _coerce_mapping(perf_report, "perf_report")
     prices = _coerce_mapping(cloud_prices, "cloud_prices")
-    hardware = _coerce_mapping(hardware_cost_model, "hardware_cost_model")
+    selected_profile = None
+    if hardware_profile is not None:
+        if hardware_cost_model is not None:
+            raise ValueError("choose either hardware_cost_model or hardware_profile")
+        selected_profile = _load_hardware_profile(hardware_profile)
+        hardware = selected_profile.record()
+    else:
+        hardware = _coerce_mapping(hardware_cost_model, "hardware_cost_model")
 
     docs_per_second = _positive_number(
         perf.get("docs_per_second"),
@@ -275,26 +338,11 @@ def cost_vs_cloud_report(
         "chars_per_second",
     )
 
-    purchase_price = _non_negative_number(
-        hardware.get("purchase_price_usd"),
-        "purchase_price_usd",
-        maximum=_MAX_HARDWARE_COST_USD,
-    )
-    useful_life_hours = _positive_number(
-        hardware.get("useful_life_hours"),
-        "useful_life_hours",
-        maximum=_MAX_USEFUL_LIFE_HOURS,
-    )
-    power_watts = _non_negative_number(
-        hardware.get("power_watts"),
-        "power_watts",
-        maximum=_MAX_POWER_WATTS,
-    )
-    electricity_rate = _non_negative_number(
-        hardware.get("electricity_usd_per_kwh"),
-        "electricity_usd_per_kwh",
-        maximum=_MAX_ELECTRICITY_USD_PER_KWH,
-    )
+    normalized_hardware = _validated_hardware_cost_model(hardware)
+    purchase_price = normalized_hardware["purchase_price_usd"]
+    useful_life_hours = normalized_hardware["useful_life_hours"]
+    power_watts = normalized_hardware["power_watts"]
+    electricity_rate = normalized_hardware["electricity_usd_per_kwh"]
     energy_cost_per_hour = _finite_derived(
         power_watts / 1000.0 * electricity_rate,
         "energy_cost_per_hour",
@@ -357,12 +405,6 @@ def cost_vs_cloud_report(
 
     model_name = _model_identifier(perf.get("model_name"))
     device = _safe_identifier(perf.get("device"), "device", default="unknown")
-    normalized_hardware = {
-        "electricity_usd_per_kwh": electricity_rate,
-        "power_watts": power_watts,
-        "purchase_price_usd": purchase_price,
-        "useful_life_hours": useful_life_hours,
-    }
     fingerprint_payload = {
         "chars_per_document": chars_per_document,
         "cloud_prices": {
@@ -375,6 +417,11 @@ def cost_vs_cloud_report(
         "hardware_cost_model": normalized_hardware,
         "model_name": model_name,
     }
+    if selected_profile is not None:
+        fingerprint_payload["hardware_profile"] = {
+            "name": selected_profile.name,
+            "digest": selected_profile.digest,
+        }
     fingerprint = (
         "sha256:"
         + hashlib.sha256(
@@ -388,7 +435,7 @@ def cost_vs_cloud_report(
         ).hexdigest()
     )
 
-    return CostVsCloudReport(
+    report = CostVsCloudReport(
         model_name=model_name,
         device=device,
         docs_per_second=docs_per_second,
@@ -403,6 +450,10 @@ def cost_vs_cloud_report(
         comparisons=tuple(comparisons),
         input_fingerprint=fingerprint,
     )
+
+    if selected_profile is None:
+        return report
+    return _ProfileCostReport(**vars(report), profile=selected_profile)
 
 
 def load_cloud_prices(path: str | Path | None = None) -> dict[str, Any]:
@@ -434,6 +485,137 @@ def load_cost_input(path: str | Path, *, name: str) -> dict[str, Any]:
         name=name,
     )
     return _decode_json_object(encoded, name)
+
+
+def _validated_hardware_cost_model(hardware: Mapping[str, Any]) -> dict[str, float]:
+    purchase_price = _non_negative_number(
+        hardware.get("purchase_price_usd"),
+        "purchase_price_usd",
+        maximum=_MAX_HARDWARE_COST_USD,
+    )
+    useful_life_hours = _positive_number(
+        hardware.get("useful_life_hours"),
+        "useful_life_hours",
+        maximum=_MAX_USEFUL_LIFE_HOURS,
+    )
+    power_watts = _non_negative_number(
+        hardware.get("power_watts"),
+        "power_watts",
+        maximum=_MAX_POWER_WATTS,
+    )
+    electricity_rate = _non_negative_number(
+        hardware.get("electricity_usd_per_kwh"),
+        "electricity_usd_per_kwh",
+        maximum=_MAX_ELECTRICITY_USD_PER_KWH,
+    )
+    return {
+        "electricity_usd_per_kwh": electricity_rate,
+        "power_watts": power_watts,
+        "purchase_price_usd": purchase_price,
+        "useful_life_hours": useful_life_hours,
+    }
+
+
+def _profile_name(value: Any) -> str:
+    name = _required_text(value, "hardware profile name")
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name):
+        raise ValueError("hardware profile name must be a lower-case slug")
+    return name
+
+
+def _validated_hardware_profiles(
+    table: Mapping[str, Any],
+) -> dict[str, _HardwareProfile]:
+    if (
+        set(table) != {"schema_version", "currency", "profiles"}
+        or type(table["schema_version"]) is not int
+        or table["schema_version"] != _HARDWARE_PROFILE_SCHEMA_VERSION
+        or table["currency"] != "USD"
+    ):
+        raise ValueError("hardware profile registry has an invalid schema")
+    rows = table["profiles"]
+    if not isinstance(rows, list) or not rows or len(rows) > _MAX_PRICE_ROWS:
+        raise ValueError(
+            "hardware profile registry requires a bounded list of profiles"
+        )
+    profiles = {}
+    fields = {
+        "name",
+        "purchase_price_usd",
+        "useful_life_hours",
+        "power_watts",
+        "electricity_usd_per_kwh",
+        "source_url",
+        "source_effective_at",
+        "power_source_url",
+        "electricity_source_url",
+        "captured_at",
+        "assumptions",
+        "verify",
+    }
+    for row in rows:
+        if not isinstance(row, Mapping) or row.keys() != fields:
+            raise ValueError("hardware profile has an invalid schema")
+        if row["verify"] is not True:
+            raise ValueError("hardware profile must set verify to true")
+        name = _profile_name(row["name"])
+        if name in profiles:
+            raise ValueError("hardware profile registry contains duplicate names")
+        captured = _iso_date(row["captured_at"], "hardware profile captured_at")
+        effective = _iso_date(
+            row["source_effective_at"], "hardware profile source_effective_at"
+        )
+        if effective > captured:
+            raise ValueError("hardware profile effective date follows capture date")
+        record = {
+            **_validated_hardware_cost_model(row),
+            "name": name,
+            "captured_at": captured,
+            "source_effective_at": effective,
+            "assumptions": _required_text(
+                row["assumptions"], "hardware profile assumptions"
+            ),
+            "verify": True,
+        }
+        for field in ("source_url", "power_source_url", "electricity_source_url"):
+            record[field] = _source_url(row[field], f"hardware profile {field}")
+        canonical = json.dumps(
+            {
+                "schema_version": _HARDWARE_PROFILE_SCHEMA_VERSION,
+                "currency": "USD",
+                "profile": record,
+            },
+            allow_nan=False,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        digest = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        profiles[name] = _HardwareProfile(
+            name=name,
+            digest=digest,
+            record_json=json.dumps(
+                record, allow_nan=False, ensure_ascii=False, sort_keys=True
+            ),
+        )
+    return profiles
+
+
+def _load_hardware_profile(name: str) -> _HardwareProfile:
+    name = _profile_name(name)
+    resource = resources.files("openmed.eval").joinpath(
+        _DEFAULT_HARDWARE_PROFILE_RESOURCE
+    )
+    with resource.open("rb") as handle:
+        encoded = handle.read(_MAX_PRICE_BYTES + 1)
+    if len(encoded) > _MAX_PRICE_BYTES:
+        raise ValueError("hardware profile registry exceeds the size limit")
+    profiles = _validated_hardware_profiles(
+        _decode_json_object(encoded, "hardware profile registry")
+    )
+    if name not in profiles:
+        raise ValueError("unknown hardware profile name")
+    return profiles[name]
 
 
 def _validated_price_rows(prices: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
