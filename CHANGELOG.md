@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add six generative abstention codes to `openmed.multimodal.abstention`:
+  `insufficient_evidence`, `unsupported_claim`, `schema_incomplete`,
+  `schema_violation`, `context_exceeded` and `provider_unqualified`. They
+  serialize as schema version 3, are valid only at `inference` and
+  `post_process`, and are listed in `GENERATIVE_ABSTENTION_REASONS`.
+  `AbstentionRecord.from_json()` and `from_dict()` take `max_schema_version`, so
+  a reader pinned to version 2 refuses version 3 records and codes with a fixed
+  error instead of relabelling them. OpenMedKit adds the matching
+  `MultimodalAbstentionRecord`, and both runtimes replay the shared vectors in
+  `tests/fixtures/multimodal/abstention_v3.json` (#5026).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin

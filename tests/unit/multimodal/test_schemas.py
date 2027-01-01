@@ -64,11 +64,11 @@ _SCHEMA_ID_PREFIX = "https://openmed.ai/schemas/multimodal/"
 _RENDERED_SCHEMA_DIGESTS = {
     "asset_manifest": "831088a1853e6113340d7112694252dc89994e501bd9d142ca64a49d06787f7b",
     "asset_batch": "ada986a0281a6b56e41b0d9eda1a91f677fc97de489ef08879d9408ed86ca605",
-    "abstention_record": "359f03f98bd66188afb0516294a424e4b4434945ab045fd6b6eeed944591566d",
-    "processing_summary": "7899719cafce0521c0c29c05a9e49627e538cd9c1c55f67732b93be276749168",
+    "abstention_record": "539c7c9638154ff0009e68b4ca20cd353cdf51ede8bf78f5b21c29eec3fc1a11",
+    "processing_summary": "8cbca3fdb0fbc7370131843aef91319db93dc85fefe95c127576f0e7db881b13",
     "provider_result": "aa0189b46e498b6b4c1ff67bd481ecd696e24b5651428c6b0f68da347db6e6fd",
 }
-_CATALOG_DIGEST = "74d2f2e3eb76ed87c521eeecc6f11597548c15ea2908418cfd8f6f7b6fae0d9e"
+_CATALOG_DIGEST = "22001e9e158b5846ac1ff6c4679a3c3ea4eaaddcb97c5b7d287a5550b33ac087"
 
 
 def _validator(name: str) -> Draft202012Validator:
@@ -638,7 +638,7 @@ def test_abstention_schema_matches_the_python_contract() -> None:
     assert set(record["required"]) == {"schema_version", "stage", "reason"}
     assert set(record["properties"]) == {"schema_version", "stage", "reason"}
     assert record["properties"]["schema_version"] == {
-        "enum": [ABSTENTION_SCHEMA_VERSION, 2]
+        "enum": [ABSTENTION_SCHEMA_VERSION, 2, 3]
     }
     assert record["properties"]["stage"]["enum"] == [
         stage.value for stage in AbstentionStage

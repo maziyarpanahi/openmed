@@ -17,7 +17,9 @@ from typing import Any, Final
 from openmed.core.errors import LegacyRootedError
 
 __all__ = [
+    "ABSTENTION_LATEST_SCHEMA_VERSION",
     "ABSTENTION_SCHEMA_VERSION",
+    "GENERATIVE_ABSTENTION_REASONS",
     "AbstentionReason",
     "AbstentionRecord",
     "AbstentionStage",
@@ -26,6 +28,12 @@ __all__ = [
 
 
 ABSTENTION_SCHEMA_VERSION: Final = 1
+"""Wire version of the legacy media, quality and provider codes."""
+
+ABSTENTION_LATEST_SCHEMA_VERSION: Final = 3
+"""Newest wire version this module reads and writes."""
+
+_NEWER_THAN_READER: Final = "schema_version is newer than reader supports"
 
 
 class AbstentionValidationError(ValueError, LegacyRootedError):
@@ -58,10 +66,18 @@ class AbstentionReason(str, Enum):
     LANGUAGE_UNSUPPORTED = "language_unsupported"
     LANGUAGE_UNCERTAIN = "language_uncertain"
     POLICY_REFUSED = "policy_refused"
+    INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+    UNSUPPORTED_CLAIM = "unsupported_claim"
+    SCHEMA_INCOMPLETE = "schema_incomplete"
+    SCHEMA_VIOLATION = "schema_violation"
+    CONTEXT_EXCEEDED = "context_exceeded"
+    PROVIDER_UNQUALIFIED = "provider_unqualified"
 
     @property
     def schema_version(self) -> int:
         """Return the wire version required by this controlled code."""
+        if self in GENERATIVE_ABSTENTION_REASONS:
+            return 3
         return 2 if self in _V2_REASONS else ABSTENTION_SCHEMA_VERSION
 
 
@@ -75,6 +91,26 @@ _V2_REASONS: Final = frozenset(
         AbstentionReason.POLICY_REFUSED,
     }
 )
+
+GENERATIVE_ABSTENTION_REASONS: Final = frozenset(
+    {
+        AbstentionReason.INSUFFICIENT_EVIDENCE,
+        AbstentionReason.UNSUPPORTED_CLAIM,
+        AbstentionReason.SCHEMA_INCOMPLETE,
+        AbstentionReason.SCHEMA_VIOLATION,
+        AbstentionReason.CONTEXT_EXCEEDED,
+        AbstentionReason.PROVIDER_UNQUALIFIED,
+    }
+)
+"""Schema-version-3 codes for generated output, valid at inference and post-process.
+
+``insufficient_evidence``: no generated claim is bound to source evidence.
+``unsupported_claim``: a generated claim cites nothing or cites outside the source.
+``schema_incomplete``: generation stopped inside a constrained structure.
+``schema_violation``: generated output failed strict schema validation.
+``context_exceeded``: the input does not fit the model's context window.
+``provider_unqualified``: no matching qualification evidence covers the provider.
+"""
 
 
 _ALLOWED_REASONS: Final = {
@@ -112,6 +148,7 @@ _ALLOWED_REASONS: Final = {
             AbstentionReason.TEMPORAL_INSTABILITY,
             AbstentionReason.PROVIDER_UNAVAILABLE,
         }
+        | GENERATIVE_ABSTENTION_REASONS
     ),
     AbstentionStage.POST_PROCESS: frozenset(
         {
@@ -126,6 +163,7 @@ _ALLOWED_REASONS: Final = {
             AbstentionReason.SPEAKER_UNCERTAINTY,
             AbstentionReason.TEMPORAL_INSTABILITY,
         }
+        | GENERATIVE_ABSTENTION_REASONS
     ),
 }
 
@@ -146,6 +184,16 @@ def _reason(value: object) -> AbstentionReason:
         raise AbstentionValidationError("reason is unsupported") from None
 
 
+def _reader_version(value: object) -> int:
+    if (
+        type(value) is not int
+        or value < ABSTENTION_SCHEMA_VERSION
+        or value > ABSTENTION_LATEST_SCHEMA_VERSION
+    ):
+        raise AbstentionValidationError("max_schema_version is unsupported")
+    return value
+
+
 def _strict_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     fields = dict(pairs)
     if len(fields) != len(pairs):
@@ -160,9 +208,10 @@ class AbstentionRecord:
     Args:
         stage: Pipeline stage at which processing stopped.
         reason: Stable reason code valid for that stage.
-        schema_version: Omit to select version 1 for legacy codes or version 2
-            for consent, capture, language and policy codes. An explicit version
-            must match the code's required version.
+        schema_version: Omit to select version 1 for legacy codes, version 2
+            for consent, capture, language and policy codes, or version 3 for
+            the generative codes in ``GENERATIVE_ABSTENTION_REASONS``. An
+            explicit version must match the code's required version.
     """
 
     stage: AbstentionStage
@@ -198,9 +247,32 @@ class AbstentionRecord:
         return json.dumps(self.to_dict(), ensure_ascii=True, separators=(",", ":"))
 
     @classmethod
-    def from_dict(cls, payload: Mapping[str, Any]) -> "AbstentionRecord":
-        """Parse a strict mapping without reflecting submitted values."""
+    def from_dict(
+        cls,
+        payload: Mapping[str, Any],
+        *,
+        max_schema_version: int = ABSTENTION_LATEST_SCHEMA_VERSION,
+    ) -> "AbstentionRecord":
+        """Parse a strict mapping without reflecting submitted values.
 
+        Args:
+            payload: Mapping with exactly ``schema_version``, ``stage`` and
+                ``reason``.
+            max_schema_version: Newest wire version the caller understands.
+                A reader pinned to an older version refuses newer records, and
+                codes introduced by a newer version, with the fixed error
+                ``schema_version is newer than reader supports`` rather than
+                relabelling them.
+
+        Returns:
+            The validated record.
+
+        Raises:
+            AbstentionValidationError: If the payload fails validation. The
+                message names the failed part of the contract only.
+        """
+
+        reader = _reader_version(max_schema_version)
         if not isinstance(payload, Mapping):
             raise AbstentionValidationError("payload must be an object")
         try:
@@ -209,22 +281,44 @@ class AbstentionRecord:
             raise AbstentionValidationError("payload could not be read") from None
         if frozenset(fields) != _REQUIRED_FIELDS:
             raise AbstentionValidationError("payload fields are invalid")
-        if type(fields["schema_version"]) is not int:
+        version = fields["schema_version"]
+        if type(version) is not int:
             raise AbstentionValidationError("schema_version is unsupported")
-        return cls(
-            schema_version=fields["schema_version"],
-            stage=fields["stage"],
-            reason=fields["reason"],
-        )
+        if version > reader:
+            raise AbstentionValidationError(_NEWER_THAN_READER)
+        stage = _stage(fields["stage"])
+        reason = _reason(fields["reason"])
+        if reason.schema_version > reader:
+            raise AbstentionValidationError(_NEWER_THAN_READER)
+        return cls(schema_version=version, stage=stage, reason=reason)
 
     @classmethod
-    def from_json(cls, payload: str | bytes | bytearray) -> "AbstentionRecord":
-        """Parse strict JSON without including rejected content in errors."""
+    def from_json(
+        cls,
+        payload: str | bytes | bytearray,
+        *,
+        max_schema_version: int = ABSTENTION_LATEST_SCHEMA_VERSION,
+    ) -> "AbstentionRecord":
+        """Parse strict JSON without including rejected content in errors.
 
+        Args:
+            payload: Compact or pretty JSON object text.
+            max_schema_version: Newest wire version the caller understands;
+                see :meth:`from_dict`.
+
+        Returns:
+            The validated record.
+
+        Raises:
+            AbstentionValidationError: If the payload is not strict JSON or
+                fails record validation.
+        """
+
+        reader = _reader_version(max_schema_version)
         try:
             parsed = json.loads(payload, object_pairs_hook=_strict_object)
         except AbstentionValidationError:
             raise
         except Exception:
             raise AbstentionValidationError("payload is not valid JSON") from None
-        return cls.from_dict(parsed)
+        return cls.from_dict(parsed, max_schema_version=reader)

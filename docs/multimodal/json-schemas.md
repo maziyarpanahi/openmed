@@ -53,8 +53,11 @@ assert set(catalog) == {
 | `processing_summary` | `https://openmed.ai/schemas/multimodal/processing-summary-v1.schema.json` | `ProcessingSummary` |
 | `provider_result` | `https://openmed.ai/schemas/multimodal/provider-result-v1.schema.json` | `ProviderResultEnvelope` |
 
-The abstention and provider documents validate both supported wire versions.
-Version 2 is required for the consent, capture, language and policy reasons.
+The abstention document validates abstention wire versions 1 to 3 and the
+provider document validates both provider-result versions. Version 2 is required
+for the consent, capture, language and policy reasons, and abstention version 3
+for the generative reasons, which are valid only at `inference` and
+`post_process`.
 Provider guard metadata validates the release decision and digest fields
 together with the outcome.
 

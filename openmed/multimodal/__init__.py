@@ -30,7 +30,9 @@ from . import documents_markdown as _documents_markdown
 from . import documents_text as _documents_text
 from . import pptx as _pptx
 from .abstention import (
+    ABSTENTION_LATEST_SCHEMA_VERSION,
     ABSTENTION_SCHEMA_VERSION,
+    GENERATIVE_ABSTENTION_REASONS,
     AbstentionReason,
     AbstentionRecord,
     AbstentionStage,
@@ -480,7 +482,9 @@ __all__ = [
     "SessionResult",
     "SessionState",
     "SpeechExecutionProvider",
+    "ABSTENTION_LATEST_SCHEMA_VERSION",
     "ABSTENTION_SCHEMA_VERSION",
+    "GENERATIVE_ABSTENTION_REASONS",
     "AbstentionReason",
     "AbstentionRecord",
     "AbstentionStage",

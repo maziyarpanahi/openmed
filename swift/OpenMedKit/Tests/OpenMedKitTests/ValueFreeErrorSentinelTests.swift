@@ -697,6 +697,7 @@ final class ValueFreeErrorSentinelTests: XCTestCase {
         try addRawCases(DeviceCapabilityError.self)
         try addRawCases(DocumentIntakeReason.self)
         try addRawCases(DocumentRedactionExportError.self)
+        try addRawCases(MultimodalAbstentionRecordError.self)
         try addRawCases(MultimodalContractRefusal.self)
         try addRawCases(MultimodalReviewError.self)
         try addRawCases(OpenMedClinicalContextError.self)
