@@ -587,6 +587,16 @@
     },
     {
       "classification": "operational",
+      "function": "EgressCheckedUpstream.__call__",
+      "module": "openmed.service.privacy_proxy.upstreams"
+    },
+    {
+      "classification": "operational",
+      "function": "EgressCheckedUpstream._send",
+      "module": "openmed.service.privacy_proxy.upstreams"
+    },
+    {
+      "classification": "operational",
       "function": "ResponseHeadersMiddleware.__call__.send_with_headers",
       "module": "openmed.service.response_headers"
     },

@@ -17,7 +17,7 @@ from typing import Final, Optional
 
 from openmed.guard.operational_limits import OperationalLimits
 
-from ..auth import ServiceAuthConfig, parse_service_auth_config
+from ..auth import DEFAULT_ROUTE_SCOPES, ServiceAuthConfig, parse_service_auth_config
 from ..limits import DEFAULT_MAX_TEXT_LENGTH
 from ..request_limits import _request_limits_from_env
 from ..security_headers import parse_trusted_hosts
@@ -39,11 +39,17 @@ _MAX_MESSAGES_CEILING: Final = 100_000
 _MAX_TEXT_CHARS_CEILING: Final = 64 * 1024 * 1024
 _MAX_STREAM_SECONDS_CEILING: Final = 86_400.0
 
-# Completion routes redact, call the transport and restore, which matches the
+# Proxy routes redact, call the transport and restore, which matches the
 # REST privacy-gateway route, so they share its scope.
 PRIVACY_PROXY_ROUTE_SCOPES: Final[Mapping[tuple[str, str], tuple[str, ...]]] = {
     ("POST", "/v1/chat/completions"): ("pii:write",),
     ("POST", "/chat/completions"): ("pii:write",),
+    ("POST", "/v1/responses"): ("pii:write",),
+    ("POST", "/responses"): ("pii:write",),
+    ("POST", "/v1/embeddings"): ("pii:write",),
+    ("POST", "/embeddings"): ("pii:write",),
+    ("POST", "/v1/decisions"): DEFAULT_ROUTE_SCOPES[("POST", "/v1/decisions")],
+    ("POST", "/decisions"): DEFAULT_ROUTE_SCOPES[("POST", "/v1/decisions")],
 }
 
 
@@ -156,7 +162,7 @@ def resolve_auth_config(
             unless ``OPENMED_SERVICE_AUTH_ENABLED`` is set.
 
     Returns:
-        Settings whose route scopes declare both completion routes, so they
+        Settings whose route scopes declare every proxy route, so they
         require credentials even when deny-by-default is turned off. Scopes
         already present in ``config`` are kept.
     """
