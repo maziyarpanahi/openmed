@@ -482,8 +482,17 @@ def test_rest_service_keeps_legacy_handling_for_rerooted_errors(
     }
 
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        with pytest.raises(rooted.SampleRuntimeError):
-            client.get(routes[(_ROOTED_MODULE, "SampleRuntimeError")])
+        # A server that propagates exceptions must still see only the safe
+        # response for both hierarchies. Re-raising leaks the traceback.
+        for module in (legacy, rooted):
+            for name in ("SampleRuntimeError", "SampleKeyError"):
+                response = client.get(routes[(module.__name__, name)])
+                assert response.status_code == 500
+                error = response.json()["error"]
+                assert error["code"] == "internal_error"
+                assert error["message"] == "Internal server error"
+                assert error["details"] is None
+                assert "synthetic_reason" not in response.text
 
 
 def test_rest_service_still_maps_taxonomy_errors(service_env) -> None:
