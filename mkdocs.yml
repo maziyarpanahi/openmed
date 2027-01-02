@@ -657,6 +657,7 @@ nav:
       - Privacy Evidence Replay: security/evidence-replay.md
       - SMS Short-Text De-identification: sms-short-text-deid.md
       - PII Anonymization: anonymization.md
+      - Identifier Checksum Validators: reference/identifier-validators.md
       - Dataset Upload Privacy Guard: guides/dataset-upload-guard.md
       - CHW Form Export De-identification: chw-form-deid.md
       - Indic Name Matching: indic-name-matching.md

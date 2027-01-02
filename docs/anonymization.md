@@ -670,6 +670,9 @@ so every surrogate ID passes the same validator that detection uses:
 | any     | NPI (Luhn over 80840) | OpenMed `NPIProvider`                                 |
 | any     | Generic MRN         | OpenMed `MedicalRecordNumberProvider`                  |
 
+[Identifier checksum validators](reference/identifier-validators.md) lists the
+validators that Swift, Kotlin and TypeScript share with Python.
+
 ### Extending
 
 ```python
