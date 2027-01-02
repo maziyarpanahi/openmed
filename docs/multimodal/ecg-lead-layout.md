@@ -34,6 +34,16 @@ The default digital profile expects all twelve standard leads in canonical order
 
 `LeadLayout.three_by_four()` declares the common row-major arrangement `I/aVR/V1/V4`, `II/aVL/V2/V5`, `III/aVF/V3/V6`. Each column has its own timing group: the three leads within a column must align, while separate columns may show different source windows. A custom `LeadLayout` declares other arrangements, timing groups or simultaneous display windows. Do not infer an expected layout from the observations being checked.
 
+Three display presets are built in:
+
+| Preset | Grid | Slots | Timing groups |
+| --- | --- | --- | --- |
+| `LeadLayout.three_by_four()` | 3 rows × 4 columns: `I/aVR/V1/V4`, `II/aVL/V2/V5`, `III/aVF/V3/V6` | 12 primary | one per column (0–3) |
+| `LeadLayout.six_by_two()` | 6 rows × 2 columns: `I, II, III, aVR, aVL, aVF` in column 0 and `V1`–`V6` in column 1, top to bottom | 12 primary | one per column (0–1) |
+| `LeadLayout.three_by_four_with_rhythm(lead="II")` | the 3×4 grid plus a full-width rhythm strip at row 3, column 0 | 12 primary and 1 `SlotRole.RHYTHM` | 0–3 for the grid, 4 for the strip |
+
+The rhythm-strip preset repeats one standard lead, lead II by default, as a declared `SlotRole.RHYTHM` slot, so it is not reported as a duplicate primary lead. Any other canonical lead name can be passed as `lead`; a name outside the standard twelve raises the value-free `LeadLayoutError`.
+
 Custom slots use zero-based rows and columns. Primary slots must cover the declared expected set exactly once. An intentionally repeated rhythm strip needs `SlotRole.RHYTHM` and its own declared slot; it is not counted as an accidental duplicate primary lead. Place it in a separate timing group if it shows a different window.
 
 ## Review findings

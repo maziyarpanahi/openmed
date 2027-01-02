@@ -178,6 +178,73 @@ def test_explicit_rhythm_strip_is_not_an_accidental_duplicate():
     assert not report.requires_review
 
 
+def test_six_by_two_declares_limb_and_precordial_columns():
+    layout = LeadLayout.six_by_two()
+    assert (layout.rows, layout.columns) == (6, 2)
+    assert len(layout.slots) == 12
+    assert all(slot.role is SlotRole.PRIMARY for slot in layout.slots)
+    assert {slot.timing_group for slot in layout.slots} == {0, 1}
+    by_column = {
+        column: tuple(
+            slot.lead
+            for slot in sorted(layout.slots, key=lambda s: s.row)
+            if slot.column == column
+        )
+        for column in (0, 1)
+    }
+    assert by_column == {
+        0: ("I", "II", "III", "aVR", "aVL", "aVF"),
+        1: ("V1", "V2", "V3", "V4", "V5", "V6"),
+    }
+    assert all(slot.timing_group == slot.column for slot in layout.slots)
+    assert not assess(observations(layout), layout).requires_review
+
+
+def test_three_by_four_with_rhythm_adds_one_rhythm_strip():
+    layout = LeadLayout.three_by_four_with_rhythm()
+    assert (layout.rows, layout.columns) == (4, 4)
+    assert len(layout.slots) == 13
+    rhythm = [slot for slot in layout.slots if slot.role is SlotRole.RHYTHM]
+    assert rhythm == [
+        LeadSlot(lead="II", row=3, column=0, timing_group=4, role=SlotRole.RHYTHM)
+    ]
+    primary = [slot for slot in layout.slots if slot.role is SlotRole.PRIMARY]
+    assert primary == list(LeadLayout.three_by_four().slots)
+    report = assess(observations(layout), layout)
+    assert not report.requires_review
+    assert LeadFindingCode.DUPLICATE_LEAD not in codes(report)
+
+
+def test_rhythm_strip_lead_can_be_chosen():
+    layout = LeadLayout.three_by_four_with_rhythm(lead="V1")
+    (rhythm,) = (slot for slot in layout.slots if slot.role is SlotRole.RHYTHM)
+    assert (rhythm.lead, rhythm.row, rhythm.column) == ("V1", 3, 0)
+    assert not assess(observations(layout), layout).requires_review
+
+
+@pytest.mark.parametrize(
+    "layout",
+    [LeadLayout.six_by_two(), LeadLayout.three_by_four_with_rhythm()],
+    ids=["six_by_two", "three_by_four_with_rhythm"],
+)
+def test_presets_find_a_swapped_pair_of_leads(layout):
+    items = list(observations(layout))
+    first = next(i for i, o in enumerate(items) if o.label == "I")
+    second = next(i for i, o in enumerate(items) if o.label == "V6")
+    items[first] = replace(items[first], label="V6")
+    items[second] = replace(items[second], label="I")
+    report = assess(items, layout)
+    assert codes(report) == {LeadFindingCode.WRONG_LEAD}
+    assert len(report.findings) == 2
+
+
+@pytest.mark.parametrize("lead", ["synthetic-private-label", "ii", "", None, 2])
+def test_unknown_rhythm_lead_fails_without_echoing_it(lead):
+    with pytest.raises(LeadLayoutError, match="^invalid ECG lead layout$") as error:
+        LeadLayout.three_by_four_with_rhythm(lead=lead)
+    assert "synthetic-private-label" not in str(error.value)
+
+
 def test_expected_single_lead_does_not_require_all_twelve():
     layout = LeadLayout.digital(("II",))
     assert not assess(observations(layout), layout).requires_review
