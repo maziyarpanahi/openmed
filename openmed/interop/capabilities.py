@@ -520,6 +520,15 @@ INTEGRATION_CAPABILITIES: Final[tuple[IntegrationCapability, ...]] = (
         description="Parquet, ORC, and Arrow column redaction with safe manifests.",
     ),
     _capability(
+        "comprehend_medical",
+        "Amazon Comprehend Medical responses",
+        "openmed.interop.comprehend_medical",
+        extra=None,
+        documentation=("docs/interop/comprehend-medical.md",),
+        tests=("tests/unit/interop/test_comprehend_medical_adapter.py",),
+        description="Two-way conversion of stored response JSON without a cloud SDK.",
+    ),
+    _capability(
         "dagster",
         "Dagster",
         "openmed.integrations.dagster_assets",

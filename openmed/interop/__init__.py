@@ -66,6 +66,12 @@ _ADAPTERS: Final[dict[str, AdapterSpec]] = {
         extra="core",
         description="CDA/C-CDA XML de-identification adapter",
     ),
+    "comprehend_medical": AdapterSpec(
+        name="comprehend_medical",
+        module="openmed.interop.comprehend_medical",
+        extra="",
+        description="Stored Amazon Comprehend Medical response adapter",
+    ),
     "hl7v2": AdapterSpec(
         name="hl7v2",
         module="openmed.interop.hl7v2",

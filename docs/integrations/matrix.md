@@ -40,6 +40,7 @@ constraints, and PHI-free descriptions.
 | `beam` | Apache Beam | `apache-beam>=2.73,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_beam_transform.py` | [Feature Map](../feature-map.md) |
 | `cda` | CDA/C-CDA | core | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_cda.py` | [FHIR Interop Helpers](../fhir-interop.md) |
 | `columnar` | Columnar redaction | `pyarrow>=16` | `local-only` | `offline-unit` (1 test file) | `tests/unit/integrations/test_columnar_redactor.py` | [Columnar Redactor](columnar-redactor.md) |
+| `comprehend_medical` | Amazon Comprehend Medical responses | core | `local-only` | `offline-unit` (1 test file) | `tests/unit/interop/test_comprehend_medical_adapter.py` | [Comprehend Medical Responses](../interop/comprehend-medical.md) |
 | `dagster` | Dagster | `dagster>=1.8,<2` | `local-only` | `offline-unit` (1 test file) | `tests/unit/integrations/test_dagster_assets.py` | [Feature Map](../feature-map.md) |
 | `dask` | Dask DataFrame | `dask[dataframe]>=2024.8` | `local-only` | `offline-unit` (1 test file) | `tests/unit/integrations/test_dask_accessor.py` | [Dask DataFrame De-identification](dask.md) |
 | `dataflow` | Apache Beam Dataflow | `apache-beam>=2.73,<3` | `local-only` | `offline-unit` (1 test file) | `tests/unit/integrations/test_dataflow_processor.py` | [Feature Map](../feature-map.md) |
