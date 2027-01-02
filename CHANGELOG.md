@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Validate LOINC Mod 10 check digits in `LoincLoader`: rows with a wrong check digit are counted in `invalid_check_digit_count`, and `strict_check_digits=True` raises `LoincLoaderError` (#4660).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
