@@ -712,6 +712,7 @@ classification:
     - security/evidence-replay.md
     - sms-short-text-deid.md
     - anonymization.md
+    - reference/identifier-validators.md
     - guides/dataset-upload-guard.md
     - chw-form-deid.md
     - indic-name-matching.md
