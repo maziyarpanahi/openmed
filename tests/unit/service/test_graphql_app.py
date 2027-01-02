@@ -426,6 +426,22 @@ def test_strawberry_span_type_and_generated_module_match_the_schema() -> None:
     assert check() == []
 
 
+def test_span_type_is_visible_to_the_static_sdk_compatibility_check() -> None:
+    from pathlib import PurePosixPath
+
+    from openmed.service.graphql_span_fields import CANONICAL_SPAN_FIELDS
+    from scripts.release.api_surface_diff import extract_surface_from_sources
+
+    path = PurePosixPath("openmed/service/graphql_schema.py")
+    source = (Path(__file__).resolve().parents[3] / path).read_text(encoding="utf-8")
+    surface = extract_surface_from_sources({path: source})
+    prefix = "openmed.service.graphql_schema.OpenMedSpanType"
+    assert surface[prefix].kind == "class"
+    for name in ["label", "text", *(name for name, _ in CANONICAL_SPAN_FIELDS)]:
+        assert surface[f"{prefix}.{name}"].kind == "attribute"
+    assert f"{prefix}.from_mapping" in surface
+
+
 def test_span_codegen_check_command_passes_on_committed_files() -> None:
     import subprocess
     import sys
@@ -719,7 +735,16 @@ def test_capabilities_query_returns_the_python_descriptor_digest(
     projected = _graphql_descriptor(payload["data"]["capabilities"])
     expected = capability_descriptor(served_models=served)
     assert projected == expected
-    assert projected["digest"] == expected["digest"] == rest["digest"]
+    assert projected["digest"] == expected["digest"]
+    # REST also lists intended-use rows for its mounted clinical routes, so its
+    # digest covers them too; every other field matches the shared descriptor.
+    rest_codes = [row["code"] for row in rest["capabilities"]]
+    assert rest == capability_descriptor(
+        served_models=served, enabled_capabilities=rest_codes
+    )
+    assert {k: v for k, v in rest.items() if k not in {"capabilities", "digest"}} == {
+        k: v for k, v in expected.items() if k != "digest"
+    }
     assert capability_descriptor_digest(projected) == projected["digest"]
     validate_capability_descriptor(projected)
     assert projected["served_models"] == [

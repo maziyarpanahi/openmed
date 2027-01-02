@@ -19,6 +19,8 @@ from openmed.eval import language_decisions as ld
 from openmed.ner.families.gliner2 import GLiNER2Handle
 from openmed.structured.decision import DecisionMode, EncoderDecisionBackend
 
+pytestmark = pytest.mark.usefixtures("acknowledged_clinician_review")
+
 ROOT = Path(__file__).resolve().parents[3]
 GOLDEN_DIR = ROOT / "openmed" / "eval" / "golden"
 SUMMARY_PATH = ROOT / "docs" / "benchmarks" / "gliner2-language-decisions.json"

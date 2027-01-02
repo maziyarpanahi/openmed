@@ -143,7 +143,7 @@ def _b64url(payload: bytes) -> str:
     return base64.urlsafe_b64encode(payload).rstrip(b"=").decode("ascii")
 
 
-def _jwt_hs256(claims: dict[str, Any]) -> str:
+def _valid_and_tampered_jwts(claims: dict[str, Any]) -> tuple[str, str]:
     header = {"alg": "HS256", "kid": "proxy-hs", "typ": "JWT"}
     segments = [
         _b64url(json.dumps(part, separators=(",", ":")).encode())
@@ -153,7 +153,12 @@ def _jwt_hs256(claims: dict[str, Any]) -> str:
     signature = hmac.new(
         HS_SECRET, signing_input.encode("ascii"), hashlib.sha256
     ).digest()
-    return f"{signing_input}.{_b64url(signature)}"
+    # A fixed suffix can already match. Flip one bit before encoding instead.
+    tampered_signature = bytes([signature[0] ^ 1]) + signature[1:]
+    return (
+        f"{signing_input}.{_b64url(signature)}",
+        f"{signing_input}.{_b64url(tampered_signature)}",
+    )
 
 
 def _stream_events(text: str) -> list[dict[str, Any]]:
@@ -402,7 +407,7 @@ def test_configured_auth_accepts_valid_api_key_and_keeps_health_open() -> None:
 def test_configured_auth_accepts_valid_jwt_bearer_token() -> None:
     jwk = {"kty": "oct", "kid": "proxy-hs", "alg": "HS256", "k": _b64url(HS_SECRET)}
     now = int(time.time())
-    token = _jwt_hs256(
+    token, tampered_token = _valid_and_tampered_jwts(
         {
             "sub": "proxy-client",
             "scope": "pii:write",
@@ -421,7 +426,7 @@ def test_configured_auth_accepts_valid_jwt_bearer_token() -> None:
         tampered = client.post(
             "/v1/chat/completions",
             json=_request(),
-            headers={"authorization": f"Bearer {token[:-2]}AA"},
+            headers={"authorization": f"Bearer {tampered_token}"},
         )
 
     assert valid.status_code == 200

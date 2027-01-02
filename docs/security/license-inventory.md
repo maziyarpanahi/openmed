@@ -53,7 +53,7 @@ a dependency also declared in another extra.
 | `click` | `spacy` | `BSD-3-Clause` |
 | `confluent-kafka` | `kafka` | `Apache-2.0` |
 | `coremltools` | `coreml` | `BSD-3-Clause` |
-| `cryptography` | `integrity` | `Apache-2.0 OR BSD-3-Clause` |
+| `cryptography` | `federated, integrity, service` | `Apache-2.0 OR BSD-3-Clause` |
 | `dagster` | `dagster` | `Apache-2.0` |
 | `dask` | `dask` | `BSD-3-Clause` |
 | `datasets` | `awq, gptq` | `Apache-2.0` |
@@ -152,6 +152,7 @@ a dependency also declared in another extra.
 | `scikit-learn` | `gliclass` | `BSD-3-Clause` |
 | `scispacy` | `scispacy` | `Apache-2.0` |
 | `scrubadub` | `scrubadub` | `Apache-2.0` |
+| `semver` | `prefect` | `BSD-3-Clause` |
 | `setuptools` | Optional integration tooling; not core | `MIT` |
 | `snowflake-snowpark-python` | `snowflake` | `Apache-2.0` |
 | `spacy` | `spacy` | `MIT` |

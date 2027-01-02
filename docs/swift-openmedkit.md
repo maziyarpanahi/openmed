@@ -198,7 +198,7 @@ model available when the product must support constrained devices.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.0.0"),
+    .package(url: "https://github.com/maziyarpanahi/openmed.git", from: "4.3.0"),
 ]
 ```
 
@@ -1546,6 +1546,66 @@ trip. An unsigned `swift test` runner on macOS lacks the data-protection
 Keychain entitlement, so that test skips with `secret_missing_entitlement`
 there. Locked-device, biometry-enrollment and Secure Enclave behavior needs a
 physical device and is not covered by the package tests.
+
+### Capability intended use
+
+Use `try OpenMedIntendedUse.lookup("deidentify")` to read a declaration from the
+installed kit. Lookup returns `nil` for an unregistered capability. The
+`regulatoryTier.obligations` set exposes the safeguards required by that tier.
+Future tier values decode as `.unknown` and carry the restricted obligations.
+Refresh the Swift resource with `python3 scripts/manifest/export_intended_use.py`
+and verify it with the same command plus `--check`.
+
+Use `try OpenMedDisclaimer.forTier(.restricted)` or
+`try OpenMedDisclaimer.forCapability("ecg")` to load a bundled notice. An
+unregistered capability code receives the restricted notice.
+Pass the notice to `OpenMedDisclaimerView(notice:onAcknowledged:content:)`.
+The view constructs result content after acknowledgement for assistive and
+restricted tiers. The callback receives only the notice ID, version digest
+and UTC timestamp. A changed notice version requires a fresh acknowledgement.
+Headless hosts can apply the same rule with `permitsResults(with:)`.
+
+Create an `OpenMedClinicianMode` actor for an explicit review session.
+After the reviewer acknowledges the current restricted notice, call
+`try await mode.enable(purpose: .review, acknowledgement: acknowledgement)`
+and obtain `let scope = try await mode.reviewScope()`. Run synchronous work
+with `try scope.perform { ... }` and asynchronous work with
+`try await scope.performAsync { ... }`. After `await mode.disable()`, existing
+scopes refuse further restricted calls. A new actor starts disabled. A host
+that elects to retain a purpose and acknowledgement must explicitly enable its
+next session, which checks the current notice version again.
+
+The throwing decision JSON, waveform evaluation and image-conditioned Compass
+entry points enforce this scope. The existing nonthrowing typed decision API
+expresses refusal as a denied result with code `clinician_mode_required`.
+
+### Display an offline crisis notice
+
+Pass an explicit signal and the configured locale to the local router. Present
+the returned banner before showing results. A signal in a restricted flow
+requires a notice even when the locale has no bundled resource.
+
+```swift
+let router = try OpenMedCrisisRouting()
+if let notice = try router.route(capability: "mental_health", locale: locale, signal: crisisSignal) {
+    OpenMedCrisisBanner(notice: notice)
+}
+```
+
+Supply local resource-table JSON as `overrideData` to replace specific locales.
+Each entry carries a source URL and verification date. Displaying the banner
+performs no network request. Tapping a resource link opens its HTTPS page.
+
+### Count use errors locally
+
+Create an `OpenMedUseErrorRecorder` for a review session. Pass it to
+`OpenMedDisclaimerView` or `MultimodalReviewView`. For calls to a restricted
+runtime or a reviewed export, wrap the operation in
+`OpenMedUseErrorRecorder.$current.withValue(recorder) { ... }`. A required
+notice dismissed without acknowledgement, a restricted-capability refusal and
+an attempted export before review each have their own code. A snapshot is a
+detached dictionary of codes and counts held in memory. The recorder performs
+no logging, persistence or network I/O.
 
 ## Verifying signed audit reports
 
