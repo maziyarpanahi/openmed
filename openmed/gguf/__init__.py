@@ -8,8 +8,10 @@ __all__ = [
     "GgufArtifact",
     "GgufConversionResult",
     "GgufExportError",
+    "GgufExportPlan",
     "UnsupportedGgufModelError",
     "export_gguf",
+    "plan_gguf_export",
 ]
 
 

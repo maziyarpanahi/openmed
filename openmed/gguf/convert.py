@@ -26,6 +26,14 @@ MANIFEST_VERSION = 1
 MANIFEST_FILENAME = "openmed-gguf.json"
 DEFAULT_TIMEOUT_SECONDS = 3600.0
 
+PLAN_REASON_MODEL_NOT_FOUND = "model_not_found"
+PLAN_REASON_CONFIG_NOT_FOUND = "config_not_found"
+PLAN_REASON_INVALID_CONFIG = "invalid_config"
+PLAN_REASON_UNSUPPORTED_MODEL = "unsupported_model"
+PLAN_REASON_CONVERTER_NOT_FOUND = "converter_not_found"
+PLAN_REASON_OUTPUT_NOT_A_DIRECTORY = "output_not_a_directory"
+PLAN_REASON_OUTPUT_EXISTS = "output_exists"
+
 _CONVERTER_FILENAMES = (
     "convert_hf_to_gguf.py",
     "convert-hf-to-gguf.py",
@@ -95,6 +103,118 @@ class GgufConversionResult:
         return [GGUF_FORMAT]
 
 
+@dataclass(frozen=True)
+class GgufExportPlan:
+    """Read-only preview of one GGUF export.
+
+    ``reason`` is ``None`` when the export is ready, otherwise one of the fixed
+    ``PLAN_REASON_*`` codes. File names are relative to the output directory, so
+    the plan never contains a local path.
+    """
+
+    ready: bool
+    reason: str | None
+    task: str | None
+    targets: tuple[str, ...]
+    conflicts: tuple[str, ...]
+    outtypes: tuple[str, ...]
+    converter: str | None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-serializable representation."""
+
+        return {
+            "ready": self.ready,
+            "reason": self.reason,
+            "task": self.task,
+            "targets": list(self.targets),
+            "conflicts": list(self.conflicts),
+            "outtypes": list(self.outtypes),
+            "converter": self.converter,
+        }
+
+
+def plan_gguf_export(
+    model_path: str | Path,
+    output_dir: str | Path,
+    *,
+    converter_path: str | Path | None = None,
+    llama_cpp_dir: str | Path | None = None,
+    overwrite: bool = False,
+) -> GgufExportPlan:
+    """Check a GGUF export without running the converter or writing files.
+
+    Runs the same checks as :func:`convert`, in the same order, and reports the
+    first one that fails as a fixed reason code instead of raising.
+
+    Args:
+        model_path: Local Hugging Face checkpoint directory.
+        output_dir: Directory that would receive the export. It is not created.
+        converter_path: Direct path to llama.cpp's ``convert_hf_to_gguf.py``.
+        llama_cpp_dir: llama.cpp checkout containing the converter. This is
+            optional when ``converter_path`` or ``LLAMA_CPP_DIR`` is supplied.
+        overwrite: Treat existing output files as replaceable. They are still
+            listed under ``conflicts``.
+
+    Returns:
+        The export plan.
+
+    Raises:
+        ValueError: If both ``converter_path`` and ``llama_cpp_dir`` are given.
+    """
+
+    source_dir = Path(model_path).expanduser().resolve()
+    destination = Path(output_dir).expanduser().resolve()
+    targets = _target_names()
+
+    reason: str | None = None
+    task: str | None = None
+    if not _is_directory(source_dir):
+        reason = PLAN_REASON_MODEL_NOT_FOUND
+    else:
+        try:
+            task = _validate_embedding_backbone(
+                _read_config(source_dir / "config.json")
+            )
+        except FileNotFoundError:
+            reason = PLAN_REASON_CONFIG_NOT_FOUND
+        except UnsupportedGgufModelError:
+            reason = PLAN_REASON_UNSUPPORTED_MODEL
+        except (GgufExportError, OSError, UnicodeDecodeError):
+            reason = PLAN_REASON_INVALID_CONFIG
+
+    converter: str | None = None
+    try:
+        converter = _resolve_converter_path(
+            converter_path=converter_path,
+            llama_cpp_dir=llama_cpp_dir,
+        ).name
+    except OSError:
+        reason = reason or PLAN_REASON_CONVERTER_NOT_FOUND
+
+    conflicts: list[str] = []
+    try:
+        output_usable = _can_be_directory(destination)
+        if output_usable:
+            conflicts = _existing_outputs(destination, targets)
+    except OSError:
+        output_usable = False
+    if not output_usable:
+        reason = reason or PLAN_REASON_OUTPUT_NOT_A_DIRECTORY
+    elif conflicts and not overwrite:
+        reason = reason or PLAN_REASON_OUTPUT_EXISTS
+
+    return GgufExportPlan(
+        ready=reason is None,
+        reason=reason,
+        task=task,
+        targets=tuple(targets),
+        conflicts=tuple(conflicts),
+        outtypes=tuple(variant[0] for variant in _VARIANTS),
+        converter=converter,
+    )
+
+
 def convert(
     model_path: str | Path,
     output_dir: str | Path,
@@ -148,8 +268,7 @@ def convert(
 
     destination = Path(output_dir).expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
-    target_names = [variant[3] for variant in _VARIANTS]
-    target_names.extend(("config.json", MANIFEST_FILENAME))
+    target_names = _target_names()
     _check_output_conflicts(destination, target_names, overwrite=overwrite)
 
     resolved_source_id = source_model_id or source_dir.name
@@ -319,6 +438,30 @@ def _validate_timeout(timeout_seconds: float | None) -> None:
         raise ValueError("timeout_seconds must be positive or None")
 
 
+def _target_names() -> list[str]:
+    return [*(variant[3] for variant in _VARIANTS), "config.json", MANIFEST_FILENAME]
+
+
+def _is_directory(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
+def _can_be_directory(path: Path) -> bool:
+    """Return whether ``path`` is a directory or sits below an existing one."""
+
+    for candidate in (path, *path.parents):
+        if candidate.exists():
+            return candidate.is_dir()
+    return False
+
+
+def _existing_outputs(output_dir: Path, filenames: Sequence[str]) -> list[str]:
+    return [name for name in filenames if (output_dir / name).exists()]
+
+
 def _check_output_conflicts(
     output_dir: Path,
     filenames: Sequence[str],
@@ -327,7 +470,7 @@ def _check_output_conflicts(
 ) -> None:
     if overwrite:
         return
-    conflicts = [name for name in filenames if (output_dir / name).exists()]
+    conflicts = _existing_outputs(output_dir, filenames)
     if conflicts:
         names = ", ".join(conflicts)
         raise FileExistsError(
@@ -453,7 +596,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="Replace existing OpenMed GGUF output files",
     )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print the export plan as JSON without converting or writing files",
+    )
     args = parser.parse_args(argv)
+    if args.dry_run:
+        try:
+            _validate_timeout(args.timeout)
+        except ValueError:
+            parser.error("--timeout must be positive")
+        plan = plan_gguf_export(
+            args.model,
+            args.output,
+            converter_path=args.converter,
+            llama_cpp_dir=args.llama_cpp,
+            overwrite=args.overwrite,
+        )
+        print(json.dumps(plan.to_dict(), indent=2, sort_keys=True))
+        return 0 if plan.ready else 1
+
     result = convert(
         args.model,
         args.output,
