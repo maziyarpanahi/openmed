@@ -120,6 +120,12 @@ the protocol error flag and `is_error`:
 }
 ```
 
+A taxonomy error raised with a more specific instance code reports that code,
+as REST does: `InputError(..., code="bad_request")` is `bad_request`, not
+`input_error`. Service runtime refusals report their registered codes with a
+fixed message and no details: `model_not_served`, `circuit_breaker_open`,
+`service_busy` (concurrency gate and warm-pool admission) and `shutting_down`.
+
 MCP security, authorization, consent, and tool-schema errors keep their
 existing specialized codes. They do not include the rejected input or upstream
 exception text.
@@ -183,8 +189,10 @@ A rerooted class:
 `LegacyRootedError` is not part of `ERROR_CODES`, and rerooted classes do not
 move onto the taxonomy envelopes: the REST service and MCP tools keep the
 status codes and envelopes these errors had before they were rooted, and agent
-error envelopes map them as before. Moving a class onto a taxonomy envelope is
-a separate, explicit change.
+error envelopes map them as before. The one exception is the service runtime
+refusals listed under [MCP errors](#mcp-errors), which MCP reports by their
+registered codes. Moving a class onto a taxonomy envelope is a separate,
+explicit change.
 
 ### The unrooted-exception gate
 
@@ -462,16 +470,12 @@ changing a contract. Entries that share one name the same id:
   `422 validation_error`.
 - `rest_validation_wraps_input_leaf_codes`: input-validation leaf codes raised
   while REST parses a body become `422 validation_error`.
-- `drain_refusal_codes`: a drain refusal is `not_ready`, `shutting_down`, a gRPC
-  status-details code or `execution_error`, depending on the surface.
+- `drain_refusal_codes`: a drain refusal is `not_ready` on REST and
+  `shutting_down` on GraphQL, MCP and in the gRPC status details.
 - `grpc_status_details_codes`: gRPC drain and peer-contract refusals carry their
   code in the status details, without an `openmed-reason` trailer.
 - `budget_exceeded_status_split`: `budget_exceeded` is 503 from the service and
   413 from the redaction app.
-- `mcp_payload_ignores_instance_code`: MCP reports a base taxonomy class by its
-  class code even when the instance carries a more specific one.
-- `mcp_collapses_service_failures`: MCP reports runtime refusals by builtin
-  family.
 - `rest_inventory_lists_unemitted_codes`: the REST compatibility inventory lists
   privacy-proxy codes that no route emits.
 - `rest_inventory_omits_emitted_codes`: REST emits codes the inventory does not
