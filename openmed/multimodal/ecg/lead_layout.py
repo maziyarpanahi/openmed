@@ -188,6 +188,51 @@ class LeadLayout:
             ),
         )
 
+    @classmethod
+    def six_by_two(cls) -> LeadLayout:
+        """Declare standard 6×2 display order with one timing group per column.
+
+        Column 0 holds the limb leads ``I, II, III, aVR, aVL, aVF`` and column 1
+        the precordial leads ``V1`` to ``V6``, top to bottom. The six rows of a
+        column must align; the two columns may show different time intervals.
+        """
+        columns = (STANDARD_LEADS[:6], STANDARD_LEADS[6:])
+        return cls(
+            rows=6,
+            columns=2,
+            expected_leads=STANDARD_LEADS,
+            slots=tuple(
+                LeadSlot(lead=lead, row=r, column=c, timing_group=c)
+                for c, column in enumerate(columns)
+                for r, lead in enumerate(column)
+            ),
+        )
+
+    @classmethod
+    def three_by_four_with_rhythm(cls, lead: str = "II") -> LeadLayout:
+        """Declare the 3×4 display with a full-width rhythm strip below it.
+
+        The twelve ``three_by_four()`` slots keep their timing groups. The rhythm
+        strip repeats ``lead`` at row 3, column 0, in its own timing group 4, so
+        it is not reported as a duplicate primary lead.
+
+        Raises:
+            LeadLayoutError: If ``lead`` is not a canonical standard lead name.
+        """
+        _require(type(lead) is str and lead in STANDARD_LEADS)
+        grid = cls.three_by_four()
+        return cls(
+            rows=4,
+            columns=4,
+            expected_leads=STANDARD_LEADS,
+            slots=grid.slots
+            + (
+                LeadSlot(
+                    lead=lead, row=3, column=0, timing_group=4, role=SlotRole.RHYTHM
+                ),
+            ),
+        )
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class LeadObservation:
