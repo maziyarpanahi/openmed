@@ -611,3 +611,31 @@ host enforces a displayed notice. A host can also explicitly call
 refuses that action. Each `snapshot()` contains a schema version and sorted
 counts by event code, registered capability and tier. The generic `notice`
 and `clinician_mode` codes identify checks made before choosing a capability.
+
+## CDI Query Wording Lint
+
+`lint_query_text` checks the wording of a clinical documentation integrity (CDI)
+query before it is sent to a provider. It reports findings only: it never
+rewrites, logs or stores the text, and messages never repeat it.
+
+```python
+from openmed.clinical.cdi import lint_query_text
+
+text = "Is this sepsis? Please document sepsis to support the DRG."
+for finding in lint_query_text(text):
+    print(finding.rule_id, finding.severity, finding.start, finding.end)
+
+# yes-no-without-options warning 0 15
+# leading-phrasing error 16 31
+# payment-term error 54 57
+```
+
+| Rule | Reports |
+| --- | --- |
+| `payment-term` | Payment or risk-score wording such as `DRG` or `reimbursement`. `HCC` and `RAF` also have clinical meanings, so they are warnings. |
+| `leading-phrasing` | `please document` followed by a diagnosis, and requests to agree with or confirm a conclusion. |
+| `yes-no-without-options` | A yes or no question that offers no other answer. |
+
+Each finding carries `rule_set_version`, and offsets are half-open character
+positions in the original string. The rules match English surface wording, so an
+empty result does not mean that a query is compliant.
