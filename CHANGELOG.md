@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Return an `insufficient_data` drift verdict, with `drift_detected` false,
+  when the observation window is smaller than the new `minimum_sample_count`
+  keyword of `compute_drift_report`, so the retrain trigger adds no drift
+  score for it, and reject drift windows whose declared `sample_count` is
+  below their label total (#4548).
+
 ## [4.3.0] - 2026-12-29
 
 OpenMed 4.3 is the long-term-support line for regulated deployments that pin
