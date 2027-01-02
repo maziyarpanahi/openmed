@@ -3259,6 +3259,11 @@ def _clean_profile_text(value: Any, context: _Context) -> str:
         return text
     if context.detector is None:
         raise DicomDeidentificationError("profile_detector_required")
+    # A value with no letter or digit, such as the empty person name "^", cannot
+    # hold an identifier. The detector's input check rejects mostly-punctuation
+    # text, so sending it would drop the whole file.
+    if not any(character.isalnum() for character in text):
+        return text
     from .documents_pdf import _iter_entities
 
     try:

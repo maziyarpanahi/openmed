@@ -597,6 +597,101 @@ def test_clean_detector_refusals_preserve_source_and_destination(tmp_path, detec
     assert output.read_bytes() == b"existing destination"
 
 
+class _CountingDetector:
+    """Rejects letterless text like the real input check, and counts its calls."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, text):
+        from openmed.utils.validation import validate_input
+
+        self.calls.append(text)
+        validate_input(text)
+        return [
+            {"start": i, "end": i + len("UNSEEDED_PHI")}
+            for i in range(len(text))
+            if text.startswith("UNSEEDED_PHI", i)
+        ]
+
+
+@pytest.mark.parametrize("empty", ["^", "^^^^", "   ", "^ ^"])
+def test_clean_descriptors_keep_letterless_values_without_the_detector(tmp_path, empty):
+    source = _write_synthetic_dicom(tmp_path / "letterless.dcm")
+    dataset = pydicom.dcmread(source)
+    dataset.StudyDescription = empty
+    dataset.SeriesDescription = "^"
+    dataset.PerformingPhysicianName = "^"
+    dataset.save_as(source, enforce_file_format=True)
+    detector = _CountingDetector()
+
+    deidentify_dicom_headers(
+        source, policy={"clean_descriptors": True, "detector": detector}
+    )
+
+    cleaned = pydicom.dcmread(source)
+    # DICOM may trim trailing spaces on write; the value is otherwise unchanged.
+    assert cleaned.StudyDescription.rstrip() == empty.rstrip()
+    assert cleaned.SeriesDescription == "^"
+    assert detector.calls == []
+
+
+def test_clean_descriptors_still_send_values_with_letters_to_the_detector(
+    tmp_path,
+):
+    source = _write_synthetic_dicom(tmp_path / "mixed.dcm")
+    dataset = pydicom.dcmread(source)
+    dataset.StudyDescription = "CT chest UNSEEDED_PHI"
+    dataset.SeriesDescription = "^"
+    dataset.save_as(source, enforce_file_format=True)
+    detector = _CountingDetector()
+
+    deidentify_dicom_headers(
+        source, policy={"clean_descriptors": True, "detector": detector}
+    )
+
+    cleaned = pydicom.dcmread(source)
+    assert cleaned.StudyDescription == "CT chest [REMOVED]"
+    assert cleaned.SeriesDescription == "^"
+    assert detector.calls == ["CT chest UNSEEDED_PHI"]
+    assert "UNSEEDED_PHI" not in source.read_bytes().decode("latin1")
+
+
+def test_letterless_structured_report_text_is_kept_without_the_detector(tmp_path):
+    source = _write_synthetic_dicom(tmp_path / "letterless-sr.dcm")
+    dataset = pydicom.dcmread(source)
+    dataset.StudyDescription = "^^^^"
+    item = Dataset()
+    item.ValueType = "TEXT"
+    item.TextValue = "^"
+    concept = Dataset()
+    concept.CodeValue = "121071"
+    concept.CodingSchemeDesignator = "DCM"
+    concept.CodeMeaning = "Finding UNSEEDED_PHI"
+    item.ConceptNameCodeSequence = Sequence([concept])
+    dataset.ContentSequence = Sequence([item])
+    dataset.save_as(source, enforce_file_format=True)
+    detector = _CountingDetector()
+
+    deidentify_dicom_headers(
+        source,
+        policy={
+            "clean_descriptors": True,
+            "clean_structured_content": True,
+            "detector": detector,
+        },
+    )
+
+    cleaned = pydicom.dcmread(source)
+    assert cleaned.ContentSequence[0].TextValue == "^"
+    assert (
+        cleaned.ContentSequence[0].ConceptNameCodeSequence[0].CodeMeaning
+        == "Finding [REMOVED]"
+    )
+    assert "Finding UNSEEDED_PHI" in detector.calls
+    assert all(any(c.isalnum() for c in text) for text in detector.calls)
+
+
 def test_detector_exception_is_value_free(tmp_path):
     source = _write_synthetic_dicom(tmp_path / "exception.dcm")
 
