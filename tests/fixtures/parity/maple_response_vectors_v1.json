@@ -1,0 +1,369 @@
+{
+  "cases": [
+    {
+      "expected_redacted_text": "المريض [NAME] اتصل [PHONE].",
+      "expected_spans": [
+        {
+          "end": 11,
+          "label": "NAME",
+          "start": 7
+        },
+        {
+          "end": 25,
+          "label": "PHONE",
+          "start": 17
+        }
+      ],
+      "id": "pii-arabic-01",
+      "response": "{\"spans\":[{\"label\":\"NAME\",\"text\":\"أحمد\"},{\"label\":\"PHONE\",\"text\":\"555-0100\"}]}",
+      "script": "Arabic",
+      "source": "المريض أحمد اتصل 555-0100.",
+      "task": "pii"
+    },
+    {
+      "expected_redacted_text": "रोगी [NAME] ने [PHONE] पर कॉल किया।",
+      "expected_spans": [
+        {
+          "end": 11,
+          "label": "NAME",
+          "start": 5
+        },
+        {
+          "end": 23,
+          "label": "PHONE",
+          "start": 15
+        }
+      ],
+      "id": "pii-devanagari-01",
+      "response": "{\"spans\":[{\"label\":\"NAME\",\"text\":\"अर्जुन\"},{\"label\":\"PHONE\",\"text\":\"555-0100\"}]}",
+      "script": "Devanagari",
+      "source": "रोगी अर्जुन ने 555-0100 पर कॉल किया।",
+      "task": "pii"
+    },
+    {
+      "expected_redacted_text": "患者[NAME]今日复诊，电话[PHONE]。",
+      "expected_spans": [
+        {
+          "end": 4,
+          "label": "NAME",
+          "start": 2
+        },
+        {
+          "end": 19,
+          "label": "PHONE",
+          "start": 11
+        }
+      ],
+      "id": "pii-han-01",
+      "response": "{\"spans\":[{\"label\":\"NAME\",\"text\":\"张伟\"},{\"label\":\"PHONE\",\"text\":\"555-0100\"}]}",
+      "script": "Han",
+      "source": "患者张伟今日复诊，电话555-0100。",
+      "task": "pii"
+    },
+    {
+      "expected_redacted_text": "환자 [NAME]이 [PHONE]으로 전화했다.",
+      "expected_spans": [
+        {
+          "end": 6,
+          "label": "NAME",
+          "start": 3
+        },
+        {
+          "end": 16,
+          "label": "PHONE",
+          "start": 8
+        }
+      ],
+      "id": "pii-hangul-01",
+      "response": "{\"spans\":[{\"label\":\"NAME\",\"text\":\"김민준\"},{\"label\":\"PHONE\",\"text\":\"555-0100\"}]}",
+      "script": "Hangul",
+      "source": "환자 김민준이 555-0100으로 전화했다.",
+      "task": "pii"
+    },
+    {
+      "expected_redacted_text": "ผู้ป่วย[NAME]โทร [PHONE]",
+      "expected_spans": [
+        {
+          "end": 12,
+          "label": "NAME",
+          "start": 7
+        },
+        {
+          "end": 24,
+          "label": "PHONE",
+          "start": 16
+        }
+      ],
+      "id": "pii-thai-01",
+      "response": "{\"spans\":[{\"label\":\"NAME\",\"text\":\"สมชาย\"},{\"label\":\"PHONE\",\"text\":\"555-0100\"}]}",
+      "script": "Thai",
+      "source": "ผู้ป่วยสมชายโทร 555-0100",
+      "task": "pii"
+    },
+    {
+      "expected_redacted_text": "👩‍⚕️ [NAME] called [PHONE].",
+      "expected_spans": [
+        {
+          "end": 10,
+          "label": "NAME",
+          "start": 5
+        },
+        {
+          "end": 26,
+          "label": "PHONE",
+          "start": 18
+        }
+      ],
+      "id": "pii-emoji-zwj-01",
+      "response": "{\"spans\":[{\"label\":\"NAME\",\"text\":\"Casey\"},{\"label\":\"PHONE\",\"text\":\"555-0100\"}]}",
+      "script": "Latin",
+      "source": "👩‍⚕️ Casey called 555-0100.",
+      "task": "pii"
+    },
+    {
+      "expected_redacted_text": "𠀀 [NAME] called [PHONE].",
+      "expected_spans": [
+        {
+          "end": 7,
+          "label": "NAME",
+          "start": 2
+        },
+        {
+          "end": 23,
+          "label": "PHONE",
+          "start": 15
+        }
+      ],
+      "id": "pii-nonbmp-before-01",
+      "response": "{\"spans\":[{\"label\":\"NAME\",\"text\":\"Casey\"},{\"label\":\"PHONE\",\"text\":\"555-0100\"}]}",
+      "script": "Latin",
+      "source": "𠀀 Casey called 555-0100.",
+      "task": "pii"
+    },
+    {
+      "expected_redacted_text": "Patient [NAME] called [PHONE].",
+      "expected_spans": [
+        {
+          "end": 12,
+          "label": "NAME",
+          "start": 8
+        },
+        {
+          "end": 28,
+          "label": "PHONE",
+          "start": 20
+        }
+      ],
+      "id": "pii-combining-01",
+      "response": "{\"spans\":[{\"label\":\"NAME\",\"text\":\"Adá\"},{\"label\":\"PHONE\",\"text\":\"555-0100\"}]}",
+      "script": "Latin",
+      "source": "Patient Adá called 555-0100.",
+      "task": "pii"
+    },
+    {
+      "expected_spans": [
+        {
+          "end": 5,
+          "label": "CONDITION",
+          "start": 3
+        },
+        {
+          "end": 14,
+          "label": "MEDICATION",
+          "start": 10
+        }
+      ],
+      "id": "entities-han-01",
+      "response": "{\"spans\":[{\"label\":\"CONDITION\",\"text\":\"哮喘\"},{\"label\":\"MEDICATION\",\"text\":\"沙丁胺醇\"}]}",
+      "script": "Han",
+      "source": "患者有哮喘，每天服用沙丁胺醇。",
+      "task": "entities"
+    },
+    {
+      "expected_spans": [
+        {
+          "end": 10,
+          "label": "MEDICATION",
+          "start": 0
+        },
+        {
+          "end": 20,
+          "label": "CONDITION",
+          "start": 14
+        }
+      ],
+      "id": "entities-devanagari-01",
+      "response": "{\"spans\":[{\"label\":\"MEDICATION\",\"text\":\"मेटफॉर्मिन\"},{\"label\":\"CONDITION\",\"text\":\"अस्थमा\"}]}",
+      "script": "Devanagari",
+      "source": "मेटफॉर्मिन से अस्थमा।",
+      "task": "entities"
+    },
+    {
+      "expected_spans": [
+        {
+          "end": 5,
+          "label": "CONDITION",
+          "start": 0
+        },
+        {
+          "end": 24,
+          "label": "MEDICATION",
+          "start": 12
+        }
+      ],
+      "id": "entities-arabic-01",
+      "response": "{\"spans\":[{\"label\":\"CONDITION\",\"text\":\"الربو\"},{\"label\":\"MEDICATION\",\"text\":\"بالميتفورمين\"}]}",
+      "script": "Arabic",
+      "source": "الربو يعالج بالميتفورمين.",
+      "task": "entities"
+    },
+    {
+      "expected_relations": [
+        {
+          "label": "TREATS",
+          "source": 0,
+          "target": 1
+        }
+      ],
+      "expected_spans": [
+        {
+          "end": 7,
+          "label": "MEDICATION",
+          "start": 0
+        },
+        {
+          "end": 19,
+          "label": "CONDITION",
+          "start": 15
+        }
+      ],
+      "id": "relations-01",
+      "response": "{\"entities\":[{\"label\":\"MEDICATION\",\"text\":\"Aspirin\"},{\"label\":\"CONDITION\",\"text\":\"pain\"}],\"relations\":[{\"source\":\"Aspirin\",\"target\":\"pain\",\"label\":\"TREATS\"}]}",
+      "script": "Latin",
+      "source": "Aspirin treats pain.",
+      "task": "relations"
+    },
+    {
+      "expected_relations": [
+        {
+          "label": "TREATS",
+          "source": 0,
+          "target": 1
+        }
+      ],
+      "expected_spans": [
+        {
+          "end": 4,
+          "label": "MEDICATION",
+          "start": 0
+        },
+        {
+          "end": 8,
+          "label": "CONDITION",
+          "start": 6
+        }
+      ],
+      "id": "relations-hangul-01",
+      "response": "{\"entities\":[{\"label\":\"MEDICATION\",\"text\":\"아스피린\"},{\"label\":\"CONDITION\",\"text\":\"통증\"}],\"relations\":[{\"source\":\"아스피린\",\"target\":\"통증\",\"label\":\"TREATS\"}]}",
+      "script": "Hangul",
+      "source": "아스피린은 통증을 치료한다.",
+      "task": "relations"
+    },
+    {
+      "expected_answer": "The note reports daily aspirin use.",
+      "expected_spans": [
+        {
+          "end": 26,
+          "label": "EVIDENCE",
+          "start": 13
+        }
+      ],
+      "expected_uncertainties": [
+        "Dose is not documented."
+      ],
+      "id": "reasoning-01",
+      "response": "{\"answer\":\"The note reports daily aspirin use.\",\"uncertainties\":[\"Dose is not documented.\"],\"evidence\":[{\"text\":\"aspirin daily\"}]}",
+      "script": "Latin",
+      "source": "[NAME] takes aspirin daily.",
+      "task": "reasoning"
+    },
+    {
+      "expected_answer": "The patient takes aspirin daily.",
+      "expected_spans": [
+        {
+          "end": 27,
+          "label": "EVIDENCE",
+          "start": 14
+        }
+      ],
+      "expected_uncertainties": [
+        "Dose is not documented."
+      ],
+      "id": "summarize-01",
+      "response": "{\"answer\":\"The patient takes aspirin daily.\",\"uncertainties\":[\"Dose is not documented.\"],\"evidence\":[{\"text\":\"aspirin daily\"}]}",
+      "script": "Latin",
+      "source": "Patient takes aspirin daily. Dose is not documented.",
+      "task": "summarize"
+    },
+    {
+      "expected_redacted_text": "No identifiers here.",
+      "expected_spans": [],
+      "id": "pii-empty-01",
+      "response": "{\"spans\":[]}",
+      "script": "Latin",
+      "source": "No identifiers here.",
+      "task": "pii"
+    },
+    {
+      "expected_error": "unmatched_span",
+      "id": "error-ambiguous-01",
+      "response": "{\"spans\":[{\"start\":99,\"end\":100,\"label\":\"MEDICATION\",\"text\":\"aspirin\"}]}",
+      "script": "Latin",
+      "source": "aspirin then aspirin",
+      "task": "entities"
+    },
+    {
+      "expected_error": "unmatched_span",
+      "id": "error-out-of-range-01",
+      "response": "{\"spans\":[{\"start\":0,\"end\":99,\"label\":\"CONDITION\",\"text\":\"other\"}]}",
+      "script": "Latin",
+      "source": "short",
+      "task": "entities"
+    },
+    {
+      "expected_error": "label_not_allowed",
+      "id": "error-invalid-label-01",
+      "response": "{\"spans\":[{\"label\":\"CONDITION\",\"text\":\"asthma\"}]}",
+      "script": "Latin",
+      "source": "asthma",
+      "task": "pii"
+    },
+    {
+      "expected_error": "invalid_json",
+      "id": "error-invalid-json-01",
+      "response": "{\"spans\":[",
+      "script": "Latin",
+      "source": "Casey called.",
+      "task": "pii"
+    },
+    {
+      "expected_error": "invalid_keys",
+      "id": "error-invalid-keys-01",
+      "response": "{\"spans\":[],\"copied_text\":\"secret\"}",
+      "script": "Latin",
+      "source": "secret",
+      "task": "pii"
+    },
+    {
+      "expected_error": "unknown_relation_endpoint",
+      "id": "error-unknown-relation-01",
+      "response": "{\"entities\":[{\"label\":\"MEDICATION\",\"text\":\"Aspirin\"},{\"label\":\"CONDITION\",\"text\":\"pain\"}],\"relations\":[{\"source\":0,\"target\":2,\"label\":\"TREATS\"}]}",
+      "script": "Latin",
+      "source": "Aspirin treats pain.",
+      "task": "relations"
+    }
+  ],
+  "offset_unit": "unicode_scalar",
+  "synthetic_only": true,
+  "version": 1
+}

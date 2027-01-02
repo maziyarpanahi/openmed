@@ -10,6 +10,7 @@ this directory must have a row in the table below;
 | Fixture | Version | Python test | Swift test | Android test | Workflow path filter | How to update |
 | --- | --- | --- | --- | --- | --- | --- |
 | `offset_contract.json` | `version: 1`, `offset_unit: unicode_scalar` | `tests/unit/core/test_offset_contract_parity.py` | `OffsetContractParityTests.swift` | `OffsetContractParityTest.kt` | `swift-test.yml`, `android-ci.yml` | Edit by hand |
+| `maple_response_vectors_v1.json` | `version: 1`, `synthetic_only: true` | `tests/unit/mlx/test_maple_vectors.py` | none yet | none yet | none | Edit by hand |
 | `multimodal_contract_v1.json` | `version: 1` | `tests/unit/multimodal/test_apple_contract.py` | `MultimodalContractParityTests.swift` | none | `swift-test.yml` | Regenerate from `tests/fixtures/multimodal/apple_contract.py` |
 | `multimodal_contracts_v1.json` | `version: 1` | `tests/unit/multimodal/test_android_contract_parity.py` | none | `MultimodalContractParityTest.kt` | `android-ci.yml` | Edit by hand |
 | `speech_contract_v1.json` | `version: 1` | `tests/unit/multimodal/test_apple_speech_contract.py` | `SpeechContractParityTests.swift` | none | `swift-test.yml` | Edit by hand |
