@@ -178,7 +178,9 @@ code sequence claiming whole-instance profile completion.
 Cleaning options require an explicit local `detector` (or a detector exposed by
 `document_models`). It receives each retained textual value and returns entity
 spans, either as a list or through the existing `entities`, `pii_entities`, or
-`spans` result seam. Each span must have valid integer `start`/`end` offsets;
+`spans` result seam. Values with no letter or digit, such as the empty person
+name `^`, cannot hold an identifier; they are kept unchanged and never sent to
+the detector. Each span must have valid integer `start`/`end` offsets;
 intersecting spans are merged and replaced with `[REMOVED]`. A missing detector
 raises `profile_detector_required`; failed or malformed results raise
 `profile_detector_failed`. Detector exceptions are suppressed, and refusal
