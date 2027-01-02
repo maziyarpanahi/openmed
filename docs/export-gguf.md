@@ -51,6 +51,49 @@ Existing OpenMed GGUF files are not replaced unless `--overwrite` is supplied.
 Each variant has a one-hour timeout by default; use `--timeout` to adjust it for
 the checkpoint and machine.
 
+## Check an export first
+
+Each variant can take a long time, so add `--dry-run` to check the export before
+starting it. It runs the same checks, prints a JSON plan and exits without
+running the converter or creating the output directory:
+
+```bash
+python -m openmed.gguf.convert \
+  --model ./models/SapBERT-from-PubMedBERT-fulltext \
+  --output ./artifacts/sapbert-gguf \
+  --llama-cpp ../llama.cpp \
+  --dry-run
+```
+
+```json
+{
+  "conflicts": [],
+  "converter": "convert_hf_to_gguf.py",
+  "outtypes": ["f16", "q8_0"],
+  "ready": true,
+  "reason": null,
+  "targets": ["model-f16.gguf", "model-q8_0.gguf", "config.json", "openmed-gguf.json"],
+  "task": "feature-extraction"
+}
+```
+
+The exit code is 0 when `ready` is true and 1 otherwise. `reason` then holds the
+first check that failed:
+
+| Reason | Meaning |
+| --- | --- |
+| `model_not_found` | The `--model` directory does not exist |
+| `config_not_found` | The checkpoint has no `config.json` |
+| `invalid_config` | `config.json` cannot be read or is not a valid JSON object |
+| `unsupported_model` | The checkpoint is not an embedding backbone |
+| `converter_not_found` | The llama.cpp converter is missing or not configured |
+| `output_not_a_directory` | `--output`, or a folder above it, is a file or cannot be read |
+| `output_exists` | Files in `conflicts` exist and `--overwrite` was not passed |
+
+With `--overwrite`, existing files are still listed under `conflicts` but the plan
+stays ready. The same check is available in Python as
+`openmed.gguf.plan_gguf_export`.
+
 ## Manifest contract
 
 `openmed-gguf.json` is the artifact manifest used by the later publishing path.

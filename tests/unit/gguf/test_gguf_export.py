@@ -9,7 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from openmed.gguf.convert import UnsupportedGgufModelError, convert
+from openmed.gguf.convert import (
+    UnsupportedGgufModelError,
+    convert,
+    main,
+    plan_gguf_export,
+)
 
 convert_module = importlib.import_module("openmed.gguf.convert")
 
@@ -157,6 +162,197 @@ def test_convert_requires_both_outputs_before_publishing_manifest(
 
     assert not (output / "model-f16.gguf").exists()
     assert not (output / "openmed-gguf.json").exists()
+
+
+_EMBEDDING_CONFIG = {"architectures": ["BertModel"], "model_type": "bert"}
+_TARGETS = ["model-f16.gguf", "model-q8_0.gguf", "config.json", "openmed-gguf.json"]
+
+
+@pytest.fixture
+def no_converter_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail_if_called(*args: object, **kwargs: object) -> None:
+        raise AssertionError("converter must not run during a dry run")
+
+    monkeypatch.setattr(convert_module.subprocess, "run", fail_if_called)
+    monkeypatch.delenv("LLAMA_CPP_DIR", raising=False)
+
+
+def _dry_run(
+    model: Path,
+    output: Path,
+    capsys: pytest.CaptureFixture[str],
+    *extra: str,
+) -> tuple[int, dict[str, object]]:
+    exit_code = main(
+        ["--model", str(model), "--output", str(output), "--dry-run", *extra]
+    )
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert str(output.parent) not in captured.out
+    return exit_code, json.loads(captured.out)
+
+
+def test_dry_run_reports_ready_plan_without_writing(
+    no_converter_run: None,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model = _write_model_config(tmp_path / "model", _EMBEDDING_CONFIG)
+    converter = _write_converter_stub(tmp_path)
+    before = sorted(tmp_path.rglob("*"))
+
+    exit_code, plan = _dry_run(
+        model, tmp_path / "export", capsys, "--converter", str(converter)
+    )
+
+    assert exit_code == 0
+    assert plan == {
+        "ready": True,
+        "reason": None,
+        "task": "feature-extraction",
+        "targets": _TARGETS,
+        "conflicts": [],
+        "outtypes": ["f16", "q8_0"],
+        "converter": "convert_hf_to_gguf.py",
+    }
+    assert sorted(tmp_path.rglob("*")) == before
+
+
+@pytest.mark.parametrize(
+    ("config_text", "reason"),
+    [
+        ('{"architectures": ["BertForTokenClassification"]}', "unsupported_model"),
+        ("{}", "unsupported_model"),
+        ("not json", "invalid_config"),
+        ("[]", "invalid_config"),
+        (None, "config_not_found"),
+    ],
+)
+def test_dry_run_reports_unusable_checkpoint(
+    no_converter_run: None,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    config_text: str | None,
+    reason: str,
+) -> None:
+    model = tmp_path / "model"
+    model.mkdir()
+    if config_text is not None:
+        (model / "config.json").write_text(config_text, encoding="utf-8")
+    converter = _write_converter_stub(tmp_path)
+
+    exit_code, plan = _dry_run(
+        model, tmp_path / "export", capsys, "--converter", str(converter)
+    )
+
+    assert exit_code == 1
+    assert (plan["ready"], plan["reason"], plan["task"]) == (False, reason, None)
+
+
+def test_dry_run_reports_missing_model_and_converter(
+    no_converter_run: None,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    output = tmp_path / "export"
+    exit_code, plan = _dry_run(tmp_path / "missing", output, capsys)
+    assert (exit_code, plan["reason"]) == (1, "model_not_found")
+
+    model = _write_model_config(tmp_path / "model", _EMBEDDING_CONFIG)
+    exit_code, plan = _dry_run(model, output, capsys)
+    assert (exit_code, plan["reason"]) == (1, "converter_not_found")
+    assert plan["converter"] is None
+
+
+def test_dry_run_lists_conflicts_and_honours_overwrite(
+    no_converter_run: None,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model = _write_model_config(tmp_path / "model", _EMBEDDING_CONFIG)
+    converter = str(_write_converter_stub(tmp_path))
+    output = tmp_path / "export"
+    output.mkdir()
+    (output / "model-q8_0.gguf").write_bytes(b"old")
+
+    exit_code, plan = _dry_run(model, output, capsys, "--converter", converter)
+    assert (exit_code, plan["reason"]) == (1, "output_exists")
+    assert plan["conflicts"] == ["model-q8_0.gguf"]
+
+    exit_code, plan = _dry_run(
+        model, output, capsys, "--converter", converter, "--overwrite"
+    )
+    assert (exit_code, plan["ready"], plan["reason"]) == (0, True, None)
+    assert plan["conflicts"] == ["model-q8_0.gguf"]
+    assert (output / "model-q8_0.gguf").read_bytes() == b"old"
+
+
+@pytest.mark.parametrize("nested", ["", "nested/deeper"])
+def test_plan_rejects_output_path_that_is_or_sits_under_a_file(
+    no_converter_run: None,
+    tmp_path: Path,
+    nested: str,
+) -> None:
+    model = _write_model_config(tmp_path / "model", _EMBEDDING_CONFIG)
+    output = tmp_path / "export"
+    output.write_text("", encoding="utf-8")
+
+    plan = plan_gguf_export(
+        model,
+        output / nested,
+        converter_path=_write_converter_stub(tmp_path),
+        overwrite=True,
+    )
+
+    assert (plan.ready, plan.reason) == (False, "output_not_a_directory")
+
+
+@pytest.mark.parametrize(
+    ("blocked", "reason"),
+    [("config.json", "invalid_config"), ("export", "output_not_a_directory")],
+)
+def test_dry_run_reports_unreadable_paths_without_traceback(
+    no_converter_run: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    blocked: str,
+    reason: str,
+) -> None:
+    model = _write_model_config(tmp_path / "model", _EMBEDDING_CONFIG)
+    converter = _write_converter_stub(tmp_path)
+
+    def deny(method: str) -> None:
+        original = getattr(Path, method)
+
+        def guarded(self: Path, *args: object, **kwargs: object) -> object:
+            if self.name == blocked:
+                raise PermissionError(13, "Permission denied")
+            return original(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, method, guarded)
+
+    deny("exists")
+    deny("read_text")
+    deny("open")
+
+    exit_code, plan = _dry_run(
+        model, tmp_path / "export", capsys, "--converter", str(converter)
+    )
+
+    assert (exit_code, plan["ready"], plan["reason"]) == (1, False, reason)
+
+
+def test_dry_run_rejects_non_positive_timeout(
+    no_converter_run: None,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        main(["--model", "m", "--output", "o", "--timeout", "0", "--dry-run"])
+
+    assert exc_info.value.code == 2
+    assert "--timeout must be positive" in capsys.readouterr().err
 
 
 def _write_model_config(path: Path, config: dict[str, object]) -> Path:
