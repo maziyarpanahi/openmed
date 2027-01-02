@@ -188,6 +188,42 @@ class LeadLayout:
             ),
         )
 
+    @classmethod
+    def six_by_two(cls) -> LeadLayout:
+        """Declare limb and chest leads in two separately timed columns."""
+        columns = (
+            ("I", "II", "III", "aVR", "aVL", "aVF"),
+            ("V1", "V2", "V3", "V4", "V5", "V6"),
+        )
+        return cls(
+            rows=6,
+            columns=2,
+            expected_leads=STANDARD_LEADS,
+            slots=tuple(
+                LeadSlot(lead=lead, row=r, column=c, timing_group=c)
+                for c, column in enumerate(columns)
+                for r, lead in enumerate(column)
+            ),
+        )
+
+    @classmethod
+    def three_by_four_with_rhythm(cls, lead: str = "II") -> LeadLayout:
+        """Append a separately timed rhythm strip below the standard grid."""
+        grid = cls.three_by_four()
+        strip = LeadSlot(
+            lead=lead,
+            row=grid.rows,
+            column=0,
+            timing_group=grid.columns,
+            role=SlotRole.RHYTHM,
+        )
+        return cls(
+            rows=grid.rows + 1,
+            columns=grid.columns,
+            expected_leads=grid.expected_leads,
+            slots=(*grid.slots, strip),
+        )
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class LeadObservation:
